@@ -1,4 +1,5 @@
 import type { Appearance, Entity2D } from './topDownRuntime.ts'
+import { ScoutBunk } from './rendering/ScoutHabitation.tsx'
 
 export function Illustration({ appearance, footprint }: { appearance: Appearance; footprint?: Entity2D['footprint'] }) {
   switch (appearance) {
@@ -21,7 +22,7 @@ export function Illustration({ appearance, footprint }: { appearance: Appearance
     case 'fabricator': return <g transform={`scale(${(footprint?.halfWidth ?? .6)/.6} ${(footprint?.halfHeight ?? .65)/.65})`} stroke="#394b50" strokeWidth=".08"><rect x="-.6" y="-.65" width="1.2" height="1.3" rx=".08" fill="#607277" /><rect x="-.4" y="-.42" width=".8" height=".55" fill="#283d43" /><path d="M-.35 .35H.35" stroke="#d6a06b" strokeWidth=".14" /><circle cx=".4" cy="-.5" r=".06" fill="#91d1cd" /></g>
     case 'storage': return <g stroke="#6b6558" strokeWidth=".07"><rect x="-.55" y="-.7" width="1.1" height="1.4" rx=".08" fill="#b6ac8c" /><path d="M-.4 -.5V.5M.4 -.5V.5M-.45 0H.45" stroke="#536064" /><text y=".34" textAnchor="middle" fontSize=".19" fill="#283d43" stroke="none">50 kg</text></g>
     case 'threshold': return <g stroke="#d6b183" strokeWidth=".08"><path d="M-1.4 -.1H1.4M-1.4 .3H1.4M-1 .65H1" /><path d="M-.25 .45L0 .15 .25 .45" fill="none" /></g>
-    case 'bed': return <g stroke="#a59e8d" strokeWidth=".07"><rect x="-.4" y="-1.2" width=".85" height="2.4" rx=".08" fill="#eee8d8" /><rect x="-.3" y="-.6" width=".65" height="1.7" rx=".06" fill="#ac7860" /><rect x="-.3" y="-1.1" width=".65" height=".4" rx=".08" fill="#faf1da" /></g>
+    case 'bed': return <ScoutBunk footprint={footprint ?? { halfWidth: .45, halfHeight: 1.2 }} />
     case 'core': return <g stroke="#394b50" strokeWidth=".08"><rect x="-.4" y="-.7" width=".8" height="1.4" rx=".1" fill="#50636a" /><circle r=".25" fill="#77c5c9" /><path d="M-.25 .42H.25" stroke="#c59365" /></g>
     case 'wall': case 'door': return <g><rect x={-footprint!.halfWidth} y={-footprint!.halfHeight} width={2 * footprint!.halfWidth} height={2 * footprint!.halfHeight} fill={appearance === 'door' ? '#ba8864' : '#526466'} stroke="#2c4146" strokeWidth=".04" />{appearance === 'door' && <path d="M-.55 0H.55" stroke="#f2d9ae" strokeWidth=".06" />}</g>
     case 'crate': return <g stroke="#785e4b" strokeWidth=".06"><rect x={-footprint!.halfWidth} y={-footprint!.halfHeight} width={2 * footprint!.halfWidth} height={2 * footprint!.halfHeight} rx=".06" fill="#b58a65" /><path d="M-.5 -.4L.5 .4M-.5 .4L.5 -.4" /></g>

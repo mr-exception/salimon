@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import type { Entity2D } from '../topDownRuntime.ts'
 import { SCOUT_ENTRY_HALF_WIDTH_M } from '../scoutLayout.ts'
 import type { WallJoins } from './scoutArt.ts'
+import { ScoutHabitation, ScoutObservationShutter } from './ScoutHabitation.tsx'
 
 const ivory = '#d8d5c4', graphite = '#303942', slate = '#788894', ochre = '#b68b51'
 
@@ -55,6 +56,7 @@ function ScoutDeck() {
     <rect x="-1.07" y=".86" width="2.14" height="1.47" rx=".08" fill="#ae7f65" opacity=".24" />
     <path d="M-1 .95h2m-2 1.28h2" stroke="#a78573" strokeWidth=".055" />
     <path d="M-2.2-2.13H-.84m1.68 0H2.2m-4.4 4.67H-.84m1.68 0H2.2" stroke={ochre} strokeWidth=".065" />
+    <ScoutHabitation />
   </g>
 }
 
@@ -92,6 +94,7 @@ export function ScoutWall({ entity, joins, fade, base, cap }: {
     {base}
     <g className="scout-obstruction" data-scout-faded={String(fade)}>
       {cap}
+      {entity.id === 'wall:port' && <ScoutObservationShutter />}
       {entity.id === 'wall:nose' && <WindowPanel width={2 * entity.footprint!.halfWidth - .38} depth={2 * entity.footprint!.halfHeight} />}
     </g>
   </g>

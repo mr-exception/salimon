@@ -28,8 +28,8 @@ export interface MaterialChoice {
 
 export function planetaryMaterialRecipe(reference: PlanetReference, visualSeed?: string) {
   const definition = planetDefinition(reference.bodyId, reference)
-  const seed = visualSeed ?? definition.domains.visual.seed
-  if (!/^[0-9a-f]{16}$/.test(seed)) throw new Error('Visual seed must be 16 lowercase hexadecimal digits')
+  const seed = visualSeed === undefined ? definition.domains.visual.seed : visualSeed
+  if (typeof seed !== 'string' || !/^[0-9a-f]{16}$/.test(seed)) throw new Error('Visual seed must be 16 lowercase hexadecimal digits')
   const physical = Object.freeze({
     bodyId: definition.bodyId, version: definition.version,
     terrain: definition.domains.terrain.digest, geology: definition.domains.geology.digest,
@@ -53,18 +53,53 @@ export type PlanetaryMaterialRecipe = ReturnType<typeof planetaryMaterialRecipe>
 
 const TAU = 2 * Math.PI
 
-/** Periodic neutral relief shared by offline tiles and terrain composition.
+/** Smooth, periodic lattice noise. Frequency is expressed in whole cells per
+ * repeat, so wrapping applies to the neighbouring cell at every tile edge. */
+function tileNoise(u: number, v: number, columns: number, rows: number, salt: number): number {
+  const x = u * columns, y = v * rows
+  const col = Math.floor(x), row = Math.floor(y)
+  const ease = (n: number) => n * n * (3 - 2 * n)
+  const tx = ease(x - col), ty = ease(y - row)
+  const corner = (i: number, j: number) => {
+    const key = Math.imul(i % columns + 1, 0x45d9f3b) ^ Math.imul(j % rows + 1, 0x27d4eb2d) ^ Math.imul(salt, 0x119de1f3)
+    const hash = Math.imul(key ^ (key >>> 16), 0x45d9f3b)
+    return ((hash ^ (hash >>> 16)) >>> 0) / 0x7fffffff - 1
+  }
+  const top = corner(col, row) * (1 - tx) + corner(col + 1, row) * tx
+  const bottom = corner(col, row + 1) * (1 - tx) + corner(col + 1, row + 1) * tx
+  return top * (1 - ty) + bottom * ty
+}
+
+/** Periodic neutral albedo shared by offline tiles and terrain composition.
  * Coordinates are measured in repeats and may lie anywhere on the plane. */
 export function materialTileTone(family: PlanetaryMaterial, variant: number, u: number, v: number): number {
-  const material = PLANETARY_MATERIALS[family]
-  const phase = (variant + 1) * 1.713
-  const [x, y] = material.repeat
-  u = (u - Math.floor(u)) * TAU
-  v = (v - Math.floor(v)) * TAU
-  const wave = Math.sin(u * x + v * y + phase)
-  const cells = Math.cos(u * (y + 1) - v * x - phase) * Math.sin(v * (x + 2) + u)
-  const grain = Math.sin(u * 13 - v * 11 + phase) * Math.sin(v * 14 + u * 9)
-  // Different proportions of broad bands, intersecting striations and grain
-  // are supplied by each material's repeat frequencies and contrast.
-  return material.relief * (.51 * wave + .34 * cells + .15 * grain)
+  const { repeat: [columns, rows], relief } = PLANETARY_MATERIALS[family]
+  const salt = variant + 1
+  u -= Math.floor(u)
+  v -= Math.floor(v)
+  const field = tileNoise(u, v, columns, rows, salt)
+  const grain = tileNoise(u, v, 21, 19, salt + 7)
+  const drift = tileNoise(u, v, 3, 4, salt + 11)
+  switch (family) {
+    case 'rock':
+      return relief * (.6 * field + .25 * drift + .15 * grain)
+    case 'sand': {
+      const ripple = Math.sin(TAU * (u + 4 * v) + 1.5 * drift + salt)
+      return relief * (.46 * ripple + .32 * field + .22 * grain)
+    }
+    case 'dust':
+      return relief * (.58 * drift + .25 * grain + .17 * field)
+    case 'ice': {
+      const seam = Math.max(0, 1 - 4 * Math.abs(Math.sin(TAU * (u + 2 * v) + 2 * drift + salt)))
+      return relief * (.58 * field + .28 * drift - .5 * seam)
+    }
+    case 'basalt': {
+      const fracture = Math.max(0, 1 - 6 * Math.abs(field + .3 * drift))
+      return relief * (.43 * drift + .23 * grain - .6 * fracture)
+    }
+    case 'organic': {
+      const mottling = Math.max(0, Math.min(1, (field + .36 * drift + .25) * 2))
+      return relief * (.8 * mottling + .22 * grain - .45)
+    }
+  }
 }

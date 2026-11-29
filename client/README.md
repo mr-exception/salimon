@@ -1094,8 +1094,9 @@ configures body, direction and physical offset using valid versioned saved state
 there is no production debug API. `terrainIllustration.test.ts` covers color
 continuity, shared-edge contours, physical footprint clipping and aspect/zoom
 coverage. Existing viewport, planet and traversal suites retain authored Vesper,
-HUD/focus, source inspection and cutaway checks. The four short art fixtures join
-PR smoke; the long border route runs in the existing full world suite.
+HUD/focus, source inspection and cutaway checks. Four art fixtures join PR
+smoke. The full world suite runs a separate 40 m out-and-back trip in each
+direction, with a fresh, valid Caligo loadout that survives the region crossing.
 
 Original captures, negative diffs and state JSON stay in ignored `test-results/`
 and the existing CI artifact upload (14-day retention). New frames are review

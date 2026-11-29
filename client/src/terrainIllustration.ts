@@ -1,24 +1,39 @@
 import type { GroundSample } from './regionStream.ts'
 import type { Vec3 } from './math.ts'
-import { SURFACE_PIGMENTS as pigments } from './bodyPalette.ts'
+import { materialTileTone, TERRAIN_TILE_METRES, type PlanetaryMaterial, type PlanetaryMaterialRecipe } from './rendering/planetaryMaterials.ts'
+export { terrainPatch } from './terrainChunks.ts'
 
 export type InkPoint = readonly [number, number]
 /** Flat pigment veins only: no raised silhouette or collectable decal. */
-export function sedimentField(p:Vec3,seed:string):number {
-  const phase=Number(BigInt(`0x${seed}`)%65521n)/65521*6.283185
-  return Math.sin(p[0]*.24+p[1]*.19-p[2]*.13+phase)+.45*Math.sin(p[0]*.51-p[1]*.11+p[2]*.39+phase)
+export function sedimentField(p: Vec3, seed: string): number {
+  const phase = Number(BigInt(`0x${seed}`) % 65521n) / 65521 * Math.PI * 2
+  return Math.sin(p[0] * .24 + p[1] * .19 - p[2] * .13 + phase)
+    + .45 * Math.sin(p[0] * .51 - p[1] * .11 + p[2] * .39 + phase)
 }
-const mix = (a: readonly number[], b: readonly number[], t: number) => a.map((n,i) => n+(b[i]!-n)*Math.max(0,Math.min(1,t)))
-/** Continuous pigments; fine albedo is body-fixed, seeded and cosmetic. */
-export function terrainPigment(sample: GroundSample, physical: Vec3, seed: string): number[] {
-  const w=sample.weights, phase=Number(BigInt(`0x${seed}`)%65521n)/65521*6.283185
-  let color=mix(pigments.lowland,pigments.highland,w.highland)
-  color=mix(color,pigments.impact,w.impact*.45)
-  color=mix(color,pigments.fracture,w.fracture*.65)
-  color=mix(color,pigments.ice,w.ice)
-  const grain=Math.sin(physical[0]*.49+physical[1]*.31+physical[2]*.27+phase)*Math.sin(physical[0]*.17-physical[2]*.37+phase)
-  const wash=sedimentField(physical,seed)
-  return color.map(n=>Math.round(n+grain*5+wash*6-Math.min(24,sample.grade*24)))
+const mix = (a: Vec3, b: Vec3, t: number): Vec3 => [
+  a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t,
+]
+
+/** Material recipes use body-fixed metres, independent of chunk and chart IDs.
+ * LOD attenuates albedo detail while the physical blend and grade stay intact. */
+export function terrainPigment(sample: GroundSample, [x, y, z]: Vec3, recipe: PlanetaryMaterialRecipe, step = 2): Vec3 {
+  const { weights } = sample
+  const u = (x + .37 * y + .13 * z) / (16 * TERRAIN_TILE_METRES)
+  const v = (.11 * x + .67 * y - z) / (16 * TERRAIN_TILE_METRES)
+  const detail = 1 / (1 + (step / 4) ** 2)
+  const color = (family: PlanetaryMaterial): Vec3 => {
+    const { variant, quarterTurns, color } = recipe.materials[family]
+    const [a, b] = [[u, v], [-v, u], [-u, -v], [v, -u]][quarterTurns]!
+    const tone = materialTileTone(family, variant, a!, b!) * detail
+    return [color[0] + tone, color[1] + tone, color[2] + tone]
+  }
+  const sediment = mix(color('dust'), color('sand'), weights.basin * (.5 + .5 * weights.impact))
+  const rock = mix(sediment, color('rock'), weights.highland)
+  const fractured = mix(rock, color('basalt'), weights.fracture * .75)
+  const [r, g, b] = mix(fractured, color('ice'), weights.ice)
+  const shade = Math.min(24, sample.grade * 24)
+  const channel = (value: number) => Math.round((value - shade) * 1024) / 1024
+  return [channel(r), channel(g), channel(b)]
 }
 /** Marching triangles avoid ambiguous saddles. Absolute physical contour
  * levels survive patch replacement and region boundaries. */
@@ -43,10 +58,4 @@ export function gradeFootprint(points:readonly InkPoint[],values:readonly number
     }
   }
   return polygon.length>=3 ? `M${polygon.map(p=>p.join(',')).join('L')}Z` : ''
-}
-/** Fixed sample budget; diagonal coverage encloses every ship-up rotation. */
-export function terrainPatch(cx:number,cy:number,width:number,height:number,pixelsPerM:number) {
-  const step=2*Math.max(1,2**Math.ceil(Math.log2(Math.hypot(width,height)/pixelsPerM/64)))
-  const x=Math.floor(cx/(step*4))*step*4-step*20,y=Math.floor(cy/(step*4))*step*4-step*20
-  return {x,y,step,count:41}
 }

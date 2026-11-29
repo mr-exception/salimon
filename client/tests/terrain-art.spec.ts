@@ -1,9 +1,11 @@
 import {writeFileSync} from 'node:fs'
 import {test,expect} from '@playwright/test'
+import { PNG } from 'pngjs'
 import {RESOURCE_SAVE_KEY} from '../src/resourceSession.ts'
 import {compareImages} from '../scripts/visual-comparison.ts'
 import {boot,walkTicks,position} from './worldJourney'
 import {ART_FIXTURES,terrainArtSave} from './terrainArtFixtures'
+import { TERRAIN_CHUNK_CELLS, TERRAIN_CHUNK_LIMIT, TERRAIN_PATCH_CELLS } from '../src/terrainChunks.ts'
 
 for(const fixture of ART_FIXTURES)test(`ART-850 ${fixture.name} production illustration, repeat and reload`,async({page},info)=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message))
@@ -83,4 +85,90 @@ test('ART-850 generated four-direction borders retain continuous albedo and phys
     routes.push({out,far,returned,stats})
   }
   await info.attach('border-state.json',{body:JSON.stringify({routes,input:'Playwright keyboard',viewport:info.project.use.viewport,dpr:1}),contentType:'application/json'})
+})
+
+test('TERRAIN-955 built albedo overlaps exactly across chunk pans and stays bounded at zoom extremes', async ({ page }, info) => {
+  const key = RESOURCE_SAVE_KEY
+  const raw = terrainArtSave('caligo', [1, 0, 0], [3.5, 3.5])
+  await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), { key, raw })
+  await boot(page, '', 'http://127.0.0.1:4175')
+  const ground = page.locator('[data-generated-ground]')
+  const scene = page.locator('.top-down-scene')
+  const state = () => page.evaluate(key => {
+    const { sites, sources, journal, location, scout } = JSON.parse(localStorage.getItem(key)!)
+    return { sites, sources, journal, location, surface: scout.surface }
+  }, key)
+  const before = await state()
+  const stats = async () => {
+    const chunks = JSON.parse((await ground.getAttribute('data-terrain-chunks'))!)
+    const stream = JSON.parse((await ground.getAttribute('data-stream'))!)
+    expect(chunks.visible).toBe(25)
+    expect(chunks.retained).toBe(TERRAIN_CHUNK_LIMIT)
+    expect(chunks.generated + chunks.reused).toBe(TERRAIN_CHUNK_LIMIT)
+    expect(chunks.composeMs).toBeGreaterThan(0)
+    expect(stream.frameGenerated).toBeLessThanOrEqual(2048)
+    expect(stream.regions).toBeLessThanOrEqual(32)
+    return { chunks, stream, zoom: Number(await scene.getAttribute('data-camera-scale')) }
+  }
+  const pixels = async () => {
+    const origin = (await ground.locator('[data-ground-position]').first().getAttribute('data-ground-position'))!.split(',').map(Number)
+    const url = (await ground.locator('image').getAttribute('href'))!
+    return { origin, image: PNG.sync.read(Buffer.from(url.split(',')[1]!, 'base64')) }
+  }
+  const initial = await stats()
+  const first = await pixels()
+  await page.screenshot({ path: info.outputPath('chunk-home.png') })
+  await page.mouse.move(640, 450)
+  await page.mouse.down({ button: 'middle' })
+  await page.mouse.move(298, 450)
+  await page.mouse.up({ button: 'middle' })
+  await page.clock.runFor(64)
+  const pan = await stats()
+  const second = await pixels()
+  expect(pan.chunks.reused).toBeGreaterThan(0)
+  expect(pan.chunks.generated).toBeLessThan(initial.chunks.generated)
+  expect(second.origin[1]).toBe(first.origin[1])
+  const { width, height } = first.image
+  const shift = (second.origin[0]! - first.origin[0]!) * width
+    / (TERRAIN_PATCH_CELLS * initial.chunks.stepMetres)
+  expect(shift).toBeGreaterThan(0)
+  expect(shift).toBeLessThan(width)
+  expect(Number.isInteger(shift)).toBe(true)
+  let overlapPixels = 0
+  let seamChannelDelta = 0
+  const tilePixels = width / TERRAIN_PATCH_CELLS * TERRAIN_CHUNK_CELLS
+  for (let y = 0; y < height; y++) {
+    const offset = y * width * 4
+    expect(first.image.data.subarray(offset + shift * 4, offset + width * 4))
+      .toEqual(second.image.data.subarray(offset, offset + (width - shift) * 4))
+    overlapPixels += width - shift
+    for (let x = tilePixels; x < width; x += tilePixels) {
+      const left = offset + (x - 1) * 4
+      const right = left + 4
+      expect(first.image.data[left + 3]).toBe(255)
+      expect(first.image.data[right + 3]).toBe(255)
+      for (let channel = 0; channel < 3; channel++) {
+        seamChannelDelta = Math.max(seamChannelDelta, Math.abs(first.image.data[left + channel]! - first.image.data[right + channel]!))
+      }
+    }
+  }
+  expect(seamChannelDelta).toBeLessThanOrEqual(12)
+  await page.screenshot({ path: info.outputPath('chunk-panned.png') })
+
+  const zoomRecords = []
+  for (const [direction, zoom] of [[1, 14], [-1, 64]]) {
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.wheel(0, direction! * 1000)
+      await page.clock.runFor(64)
+    }
+    await expect(scene).toHaveAttribute('data-camera-scale', String(zoom))
+    zoomRecords.push(await stats())
+    await page.screenshot({ path: info.outputPath(`chunk-zoom-${zoom}.png`) })
+  }
+  expect(zoomRecords[0]!.chunks.stepMetres).toBeGreaterThan(zoomRecords[1]!.chunks.stepMetres)
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  expect(await state()).toEqual(before)
+  await info.attach('chunk-benchmark.json', { body: JSON.stringify({ initial, pan, zoomRecords, shift,
+    overlapPixels, seamChannelDelta, viewport: page.viewportSize(), dpr: 1, input: 'Playwright middle drag and wheel',
+    clock: '2026-11-04T00:00:00Z', seed: 'canonical Caligo fixture', physicalStateUnchanged: true }), contentType: 'application/json' })
 })

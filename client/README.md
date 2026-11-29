@@ -1075,14 +1075,16 @@ layers stay beneath the Scout cutaway and player. Vesper's original 190 m openin
 stays transparent and blends into generated ground over 40 m. Publication hashes,
 collision, landing clearance, source IDs and journals are unchanged.
 
-The camera patch has 41 × 41 physical samples (1,681), a 320 × 320 interpolated
-albedo raster and bounded SVG paths. Diagonal coverage expands the sample spacing
-by powers of two for extreme aspect/zoom, retaining the existing 2,048 generation
-budget and 32-region cache limit. Normal walking shifts only the scene transform;
-8 m patch steps at normal scale refresh outside the visible region. Distant
-charts resample the same body-fixed field. Contour geometry is a 2 m display
-approximation at normal scale; movement/landing still query the continuous field.
-There are no upright caps or offset shadows that can cover the player.
+The camera composes a 41 × 41 sample patch from a grid of 25 shared-edge art
+chunks and preloads one adjacent chunk. It reuses the overlapping chunks when
+panning or walking and releases art outside that window. The default albedo
+raster is 320 × 320. Raster quality changes pixels per cell and zoom selects
+power-of-two sample spacing with reduced pigment detail at distant LODs. Each
+patch keeps the existing 2,048 generation budget and 32-region physical cache
+limit. Chart handoffs resample the same body-fixed field. Physical height and
+walking grade still determine contours; the continuous domain field owns
+movement and landing. Browser evidence records chunk reuse, compose time, zoom
+bounds, overlapping albedo bytes and saved-state equality after camera input.
 
 Run `npm run test:browser -- --project=cockpit tests/terrain-art.spec.ts tests/terrain.spec.ts`
 for fixed barren/crater-highland/icy/fractured fixtures, actual wrong-material

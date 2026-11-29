@@ -10,3 +10,9 @@ Production: materials, composition, geological/resource families, transitions, s
 The version 1 recipe derives a palette, variation and quarter-turn per material family from the published terrain and geology identifiers and the independent visual seed. The recipe has its own content digest. It is derived at render time and carries no save, resource, collision or knowledge authority. Rock, sand, dust, ice, basalt and organic albedo have three periodic variations each. Each 64×64 tile represents an 8 m square at the authoring density. The organic library is available for use with confirmed biological art, so its presence carries no discovery information.
 
 The checked-in PNG sources are generated with `node --experimental-strip-types scripts/planetary-material-sources.ts` from `client/`. The asset registry records origin, rights and revision. The existing build publishes the terrain category as a lossless WebP atlas with content-hashed URLs. Future art-only revisions can change the recipe algorithm version independently of the canonical planet publication.
+
+## Streaming composition in the SVG adapter
+
+The renderer blends dust, sand, rock, basalt and ice using canonical province weights. Each material samples the same periodic recipe in body-fixed coordinates, and local grade supplies the shade. Height and walking-grade contours are sampled from geology. The authored Vesper clearing retains its existing transition.
+
+The current zoom and viewport select a bounded 5×5 visible window of eight-cell chunks and one adjacent preload. Neighbours share their boundary vertices. The adapter discards distant chunks and attenuates albedo texture at coarser zoom while retaining the physical contour and source cues. This presentation cache follows the camera. The separate geology cache, save, colliders, deposits and knowledge remain domain-owned.

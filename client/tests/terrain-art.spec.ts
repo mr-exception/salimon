@@ -140,23 +140,27 @@ test('TERRAIN-955 built albedo overlaps exactly across chunk pans and stays boun
   expect(shift).toBeLessThan(width)
   expect(Number.isInteger(shift)).toBe(true)
   let overlapPixels = 0
+  let changedRows = 0
+  let missingAlpha = 0
   let seamChannelDelta = 0
   const tilePixels = width / TERRAIN_PATCH_CELLS * TERRAIN_CHUNK_CELLS
   for (let y = 0; y < height; y++) {
     const offset = y * width * 4
-    expect(first.image.data.subarray(offset + shift * 4, offset + width * 4))
-      .toEqual(second.image.data.subarray(offset, offset + (width - shift) * 4))
+    const firstRow = first.image.data.subarray(offset + shift * 4, offset + width * 4)
+    const secondRow = second.image.data.subarray(offset, offset + (width - shift) * 4)
+    if (!firstRow.equals(secondRow)) changedRows++
     overlapPixels += width - shift
     for (let x = tilePixels; x < width; x += tilePixels) {
       const left = offset + (x - 1) * 4
       const right = left + 4
-      expect(first.image.data[left + 3]).toBe(255)
-      expect(first.image.data[right + 3]).toBe(255)
+      if (first.image.data[left + 3] !== 255 || first.image.data[right + 3] !== 255) missingAlpha++
       for (let channel = 0; channel < 3; channel++) {
         seamChannelDelta = Math.max(seamChannelDelta, Math.abs(first.image.data[left + channel]! - first.image.data[right + channel]!))
       }
     }
   }
+  expect(changedRows).toBe(0)
+  expect(missingAlpha).toBe(0)
   expect(seamChannelDelta).toBeLessThanOrEqual(12)
   await page.screenshot({ path: info.outputPath('chunk-panned.png') })
 

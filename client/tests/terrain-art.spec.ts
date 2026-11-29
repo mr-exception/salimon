@@ -91,9 +91,13 @@ test('TERRAIN-955 built albedo overlaps exactly across chunk pans and stays boun
   const key = RESOURCE_SAVE_KEY
   const raw = terrainArtSave('caligo', [1, 0, 0], [3.5, 3.5])
   await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), { key, raw })
-  await boot(page, '', 'http://127.0.0.1:4175')
+  // Fix the save clock while retaining real RAF and composition timings.
+  await page.clock.setFixedTime(new Date('2026-11-04T00:00:00Z'))
+  await page.goto('http://127.0.0.1:4175/')
   const ground = page.locator('[data-generated-ground]')
   const scene = page.locator('.top-down-scene')
+  await expect(scene).toHaveAttribute('data-render-ready', 'true')
+  await expect(ground).toHaveAttribute('data-art-samples', '1681')
   const state = () => page.evaluate(key => {
     const { sites, sources, journal, location, scout } = JSON.parse(localStorage.getItem(key)!)
     return { sites, sources, journal, location, surface: scout.surface }
@@ -122,7 +126,8 @@ test('TERRAIN-955 built albedo overlaps exactly across chunk pans and stays boun
   await page.mouse.down({ button: 'middle' })
   await page.mouse.move(298, 450)
   await page.mouse.up({ button: 'middle' })
-  await page.clock.runFor(64)
+  await expect(scene).toHaveAttribute('data-camera-panned', 'true')
+  await expect.poll(async () => (await stats()).chunks.reused).toBeGreaterThan(0)
   const pan = await stats()
   const second = await pixels()
   expect(pan.chunks.reused).toBeGreaterThan(0)
@@ -159,7 +164,6 @@ test('TERRAIN-955 built albedo overlaps exactly across chunk pans and stays boun
   for (const [direction, zoom] of [[1, 14], [-1, 64]]) {
     for (let i = 0; i < 4; i++) {
       await page.mouse.wheel(0, direction! * 1000)
-      await page.clock.runFor(64)
     }
     await expect(scene).toHaveAttribute('data-camera-scale', String(zoom))
     zoomRecords.push(await stats())

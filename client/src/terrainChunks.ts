@@ -27,7 +27,9 @@ export class TerrainChunks<T> {
   private previous?: TerrainPatch
 
   update(namespace: string, patch: TerrainPatch, build: (x: number, y: number) => T) {
-    if (this.namespace !== namespace) {
+    let evicted = 0
+    if (this.namespace !== namespace || this.previous?.step !== patch.step) {
+      evicted = this.entries.size
       this.namespace = namespace
       this.entries.clear()
       this.previous = undefined
@@ -44,7 +46,7 @@ export class TerrainChunks<T> {
       : [x + midpoint, y + (dy < 0 ? -1 : TERRAIN_VIEW_CHUNKS) * span] as const
     const key = (point: readonly [number, number]) => point.join(':')
     const keep = new Set([...visible, adjacent].map(key))
-    let evicted = 0, generated = 0, reused = 0
+    let generated = 0, reused = 0
     for (const old of this.entries.keys()) {
       if (keep.has(old)) continue
       this.entries.delete(old)

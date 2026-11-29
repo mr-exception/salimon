@@ -33,9 +33,7 @@ export function GeneratedGround({state,width,height,rasterScale=1,detail=.75,dia
   const chart=state.frames.surface?.chart
   const patch=useMemo(()=>{
     if(!active || !reference)return null
-    // Native User Timing also measures the work when Playwright freezes Date/RAF.
-    const started = performance.mark('salimon-terrain-start').startTime
-    performance.clearMarks('salimon-terrain-start')
+    const started = performance.now()
     const region = chart ?? surfaceRegion(address, reference)
     const recipe = planetaryMaterialRecipe(reference)
     const player = state.entities.find(e => e.id === 'person:player')!
@@ -44,7 +42,7 @@ export function GeneratedGround({state,width,height,rasterScale=1,detail=.75,dia
     // Each shared edge uses exactly the same vertices in either neighbour.
     // Use one frame-local map to avoid compositing those vertices twice.
     const shared = new Map<string, Vertex>()
-    const { chunks: visible, stats } = chunks.update(`${region.id}:${reference.digest}:${recipe.digest}:${step}`,
+    const { chunks: visible, stats } = chunks.update(`${region.id}:${reference.digest}:${recipe.digest}`,
       { x: x0, y: y0, step, count }, (left, top) => Array.from({ length: chunkVertices ** 2 }, (_, i) => {
         const x = left + i % chunkVertices * step
         const y = top + Math.floor(i / chunkVertices) * step
@@ -71,11 +69,13 @@ export function GeneratedGround({state,width,height,rasterScale=1,detail=.75,dia
     })
     // Small interpolated raster avoids hard rectangular material seams. Crisp
     // SVG contour ink supplies the illustrated geological structure above it.
-    const dimension=TERRAIN_PATCH_CELLS*Math.round(8*rasterScale)
+    const texelsPerCell = Math.round(8 * rasterScale)
+    const dimension = TERRAIN_PATCH_CELLS * texelsPerCell
     const canvas=document.createElement('canvas');canvas.width=dimension;canvas.height=dimension
     const context=canvas.getContext('2d')!,image=context.createImageData(dimension,dimension)
     for(let py=0;py<dimension;py++)for(let px=0;px<dimension;px++) {
-      const gx=(px+.5)*TERRAIN_PATCH_CELLS/dimension,gy=(py+.5)*TERRAIN_PATCH_CELLS/dimension,ix=Math.floor(gx),iy=Math.floor(gy),u=gx-ix,v=gy-iy
+      const ix = Math.floor(px / texelsPerCell), iy = Math.floor(py / texelsPerCell)
+      const u = (px % texelsPerCell + .5) / texelsPerCell, v = (py % texelsPerCell + .5) / texelsPerCell
       const a=vertices[iy*count+ix]!,b=vertices[iy*count+ix+1]!,c=vertices[(iy+1)*count+ix]!,d=vertices[(iy+1)*count+ix+1]!
       const k=(py*dimension+px)*4
       for(let channel=0;channel<3;channel++)image.data[k+channel]=(1-v)*((1-u)*a.color[channel]!+u*b.color[channel]!)+v*((1-u)*c.color[channel]!+u*d.color[channel]!)
@@ -97,8 +97,7 @@ export function GeneratedGround({state,width,height,rasterScale=1,detail=.75,dia
       return [a]
     })
     const url = canvas.toDataURL()
-    const composeMs = performance.mark('salimon-terrain-end').startTime - started
-    performance.clearMarks('salimon-terrain-end')
+    const composeMs = performance.now() - started
     return { url, contours, ridges, ice, veins, rock, cells, region, recipe: recipe.digest,
       stats: { ...stats, composeMs }, stream: { ...stream.stats } }
   },[active,address,reference,chart?.id,x0,y0,step,count,rasterScale,stream,chunks])

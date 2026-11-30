@@ -2,6 +2,7 @@ import { relativeM, type Position } from './coordinates.ts'
 import { dot, length, normal, scale, sub, type Vec3 } from './math.ts'
 import type { Body } from './sampleUniverse.ts'
 import { bodyPalette } from './bodyPalette.ts'
+import { stellarDirection } from './rendering/stellarLighting.ts'
 import { PLANET_DEFINITIONS, planetDefinition, type PlanetReference } from './planetDefinition.ts'
 
 export const MAX_OPTICAL_BODIES = 32
@@ -40,7 +41,7 @@ export function opticalSpheres(bodies: readonly Body[], origin: Position, defini
       direction: normal(vector), distanceM: distance, radiusRatio: radius / distance,
       surfaceTerm: ((distanceM - radius) / distance) * ((distanceM + radius) / distance),
       angularRadius: Math.asin(Math.min(1, radius / distance)),
-      lightDirection: star && star !== body ? normal(relativeM(star.position, body.position)) : [0, 1, 0],
+      lightDirection: stellarDirection(body, star) ?? [0, 1, 0],
       ...bodyPalette(body.kind), emissive: body.kind === 'star',
       polarIce: definition?.domains.geology.parameters.ice === 1,
     }

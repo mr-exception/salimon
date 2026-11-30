@@ -1,3 +1,7 @@
+import { ExteriorShadows, InteriorContactShadow, ScoutLighting } from './rendering/WorldLighting.tsx'
+import { surfaceDaylight } from './rendering/stellarLighting.ts'
+import { surfaceRegion } from './surfaceCoordinates.ts'
+import { SAMPLE_BODIES } from './sampleUniverse.ts'
 import { SurfaceScatter } from './rendering/SurfaceScatter.tsx'
 import { surfaceObjectArt } from './rendering/surfaceObjects.ts'
 import { CameraDrag, panWorldCamera, zoomWorldCamera } from './topDownCamera.ts'
@@ -20,6 +24,8 @@ import { svgArtIntersects, svgLayers, svgSpriteTransform } from './rendering/svg
 import { ResourceSession } from './resourceSession.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 
+
+const star = SAMPLE_BODIES.find(body => body.kind === 'star')
 
 // Presentation receives immutable scene state. It has no radar or Three imports.
 export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, rawAccess = false, equipmentAccess = false, activeCues = () => [], session, onGround, onCancelGround, onCamera }: { state: TopDownState; quality?: WorldQuality; paused?: boolean; rawAccess?: boolean; equipmentAccess?: boolean; activeCues?: () => readonly string[]; session?: ResourceSession | null; onGround?: (anchor: Anchor, objectId: string | null, pointer: { x: number; y: number }) => void; onCancelGround?: () => void; onCamera?: (operation: (world: TopDownState) => TopDownState) => void }) {
@@ -122,6 +128,11 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
   })
   const intersects = (item: DrawItem, margin = 0, selected = false) => svgArtIntersects(item,
     spriteBounds({ entity: item.entity, selected }), width / pixelsPerM, height / pixelsPerM, margin)
+  const grounded = showWorld && state.scoutLocation.binding !== null
+  const daylight = grounded ? surfaceDaylight(state.scoutLocation.body, star,
+    frames.surface?.chart ?? surfaceRegion(state.scoutLocation.surface, state.scoutLocation.surface.definition),
+    frames.ship.angle, state.scoutLocation.ship.tick) : undefined
+  const deck = showWorld && items.find(item => item.entity.appearance === 'floor' && intersects(item))
   const requests = showWorld ? items.filter(item => intersects(item, 4)).flatMap<ReturnType<typeof spriteRequest>>(({ entity }) => {
     const wall = wallJoins.get(entity.id)
     if (wall) return scoutWallRequests(entity, wall)
@@ -159,6 +170,7 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
     const wallSprites = wall && scoutWallRequests(entity, wall).map(wallSprite =>
       <WorldSprite key={wallSprite.wall.part} request={wallSprite} outcome={artwork.get(wallSprite)} />)
     return <g key={entity.id} data-entity={entity.id} data-door-state={entity.id === BOARDING_DOOR_ID ? state.scoutLocation.boardingDoor : undefined} data-surface-art={sprite.surface?.family} data-surface-stage={entity.source ? sprite.surface?.stage : undefined} data-source-kind={entity.source?.kind} data-source-site={entity.source?.siteId} data-remaining-grams={session?.source(entity.id)?.remainingGrams} data-depleted={session?.source(entity.id)?.remainingGrams === 0 || undefined} data-frame={entity.anchor.frame} data-surface-chart={entity.anchor.chart ? JSON.stringify(entity.anchor.chart) : undefined} data-position={entity.anchor.point.offsetM.slice(0, 2).join(',')} data-posture={entity.id === PLAYER_ID ? mode : undefined} data-facing={entity.id === PLAYER_ID ? facing : undefined} transform={svgSpriteTransform(item, pixelsPerM)}>
+      {showWorld && intersects(item) && entity.anchor.frame === 'ship:scout' && <InteriorContactShadow item={item} />}
       {showWorld && intersects(item) && (wall
         ? <ScoutWall entity={entity} joins={wall} fade={!!fade} base={wallSprites?.[0]} cap={wallSprites?.[1]} />
         : modular ? <ScoutModule entity={entity} />
@@ -191,14 +203,15 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
       {layer === 'terrain' && showWorld && state.scoutLocation.binding &&
         state.scoutLocation.surface.definition?.version === 2 && pixelsPerM >= 22 && quality.environment > 50 &&
         <SurfaceScatter state={state} width={width} height={height} detail={quality.environment / 100} />}
-      {layer === 'people' && showWorld && quality.shadows === 'dynamic' && <g data-world-shadows="dynamic" pointerEvents="none">
-        {items.filter(item => ['core', 'fabricator', 'storage', 'bed'].includes(item.entity.appearance) && intersects(item))
-          .map(item => <ellipse key={item.entity.id} transform={svgSpriteTransform(item, pixelsPerM)}
-            cx=".14" cy=".18" rx={(item.entity.footprint?.halfWidth ?? .28) + .17}
-            ry={(item.entity.footprint?.halfHeight ?? .24) + .09} fill="#18242a" opacity=".23" />)}
-      </g>}
+      {layer === 'terrain' && grounded && daylight && <rect data-surface-light="stellar" pointerEvents="none"
+        x={-width / 2} y={-height / 2} width={width} height={height} fill="#273139"
+        opacity={(.035 + .10 * (1 - Math.max(0, daylight.elevation))) * (quality.lighting === 'reduced' ? .66 : 1)} />}
+      {layer === 'terrain' && showWorld && <ExteriorShadows items={grounded ? items.filter(item => intersects(item)) : []}
+        scale={pixelsPerM} shadows={quality.shadows} daylight={daylight} />}
       {renderItems(sprites)}
       {layer === 'interior' && boardingDoor && renderItems([boardingDoor])}
+      {layer === 'props' && deck && <ScoutLighting deck={deck} items={items} scale={pixelsPerM}
+        lighting={quality.lighting} powered={state.cockpit.powered} paused={paused} session={session} />}
       {layer === 'cues' && destination && <g pointerEvents="none" data-destination={state.groundCommand!.status} transform={`translate(${destination[0] * state.camera.pixelsPerM} ${destination[1] * state.camera.pixelsPerM})`} className="command-destination" fill="none" stroke={state.groundCommand!.status === 'failed' ? 'var(--ui-danger)' : 'var(--ui-active)'} strokeWidth="2">
         <circle r="9" /><path d="M -14 0 H -5 M 5 0 H 14 M 0 -14 V -5 M 0 5 V 14" />
       </g>}

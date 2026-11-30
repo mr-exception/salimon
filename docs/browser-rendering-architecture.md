@@ -135,3 +135,18 @@ IDs, active audio cues, frame percentiles and estimated decoded raster bytes.
 The cockpit identifies its WebGL renderer and effective render DPR. Frame
 intervals include browser scheduling. RGBA8 estimates exclude compositor
 overhead and GPU allocator behaviour. Production omits the overlays.
+
+## World lighting and contact shadows
+
+The SVG scene keeps material albedo in the existing art and composites shadow
+contacts underneath physical sprites. Dynamic shadows use the local projection
+of the published star direction. Surface daylight uses the existing body's
+angular velocity and the authoritative Scout clock. Catalog bodies without
+angular velocity use the same zero rotation as landing. With no star data, the
+adapter draws contact shadows without inventing a daylight cycle.
+
+The Scout cutaway clips cabin illumination and machine activity light to the
+existing deck. The cockpit's committed power and the machines' committed status
+drive the lamps. Low retains contacts and fixture signals, while Medium and High
+increase local light strength and High adds directional cast shadows. These
+passes do not change input, collision, knowledge or save records.

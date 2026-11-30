@@ -88,6 +88,9 @@ for (const [out, back] of [['a', 'd'], ['d', 'a'], ['w', 's'], ['s', 'w']] as co
       expect(await tick()).toBe(target)
     }
 
+    const decorations = () => page.locator('[data-decorative-stone]').evaluateAll(items =>
+      items.map(item => item.getAttribute('data-decorative-stone')).sort())
+    const initialDecorations = await decorations()
     const before = await position(page), homeRegion = await publishedRegion(), first = await albedo()
     await move(out)
     const far = await position(page), farRegion = await publishedRegion()
@@ -104,6 +107,7 @@ for (const [out, back] of [['a', 'd'], ['d', 'a'], ['w', 's'], ['s', 'w']] as co
     expect(await publishedRegion()).toBe(homeRegion)
     await walkTicks(page, [], 12)
     expect(await albedo()).toBe(first)
+    expect(await decorations()).toEqual(initialDecorations)
     await expect(page.getByRole('button', { name: /Start fresh character/ })).toHaveCount(0)
     await info.attach('border-state.json', { body: JSON.stringify({ out, before, far, returned, homeRegion,
       farRegion, stats, input: 'Playwright keyboard', viewport: page.viewportSize(), dpr: 1 }),
@@ -203,4 +207,39 @@ test('TERRAIN-955 built albedo overlaps exactly across chunk pans and stays boun
   await info.attach('chunk-benchmark.json', { body: JSON.stringify({ initial, pan, zoomRecords, shift,
     overlapPixels, seamChannelDelta, viewport: page.viewportSize(), dpr: 1, input: 'Playwright middle drag and wheel',
     clock: '2026-11-04T00:00:00Z', seed: 'canonical Caligo fixture', physicalStateUnchanged: true }), contentType: 'application/json' })
+})
+
+test('TERRAIN-957 crosses a physical cell edge and reloads the same visible scatter', async ({ page }, info) => {
+  const raw = terrainArtSave('caligo', [1, 0, 0], [-223.5, -316.5])
+  await page.addInitScript(({ key, raw }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, raw)
+  }, { key: RESOURCE_SAVE_KEY, raw })
+  await boot(page, '', 'http://127.0.0.1:4175')
+  const ground = page.locator('[data-generated-ground]')
+  const region = async () => {
+    const [x, y] = await position(page)
+    const chart = JSON.parse((await ground.getAttribute('data-ground-chart'))!) as SurfaceRegion
+    return surfaceRegion(localToSurface(chart, [x!, y!]), chart.definition).id
+  }
+  const decoration = () => page.locator('[data-decorative-stone]').evaluateAll(items =>
+    items.map(item => item.getAttribute('data-decorative-stone')).sort())
+  const start = await region()
+  await walkTicks(page, 'a', 36)
+  expect(await region()).not.toBe(start)
+  // Settle the actual follow camera before the fixed-clock repeat and reload.
+  await page.clock.runFor(2000)
+  const end = await region(), positionBefore = await position(page), scatter = await decoration()
+  const first = await page.screenshot({ path: info.outputPath('edge-crossed.png') })
+  const repeat = await page.screenshot({ path: info.outputPath('edge-crossed-repeat.png') })
+  expect(compareImages(first, repeat).pass).toBe(true)
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  await page.reload()
+  await expect.poll(async () => {
+    await page.clock.runFor(50)
+    return page.locator('.top-down-scene').getAttribute('data-render-ready')
+  }).toBe('true')
+  expect(await position(page)).toEqual(positionBefore)
+  expect(await region()).toBe(end)
+  expect(await decoration()).toEqual(scatter)
+  await page.screenshot({ path: info.outputPath('edge-reload.png') })
 })

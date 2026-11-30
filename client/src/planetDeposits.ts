@@ -2,7 +2,7 @@ import { AUTHORED_SURFACE } from './authoredSurface.ts'
 import { definitionDigest, planetDefinition } from './planetDefinition.ts'
 import { probeGeology } from './planetGeology.ts'
 import { samplePlanetSurface } from './planetSurface.ts'
-import { localToSurface, neighboringRegions, surfaceRegion, type SurfaceRegion } from './surfaceCoordinates.ts'
+import { localToSurface, surfaceRegion, type SurfaceRegion } from './surfaceCoordinates.ts'
 import { cross, dot, normal, scale, sub, type Vec3 } from './math.ts'
 import { point2 } from './topDownFrames.ts'
 import type { Entity2D } from './topDownRuntime.ts'
@@ -79,13 +79,5 @@ export function depositFromId(id: string): PlanetDeposit {
   if (!deposit) throw Error('Unknown generated deposit')
   return deposit
 }
-export function depositNeighborhood(centre: SurfaceRegion): readonly SurfaceRegion[] {
-  const regions = new Map([[centre.id, centre]])
-  let frontier = [centre]
-  for (let ring = 0; ring < 2; ring++) {
-    const next: SurfaceRegion[] = []
-    for (const region of frontier) for (const n of neighboringRegions(region)) if (!regions.has(n.id)) { regions.set(n.id, n); next.push(n) }
-    frontier = next
-  }
-  return [...regions.values()].sort((a, b) => a.id.localeCompare(b.id))
-}
+
+export { nearbySurfaceRegions as depositNeighborhood } from './surfaceCoordinates.ts'

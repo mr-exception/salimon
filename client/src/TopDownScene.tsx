@@ -1,3 +1,4 @@
+import { surfaceObjectArt } from './rendering/surfaceObjects.ts'
 import { CameraDrag, panWorldCamera, zoomWorldCamera } from './topDownCamera.ts'
 import { FieldMarkCues } from './ExplorationHud.tsx'
 import { GeneratedGround } from './GeneratedGround.tsx'
@@ -113,6 +114,9 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
     ? .13 * Math.sin(state.tick * Math.PI / 12) : 0
   const request = (entity: DrawItem['entity'], selected = false) => ({
     ...spriteRequest(entity, selected, rasterScale),
+    surface: selected ? undefined : surfaceObjectArt(entity,
+      entity.source ? session?.source(entity.id)?.remainingGrams : undefined,
+      entity.source ? session?.sourceInitialGrams(entity.id) : undefined),
     character: entity.id === PLAYER_ID && !selected ? pilot : undefined,
   })
   const intersects = (item: DrawItem, margin = 0, selected = false) => svgArtIntersects(item,
@@ -153,7 +157,7 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
         </>
     const wallSprites = wall && scoutWallRequests(entity, wall).map(wallSprite =>
       <WorldSprite key={wallSprite.wall.part} request={wallSprite} outcome={artwork.get(wallSprite)} />)
-    return <g key={entity.id} data-entity={entity.id} data-door-state={entity.id === BOARDING_DOOR_ID ? state.scoutLocation.boardingDoor : undefined} data-source-kind={entity.source?.kind} data-source-site={entity.source?.siteId} data-remaining-grams={session?.source(entity.id)?.remainingGrams} data-depleted={session?.source(entity.id)?.remainingGrams === 0 || undefined} data-frame={entity.anchor.frame} data-surface-chart={entity.anchor.chart ? JSON.stringify(entity.anchor.chart) : undefined} data-position={entity.anchor.point.offsetM.slice(0, 2).join(',')} data-posture={entity.id === PLAYER_ID ? mode : undefined} data-facing={entity.id === PLAYER_ID ? facing : undefined} transform={svgSpriteTransform(item, pixelsPerM)}>
+    return <g key={entity.id} data-entity={entity.id} data-door-state={entity.id === BOARDING_DOOR_ID ? state.scoutLocation.boardingDoor : undefined} data-surface-art={sprite.surface?.family} data-surface-stage={entity.source ? sprite.surface?.stage : undefined} data-source-kind={entity.source?.kind} data-source-site={entity.source?.siteId} data-remaining-grams={session?.source(entity.id)?.remainingGrams} data-depleted={session?.source(entity.id)?.remainingGrams === 0 || undefined} data-frame={entity.anchor.frame} data-surface-chart={entity.anchor.chart ? JSON.stringify(entity.anchor.chart) : undefined} data-position={entity.anchor.point.offsetM.slice(0, 2).join(',')} data-posture={entity.id === PLAYER_ID ? mode : undefined} data-facing={entity.id === PLAYER_ID ? facing : undefined} transform={svgSpriteTransform(item, pixelsPerM)}>
       {showWorld && intersects(item) && (wall
         ? <ScoutWall entity={entity} joins={wall} fade={!!fade} base={wallSprites?.[0]} cap={wallSprites?.[1]} />
         : modular ? <ScoutModule entity={entity} />

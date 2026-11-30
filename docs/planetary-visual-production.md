@@ -16,3 +16,15 @@ The checked-in PNG sources are generated with `node --experimental-strip-types s
 The renderer blends dust, sand, rock, basalt and ice using canonical province weights. Each material samples the same periodic recipe in body-fixed coordinates, and local grade supplies the shade. Height and walking-grade contours are sampled from geology. The authored Vesper clearing retains its existing transition.
 
 The current zoom and viewport select a bounded 5×5 visible window of eight-cell chunks and one adjacent preload. Neighbours share their boundary vertices. The adapter discards distant chunks and attenuates albedo texture at coarser zoom while retaining the physical contour and source cues. This presentation cache follows the camera. The separate geology cache, save, colliders, deposits and knowledge remain domain-owned.
+
+## Geological and biological sprite families
+
+The retained SVG sprite cache rasterizes the original vector sources in
+`SurfaceObject.tsx` at the existing world-sprite density. Three bounded variants
+per family derive from the stable entity ID. Ordinary rocks and scattered stones
+use muted facets, mineral deposits use exposed bands, and the authored plate
+colony uses layered growth. Existing decorative mats have subdued silhouettes
+with no source cue. The supplied art uses repository-authored vector geometry
+and palette, with no third-party images. Only the presentation reads the
+committed source mass to choose intact, worked or remnant art; footprints,
+gathering, marker placement and save records keep their existing owners.

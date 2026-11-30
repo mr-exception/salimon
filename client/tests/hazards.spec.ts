@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { RESOURCE_SAVE_KEY } from '../src/resourceSession.ts'
 import { decode, encode, sub, mul, decimal } from '../src/exact.ts'
 import { boot, walkTicks } from './worldJourney.ts'
+import { compareImages } from '../scripts/visual-comparison.ts'
 
 test('HAZ-1–5 built non-shipping fixture uses production clock/save, exact reload/recovery, pause and write failure', async ({ page, browser }, info) => {
   await boot(page, 'tests/hazards.html', 'http://127.0.0.1:4275')
@@ -59,8 +60,33 @@ test('normal built game exposes no hazard fixture, source sampling or module gra
   await boot(page, '?hazardsFixture=1', 'http://127.0.0.1:4175')
   await walkTicks(page, [], 60)
   await expect(page.getByRole('button', { name: 'Declare test module' })).toHaveCount(0)
+  await expect(page.getByLabel('Environmental protection')).toHaveCount(0)
+  await expect(page.getByLabel('Non-shipping atmospheric optics fixture')).toHaveCount(0)
+  await expect(page.locator('[data-atmospheric-scattering]')).toHaveCount(0)
   await expect(page.getByRole('meter', { name: 'Health', exact: true })).toHaveAttribute('value', '200')
   const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), RESOURCE_SAVE_KEY)
   expect(saved.hazards).toEqual({ version: 1, exposure: { radiation: '0/1', poison: '0/1' }, modules: [] })
   expect(await (await page.request.get('http://127.0.0.1:4175/tests/hazards.html')).text()).not.toContain('hazards.tsx')
+})
+
+
+test('HAZ-959 built optics fixture distinguishes atmosphere, vacuum, unknown and disabled graphics', async ({ page }, info) => {
+  await page.goto('http://127.0.0.1:4275/tests/hazards.html')
+  const scene = page.getByRole('img', { name: 'Atmospheric scattering reference' })
+  const veil = scene.locator('[data-atmospheric-scattering]')
+  const column = page.getByLabel('Fixture optical column')
+  await expect(veil).toHaveCount(0)
+  const vacuum = await scene.screenshot({ path: info.outputPath('fixture-vacuum.png') })
+  await column.selectOption('unknown')
+  await expect(veil).toHaveCount(0)
+  expect(compareImages(vacuum, await scene.screenshot()).pass).toBe(true)
+  await column.selectOption('air')
+  await expect(veil).toHaveCount(1)
+  const atmosphere = await scene.screenshot({ path: info.outputPath('fixture-air.png') })
+  const repeat = await scene.screenshot({ path: info.outputPath('fixture-air-repeat.png') })
+  expect(compareImages(atmosphere, repeat).pass).toBe(true)
+  expect(compareImages(atmosphere, vacuum).pass).toBe(false)
+  await page.getByLabel('Fixture optical detail').selectOption('off')
+  await expect(veil).toHaveCount(0)
+  expect(compareImages(vacuum, await scene.screenshot()).pass).toBe(true)
 })

@@ -1,6 +1,5 @@
-import { functioningEquipment, GEAR_DEFINITIONS, type EquipmentState } from './equipment.ts'
-import { hazardRates } from './hazards.ts'
-import * as exact from './exact.ts'
+import type { EquipmentState } from './equipment.ts'
+import { assessHazardProtection, temperatureHazardRate } from './hazardProtection.ts'
 import { PLANET_DEFINITIONS } from './planetDefinition.ts'
 import type { Body } from './sampleUniverse.ts'
 import type { SurfaceLocation } from './surfaceCoordinates.ts'
@@ -16,23 +15,10 @@ export function assessScannerEnvironment(selected: Body | undefined, source: Sca
   if (!selected || !PLANET_DEFINITIONS.some(planet => planet.bodyId === selected.id)) return
   const summary = source.environmentSummary(selected.id)
   const local = surface?.bodyId === selected.id ? source.environmentAt(surface) : undefined
-  const protection = equipment ? functioningEquipment(equipment) : []
-  const rates = local && hazardRates([{ id: 'scanner:temperature', type: 'temperature', temperatureC: local.temperatureC }])
-  const rows = [
-    { label: 'Temperature', type: 'temperature', incoming: rates ? exact.number(rates.temperature) : undefined },
-    { label: 'Radiation', type: 'radiation', incoming: local?.radiationHpPerSecond ?? (summary.safeStartingRegionOverride ? undefined : summary.radiationHpPerSecond) },
-    { label: 'Toxicity', type: 'poison', incoming: local?.toxicityHpPerSecond ?? (summary.safeStartingRegionOverride ? undefined : summary.toxicityHpPerSecond) },
-  ].map(({ label, type, incoming }) => {
-    const available = protection.reduce((total, gear) => {
-      const definition = GEAR_DEFINITIONS[gear.definitionId]!
-      return total + (definition.hazard === type ? definition.protection : 0)
-    }, 0)
-    const status = incoming === undefined ? 'Site requirement unknown'
-      : incoming === 0 ? 'No protection needed'
-      : available === 0 ? 'Missing protection'
-      : available < incoming ? 'Insufficient protection'
-      : 'Protection sufficient'
-    return { label, incoming, available, status }
-  })
+  const rows = assessHazardProtection({
+    temperature: local ? temperatureHazardRate(local.temperatureC) : undefined,
+    radiation: local?.radiationHpPerSecond ?? (summary.safeStartingRegionOverride ? undefined : summary.radiationHpPerSecond),
+    poison: local?.toxicityHpPerSecond ?? (summary.safeStartingRegionOverride ? undefined : summary.toxicityHpPerSecond),
+  }, equipment)
   return { summary, local, rows }
 }

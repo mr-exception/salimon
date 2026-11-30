@@ -61,3 +61,24 @@ uncatalogued optical objects use their existing swatches. Scanner identity and
 contact occlusion stay with the existing owners. Atmospheric optics and
 planet-wide biology await canonical data; local authored colonies and deposits
 do not become orbital markers.
+
+## Planetary acceptance references
+
+Use the built client at 1280×800 and DPR 1 with the Playwright clock fixed to
+the expedition fixture epoch. Capture these four references twice before
+movement or changes to the scene.
+
+| Reference | Source | Browser coverage |
+| --- | --- | --- |
+| Starting | Fresh Vesper expedition | `ART-961 starting` checks the safe clearing and Scout, then walks, interrupts mining, reloads and gathers from the same deposit. |
+| Airless | Separate non-shipping optics fixture with a zero optical column | `ART-961 built airless` checks vacuum, then switches to unknown and atmospheric columns and suppresses optional detail. The production catalog supplies no pressure or optical column. |
+| Hazardous | Caligo at the positive X equator from the canonical terrain publication | `ART-850 barren production` checks the suit warning, walks and reloads. Its wrong-material mutation must fail comparison. |
+| Cold | Vesper Moon north polar region from the canonical terrain publication | `ART-850 ice production` checks subzero temperature, surface illustration, movement and reload. |
+
+The Caligo pan and zoom case compares overlapping albedo pixels and measures
+shared edges, chunk reuse and generation. The cell-crossing case verifies that
+the same scatter and physical position return on reload. Built Land controls
+cover descent, surface access and rejected admissions separately. The capture
+tests retain originals, repeat comparisons, traces and raw state in the browser
+test output. Work counts and compose times describe this browser run. Physical
+GPU performance and subjective art review require separate qualification.

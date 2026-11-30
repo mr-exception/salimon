@@ -8,6 +8,55 @@ import {ART_FIXTURES,terrainArtSave} from './terrainArtFixtures'
 import type { GearInstance } from '../src/equipment.ts'
 import { localToSurface, surfaceRegion, type SurfaceRegion } from '../src/surfaceCoordinates.ts'
 import { TERRAIN_CHUNK_CELLS, TERRAIN_CHUNK_LIMIT, TERRAIN_PATCH_CELLS } from '../src/terrainChunks.ts'
+import { samplePlanetEnvironment } from '../src/planetEnvironment.ts'
+
+test('ART-961 starting Vesper reference captures and preserves a worked deposit', async ({ page }, info) => {
+  test.setTimeout(180_000)
+  await boot(page, '', 'http://127.0.0.1:4175')
+  const player = page.locator('[data-entity="person:player"]')
+  const source = page.locator('[data-entity="source:landing:mineral:01"]')
+  const condition = page.getByLabel('Equipment and environmental condition')
+  await expect(condition).toContainText('Local temperature: 24°C · Damage: 0 HP/s')
+  await expect(source).toHaveAttribute('data-remaining-grams', '60000')
+  await expect(page.locator('[data-entity="ship:scout"]')).toBeVisible()
+  const original = await page.screenshot({ path: info.outputPath('starting-vesper.png') })
+  const repeat = await page.screenshot({ path: info.outputPath('starting-vesper-repeat.png') })
+  expect(compareImages(original, repeat).pass).toBe(true)
+
+  const before = await position(page)
+  await walkTicks(page, 'w', 75)
+  await walkTicks(page, 'a', 25)
+  expect(await position(page)).not.toEqual(before)
+  await page.getByRole('button', { name: 'Equip gathering tool' }).click()
+  await page.keyboard.press('e')
+  await walkTicks(page, [], 30)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  const read = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), RESOURCE_SAVE_KEY)
+  const partial = await read()
+  expect(partial.miningWork['source:landing:mineral:01']).toBe(480)
+  expect(partial.inventory.quantities.mineral).toBeUndefined()
+  await page.reload()
+  await expect.poll(async () => {
+    await page.clock.runFor(50)
+    return page.locator('.top-down-scene').getAttribute('data-render-ready')
+  }).toBe('true')
+  await expect(player).toHaveAttribute('data-frame', 'planet:fixture')
+  await page.getByRole('button', { name: 'Equip gathering tool' }).click()
+  await page.keyboard.press('e')
+  await walkTicks(page, [], 30)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+  const worked = await read()
+  expect(worked.inventory.quantities.mineral).toBe(1000)
+  await expect(source).toHaveAttribute('data-remaining-grams', '59000')
+  await expect(source).toHaveAttribute('data-surface-stage', 'worked')
+  await page.screenshot({ path: info.outputPath('starting-vesper-worked.png') })
+  await info.attach('gathering.json', { body: JSON.stringify({
+    before, after: await position(page), partial: partial.miningWork['source:landing:mineral:01'],
+    source: worked.sources['source:landing:mineral:01'], carriedGrams: worked.inventory.quantities.mineral,
+  }), contentType: 'application/json' })
+})
 
 for(const fixture of ART_FIXTURES)test(`ART-850 ${fixture.name} production illustration, repeat and reload`,async({page},info)=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message))
@@ -16,6 +65,18 @@ for(const fixture of ART_FIXTURES)test(`ART-850 ${fixture.name} production illus
   await boot(page,'','http://127.0.0.1:4175')
   await expect(page.locator('[data-art-samples]')).toHaveAttribute('data-art-samples','1681')
   await expect(page.locator('[data-source-kind="biological"]')).toHaveCount(0)
+  const { chart, point } = JSON.parse(raw).location.anchor
+  const environment = samplePlanetEnvironment(localToSurface(chart, point.offsetM.slice(0, 2)), chart.definition)
+  const condition = page.getByLabel('Equipment and environmental condition')
+  await expect(condition).toContainText(`Local temperature: ${environment.temperatureC}°C`)
+  if (fixture.name === 'barren') {
+    expect(environment.radiationHpPerSecond).toBeGreaterThan(0)
+    await expect(condition).toContainText('Radiation · Missing protection')
+  }
+  if (fixture.name === 'ice') {
+    expect(environment.temperatureC).toBeLessThan(0)
+    await expect(condition).toContainText('Temperature · Insufficient protection')
+  }
   const ground=page.locator('[data-generated-ground]'),url=await ground.locator('image').getAttribute('href')
   expect(url!.length).toBeGreaterThan(1000)
   const original=await page.screenshot({path:info.outputPath('original.png')})
@@ -50,7 +111,7 @@ for(const fixture of ART_FIXTURES)test(`ART-850 ${fixture.name} production illus
   expect(stats.frameGenerated).toBeLessThanOrEqual(2048)
   expect(stats.regions).toBeLessThanOrEqual(32)
   expect(errors).toEqual([])
-  await info.attach('state.json',{body:JSON.stringify({fixture,stats,before,moved,viewport:info.project.use.viewport,dpr:1,clock:'2026-11-04T00:00:00Z',backend:'Chromium SVG/Canvas CPU',input:'Playwright keyboard'}),contentType:'application/json'})
+  await info.attach('state.json',{body:JSON.stringify({fixture,environment,stats,before,moved,viewport:info.project.use.viewport,dpr:1,clock:'2026-11-04T00:00:00Z',backend:'Chromium SVG/Canvas CPU',input:'Playwright keyboard'}),contentType:'application/json'})
 })
 
 // Separate valid saves let each trip cross a physical region with the live

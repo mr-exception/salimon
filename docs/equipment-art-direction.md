@@ -23,3 +23,5 @@ threshold visible. Wall caps and furniture near the player’s foreground
 silhouette can fade to 26% opacity over 190 ms. Reduced-motion preference makes
 that change immediate. The cues and the door state remain visible. All
 collision, movement, interaction anchors and save data remain domain-owned.
+
+The browser cutaway illustrates the existing bunk and mounts the galley, privacy screen, personal locker, closed observation shutter and foldaway seat against the cabin sides. These fixed details carry finish masks for cabinetry, fabric and trim. The bunk uses its existing footprint. Cabin trim creates no domain entity, action, collision, save state or cosmetics control. The center aisle and existing equipment approaches retain their current dimensions.

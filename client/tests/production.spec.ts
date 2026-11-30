@@ -497,11 +497,7 @@ test('SCOUT-AUDIO-962 built Scout acoustics follow paid work and stop on Core po
  const { fixture, origin, panel, saved, seed } = await import('./fabricatorFixtures.ts')
  const { boot, scene, walkTicks } = await import('./worldJourney.ts')
  const { FABRICATOR_WATTS } = await import('../src/scoutFabricator.ts')
- const state = JSON.parse(fixture('ready'))
- const reserve = FABRICATOR_WATTS * 12
- state.core.spentJ60 += state.core.reserveJ60 - reserve
- state.core.reserveJ60 = reserve
- await seed(page, JSON.stringify(state))
+ await seed(page, fixture('ready', FABRICATOR_WATTS * 12))
  const audio = await observeAudio(page)
  await boot(page, '', origin)
  expect(await audio()).toEqual([])

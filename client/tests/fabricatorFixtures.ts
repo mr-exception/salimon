@@ -15,7 +15,7 @@ export async function transfer(page: Page, direction: 'deposit' | 'withdraw', gr
   await page.getByRole('button', { name: direction === 'deposit' ? 'Review deposit' : 'Review withdrawal' }).click()
   await page.getByRole('button', { name: `Confirm ${direction}` }).click()
 }
-export function fixture(state: 'journey' | 'empty' | 'ready' | 'powered' | 'paused' | 'complete' | 'full' | 'marker') {
+export function fixture(state: 'journey' | 'empty' | 'ready' | 'powered' | 'paused' | 'complete' | 'full' | 'marker', reserveJ60?: number) {
   const initial = createTopDownState('exterior', true)
   const world = state === 'journey' || state === 'marker' ? initial : { ...initial, entities: initial.entities.map(e => e.id === PLAYER_ID ? { ...e, anchor: { frame: 'ship:scout' as const, point: point2(-.7, 3.9) } } : e) }
   let raw: string | null = null
@@ -26,6 +26,7 @@ export function fixture(state: 'journey' | 'empty' | 'ready' | 'powered' | 'paus
   else if (state === 'empty') {
     expect(s.transfer({ revision: 0, from: { kind: 'source', id: 'source:landing:mineral:01' }, to: { kind: 'player' }, resourceId: 'mineral', grams: 1 })).toBe(true)
   } else s.checkpoint()
+  if (reserveJ60 !== undefined) s.advance({ ...s.world, tick: s.world.tick + 1 }, { watts: s.snapshot.core.reserveJ60 - reserveJ60 })
   if (!['journey', 'empty'].includes(state)) {
     expect(s.transfer({ revision: s.snapshot.revision, from: { kind: 'source', id: 'source:landing:mineral:01' }, to: { kind: 'player' }, resourceId: 'mineral', grams: 2000 })).toBe(true)
     expect(s.depositFabricatorInput('mineral', 2000, s.snapshot.revision)).toBe(true)

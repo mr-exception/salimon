@@ -534,15 +534,16 @@ test('SCOUT-AUDIO-962 cockpit round trips retain one playing voice and release i
  const { observeAudio } = await import('./audioCapture.ts')
  const { boot, scene } = await import('./worldJourney.ts')
  const { ResourceSession, RESOURCE_SAVE_KEY } = await import('../src/resourceSession.ts')
+ const { serialize } = await import('../src/resourceSaveLocation.ts')
  const { createTopDownState, PLAYER_ID } = await import('../src/topDownRuntime.ts')
  const { point2 } = await import('../src/topDownFrames.ts')
- let raw = ''
  const initial = createTopDownState('interior', true)
  const world = { ...initial, entities: initial.entities.map(entity => entity.id === PLAYER_ID
   ? { ...entity, anchor: { frame: 'ship:scout' as const, point: point2(0, -3.1) } } : entity) }
- const session = new ResourceSession({ getItem: () => raw || null, setItem: (_, value) => { raw = value } },
+ const session = new ResourceSession({ getItem: () => null, setItem: () => {} },
   world, undefined, undefined, () => Date.parse('2026-11-04T00:00:01Z'))
- session.checkpoint()
+ expect(session.error).toBe('')
+ const raw = serialize(session.snapshot)
  await page.addInitScript(({ key, raw }) => { if (!localStorage.getItem(key)) localStorage.setItem(key, raw) }, { key: RESOURCE_SAVE_KEY, raw })
  const audio = await observeAudio(page)
  const cockpit = async () => (await audio()).filter(event => /^scout-cockpit-/.test(event.clip)).map(event => event.op)

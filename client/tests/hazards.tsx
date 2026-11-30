@@ -1,4 +1,5 @@
 // Separate test build only. No production query flag, module grant or planet sampling.
+import { AtmosphereFixture } from './AtmosphereFixture.tsx'
 import ReactDOM from 'react-dom/client'
 import { TopDownView } from '../src/TopDownView.tsx'
 import { ResourceSession } from '../src/resourceSession.ts'
@@ -20,4 +21,5 @@ ReactDOM.createRoot(document.getElementById('root')!).render(<>
     <button onClick={() => session?.setHazardSources([])}>Exit test hazards</button>
     <button onClick={() => { fail = true }}>Fail test saves</button>
   </nav>
+  <AtmosphereFixture />
 </>)

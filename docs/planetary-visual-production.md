@@ -35,3 +35,29 @@ province weights. They are culled by the viewport and omitted on Low or at
 coarse zoom. The physical terrain cues and domain entities draw above that
 decoration, so a vein or remnant remains legible on every quality preset. The
 scatter adds no interaction target, save field, collider, or discovery.
+
+## Atmospheric and hazard feedback
+
+The suit instrument reports each present hazard's coverage from the same
+functioning installed protection and rate interpretation used by the scanner.
+Exposure and damage remain separate admitted readouts from the session. These
+instrument cues stay visible with reduced graphics and motion.
+
+The separately built hazard test page demonstrates single-scattering from an
+explicit optical column. A zero (vacuum) or unavailable column produces no
+veil, and the display can suppress the optional effect. The current catalog
+has environmental hazard rates but no physical atmosphere or wind publication.
+Production haze, weather, and airborne particles await those inputs. Local
+toxicity and radiation use the suit display and do not color the environment.
+
+## Orbital and surface correspondence
+
+The panoramic sky projects the existing canonical v2 geology and the same
+material recipe as the walking view into 64×32 body-fixed albedo tiles. A
+bounded WebGL atlas wraps longitude, clamps latitude, and shades the resolved
+disk from the shared star direction. Its orientation follows the physical
+body's published rotation at the Scout tick. Legacy publications and
+uncatalogued optical objects use their existing swatches. Scanner identity and
+contact occlusion stay with the existing owners. Atmospheric optics and
+planet-wide biology await canonical data; local authored colonies and deposits
+do not become orbital markers.

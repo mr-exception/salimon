@@ -11,7 +11,6 @@ const channel = (v: number) => {
   return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4
 }
 const linear = (rgb: Vec3): Vec3 => [channel(rgb[0]), channel(rgb[1]), channel(rgb[2])]
-export const OPTICAL_ICE = linear(SURFACE_PIGMENTS.ice)
 
 /** Body.kind is the only material classification in the current catalog.
  * Do not infer ice, gas, atmosphere or oceans from names, radii or IDs. */

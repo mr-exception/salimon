@@ -1,18 +1,21 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Quaternion, ShaderMaterial, Vector3 } from 'three'
+import { DataTexture, LinearFilter, Quaternion, ShaderMaterial, Vector3 } from 'three'
 import type { Position } from './coordinates.ts'
 import { MAX_OPTICAL_BODIES, opticalSpheres } from './opticalSky.ts'
 import type { Body } from './sampleUniverse.ts'
-import { OPTICAL_ICE } from './bodyPalette.ts'
 import type { PlanetReference } from './planetDefinition.ts'
+import { STEP_SECONDS } from './simulation.ts'
+import { buildOrbitalAlbedo, orbitalSlot, ORBITAL_WIDTH, ORBITAL_HEIGHT,
+  ORBITAL_STRIDE, ORBITAL_ROWS, ORBITAL_SLOTS } from './rendering/orbitalAlbedo.ts'
 
 const fragmentShader = `
 precision highp float;
 uniform int count;
 uniform vec3 directions[32], colors[32], accents[32], lights[32];
-uniform float icy[32];
-uniform vec3 iceColor;
+uniform float albedoSlots[32];
+uniform vec4 albedoRotation[${ORBITAL_SLOTS}];
+uniform sampler2D bodyAlbedo;
 uniform vec4 spheres[32]; // log2(distance), radius/distance, factored surface term, emission
 uniform vec3 rightAxis, upAxis, forwardAxis;
 uniform float tangent, aspect, pixelAngle, starDensity, environmentDetail, materialLight;
@@ -29,6 +32,15 @@ vec3 facet(vec3 n) {
   float upper=step(1.,fract(cell.x)+fract(cell.y))*(1.-step(5.,floor(cell.x)+floor(cell.y)));
   vec2 center=(floor(cell)+vec2((1.+upper)/3.))/6.;
   return normalize(vec3(center,1.-center.x-center.y)*sign(n+vec3(1e-20)));
+}
+vec3 orbitalAlbedo(vec3 normal, int slot) {
+  vec4 q=albedoRotation[slot];
+  vec3 n=normal+2.*cross(q.xyz,cross(q.xyz,normal)+q.w*normal);
+  float longitude=fract(atan(n.z,n.x)/6.28318530718+0.5);
+  float latitude=asin(clamp(n.y,-1.,1.))/3.14159265359+0.5;
+  vec2 xy=vec2((1.+longitude*${ORBITAL_WIDTH}.)/${ORBITAL_STRIDE}.,
+    (float(slot)*${ORBITAL_ROWS}.+1.+latitude*${ORBITAL_HEIGHT}.)/${ORBITAL_ROWS * ORBITAL_SLOTS}.);
+  return texture2D(bodyAlbedo,xy).rgb;
 }
 vec3 stars(vec3 ray) {
   // Sparse deterministic celestial directions, unrelated to the sample catalog.
@@ -100,9 +112,8 @@ void main() {
       float detail=min(1.,smoothstep(3.,12.,s.y/max(pixelAngle,1e-8))*materialLight);
       float pigment=0.5+0.5*sin(dot(face,vec3(17.,31.,23.)));
       vec3 albedo=mix(colors[i],accents[i],mix(0.5,pigment,detail));
-      // The same latitude ramp as canonical geological ice, never a guessed
-      // atmosphere/biome. Published v1 surfaces do not receive this treatment.
-      albedo=mix(albedo,iceColor,icy[i]*smoothstep(0.65,0.85,abs(n.y)));
+      int tile=int(albedoSlots[i])-1;
+      if(tile>=0) albedo=orbitalAlbedo(n,tile);
       vec3 shaded=normalize(mix(n,face,detail));
       float illumination=s.w>0.5?0.86+0.14*max(0.,dot(shaded,-ray)):0.085+0.915*max(0.,dot(shaded,lights[i]));
       color=albedo*illumination;
@@ -129,14 +140,21 @@ void main() {
 /** One reusable quad, bounded analytic sphere tests, no physical depth-buffer
  * range and no mesh tessellation/LOD churn. Call getOrigin from shared ship state.
  */
-export function OpticalSky({ bodies, getOrigin, definitionForBody, scannerEnvironment = false, orientationGrid = false, starDensity = 1, environmentDetail = 1, materialLight = 1 }: { bodies: readonly Body[]; getOrigin: () => Position; definitionForBody?: (bodyId: string) => PlanetReference | undefined; scannerEnvironment?: boolean; orientationGrid?: boolean; starDensity?: number; environmentDetail?: number; materialLight?: number }) {
+export function OpticalSky({ bodies, getOrigin, getTick, definitionForBody, scannerEnvironment = false, orientationGrid = false, starDensity = 1, environmentDetail = 1, materialLight = 1 }: { bodies: readonly Body[]; getOrigin: () => Position; getTick?: () => number; definitionForBody?: (bodyId: string) => PlanetReference | undefined; scannerEnvironment?: boolean; orientationGrid?: boolean; starDensity?: number; environmentDetail?: number; materialLight?: number }) {
+  const atlas = useMemo(() => {
+    const pixels = new Uint8Array(ORBITAL_STRIDE * ORBITAL_ROWS * ORBITAL_SLOTS * 4)
+    const texture = new DataTexture(pixels, ORBITAL_STRIDE, ORBITAL_ROWS * ORBITAL_SLOTS)
+    texture.magFilter = texture.minFilter = LinearFilter
+    return { pixels, texture, loaded: new Set<number>() }
+  }, [])
   const material = useMemo(() => new ShaderMaterial({
     depthTest: false, depthWrite: false, toneMapped: false,
     uniforms: {
       count: { value: 0 }, directions: { value: Array.from({ length: MAX_OPTICAL_BODIES }, () => new Vector3()) },
       colors: { value: Array.from({ length: MAX_OPTICAL_BODIES }, () => new Vector3()) },
       accents: { value: Array.from({ length: MAX_OPTICAL_BODIES }, () => new Vector3()) },
-      icy: { value: new Float32Array(MAX_OPTICAL_BODIES) }, iceColor: { value: new Vector3(...OPTICAL_ICE) },
+      bodyAlbedo: { value: atlas.texture }, albedoSlots: { value: new Float32Array(MAX_OPTICAL_BODIES) },
+      albedoRotation: { value: Array.from({ length: ORBITAL_SLOTS }, () => new Quaternion()) },
       lights: { value: Array.from({ length: MAX_OPTICAL_BODIES }, () => new Vector3()) },
       spheres: { value: new Float32Array(MAX_OPTICAL_BODIES * 4) },
       rightAxis: { value: new Vector3() }, upAxis: { value: new Vector3() }, forwardAxis: { value: new Vector3() },
@@ -146,11 +164,18 @@ export function OpticalSky({ bodies, getOrigin, definitionForBody, scannerEnviro
     },
     vertexShader: 'varying vec2 screen; void main(){ screen=position.xy; gl_Position=vec4(position.xy,0.,1.); }',
     fragmentShader,
-  }), [])
-  useEffect(() => () => material.dispose(), [material])
+  }), [atlas])
+  useEffect(() => () => { material.dispose(); atlas.texture.dispose() }, [atlas, material])
   const orientation = useMemo(() => new Quaternion(), [])
+  const axis = useMemo(() => new Vector3(), [])
   useFrame(({ camera, size, gl }) => {
-    const data = opticalSpheres(bodies, getOrigin(), definitionForBody), uniforms = material.uniforms
+    const definitions = new Map<string, PlanetReference>()
+    const data = opticalSpheres(bodies, getOrigin(), definitionForBody ? bodyId => {
+      const reference = definitionForBody(bodyId)
+      if (reference) definitions.set(bodyId, reference)
+      return reference
+    } : undefined), uniforms = material.uniforms
+    const seconds = (getTick?.() ?? 0) * STEP_SECONDS
     uniforms.scannerEnvironment.value = scannerEnvironment
     uniforms.orientationGrid.value = orientationGrid
     uniforms.starDensity.value = starDensity
@@ -158,10 +183,26 @@ export function OpticalSky({ bodies, getOrigin, definitionForBody, scannerEnviro
     uniforms.materialLight.value = materialLight
     uniforms.count.value = data.length
     data.forEach((sphere, i) => {
+      const body = bodies[i]!
+      const reference = definitions.get(body.id)
+      const slot = orbitalSlot(reference)
+      uniforms.albedoSlots.value[i] = slot
+      if (slot && reference) {
+        if (!atlas.loaded.has(slot)) {
+          const tile = buildOrbitalAlbedo(reference)
+          atlas.pixels.set(tile, (slot - 1) * tile.length)
+          atlas.loaded.add(slot)
+          atlas.texture.needsUpdate = true
+        }
+        axis.fromArray(body.angularVelocityRadps ?? [0, 0, 0])
+        const speed = axis.length()
+        const rotation = uniforms.albedoRotation.value[slot - 1]
+        if (speed) rotation.setFromAxisAngle(axis.divideScalar(speed), -(seconds * speed) % (2 * Math.PI))
+        else rotation.identity()
+      }
       uniforms.directions.value[i].fromArray(sphere.direction)
       uniforms.colors.value[i].fromArray(sphere.color)
       uniforms.accents.value[i].fromArray(sphere.accent)
-      uniforms.icy.value[i] = Number(sphere.polarIce)
       uniforms.lights.value[i].fromArray(sphere.lightDirection)
       uniforms.spheres.value.set([Math.log2(sphere.distanceM), sphere.radiusRatio, sphere.surfaceTerm, Number(sphere.emissive)], i * 4)
     })

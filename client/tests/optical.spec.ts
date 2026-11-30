@@ -152,15 +152,26 @@ test('ART-906 canonical polar ice differs from the same legacy moon without movi
  measurements.push(await snapshot(page))
  expect(icy.equals(legacy)).toBe(false)
  expect(brightness(b, 640, 360)).toBeGreaterThan(brightness(a, 640, 360))
- // Equatorial material, physical limb and background retain their pixels.
- for (const [x, y] of [[640, 400], [695, 400], [640, 340]]) {
+ // The canonical equator now draws shared geology. Sample a lit strip:
+ // one point on the terminator can quantize to the same dark RGB in both.
+ let equatorChanged = 0
+ for (let y = 397; y <= 403; y++) for (let x = 600; x < 635; x++) {
+  const i = (y * a.width + x) * 4
+  if (!b.data.subarray(i, i + 4).equals(a.data.subarray(i, i + 4))) equatorChanged++
+ }
+ expect(equatorChanged).toBeGreaterThan(20)
+ // Rays outside the physical limb keep the original background pixels.
+ for (const [x, y] of [[695, 400], [640, 340]]) {
   const i = (y * a.width + x) * 4
   expect(b.data.subarray(i, i + 4).equals(a.data.subarray(i, i + 4))).toBe(true)
  }
  expect((await capture(page)).equals(icy)).toBe(true)
+ await page.getByRole('button', { name: 'Pulse' }).click()
+ await expect.poll(async () => (await snapshot(page)).contacts).toBeGreaterThan(0)
+ expect((await capture(page)).equals(icy)).toBe(true)
  await info.attach('moon-legacy.png', { body: legacy, contentType: 'image/png' })
  await info.attach('moon-polar-ice.png', { body: icy, contentType: 'image/png' })
- await info.attach('ice-publication.json', { body: json(measurements), contentType: 'application/json' })
+ await info.attach('ice-publication.json', { body: json({ measurements, equatorChanged }), contentType: 'application/json' })
 })
 
 test('ART-906 unresolved point cutoff stays continuous outside the physical disk', async ({ page }, info) => {

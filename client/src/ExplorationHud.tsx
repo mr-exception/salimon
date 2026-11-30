@@ -17,7 +17,7 @@ export function FieldMarkCues({state,session}: {state:TopDownState;session?:Reso
         const [x,y] = worldToView(relativeAnchor(surfaceAnchor(mark.location,state),state.camera.anchor,state.frames),state.frames)
         if (Math.hypot(x,y) > 40) return null
         return <g key={`${session?.snapshot.deployedMarkers.includes(mark) ? 'kit' : 'note'}:${mark.id}`} data-field-mark={mark.id} data-deployed-marker={session?.snapshot.deployedMarkers.includes(mark) ? mark.id : undefined} transform={`translate(${x*state.camera.pixelsPerM} ${y*state.camera.pixelsPerM})`}>
-          {session?.snapshot.deployedMarkers.includes(mark) && <path d="M0 0V-22L15 -17L0 -12 M-6 5H6" stroke="#e9b76c" strokeWidth="3" />}
+          {session?.snapshot.deployedMarkers.includes(mark) && <g strokeLinejoin="round"><path d="M-5 4H5L3 -1H-3Z M0 -1V-24L13 -21V-15L0 -17" fill="#e9b76c" stroke="#242c29" strokeWidth="2" /><path d="M4 -21V-17 M8 -20V-16" stroke="#68522e" strokeWidth="1.4" /></g>}
           <path d="M0 -13 L10 0 L0 13 L-10 0 Z M-4 0 L4 0 M0 -4 L0 4" stroke="#242c29" strokeWidth="5" />
           <path d="M0 -13 L10 0 L0 13 L-10 0 Z M-4 0 L4 0 M0 -4 L0 4" />
           <title>{mark.name} · {mark.provenance}</title>

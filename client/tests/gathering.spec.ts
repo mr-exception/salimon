@@ -13,6 +13,12 @@ test('GATHER-1 built mixed gathering, interruption, atomic reload and weight fee
     try {
       await boot(page, '', 'http://127.0.0.1:4175')
       await expect(page.locator('[data-inventory-weight]')).toHaveText('0 / 10 kg')
+      const mineral = page.locator('[data-entity="source:landing:mineral:01"]')
+      const colony = page.locator('[data-entity="source:landing:biology:01"]')
+      await expect(mineral).toHaveAttribute('data-surface-art', 'mineral')
+      await expect(colony).toHaveAttribute('data-surface-art', 'colony')
+      await expect(mineral).toHaveAttribute('data-surface-stage', 'intact')
+      await expect(page.locator('[data-surface-art="rock"][data-source-kind], [data-surface-art="mat"][data-source-kind]')).toHaveCount(0)
       const capture = async (name: string) => {
         await page.clock.runFor(5000)
         const png = await page.screenshot({ path: info.outputPath(`${name}-${replay}.png`), fullPage: true })
@@ -47,6 +53,7 @@ test('GATHER-1 built mixed gathering, interruption, atomic reload and weight fee
       const afterReload = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), RESOURCE_SAVE_KEY)
       expectSafeSurvivalReload(afterReload, beforeReload)
       expect(afterReload.sources['source:landing:mineral:01'].remainingGrams).toBe(57_000)
+      await expect(mineral).toHaveAttribute('data-surface-stage', 'worked')
       await expect(page.getByRole('button', { name: 'Equip gathering tool' })).toBeVisible()
       await page.getByRole('button', { name: 'Equip gathering tool' }).click()
       await walkTo(page, [-6, 4.5], 'planet:fixture', true)
@@ -60,6 +67,7 @@ test('GATHER-1 built mixed gathering, interruption, atomic reload and weight fee
       await walkTicks(page, [], 120)
       await expect(page.locator('[data-resource="biomass"]')).toHaveText('7 kg')
       await expect(page.locator('[data-entity="source:landing:biology:01"]')).toHaveAttribute('data-remaining-grams', '8000')
+      await expect(colony).toHaveAttribute('data-surface-stage', 'worked')
       await capture('gather-weight-full')
       const snapshot = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), RESOURCE_SAVE_KEY)
       expect(snapshot.inventory.quantities).toEqual({ mineral: 3000, biomass: 7000 })

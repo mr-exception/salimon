@@ -1,3 +1,5 @@
+import { SurfaceObject } from './rendering/SurfaceObject.tsx'
+import type { SurfaceObjectArt } from './rendering/surfaceObjects.ts'
 import { scoutFixture, ScoutFixtureBody } from './rendering/ScoutFixtures.tsx'
 import { scoutMachine, ScoutMachineBody } from './rendering/ScoutMachine.tsx'
 import { ScoutCharacter, type CharacterArt } from './rendering/ScoutCharacter.tsx'
@@ -10,11 +12,11 @@ import type { Entity2D } from './topDownRuntime.ts'
 
 type Bounds = readonly [number, number, number, number]
 interface Sprite { readonly url: string; readonly bounds: Bounds; readonly bytes: number; readonly decodedBytes: number }
-type SpriteRequest = { entity: Entity2D; selected?: boolean; rasterScale?: number; wall?: { joins: WallJoins; part: 'base' | 'cap' }; character?: CharacterArt }
+type SpriteRequest = { entity: Entity2D; selected?: boolean; rasterScale?: number; wall?: { joins: WallJoins; part: 'base' | 'cap' }; character?: CharacterArt; surface?: SurfaceObjectArt }
 type SpriteOutcome = { key: string; sprite?: Sprite; failed?: boolean }
 
-const spriteKey = ({ entity, selected, rasterScale = 1, wall, character }: SpriteRequest) =>
-  `${selected ? 'selection' : scoutMachine(entity)?.kind ?? entity.appearance}:${entity.footprint?.halfWidth ?? 0}:${entity.footprint?.halfHeight ?? 0}:${rasterScale}${wall ? `:${wall.part}:${wall.joins.join(',')}` : ''}${character ? JSON.stringify(character) : ''}`
+const spriteKey = ({ entity, selected, rasterScale = 1, wall, character, surface }: SpriteRequest) =>
+  `${selected ? 'selection' : scoutMachine(entity)?.kind ?? entity.appearance}:${entity.footprint?.halfWidth ?? 0}:${entity.footprint?.halfHeight ?? 0}:${rasterScale}${wall ? `:${wall.part}:${wall.joins.join(',')}` : ''}${character ? JSON.stringify(character) : ''}${surface ? `:${surface.family}:${surface.variant}:${surface.stage}` : ''}`
 const essential = ({ entity, selected }: SpriteRequest) =>
   selected || !['ground', 'surface', 'stones'].includes(entity.appearance)
 
@@ -62,7 +64,8 @@ export function scoutWallRequests(entity: Entity2D, joins: WallJoins) {
   ] as const
 }
 
-function spriteArt({ entity, wall, character }: SpriteRequest) {
+function spriteArt({ entity, wall, character, surface }: SpriteRequest) {
+  if (surface) return <SurfaceObject entity={entity} art={surface} />
   if (character) return <ScoutCharacter art={character} />
   const machine = scoutMachine(entity)
   if (machine) return <ScoutMachineBody entity={entity} machine={machine} />
@@ -204,7 +207,8 @@ export function WorldSprite({ request, outcome, pending }: { request: SpriteRequ
     // cannot be decoded. The retry control is reserved for essential artwork.
     return spriteArt(request)
   }
-  if (!outcome?.sprite) return pending ?? null
+  // Committed source art stays visible while its new stage is rasterized.
+  if (!outcome?.sprite) return pending ?? (request.entity.source && request.surface ? spriteArt(request) : null)
   const { url, bounds: [x, y, width, height] } = outcome.sprite
   return <image href={url} x={x} y={y} width={width} height={height} />
 }

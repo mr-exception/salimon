@@ -47,11 +47,20 @@ test('UX-894 built mouse-only obstruction → mine → confirmed deposit → coc
   await expect(receipt(page)).toContainText('Mining')
   await walkTicks(page, [], 60)
   await expect(page.locator('[data-inventory-weight]')).toHaveText('1 / 10 kg')
+  const deposit = page.locator(`[data-entity="${source}"]`)
+  await expect(deposit).toHaveAttribute('data-surface-stage', 'worked')
+  // Keep the simulation clock fixed while the committed sprite finishes loading.
+  await expect(scene(page)).toHaveAttribute('data-render-ready', 'true')
+  await deposit.locator('image').evaluate(async element => {
+    const image = new Image()
+    image.src = element.getAttribute('href')!
+    await image.decode()
+  })
   const original = await page.screenshot({ path: info.outputPath('mining.png') })
   const repeat = await page.screenshot({ path: info.outputPath('mining-repeat.png') })
   const comparison = compareImages(original, repeat)
-  expect(comparison.pass).toBe(true)
   await info.attach('repeat-diff.png', { body: comparison.diff, contentType: 'image/png' })
+  expect(comparison.pass).toBe(true)
   await choose(page, 'scout:storage', 'Use Resource Container'); await finish(page)
   const panel = page.getByRole('dialog', { name: 'Resource Container', exact: true })
   const before = await saved(page)

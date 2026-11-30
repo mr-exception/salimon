@@ -112,6 +112,9 @@ export class ResourceSession {
   source(id: string): ResourceSource | undefined {
     return this.snapshot.sources[id] ?? this.deposits.find(p => p.initial.id === id)?.initial
   }
+  sourceInitialGrams(id: string): number | undefined {
+    return RESOURCE_SOURCES[id]?.remainingGrams ?? this.deposits.find(p => p.initial.id === id)?.initial.remainingGrams
+  }
   /** Exact per-source debit journal for the aggregate save adapter (P07). */
   sourceDeltas(): Readonly<Record<string, number>> {
     const definitions = sourceDefinitions(this.snapshot.sources)

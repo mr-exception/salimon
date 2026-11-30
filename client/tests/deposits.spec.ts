@@ -40,6 +40,8 @@ for (const [name,index] of [['common',0],['dense',1],['rare',11],['barren',15]] 
       expect(save.sources[id].remainingGrams + credited).toBe(deposit.initial.remainingGrams)
       if(index===0) {
         await expect(source).toHaveAttribute('data-depleted','true')
+        await expect(source).toHaveAttribute('data-surface-stage','remnant')
+        await expect(source.locator('image')).toBeVisible()
         const detail = await source.screenshot({path:info.outputPath('source-depleted-detail.png')})
         expect(compareImages(sourceOriginal,detail).pass).toBe(false)
       }

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'client/**'
+      - 'automation/propr/**'
       - '.github/workflows/navigation-client.yml'
       - '.github/workflows/navigation-client-full.yml'
       - '.github/scripts/**'

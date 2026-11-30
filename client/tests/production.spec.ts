@@ -387,3 +387,47 @@ test('built cockpit honors the quality scale and keeps controls without WebGL 2'
  await expect(page.locator('[data-entity="person:player"]')).toHaveAttribute('data-position', '0,-3.1')
  expect(errors).toEqual([])
 })
+
+test('built planetary material atlas serves all reproducible family variations', async ({ page }, info) => {
+ const { planetaryMaterialFamilies, TERRAIN_TILE_PIXELS, TERRAIN_VARIATIONS } = await import('../src/rendering/planetaryMaterials.ts')
+ const root = 'http://127.0.0.1:4175'
+ const response = await page.request.get(root + '/assets/art/manifest.json')
+ expect(response.ok()).toBe(true)
+ type Part = { id: string; url: string; rect: [number, number, number, number] }
+ const manifest = await response.json() as {
+  assets: { id: string; category: string; revision: number; parts: Part[]; provenance: { redistributable: boolean } }[]
+ }
+ const tiles = planetaryMaterialFamilies.flatMap(family => {
+  const asset = manifest.assets.find(asset => asset.id === `terrain.${family}`)
+  expect(asset).toMatchObject({ category: 'terrain', revision: 1, provenance: { redistributable: true } })
+  expect(asset!.parts).toHaveLength(TERRAIN_VARIATIONS)
+  for (const part of asset!.parts) {
+   expect(part.url).toMatch(/^[0-9a-f]{64}\.webp$/)
+   expect(part.rect.slice(2)).toEqual([TERRAIN_TILE_PIXELS, TERRAIN_TILE_PIXELS])
+  }
+  return asset!.parts
+ })
+ await page.goto(root)
+ const samples = await page.evaluate(async ({ tiles, variants, size }) => {
+  const atlas = new Image()
+  atlas.src = `/assets/art/${tiles[0]!.url}`
+  await atlas.decode()
+  const swatches = document.createElement('canvas')
+  swatches.width = variants * size
+  swatches.height = tiles.length / variants * size
+  swatches.style.cssText = 'position:fixed;inset:0;z-index:1000'
+  swatches.id = 'terrain-material-swatches'
+  document.body.appendChild(swatches)
+  const context = swatches.getContext('2d')!
+  return tiles.map(({ rect: [sx, sy, w, h] }, index) => {
+   const x = index % variants * size, y = Math.floor(index / variants) * size
+   context.drawImage(atlas, sx, sy, w, h, x, y, size, size)
+   return [...context.getImageData(x + size / 2, y + size / 2, 1, 1).data]
+  })
+ }, { tiles, variants: TERRAIN_VARIATIONS, size: TERRAIN_TILE_PIXELS })
+ expect(new Set(tiles.map(tile => tile.url)).size).toBe(1)
+ expect(samples.every(sample => sample[3] === 255)).toBe(true)
+ expect(new Set(samples.map(sample => sample.join(','))).size).toBeGreaterThanOrEqual(planetaryMaterialFamilies.length)
+ await page.locator('#terrain-material-swatches').screenshot({ path: info.outputPath('built-planetary-materials.png') })
+ await info.attach('atlas-samples.json', { body: JSON.stringify({ tiles, samples }), contentType: 'application/json' })
+})

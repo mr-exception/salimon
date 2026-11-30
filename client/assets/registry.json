@@ -80,6 +80,384 @@
           "client/src/TopDownIllustration.tsx"
         ]
       }
+    },
+    {
+      "id": "terrain.rock",
+      "revision": 1,
+      "category": "terrain",
+      "status": "production",
+      "essential": false,
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "physicalSize": [
+        8,
+        8
+      ],
+      "density": 8,
+      "parts": [
+        {
+          "id": "variant-1",
+          "layer": "terrain",
+          "source": "terrain/rock-1.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-2",
+          "layer": "terrain",
+          "source": "terrain/rock-2.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-3",
+          "layer": "terrain",
+          "source": "terrain/rock-3.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "anchors": {},
+      "states": {},
+      "provenance": {
+        "origin": "Original Salimon procedural terrain albedo, planetary-material:v1",
+        "license": "LicenseRef-Salimon-Project",
+        "attribution": "Salimon contributors",
+        "redistributable": true,
+        "references": [
+          "docs/planetary-visual-production.md",
+          "client/src/rendering/planetaryMaterials.ts"
+        ]
+      }
+    },
+    {
+      "id": "terrain.sand",
+      "revision": 1,
+      "category": "terrain",
+      "status": "production",
+      "essential": false,
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "physicalSize": [
+        8,
+        8
+      ],
+      "density": 8,
+      "parts": [
+        {
+          "id": "variant-1",
+          "layer": "terrain",
+          "source": "terrain/sand-1.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-2",
+          "layer": "terrain",
+          "source": "terrain/sand-2.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-3",
+          "layer": "terrain",
+          "source": "terrain/sand-3.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "anchors": {},
+      "states": {},
+      "provenance": {
+        "origin": "Original Salimon procedural terrain albedo, planetary-material:v1",
+        "license": "LicenseRef-Salimon-Project",
+        "attribution": "Salimon contributors",
+        "redistributable": true,
+        "references": [
+          "docs/planetary-visual-production.md",
+          "client/src/rendering/planetaryMaterials.ts"
+        ]
+      }
+    },
+    {
+      "id": "terrain.dust",
+      "revision": 1,
+      "category": "terrain",
+      "status": "production",
+      "essential": false,
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "physicalSize": [
+        8,
+        8
+      ],
+      "density": 8,
+      "parts": [
+        {
+          "id": "variant-1",
+          "layer": "terrain",
+          "source": "terrain/dust-1.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-2",
+          "layer": "terrain",
+          "source": "terrain/dust-2.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-3",
+          "layer": "terrain",
+          "source": "terrain/dust-3.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "anchors": {},
+      "states": {},
+      "provenance": {
+        "origin": "Original Salimon procedural terrain albedo, planetary-material:v1",
+        "license": "LicenseRef-Salimon-Project",
+        "attribution": "Salimon contributors",
+        "redistributable": true,
+        "references": [
+          "docs/planetary-visual-production.md",
+          "client/src/rendering/planetaryMaterials.ts"
+        ]
+      }
+    },
+    {
+      "id": "terrain.ice",
+      "revision": 1,
+      "category": "terrain",
+      "status": "production",
+      "essential": false,
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "physicalSize": [
+        8,
+        8
+      ],
+      "density": 8,
+      "parts": [
+        {
+          "id": "variant-1",
+          "layer": "terrain",
+          "source": "terrain/ice-1.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-2",
+          "layer": "terrain",
+          "source": "terrain/ice-2.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-3",
+          "layer": "terrain",
+          "source": "terrain/ice-3.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "anchors": {},
+      "states": {},
+      "provenance": {
+        "origin": "Original Salimon procedural terrain albedo, planetary-material:v1",
+        "license": "LicenseRef-Salimon-Project",
+        "attribution": "Salimon contributors",
+        "redistributable": true,
+        "references": [
+          "docs/planetary-visual-production.md",
+          "client/src/rendering/planetaryMaterials.ts"
+        ]
+      }
+    },
+    {
+      "id": "terrain.basalt",
+      "revision": 1,
+      "category": "terrain",
+      "status": "production",
+      "essential": false,
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "physicalSize": [
+        8,
+        8
+      ],
+      "density": 8,
+      "parts": [
+        {
+          "id": "variant-1",
+          "layer": "terrain",
+          "source": "terrain/basalt-1.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-2",
+          "layer": "terrain",
+          "source": "terrain/basalt-2.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-3",
+          "layer": "terrain",
+          "source": "terrain/basalt-3.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "anchors": {},
+      "states": {},
+      "provenance": {
+        "origin": "Original Salimon procedural terrain albedo, planetary-material:v1",
+        "license": "LicenseRef-Salimon-Project",
+        "attribution": "Salimon contributors",
+        "redistributable": true,
+        "references": [
+          "docs/planetary-visual-production.md",
+          "client/src/rendering/planetaryMaterials.ts"
+        ]
+      }
+    },
+    {
+      "id": "terrain.organic",
+      "revision": 1,
+      "category": "terrain",
+      "status": "production",
+      "essential": false,
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "physicalSize": [
+        8,
+        8
+      ],
+      "density": 8,
+      "parts": [
+        {
+          "id": "variant-1",
+          "layer": "terrain",
+          "source": "terrain/organic-1.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-2",
+          "layer": "terrain",
+          "source": "terrain/organic-2.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        },
+        {
+          "id": "variant-3",
+          "layer": "terrain",
+          "source": "terrain/organic-3.png",
+          "content": [
+            0,
+            0,
+            64,
+            64
+          ]
+        }
+      ],
+      "anchors": {},
+      "states": {},
+      "provenance": {
+        "origin": "Original Salimon procedural terrain albedo, planetary-material:v1",
+        "license": "LicenseRef-Salimon-Project",
+        "attribution": "Salimon contributors",
+        "redistributable": true,
+        "references": [
+          "docs/planetary-visual-production.md",
+          "client/src/rendering/planetaryMaterials.ts"
+        ]
+      }
     }
   ]
 }

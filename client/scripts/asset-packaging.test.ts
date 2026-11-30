@@ -26,7 +26,9 @@ test('repeat and reversed-order packaging preserve bytes and straight-alpha extr
   assert.deepEqual([w, h], [45, 45])
   for (const [name, bytes] of a.files) assert.equal(name.split('.')[0], createHash('sha256').update(bytes).digest('hex'))
   assert.equal(a.manifest.sizes.compressedBytes, [...a.files.values()].reduce((sum, file) => sum + file.length, 0))
-  assert.equal(a.manifest.sizes.decodedRgbaBytes, 4 * (info.width * info.height + 256 * 256))
+  const dimensions = await Promise.all([...a.files.values()].map(file => sharp(file).metadata()))
+  assert.equal(a.manifest.sizes.decodedRgbaBytes,
+    4 * dimensions.reduce((pixels, { width, height }) => pixels + width! * height!, 0))
 })
 
 test('packs an exact-fit rectangle and spills equal-size assets onto separate bounded pages', async () => {

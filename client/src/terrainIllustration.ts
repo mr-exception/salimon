@@ -14,6 +14,10 @@ const mix = (a: Vec3, b: Vec3, t: number): Vec3 => [
   a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t,
 ]
 
+export function sandFraction({ basin, impact }: GroundSample['weights']) {
+  return basin * (.5 + .5 * impact)
+}
+
 /** Material recipes use body-fixed metres, independent of chunk and chart IDs.
  * LOD attenuates albedo detail while the physical blend and grade stay intact. */
 export function terrainPigment(sample: Pick<GroundSample, 'weights' | 'grade'>, [x, y, z]: Vec3, recipe: PlanetaryMaterialRecipe, step = 2): Vec3 {
@@ -28,7 +32,7 @@ export function terrainPigment(sample: Pick<GroundSample, 'weights' | 'grade'>, 
     const tone = materialTileTone(family, variant, a!, b!) * detail
     return [color[0] + tone, color[1] + tone, color[2] + tone]
   }
-  const sediment = mix(color('dust'), color('sand'), weights.basin * (.5 + .5 * weights.impact))
+  const sediment = mix(color('dust'), color('sand'), sandFraction(weights))
   const rock = mix(sediment, color('rock'), weights.highland)
   const fractured = mix(rock, color('basalt'), weights.fracture * .75)
   const [r, g, b] = mix(fractured, color('ice'), weights.ice)

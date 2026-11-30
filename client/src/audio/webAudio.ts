@@ -6,19 +6,27 @@ import fabricator from '../../assets/audio/scout-fabricator.flac?no-inline'
 import bench from '../../assets/audio/scout-bench.flac?no-inline'
 import cockpit from '../../assets/audio/scout-cockpit.flac?no-inline'
 import ventilation from '../../assets/audio/scout-ventilation.flac?no-inline'
-import { DEFAULT_VOLUMES, type AudioBackend, type AudioChannel, type AudioPreferences, type CueId } from './audioManager.ts'
+import { DEFAULT_VOLUMES, FIELD_CLIPS, type AudioBackend, type AudioChannel, type AudioPreferences, type CueId } from './audioManager.ts'
 
-const urls: Record<CueId, string> = {
+const urls: Record<Exclude<CueId, keyof typeof FIELD_CLIPS>, string> = {
   conditionWarning: warning, boardingDoor: door, boardingLock: doorLock,
   scoutCore: core, scoutFabricator: fabricator, scoutBench: bench,
   scoutCockpit: cockpit, scoutVentilation: ventilation,
+}
+
+const fieldClips = import.meta.glob<string>('../../assets/audio/{step,mine}-*.mp3', {
+  eager: true, query: '?no-inline', import: 'default',
+})
+function cueUrl(id: CueId, variant: number): string {
+  const bank = FIELD_CLIPS[id as keyof typeof FIELD_CLIPS]
+  return bank ? fieldClips[`../../assets/audio/${bank.filename}-${variant + 1}.mp3`]! : urls[id as keyof typeof urls]
 }
 
 export function createWebAudio(): AudioBackend<AudioBuffer> {
   let context: AudioContext | undefined
   const buses = new Map<AudioChannel, GainNode>()
   const panners = new Map<StereoPannerNode, number>()
-  const buffers = new Map<CueId, Promise<AudioBuffer>>()
+  const buffers = new Map<string, Promise<AudioBuffer>>()
   const fetches = new AbortController()
   let preferences: AudioPreferences = { volumes: DEFAULT_VOLUMES, mono: false }
 
@@ -54,18 +62,18 @@ export function createWebAudio(): AudioBackend<AudioBuffer> {
       preferences = next
       applyPreferences()
     },
-    load(id) {
-      const current = context!
-      const existing = buffers.get(id)
+    load(id, variant) {
+      const current = context!, url = cueUrl(id, variant)
+      const existing = buffers.get(url)
       if (existing) return existing
-      const pending = fetch(urls[id], { signal: fetches.signal }).then(response => {
+      const pending = fetch(url, { signal: fetches.signal }).then(response => {
         if (!response.ok) throw new Error(`Audio cue ${id} could not be loaded`)
         return response.arrayBuffer()
       }).then(data => current.decodeAudioData(data)).catch(error => {
-        buffers.delete(id)
+        buffers.delete(url)
         throw error
       })
-      buffers.set(id, pending)
+      buffers.set(url, pending)
       return pending
     },
     start(buffer, channel, mix, loop, ended, fadeSeconds = .018) {

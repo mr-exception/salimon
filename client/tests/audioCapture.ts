@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 
 type Start = {
   op: 'start'; id: number; clip: string; loop: boolean; duration: number; channels: number
-  rms: number; peak: number; seam: number; pan: number; cutoff: number; gain: number
+  rms: number; peak: number; seam: number; pan: number; cutoff: number; gain: number; fade: number
 }
 type Stop = { op: 'stop'; id: number; clip: string; fade: number }
 type Disconnect = { op: 'disconnect'; id: number; clip: string }
@@ -18,6 +18,8 @@ export async function observeAudio(page: Page) {
     const decoded = new WeakMap<AudioBuffer, string>()
     const connections = new WeakMap<AudioNode, AudioNode>()
     const sources = new WeakMap<AudioBufferSourceNode, Start>()
+    const onset = new WeakMap<AudioParam, number>()
+    const fadeIn = new WeakMap<AudioParam, number>()
     let sequence = 0
 
     const arrayBuffer = Response.prototype.arrayBuffer
@@ -47,6 +49,17 @@ export async function observeAudio(page: Page) {
       }
       return result
     }
+    const setValue = AudioParam.prototype.setValueAtTime
+    AudioParam.prototype.setValueAtTime = function (value, time) {
+      onset.set(this, time)
+      return setValue.call(this, value, time)
+    }
+    const linearRamp = AudioParam.prototype.linearRampToValueAtTime
+    AudioParam.prototype.linearRampToValueAtTime = function (value, time) {
+      const start = onset.get(this)
+      if (value === 1 && start !== undefined) fadeIn.set(this, time - start)
+      return linearRamp.call(this, value, time)
+    }
     const start = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (...args) {
       start.apply(this, args)
@@ -56,12 +69,13 @@ export async function observeAudio(page: Page) {
       const filter = connections.get(this) as BiquadFilterNode
       const pan = connections.get(filter) as StereoPannerNode
       const gain = connections.get(pan) as GainNode
+      const envelope = connections.get(gain) as GainNode
       const samples = buffer.getChannelData(0)
       const rms = Math.sqrt(samples.reduce((total, sample) => total + sample ** 2, 0) / samples.length)
       const peak = samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), 0)
       const entry: Start = { op: 'start', id: ++sequence, clip, loop: this.loop, duration: buffer.duration,
         channels: buffer.numberOfChannels, rms, peak, seam: Math.abs(samples[0]! - samples.at(-1)!),
-        pan: pan.pan.value, cutoff: filter.frequency.value, gain: gain.gain.value }
+        pan: pan.pan.value, cutoff: filter.frequency.value, gain: gain.gain.value, fade: fadeIn.get(envelope.gain) ?? 0 }
       sources.set(this, entry)
       records.push(entry)
     }

@@ -41,7 +41,21 @@ export function storeAudioPreferences(storage: AudioStorage, preferences: AudioP
   }
 }
 
+export const FIELD_CLIPS = {
+  stepDeck: { filename: 'step-deck', count: 6 },
+  stepRegolith: { filename: 'step-regolith', count: 6 },
+  stepSand: { filename: 'step-sand', count: 6 },
+  stepRock: { filename: 'step-rock', count: 6 },
+  stepIce: { filename: 'step-ice', count: 6 },
+  mineMineral: { filename: 'mine-mineral', count: 4 },
+  mineBiomass: { filename: 'mine-biomass', count: 4 },
+} as const
+const footstep = { channel: 'character', instances: 2, cooldownMs: 140, loop: false } as const
+const toolStrike = { channel: 'character', instances: 2, cooldownMs: 110, loop: false } as const
+
 export const CUES = {
+  stepDeck: footstep, stepRegolith: footstep, stepSand: footstep, stepRock: footstep, stepIce: footstep,
+  mineMineral: toolStrike, mineBiomass: toolStrike,
   conditionWarning: { channel: 'warnings', instances: 1, cooldownMs: 1500, loop: false },
   boardingDoor: { channel: 'machinery', instances: 1, cooldownMs: 150, loop: false },
   boardingLock: { channel: 'machinery', instances: 1, cooldownMs: 150, loop: false },
@@ -83,7 +97,7 @@ export interface AudioBackend<Buffer> {
   unlock(): Promise<void>
   setHidden(hidden: boolean): void
   setPreferences(preferences: AudioPreferences): void
-  load(id: CueId): Promise<Buffer>
+  load(id: CueId, variant: number): Promise<Buffer>
   start(buffer: Buffer, channel: Channel, mix: Mix, loop: boolean, ended: () => void, fadeSeconds?: number): Voice
   dispose(): void
 }
@@ -93,6 +107,7 @@ type Instance = { id: CueId; voice?: Voice; mix?: Mix }
 export class AudioManager<Buffer> {
   private scope: Scope = { active: false, hidden: false, view: '' }
   private readonly instances = new Set<Instance>()
+  private readonly nextVariant = new Map<CueId, number>()
   private readonly lastPlayed = new Map<CueId, number>()
   private loops: LoopSources = {}
   private readonly retryAfter = new Map<LoopId, number>()
@@ -180,21 +195,24 @@ export class AudioManager<Buffer> {
     }
   }
 
-  async play(id: CueId, position?: SoundPosition): Promise<boolean> {
+  async play(id: CueId, position?: SoundPosition, stillCurrent = () => true): Promise<boolean> {
     if (CUES[id].loop || !this.audible(id)) return false
     const cue = CUES[id]
     if (this.instances.size >= 8 || [...this.instances].filter(instance => instance.id === id).length >= cue.instances ||
       this.now() - (this.lastPlayed.get(id) ?? -Infinity) < cue.cooldownMs) return false
-    return this.start(id, () => position)
+    return this.start(id, () => position, undefined, stillCurrent)
   }
 
-  private async start(id: CueId, position: () => SoundPosition | undefined, fadeSeconds?: number) {
+  private async start(id: CueId, position: () => SoundPosition | undefined, fadeSeconds?: number, stillCurrent = () => true) {
     const cue = CUES[id]
     const instance: Instance = { id }
     this.instances.add(instance)
     try {
-      const buffer = await this.backend.load(id)
-      if (!this.instances.has(instance) || !this.audible(id)) {
+      const bank = FIELD_CLIPS[id as keyof typeof FIELD_CLIPS]
+      const variant = this.nextVariant.get(id) ?? 0
+      if (bank) this.nextVariant.set(id, (variant + 1) % bank.count)
+      const buffer = await this.backend.load(id, variant)
+      if (!this.instances.has(instance) || !this.audible(id) || !stillCurrent()) {
         this.instances.delete(instance)
         return false
       }

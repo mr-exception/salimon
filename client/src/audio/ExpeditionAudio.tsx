@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AudioManager, DEFAULT_VOLUMES, readAudioPreferences, storeAudioPreferences, type AudioChannel, type LoopSources, type SoundPosition } from './audioManager.ts'
+import { footfall, toolContact, type GatheringSound } from './fieldAudio.ts'
+import type { TopDownState } from '../topDownRuntime.ts'
 import { createWebAudio } from './webAudio.ts'
 
 const storage = {
@@ -20,6 +22,8 @@ interface ExpeditionAudioState {
   doorPosition: SoundPosition | undefined
   inside: boolean
   loops: LoopSources
+  world: TopDownState
+  gathering: GatheringSound | null
 }
 
 export function useExpeditionAudio(state: ExpeditionAudioState) {
@@ -28,6 +32,8 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
   const current = useRef(state)
   const previous = useRef(state)
   const pageHidden = useRef(false)
+  const stride = useRef(0)
+  const gatheringEpoch = useRef(0)
   current.current = state
 
   useEffect(() => {
@@ -37,7 +43,9 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
     pageHidden.current = false
     const scope = () => {
       const next = current.current
-      audio.setScope({ active: next.active, hidden: document.hidden || pageHidden.current, view: next.view })
+      const hidden = document.hidden || pageHidden.current
+      audio.setScope({ active: next.active, hidden, view: next.view })
+      if (hidden) { stride.current = 0; gatheringEpoch.current++ }
       audio.setLoops(next.loops)
     }
     const hidePage = () => { pageHidden.current = true; scope() }
@@ -75,7 +83,21 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
     audio.setScope({ active: next.active, hidden: document.hidden || pageHidden.current, view: next.view })
     const crossedDoor = before.inside !== next.inside && next.door === 'open' && before.active && next.active
     audio.setLoops(next.loops, crossedDoor ? .45 : .12)
-    if (!before.active || !next.active || before.view !== next.view) return
+    if (before.gathering?.id !== next.gathering?.id) gatheringEpoch.current++
+    if (!before.active || !next.active || before.view !== next.view || document.hidden || pageHidden.current) {
+      stride.current = 0
+      return
+    }
+    if (next.view === 'world') {
+      const step = footfall(before.world, next.world, stride.current)
+      stride.current = step.remainder
+      if (step.cue) void audio.play(step.cue.id, step.cue.position)
+      const tool = toolContact(before.gathering, next.gathering, next.inside)
+      if (tool) {
+        const epoch = gatheringEpoch.current
+        void audio.play(tool.id, tool.position, () => gatheringEpoch.current === epoch)
+      }
+    }
     if (next.warning && next.warning !== before.warning) void audio.play('conditionWarning')
     if (next.view === 'world' && next.door !== before.door && next.doorPosition) {
       void audio.play(next.door === 'open' ? 'boardingDoor' : 'boardingLock', next.doorPosition)

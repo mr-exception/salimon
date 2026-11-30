@@ -63,3 +63,22 @@ The Web Audio graph smooths positional gain, filtering and stereo pan separately
 from the start and stop envelope. Voices follow committed power loss, pause,
 visibility and expedition end. Displaying the panoramic view keeps compatible
 Scout ambience in the same graph while retiring queued one-shot cues.
+
+## Walking and gathering contact sounds
+
+Footsteps use measured movement between admitted world updates. Pressing
+against a closed door or other obstacle does not produce repeated footfalls.
+The Scout deck, regolith, sand, rock and ice have six mono variants each.
+Canonical v2 geology selects the surface family. Older saves use the established
+regolith sound. The gathering tool uses four variants each for contact with
+mineral and biological sources, following admitted work. Tool sound ends
+when the work stops. Sound adds no item, collider, resource or save field.
+
+Exterior footsteps and tools are heard through the suit and contact with the
+surface. The shipped bodies have no atmospheric audio publication, so there is
+no exterior wind or airborne ambience. Existing biological matter affects only
+the tool contact sound. Actual passage across the open Scout door fades the
+cabin in or out over 450 ms. Opening the door without walking through it plays
+the door cue while the cabin mix stays stable. The character and tools channel
+has its own volume. The sound bank uses the same offline synthesis workflow
+as the Scout cues and is distributed with the project.

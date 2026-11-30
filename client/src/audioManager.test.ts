@@ -5,13 +5,14 @@ import { AUDIO_PREFERENCES_KEY, AudioManager, DEFAULT_VOLUMES, readAudioPreferen
 function harness() {
   let now = 0
   const events: unknown[] = []
+  const variants: number[] = []
   const pending: ((sample: string) => void)[] = []
   const endings: (() => void)[] = []
   const backend: AudioBackend<string> = {
     async unlock() { events.push('unlock') },
     setHidden(hidden) { events.push({ hidden }) },
     setPreferences(preferences) { events.push(preferences) },
-    load(id) { events.push(id); return new Promise(resolve => pending.push(resolve)) },
+    load(id, variant) { events.push(id); variants.push(variant); return new Promise(resolve => pending.push(resolve)) },
     start(buffer, channel, mix, loop, end) {
       events.push({ buffer, channel, mix, loop })
       endings.push(end)
@@ -23,7 +24,7 @@ function harness() {
   const audio = new AudioManager(backend, normal, () => now)
   const world = { active: true, hidden: false, view: 'world' }
   audio.setScope(world)
-  return { audio, events, pending, endings, world, normal, advance: (ms: number) => { now += ms } }
+  return { audio, events, variants, pending, endings, world, normal, advance: (ms: number) => { now += ms } }
 }
 
 test('preferences validate on load and use a key independent of gameplay saves', () => {
@@ -116,4 +117,24 @@ test('loop voices update position, survive a view change and stop when muted or 
   await Promise.resolve()
   audio.setLoops({}, .45)
   assert.deepEqual(events.at(-1), { stop: .45 })
+})
+
+test('tool clips rotate through their bank and a cancelled decode stays silent', async () => {
+  const { audio, variants, pending, endings, advance } = harness()
+  await audio.unlock()
+  let gathering = true
+  const current = () => gathering
+  const cancelled = audio.play('mineMineral', undefined, current)
+  gathering = false
+  pending.shift()!('cancelled')
+  assert.equal(await cancelled, false)
+  assert.deepEqual(audio.activeCueIds(), [])
+  for (let strike = 0; strike < 5; strike++) {
+    const next = audio.play('mineMineral')
+    pending.shift()!('strike')
+    assert.equal(await next, true)
+    endings.shift()!()
+    advance(120)
+  }
+  assert.deepEqual(variants, [0, 1, 2, 3, 0, 1])
 })

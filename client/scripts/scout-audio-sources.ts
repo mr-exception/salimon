@@ -70,3 +70,37 @@ writeCue('scout-door-lock', .41, .077, t => {
   const impact = t >= .23 ? (1 - Math.exp(-160 * (t - .23))) * Math.exp(-25 * (t - .23)) * (tone(68, t) + latch(t)) : 0
   return (motor + 1.3 * impact) * Math.min(1, (.41 - t) / .06)
 }, false)
+
+const steps = [
+  { material: 'deck', fundamental: 111, low: 300, high: 1600, grit: .22, seconds: .22 },
+  { material: 'regolith', fundamental: 58, low: 330, high: 2600, grit: .84, seconds: .23 },
+  { material: 'sand', fundamental: 46, low: 220, high: 1500, grit: 1.05, seconds: .28 },
+  { material: 'rock', fundamental: 93, low: 480, high: 3700, grit: .76, seconds: .20 },
+  { material: 'ice', fundamental: 128, low: 710, high: 4700, grit: .88, seconds: .24 },
+]
+for (const [material, step] of steps.entries()) {
+  for (let variant = 1; variant <= 6; variant++) {
+    const grit = noiseBand(9101 + material * 130 + variant * 47, step.low, step.high, 52)
+    const duration = step.seconds + variant * .004
+    const pitch = step.fundamental + variant * 2
+    writeCue(`step-${step.material}-${variant}`, duration, .058 + (variant % 3) * .003, t => {
+      const heel = (1 - Math.exp(-242 * t)) * Math.exp(-(24 + variant * .7) * t)
+      const toeTime = Math.max(0, t - .065 - variant * .002)
+      const toe = (1 - Math.exp(-136 * toeTime)) * Math.exp(-24 * toeTime)
+      return (heel * (tone(pitch, t) + step.grit * grit(t)) + .52 * step.grit * toe * grit(t + .023))
+        * Math.min(1, (duration - t) / .032)
+    }, false)
+  }
+}
+
+for (const [material, contact] of ['mineral', 'biomass'].entries()) {
+  for (let variant = 1; variant <= 4; variant++) {
+    const debris = noiseBand(12011 + material * 163 + variant * 133, 420, material === 0 ? 3900 : 2200, 72)
+    const duration = .23 + material * .03 + variant * .008
+    writeCue(`mine-${contact}-${variant}`, duration, .073 + (variant % 3) * .002, t => {
+      const attack = 1 - Math.exp(-240 * t), decay = Math.exp(-(21 - material * 5) * t)
+      const strike = tone(129 + variant * 8 - material * 55, t) + .39 * tone(268 + 17 * variant, t)
+      return attack * decay * (strike * (1 - .5 * material) + .9 * debris(t)) * Math.min(1, (duration - t) / .042)
+    }, false)
+  }
+}

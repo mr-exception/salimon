@@ -1,8 +1,18 @@
 import warning from '../../assets/audio/condition-warning.mp3?no-inline'
 import door from '../../assets/audio/boarding-door.mp3?no-inline'
+import doorLock from '../../assets/audio/scout-door-lock.mp3?no-inline'
+import core from '../../assets/audio/scout-core.flac?no-inline'
+import fabricator from '../../assets/audio/scout-fabricator.flac?no-inline'
+import bench from '../../assets/audio/scout-bench.flac?no-inline'
+import cockpit from '../../assets/audio/scout-cockpit.flac?no-inline'
+import ventilation from '../../assets/audio/scout-ventilation.flac?no-inline'
 import { DEFAULT_VOLUMES, type AudioBackend, type AudioChannel, type AudioPreferences, type CueId } from './audioManager.ts'
 
-const urls: Record<CueId, string> = { conditionWarning: warning, boardingDoor: door }
+const urls: Record<CueId, string> = {
+  conditionWarning: warning, boardingDoor: door, boardingLock: doorLock,
+  scoutCore: core, scoutFabricator: fabricator, scoutBench: bench,
+  scoutCockpit: cockpit, scoutVentilation: ventilation,
+}
 
 export function createWebAudio(): AudioBackend<AudioBuffer> {
   let context: AudioContext | undefined
@@ -58,37 +68,51 @@ export function createWebAudio(): AudioBackend<AudioBuffer> {
       buffers.set(id, pending)
       return pending
     },
-    start(buffer, channel, mix, loop, ended) {
+    start(buffer, channel, mix, loop, ended, fadeSeconds = .018) {
       const current = context!
       const voice = current.createBufferSource()
       voice.buffer = buffer
       voice.loop = loop
-      const gain = current.createGain()
+      const positionGain = current.createGain()
+      const envelope = current.createGain()
       const filter = current.createBiquadFilter()
       filter.type = 'lowpass'
       filter.frequency.value = mix.lowpassHz
       const panner = current.createStereoPanner()
       panners.set(panner, mix.pan)
       panner.pan.value = preferences.mono ? 0 : mix.pan
-      voice.connect(filter).connect(panner).connect(gain).connect(buses.get(channel)!)
+      positionGain.gain.value = mix.gain
+      voice.connect(filter).connect(panner).connect(positionGain).connect(envelope).connect(buses.get(channel)!)
       const now = current.currentTime
-      gain.gain.setValueAtTime(0, now)
-      gain.gain.linearRampToValueAtTime(mix.gain, now + .018)
+      envelope.gain.setValueAtTime(0, now)
+      envelope.gain.linearRampToValueAtTime(1, now + fadeSeconds)
       voice.onended = () => {
         panners.delete(panner)
         voice.disconnect()
         filter.disconnect()
         panner.disconnect()
-        gain.disconnect()
+        positionGain.disconnect()
+        envelope.disconnect()
         ended()
       }
       voice.start()
+      const retarget = (parameter: AudioParam, value: number, at: number) => {
+        parameter.cancelScheduledValues(at)
+        parameter.setTargetAtTime(value, at, .025)
+      }
       return {
+        update(next) {
+          const at = current.currentTime
+          panners.set(panner, next.pan)
+          retarget(panner.pan, preferences.mono ? 0 : next.pan, at)
+          retarget(positionGain.gain, next.gain, at)
+          retarget(filter.frequency, next.lowpassHz, at)
+        },
         stop(seconds) {
           const at = current.currentTime
-          if (typeof gain.gain.cancelAndHoldAtTime === 'function') gain.gain.cancelAndHoldAtTime(at)
-          else gain.gain.cancelScheduledValues(at)
-          gain.gain.linearRampToValueAtTime(0, at + seconds)
+          if (typeof envelope.gain.cancelAndHoldAtTime === 'function') envelope.gain.cancelAndHoldAtTime(at)
+          else envelope.gain.cancelScheduledValues(at)
+          envelope.gain.linearRampToValueAtTime(0, at + seconds)
           voice.stop(at + seconds)
         },
       }

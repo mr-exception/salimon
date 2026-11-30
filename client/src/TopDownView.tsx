@@ -12,10 +12,9 @@ import { ObjectContextMenu, type ObjectMenuSelection } from './ObjectContextMenu
 import { objectActions, type ObjectActionId } from './topDownActions.ts'
 import { ExplorationHud } from './ExplorationHud.tsx'
 import { BOARDING_DOOR_ID } from './scoutDoor.ts'
-import { SCOUT_ANCHORS } from './scoutLayout.ts'
 import { useExpeditionAudio } from './audio/ExpeditionAudio.tsx'
+import { scoutAcoustics } from './audio/scoutAcoustics.ts'
 import { cancelGroundMovement, requestGroundMovement } from './topDownNavigation.ts'
-import { relativeAnchor, worldToView } from './topDownFrames.ts'
 import { METER, survivalPolicy } from './survival.ts'
 import { ObservationCameraState } from './observationCamera.ts'
 import { NavigationRuntime } from './navigationRuntime.ts'
@@ -157,12 +156,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     view: ended ? 'ended' : state.cockpit.view,
     warning,
     door: state.scoutLocation.boardingDoor,
-    doorPosition: () => {
-      const playerAnchor = state.entities.find(entity => entity.id === PLAYER_ID)?.anchor
-      if (!playerAnchor || (state.frames.ship.parent === null && playerAnchor.frame !== state.frames.ship.id)) return undefined
-      const offset = worldToView(relativeAnchor(SCOUT_ANCHORS.entry, playerAnchor, state.frames), state.frames)
-      return { rightM: offset[0], distanceM: Math.hypot(...offset) }
-    },
+    ...scoutAcoustics(state, resourceSession),
   })
   const gatherBlocked = selectedSource && resourceSession?.equipped && usage && !resourceSession.activeSourceId ? selectedSource.remainingGrams === 0 ? 'Source depleted. No material remains.' : usage.grams >= resourceSession.snapshot.inventory.capacityGrams ? 'Inventory full: weight limit.' : !resourceSession.snapshot.inventory.quantities[selectedSource.resourceId] && usage.slots >= resourceSession.snapshot.inventory.capacitySlots ? 'Inventory full: slot limit.' : '' : ''
   const canAct = state.scoutLocation.ship.mode !== 'destroyed' && !(cockpitTarget && !state.cockpit.powered) && !gatherBlocked && !!selected?.interaction && !paused.current && !resourceSession?.error && vital?.health !== 0 && !(cockpitTarget && vital && !survivalPolicy(vital).canWork) && !(selectedSource && resourceSession?.equipped && vital && !survivalPolicy(vital).canWork)

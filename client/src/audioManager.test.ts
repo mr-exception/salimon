@@ -15,7 +15,7 @@ function harness() {
     start(buffer, channel, mix, loop, end) {
       events.push({ buffer, channel, mix, loop })
       endings.push(end)
-      return { stop: seconds => events.push({ stop: seconds }) }
+      return { stop: seconds => events.push({ stop: seconds }), update: mix => events.push({ update: mix }) }
     },
     dispose() { events.push('disposal') },
   }
@@ -86,4 +86,34 @@ test('pause, visibility, cockpit, death and unmount discard stale work and reset
   assert.equal(await duringUnmount, false)
   assert.equal(events.filter(event => event === 'disposal').length, 1)
   assert.equal(await harness().audio.play('boardingDoor'), false)
+})
+
+test('loop voices update position, survive a view change and stop when muted or removed', async () => {
+  const { audio, events, pending, world, normal } = harness()
+  const near = { distanceM: 1, rightM: 1 }
+  audio.setLoops({ scoutCore: near })
+  assert.equal(pending.length, 0)
+  await audio.unlock()
+  pending.shift()!('core')
+  await Promise.resolve()
+  assert.deepEqual(audio.activeCueIds(), ['scoutCore'])
+  audio.setScope({ ...world, view: 'radar' })
+  assert.deepEqual(audio.activeCueIds(), ['scoutCore'])
+  const far = { distanceM: 4, rightM: -2, obstruction: .92 }
+  audio.setLoops({ scoutCore: far })
+  assert.deepEqual(events.at(-1), { update: spatialMix(far) })
+  audio.setPreferences({ ...normal, volumes: { ...DEFAULT_VOLUMES, machinery: 0 } })
+  assert.deepEqual(events.at(-1), { stop: .12 })
+  assert.deepEqual(audio.activeCueIds(), [])
+  audio.setPreferences(normal)
+  const late = pending.shift()!
+  audio.setLoops({})
+  late('stale core')
+  await Promise.resolve()
+  assert.deepEqual(audio.activeCueIds(), [])
+  audio.setLoops({ scoutCore: near }, .45)
+  pending.shift()!('core')
+  await Promise.resolve()
+  audio.setLoops({}, .45)
+  assert.deepEqual(events.at(-1), { stop: .45 })
 })

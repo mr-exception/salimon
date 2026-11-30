@@ -1,0 +1,6 @@
+*
+!.gitignore
+!.env.example
+!docker-compose.yml
+!runtime.env.example
+!README.md

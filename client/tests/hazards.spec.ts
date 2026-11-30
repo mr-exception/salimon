@@ -70,13 +70,19 @@ test('normal built game exposes no hazard fixture, source sampling or module gra
 })
 
 
-test('HAZ-959 built optics fixture distinguishes atmosphere, vacuum, unknown and disabled graphics', async ({ page }, info) => {
+test('HAZ-959 ART-961 built airless reference distinguishes vacuum, atmosphere, unknown and disabled graphics', async ({ page }, info) => {
+  await page.clock.setFixedTime(new Date('2026-11-04T00:00:00Z'))
   await page.goto('http://127.0.0.1:4275/tests/hazards.html')
-  const scene = page.getByRole('img', { name: 'Atmospheric scattering reference' })
+  const fixture = page.getByLabel('Non-shipping atmospheric optics fixture')
+  const scene = fixture.getByRole('img', { name: 'Atmospheric scattering reference' })
   const veil = scene.locator('[data-atmospheric-scattering]')
   const column = page.getByLabel('Fixture optical column')
+  await expect(column).toHaveValue('vacuum')
   await expect(veil).toHaveCount(0)
+  await page.evaluate(() => document.fonts.ready)
   const vacuum = await scene.screenshot({ path: info.outputPath('fixture-vacuum.png') })
+  const vacuumRepeat = await scene.screenshot({ path: info.outputPath('fixture-vacuum-repeat.png') })
+  expect(compareImages(vacuum, vacuumRepeat).pass).toBe(true)
   await column.selectOption('unknown')
   await expect(veil).toHaveCount(0)
   expect(compareImages(vacuum, await scene.screenshot()).pass).toBe(true)

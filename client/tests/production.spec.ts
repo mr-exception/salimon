@@ -431,3 +431,58 @@ test('built planetary material atlas serves all reproducible family variations',
  await page.locator('#terrain-material-swatches').screenshot({ path: info.outputPath('built-planetary-materials.png') })
  await info.attach('atlas-samples.json', { body: JSON.stringify({ tiles, samples }), contentType: 'application/json' })
 })
+
+test('LIGHT-958 compares live world quality and retains motion, physical inputs and state', async ({ page }, info) => {
+  test.setTimeout(90_000)
+  await page.clock.setFixedTime(new Date('2026-11-04T00:00:01Z'))
+  await page.goto('http://127.0.0.1:4175/')
+  const world = page.locator('.top-down-scene')
+  await expect(world).toHaveAttribute('data-render-ready', 'true')
+  const captures: Buffer[] = [], results = []
+  for (const [quality, lighting, shadows] of [
+    ['Low', 'reduced', 'contact'], ['Medium', 'standard', 'contact'], ['High', 'full', 'dynamic'],
+  ]) {
+    await page.getByRole('button', { name: 'Help', exact: true }).click()
+    const selector = page.getByLabel('World quality')
+    if (!await selector.isVisible()) await page.getByText('Graphics settings', { exact: true }).click()
+    await selector.selectOption(quality)
+    await page.keyboard.press('Escape')
+    await expect(world).toHaveAttribute('data-render-ready', 'true')
+    await expect(page.locator('[data-scout-lighting="powered"]')).toHaveAttribute('data-world-lighting', lighting)
+    await expect(page.locator('[data-world-shadows]')).toHaveAttribute('data-world-shadows', shadows)
+    await expect(page.locator('[data-surface-light="stellar"]')).toHaveCount(1)
+    expect(await page.locator('[data-contact-shadow]').count()).toBeGreaterThan(0)
+    const casts = await page.locator('[data-cast-shadow]').count()
+    expect(casts > 0).toBe(quality === 'High')
+    await page.getByRole('button', { name: 'Pause [P]', exact: true }).click()
+    const first = await world.screenshot({ path: info.outputPath(`${quality}-world.png`) })
+    const repeat = await world.screenshot({ path: info.outputPath(`${quality}-world-repeat.png`) })
+    const { compareImages } = await import('../scripts/visual-comparison.ts')
+    expect(compareImages(first, repeat).pass).toBe(true)
+    captures.push(first)
+    await page.getByRole('button', { name: 'Resume [P]', exact: true }).click()
+    const elapsed = await page.evaluate(() => new Promise<number[]>(resolve => {
+      const samples: number[] = []
+      let previous = 0
+      const frame = (now: number) => {
+        if (previous > 0) samples.push(now - previous)
+        previous = now
+        if (samples.length < 40) requestAnimationFrame(frame)
+        else resolve(samples.slice(8).sort((a, b) => a - b))
+      }
+      requestAnimationFrame(frame)
+    }))
+    results.push({ quality, casts, p50Ms: elapsed[15], p95Ms: elapsed[30], samples: elapsed.length })
+  }
+  const { compareImages } = await import('../scripts/visual-comparison.ts')
+  expect(compareImages(captures[0]!, captures[2]!).pass).toBe(false)
+  const player = page.locator('[data-entity="person:player"]')
+  const before = await player.getAttribute('data-position')
+  await world.focus()
+  await page.keyboard.down('w')
+  try { await expect(player).not.toHaveAttribute('data-position', before!) }
+  finally { await page.keyboard.up('w') }
+  await info.attach('lighting-timings.json', { body: JSON.stringify({ results, backend: 'Chromium SVG CPU',
+    viewport: page.viewportSize(), dpr: 1, clock: 'fixed wall clock, live RAF timing', input: 'mouse and keyboard' }),
+    contentType: 'application/json' })
+})

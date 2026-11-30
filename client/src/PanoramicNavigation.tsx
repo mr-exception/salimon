@@ -153,7 +153,7 @@ export function PanoramicNavigation({ navigation, view, opticalBodies = navigati
         onSceneReady?.(state)
       }}>
       <ObservationCamera view={view} isPaused={() => options.current.isPaused()} />
-      <OpticalSky bodies={opticalBodies} getOrigin={() => navigation.clock.state.position}
+      <OpticalSky bodies={opticalBodies} getOrigin={() => navigation.clock.state.position} getTick={() => navigation.clock.state.tick}
         definitionForBody={navigation.surfaceDefinitionForBody} scannerEnvironment orientationGrid={orientationGrid}
         starDensity={quality.particles / 60} environmentDetail={quality.environment / 75}
         materialLight={quality.lighting === 'reduced' ? .6 : quality.lighting === 'full' ? 1.25 : 1} />

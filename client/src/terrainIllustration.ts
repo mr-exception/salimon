@@ -16,13 +16,14 @@ const mix = (a: Vec3, b: Vec3, t: number): Vec3 => [
 
 /** Material recipes use body-fixed metres, independent of chunk and chart IDs.
  * LOD attenuates albedo detail while the physical blend and grade stay intact. */
-export function terrainPigment(sample: GroundSample, [x, y, z]: Vec3, recipe: PlanetaryMaterialRecipe, step = 2): Vec3 {
+export function terrainPigment(sample: Pick<GroundSample, 'weights' | 'grade'>, [x, y, z]: Vec3, recipe: PlanetaryMaterialRecipe, step = 2): Vec3 {
   const { weights } = sample
   const u = (x + .37 * y + .13 * z) / (16 * TERRAIN_TILE_METRES)
   const v = (.11 * x + .67 * y - z) / (16 * TERRAIN_TILE_METRES)
   const detail = 1 / (1 + (step / 4) ** 2)
   const color = (family: PlanetaryMaterial): Vec3 => {
     const { variant, quarterTurns, color } = recipe.materials[family]
+    if (detail < .001) return color
     const [a, b] = [[u, v], [-v, u], [-u, -v], [v, -u]][quarterTurns]!
     const tone = materialTileTone(family, variant, a!, b!) * detail
     return [color[0] + tone, color[1] + tone, color[2] + tone]

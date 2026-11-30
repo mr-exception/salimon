@@ -49,6 +49,8 @@ test('daily full workflow covers every Playwright project exactly once and prese
 
 test('PR build check keeps domain/build coverage and selects only bounded browser smoke', () => {
   const pr = read('.github/workflows/navigation-client.yml');
+  const pullRequest = pr.split('\n  pull_request:')[1].split('\n  push:')[0];
+  assert.ok(pullRequest.includes("- 'automation/propr/**'"), 'ProPR-only changes must trigger the required build check');
   assert.match(pr, /  build:\n/); assert.match(pr, /timeout-minutes: 15/);
   assert.ok(pr.includes('run: npm test\n')); assert.ok(pr.includes('run: npm run build\n'));
   assert.ok(pr.includes('run: npm run test:browser:smoke\n'));

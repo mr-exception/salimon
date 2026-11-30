@@ -207,7 +207,8 @@ export function WorldSprite({ request, outcome, pending }: { request: SpriteRequ
     // cannot be decoded. The retry control is reserved for essential artwork.
     return spriteArt(request)
   }
-  if (!outcome?.sprite) return pending ?? null
+  // Committed source art stays visible while its new stage is rasterized.
+  if (!outcome?.sprite) return pending ?? (request.entity.source && request.surface ? spriteArt(request) : null)
   const { url, bounds: [x, y, width, height] } = outcome.sprite
   return <image href={url} x={x} y={y} width={width} height={height} />
 }

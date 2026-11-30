@@ -1,5 +1,7 @@
 import { geologicalDefinition } from '../src/planetDefinition.ts'
 import { samplePlanetEnvironment } from '../src/planetEnvironment.ts'
+import { cmp, decode } from '../src/exact.ts'
+import type { GearInstance } from '../src/equipment.ts'
 import { test, expect } from '@playwright/test'
 import { ResourceSession, RESOURCE_SAVE_KEY } from '../src/resourceSession.ts'
 import { NavigationRuntime } from '../src/navigationRuntime.ts'
@@ -132,7 +134,22 @@ test('LANDING-844 built Land control completes Vesper/moon walk, reload, cargo a
   await page.locator('main').click({position:{x:640,y:350}})
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
   const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), RESOURCE_SAVE_KEY)
-  expect(saved.stores).toEqual(initial.stores); expect(saved.sources).toEqual(initial.sources); expect(saved.inventory).toEqual(initial.inventory)
+  expect(saved.stores).toEqual(initial.stores); expect(saved.sources).toEqual(initial.sources)
+  const { equipment: beforeGear, ...initialCargo } = initial.inventory
+  const { equipment: afterGear, ...savedCargo } = saved.inventory
+  expect(savedCargo).toEqual(initialCargo)
+  if (bodyId === 'vesper') expect(afterGear).toEqual(beforeGear)
+  else {
+   const identity = ({ id, definitionId, location }: GearInstance) => ({ id, definitionId, location })
+   expect(afterGear.instances.map(identity)).toEqual(beforeGear.instances.map(identity))
+   for (const gear of afterGear.instances as GearInstance[]) {
+    const original = (beforeGear.instances as GearInstance[]).find(item => item.id === gear.id)!
+    if (gear.location.kind === 'installed') {
+     expect(cmp(decode(gear.remaining), decode(original.remaining))).toBe(-1)
+     expect(cmp(decode(gear.remaining), decode('0/1'))).toBe(1)
+    } else expect(gear.remaining).toEqual(original.remaining)
+   }
+  }
   await page.reload(); await page.clock.runFor(64)
   expect((await ship()).position).toEqual(saved.scout.ship.position)
   await expect(page.locator('[data-entity="person:player"]')).toHaveAttribute('data-frame', 'planet:fixture')

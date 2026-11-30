@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioManager, DEFAULT_VOLUMES, readAudioPreferences, storeAudioPreferences, type AudioChannel, type SoundPosition } from './audioManager.ts'
+import { AudioManager, DEFAULT_VOLUMES, readAudioPreferences, storeAudioPreferences, type AudioChannel, type LoopSources, type SoundPosition } from './audioManager.ts'
 import { createWebAudio } from './webAudio.ts'
 
 const storage = {
@@ -17,7 +17,9 @@ interface ExpeditionAudioState {
   view: 'world' | 'radar' | 'ended'
   warning: string
   door: 'open' | 'closed'
-  doorPosition: () => SoundPosition | undefined
+  doorPosition: SoundPosition | undefined
+  inside: boolean
+  loops: LoopSources
 }
 
 export function useExpeditionAudio(state: ExpeditionAudioState) {
@@ -33,9 +35,11 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
     const audio = new AudioManager(createWebAudio(), readAudioPreferences(storage), () => performance.now())
     manager.current = audio
     pageHidden.current = false
-    const scope = () => audio.setScope({
-      active: current.current.active, hidden: document.hidden || pageHidden.current, view: current.current.view,
-    })
+    const scope = () => {
+      const next = current.current
+      audio.setScope({ active: next.active, hidden: document.hidden || pageHidden.current, view: next.view })
+      audio.setLoops(next.loops)
+    }
     const hidePage = () => { pageHidden.current = true; scope() }
     const showPage = () => { pageHidden.current = false; scope() }
     const unlock = (event: Event) => {
@@ -69,10 +73,14 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
     const audio = manager.current
     if (!audio) return
     audio.setScope({ active: next.active, hidden: document.hidden || pageHidden.current, view: next.view })
+    const crossedDoor = before.inside !== next.inside && next.door === 'open' && before.active && next.active
+    audio.setLoops(next.loops, crossedDoor ? .45 : .12)
     if (!before.active || !next.active || before.view !== next.view) return
     if (next.warning && next.warning !== before.warning) void audio.play('conditionWarning')
-    if (next.view === 'world' && next.door !== before.door) void audio.play('boardingDoor', next.doorPosition())
-  }, [state.enabled, state.active, state.view, state.warning, state.door])
+    if (next.view === 'world' && next.door !== before.door && next.doorPosition) {
+      void audio.play(next.door === 'open' ? 'boardingDoor' : 'boardingLock', next.doorPosition)
+    }
+  })
 
   return {
     preferences,

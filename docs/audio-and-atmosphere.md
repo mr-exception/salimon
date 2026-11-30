@@ -37,3 +37,29 @@ Opus at 32 kb/s was smaller for these two few-hundred-millisecond clips.
 MP3 was chosen for broad browser decoding support and adds about 2.7 kB across
 both clips compared with the Opus exports. Use codec and seamless-loop tests
 when longer music or environmental content is authored.
+
+## Scout acoustics
+
+The listener uses the pilot's committed ship-local position. The Core hum follows
+its reserve and final paid tick. The Fabricator and Gear Crafting Bench sound
+only during admitted work. Cockpit electronics and their airflow use the
+existing cockpit power state, independent of the industrial Core. The space
+around the habitation is quieter because of source distance and the physical
+partitions. The actual cutaway walls obstruct direct paths with gain attenuation
+and low-pass filtering. Outside the hull, the lock or ramp can transmit its
+nearby contact cue. Cabin loops fade out when the pilot crosses the open aft
+door. There is no exterior airborne machinery track.
+
+The six new WAVs are original Salimon synthesis with no third-party recordings.
+The existing boarding motor and the short latch sample distinguish opening and
+closing. Generate the source WAVs and browser clips offline from `client/` with
+`node --experimental-strip-types scripts/scout-audio-sources.ts` and FFmpeg.
+The one-second loops use periodic sources and lossless mono FLAC, which preserves
+sample boundaries. The short door cues use mono MP3. Synthesis normalizes RMS
+levels and limits peaks before encoding. The shipping build consumes the
+checked-in clips, so FFmpeg is only needed when authoring new samples.
+
+The Web Audio graph smooths positional gain, filtering and stereo pan separately
+from the start and stop envelope. Voices follow committed power loss, pause,
+visibility and expedition end. Displaying the panoramic view keeps compatible
+Scout ambience in the same graph while retiring queued one-shot cues.

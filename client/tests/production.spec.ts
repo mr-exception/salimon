@@ -109,7 +109,6 @@ test('built audio settings persist, a real door action plays, and muted warnings
 
 test('built SVG round trips through the cockpit on one 60 Hz clock and reloads the same anchor', async ({ browser }, info) => {
  test.setTimeout(120_000)
- const { observeAudio } = await import('./audioCapture.ts')
  const { boot, scene } = await import('./worldJourney.ts')
  const { ResourceSession, RESOURCE_SAVE_KEY } = await import('../src/resourceSession.ts')
  const { createTopDownState, LAYERS, PLAYER_ID } = await import('../src/topDownRuntime.ts')
@@ -131,7 +130,6 @@ test('built SVG round trips through the cockpit on one 60 Hz clock and reloads t
    const errors: string[] = []
    page.on('pageerror', error => errors.push(error.message))
    try {
-     const audio = await observeAudio(page)
      await page.addInitScript(({ key, seed }) => {
        if (!localStorage.getItem(key)) localStorage.setItem(key, seed)
      }, { key: RESOURCE_SAVE_KEY, seed: raw })
@@ -172,7 +170,6 @@ test('built SVG round trips through the cockpit on one 60 Hz clock and reloads t
        await page.keyboard.press('e')
        await expect(main).toHaveAttribute('data-cockpit-view', 'radar')
        await expect(page.locator('canvas')).toHaveCount(1)
-       await expect.poll(async () => (await audio()).filter(record => /^scout-cockpit-/.test(record.clip)).map(record => record.op)).toEqual(['start'])
        await expect.poll(art).toEqual({ count: 0, encodedBytes: 0, decodedBytes: 0 })
        await expect(player).toHaveAttribute('data-position', '0,-3.95')
        if (round === 0) {
@@ -193,17 +190,14 @@ test('built SVG round trips through the cockpit on one 60 Hz clock and reloads t
        await expect.poll(art).toEqual(worldArt)
      }
      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
-     const audioRecords = await audio()
-     expect(audioRecords.filter(record => /^scout-cockpit-/.test(record.clip)).map(record => record.op)).toEqual(expect.arrayContaining(['start', 'stop']))
      const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), RESOURCE_SAVE_KEY)
      expect(saved.location.anchor.frame).toBe('ship:scout')
      await page.reload()
      await expect.poll(async () => { await page.clock.runFor(50); return scene(page).getAttribute('data-render-ready') }).toBe('true')
      await expect(player).toHaveAttribute('data-position', '0,-3.1')
      await expect(player).toHaveAttribute('data-frame', 'ship:scout')
-     expect(await audio()).toEqual([])
      expect(errors).toEqual([])
-     records.push({ repeat, gpu, worldTicks, cockpitTicks, worldArt, audioRecords, savedLocation: saved.location, errors })
+     records.push({ repeat, gpu, worldTicks, cockpitTicks, worldArt, savedLocation: saved.location, errors })
    } finally { await context.close() }
  }
  await info.attach('renderer-production-state.json', { body: JSON.stringify({ records, viewport: [1280, 800], dpr: 1 }, null, 2), contentType: 'application/json' })
@@ -513,7 +507,8 @@ test('SCOUT-AUDIO-962 built Scout acoustics follow paid work and stop on Core po
  await walkTicks(page, [], 4)
  await expect.poll(async () => (await started()).find(record => /^scout-fabricator-/.test(record.clip))).toBeDefined()
  const fabricating = (await started()).find(record => /^scout-fabricator-/.test(record.clip))!
- expect(fabricating).toMatchObject({ loop: true, channels: 1, duration: 1 })
+ expect(fabricating).toMatchObject({ loop: true, channels: 1 })
+ expect(fabricating.duration).toBeCloseTo(1, 4)
  expect(fabricating.rms).toBeCloseTo(.075, 2)
  expect(fabricating.peak).toBeLessThan(.72)
  expect(fabricating.seam).toBeLessThan(.006)
@@ -533,4 +528,43 @@ test('SCOUT-AUDIO-962 built Scout acoustics follow paid work and stop on Core po
  expect((await saved(page)).core).toEqual(depleted.core)
  await info.attach('scout-power-audio.json', { body: JSON.stringify({ records: await audio(), core: depleted.core,
   job: depleted.fabricator.job, input: 'Playwright keyboard/mouse, production preview' }), contentType: 'application/json' })
+})
+
+test('SCOUT-AUDIO-962 cockpit round trips retain one playing voice and release it on hide', async ({ page }, info) => {
+ const { observeAudio } = await import('./audioCapture.ts')
+ const { boot, scene } = await import('./worldJourney.ts')
+ const { ResourceSession, RESOURCE_SAVE_KEY } = await import('../src/resourceSession.ts')
+ const { createTopDownState, PLAYER_ID } = await import('../src/topDownRuntime.ts')
+ const { point2 } = await import('../src/topDownFrames.ts')
+ let raw = ''
+ const initial = createTopDownState('interior', true)
+ const world = { ...initial, entities: initial.entities.map(entity => entity.id === PLAYER_ID
+  ? { ...entity, anchor: { frame: 'ship:scout' as const, point: point2(0, -3.1) } } : entity) }
+ const session = new ResourceSession({ getItem: () => raw || null, setItem: (_, value) => { raw = value } },
+  world, undefined, undefined, () => Date.parse('2026-11-04T00:00:01Z'))
+ session.checkpoint()
+ await page.addInitScript(({ key, raw }) => { if (!localStorage.getItem(key)) localStorage.setItem(key, raw) }, { key: RESOURCE_SAVE_KEY, raw })
+ const audio = await observeAudio(page)
+ const cockpit = async () => (await audio()).filter(event => /^scout-cockpit-/.test(event.clip)).map(event => event.op)
+ await boot(page, '', 'http://127.0.0.1:4175')
+ const tick = await page.locator('main').getAttribute('data-tick')
+ for (let round = 0; round < 2; round++) {
+  await page.getByRole('button', { name: 'Use cockpit', exact: true }).click()
+  await page.clock.runFor(32)
+  await expect(page.locator('main')).toHaveAttribute('data-cockpit-view', 'radar')
+  await expect.poll(cockpit).toEqual(['start'])
+  await page.getByRole('button', { name: 'Exit cockpit', exact: true }).click()
+  await page.clock.runFor(32)
+  await expect(page.locator('main')).toHaveAttribute('data-cockpit-view', 'world')
+ }
+ expect(Number(await page.locator('main').getAttribute('data-tick'))).toBeGreaterThan(Number(tick))
+ expect(await cockpit()).toEqual(['start'])
+ await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+ expect(await cockpit()).toEqual(expect.arrayContaining(['start', 'stop']))
+ const records = await audio()
+ await page.reload()
+ await expect.poll(async () => { await page.clock.runFor(50); return scene(page).getAttribute('data-render-ready') }).toBe('true')
+ expect(await audio()).toEqual([])
+ await expect(page.locator('[data-entity="person:player"]')).toHaveAttribute('data-position', '0,-3.1')
+ await info.attach('scout-cockpit-audio.json', { body: JSON.stringify(records), contentType: 'application/json' })
 })

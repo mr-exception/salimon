@@ -549,7 +549,9 @@ test('SCOUT-AUDIO-962 cockpit round trips retain one playing voice and release i
  await boot(page, '', 'http://127.0.0.1:4175')
  const tick = await page.locator('main').getAttribute('data-tick')
  for (let round = 0; round < 2; round++) {
-  await page.getByRole('button', { name: 'Use cockpit', exact: true }).click()
+  await scene(page).focus()
+  await page.clock.runFor(96)
+  await page.keyboard.press('e')
   await page.clock.runFor(32)
   await expect(page.locator('main')).toHaveAttribute('data-cockpit-view', 'radar')
   await expect.poll(cockpit).toEqual(['start'])

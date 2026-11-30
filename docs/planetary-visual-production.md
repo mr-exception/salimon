@@ -28,3 +28,10 @@ with no source cue. The supplied art uses repository-authored vector geometry
 and palette, with no third-party images. Only the presentation reads the
 committed source mass to choose intact, worked or remnant art; footprints,
 gathering, marker placement and save records keep their existing owners.
+
+Small scattered stones are presentation-only. Their slots are assigned inside
+canonical surface cells with the visual seed, with density from existing
+province weights. They are culled by the viewport and omitted on Low or at
+coarse zoom. The physical terrain cues and domain entities draw above that
+decoration, so a vein or remnant remains legible on every quality preset. The
+scatter adds no interaction target, save field, collider, or discovery.

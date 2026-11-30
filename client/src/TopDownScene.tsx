@@ -1,3 +1,4 @@
+import { SurfaceScatter } from './rendering/SurfaceScatter.tsx'
 import { surfaceObjectArt } from './rendering/surfaceObjects.ts'
 import { CameraDrag, panWorldCamera, zoomWorldCamera } from './topDownCamera.ts'
 import { FieldMarkCues } from './ExplorationHud.tsx'
@@ -187,6 +188,9 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
       {renderItems(beforeTerrain)}
       {layer === 'terrain' && showWorld && state.scoutLocation.binding && state.scoutLocation.surface.definition?.version === 2 &&
         <GeneratedGround state={state} width={width} height={height} rasterScale={rasterScale} detail={quality.environment / 100} diagnostics={diagnosticsEnabled} />}
+      {layer === 'terrain' && showWorld && state.scoutLocation.binding &&
+        state.scoutLocation.surface.definition?.version === 2 && pixelsPerM >= 22 && quality.environment > 50 &&
+        <SurfaceScatter state={state} width={width} height={height} detail={quality.environment / 100} />}
       {layer === 'people' && showWorld && quality.shadows === 'dynamic' && <g data-world-shadows="dynamic" pointerEvents="none">
         {items.filter(item => ['core', 'fabricator', 'storage', 'bed'].includes(item.entity.appearance) && intersects(item))
           .map(item => <ellipse key={item.entity.id} transform={svgSpriteTransform(item, pixelsPerM)}

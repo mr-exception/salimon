@@ -1,0 +1,20 @@
+name: salimon-propr
+services:
+  launcher:
+    image: ${PROPR_LAUNCHER_IMAGE:-propr/launcher:latest}
+    platform: linux/amd64
+    init: true
+    stop_grace_period: 60s
+    environment:
+      PROPR_ENV_FILE: ${PROPR_RUNTIME_DIR:?Set an absolute runtime path}/.env
+      PROPR_DATA_DIR: ${PROPR_RUNTIME_DIR}/data
+      PROPR_LOGS_DIR: ${PROPR_RUNTIME_DIR}/logs
+      PROPR_REPOS_DIR: ${PROPR_RUNTIME_DIR}/repos
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - type: bind
+        source: ${PROPR_RUNTIME_DIR}/.env
+        target: /app/.env
+        read_only: true
+        bind:
+          create_host_path: false

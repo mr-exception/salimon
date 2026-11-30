@@ -45,6 +45,20 @@ test('LANDING-844 built Land control completes Vesper/moon walk, reload, cargo a
  const ship = async () => JSON.parse((await main.getAttribute('data-ship'))!)
  const advance = async (ms: number) => { for (let t = 0; t < ms; t += 100) await page.clock.fastForward(Math.min(100, ms - t)) }
  const capture = async (name: string) => {
+  if (await main.isVisible()) {
+   const world = page.locator('.top-down-scene')
+   // Touchdown remounts the visible sprite cache. Keep the simulation clock
+   // fixed while the committed images decode before comparing two frames.
+   await expect(world).toHaveAttribute('data-render-ready', 'true')
+   await world.locator('image').evaluateAll(async elements => {
+    const urls = new Set(elements.map(element => element.getAttribute('href')).filter((href): href is string => !!href))
+    await Promise.all([...urls].map(async href => {
+     const image = new Image()
+     image.src = href
+     await image.decode()
+    }))
+   })
+  }
   const a = await page.screenshot({ path: info.outputPath(`${name}.png`) }), b = await page.screenshot({ path: info.outputPath(`${name}-repeat.png`) })
   const result = compareImages(a, b)
   await info.attach(`${name}-repeat.json`, { body: JSON.stringify({ ...result, diff: undefined }), contentType: 'application/json' })

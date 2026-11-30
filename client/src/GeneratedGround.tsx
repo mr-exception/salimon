@@ -4,15 +4,28 @@ import { ORIGIN, relativeM } from './coordinates.ts'
 import { WALK_MAX_SLOPE_RADIANS, TERRAIN_CURVATURE_BOUND } from './planetGeology.ts'
 import { localToSurface, surfaceRegion } from './surfaceCoordinates.ts'
 import { inPlanet, point2, relativeAnchor, worldToView } from './topDownFrames.ts'
-import { planetDefinition } from './planetDefinition.ts'
+import { planetaryMaterialRecipe } from './rendering/planetaryMaterials.ts'
+import { TerrainChunks, TERRAIN_CHUNK_CELLS, TERRAIN_PATCH_CELLS, TERRAIN_VIEW_CHUNKS } from './terrainChunks.ts'
 import { contourTriangle, gradeFootprint, sedimentField, terrainPatch, terrainPigment } from './terrainIllustration.ts'
 import type { TopDownState } from './topDownRuntime.ts'
+
+type Vertex = {
+  x: number
+  y: number
+  sample: ReturnType<RegionStream['sample']>
+  sediment: number
+  color: ReturnType<typeof terrainPigment>
+  alpha: number
+}
+const chunkVertices = TERRAIN_CHUNK_CELLS + 1
 
 /** Illustrated albedo and physical contours below people/hull. No new objects,
  * collision, resource identities or persistence state enter this display. */
 export function GeneratedGround({state,width,height,rasterScale=1,detail=.75,diagnostics=false}: {state: TopDownState;width:number;height:number;rasterScale?:number;detail?:number;diagnostics?:boolean}) {
-  const stream=useRef<RegionStream | null>(null)
-  stream.current ??= new RegionStream()
+  const streamRef = useRef<RegionStream | null>(null)
+  const chunksRef = useRef<TerrainChunks<Vertex[]> | null>(null)
+  const stream = streamRef.current ??= new RegionStream()
+  const chunks = chunksRef.current ??= new TerrainChunks<Vertex[]>()
   const address=state.scoutLocation.surface,reference=address.definition
   const active=!!state.scoutLocation.binding && reference?.version===2
   const [cx,cy]=active ? relativeM(inPlanet(state.camera.anchor,state.frames),ORIGIN) : [0,0]
@@ -20,24 +33,49 @@ export function GeneratedGround({state,width,height,rasterScale=1,detail=.75,dia
   const chart=state.frames.surface?.chart
   const patch=useMemo(()=>{
     if(!active || !reference)return null
-    const region=chart ?? surfaceRegion(address,reference),definition=planetDefinition(address.bodyId,reference)
-    const player=state.entities.find(e=>e.id==='person:player')!
-    const [px,py]=relativeM(inPlanet(player.anchor,state.frames),ORIGIN)
-    stream.current!.select(localToSurface(region,[px,py]),reference)
-    const vertices=Array.from({length:count*count},(_,i)=>{
-      const x=x0+i%count*step,y=y0+Math.floor(i/count)*step,physical=localToSurface(region,[x,y])
-      const sample=stream.current!.sample(physical)
-      const radius=address.bodyId==='vesper' && physical.radialM[1]>0 ? Math.hypot(physical.radialM[0],physical.radialM[2]) : Infinity
-      return {x,y,sample,sediment:sedimentField(physical.radialM,definition.domains.visual.seed),color:terrainPigment(sample,physical.radialM,definition.domains.visual.seed),alpha:Math.max(0,Math.min(1,(radius-190)/40))}
+    const started = performance.now()
+    const region = chart ?? surfaceRegion(address, reference)
+    const recipe = planetaryMaterialRecipe(reference)
+    const player = state.entities.find(e => e.id === 'person:player')!
+    const [px, py] = relativeM(inPlanet(player.anchor, state.frames), ORIGIN)
+    stream.select(localToSurface(region, [px, py]), reference)
+    // Each shared edge uses exactly the same vertices in either neighbour.
+    // Use one frame-local map to avoid compositing those vertices twice.
+    const shared = new Map<string, Vertex>()
+    const { chunks: visible, stats } = chunks.update(`${region.id}:${reference.digest}:${recipe.digest}`,
+      { x: x0, y: y0, step, count }, (left, top) => Array.from({ length: chunkVertices ** 2 }, (_, i) => {
+        const x = left + i % chunkVertices * step
+        const y = top + Math.floor(i / chunkVertices) * step
+        const key = `${x}:${y}`
+        const existing = shared.get(key)
+        if (existing) return existing
+        const physical = localToSurface(region, [x, y])
+        const sample = stream.sample(physical)
+        const radius = address.bodyId === 'vesper' && physical.radialM[1] > 0
+          ? Math.hypot(physical.radialM[0], physical.radialM[2]) : Infinity
+        const vertex = { x, y, sample, sediment: sedimentField(physical.radialM, recipe.visual.seed),
+          color: terrainPigment(sample, physical.radialM, recipe, step),
+          alpha: Math.max(0, Math.min(1, (radius - 190) / 40)) }
+        shared.set(key, vertex)
+        return vertex
+      }))
+    stream.prefetch()
+    const vertices = Array.from({ length: count ** 2 }, (_, i) => {
+      const x = i % count, y = Math.floor(i / count)
+      const chunkX = Math.min(TERRAIN_VIEW_CHUNKS - 1, Math.floor(x / TERRAIN_CHUNK_CELLS))
+      const chunkY = Math.min(TERRAIN_VIEW_CHUNKS - 1, Math.floor(y / TERRAIN_CHUNK_CELLS))
+      const localX = x - chunkX * TERRAIN_CHUNK_CELLS, localY = y - chunkY * TERRAIN_CHUNK_CELLS
+      return visible[chunkY * TERRAIN_VIEW_CHUNKS + chunkX]![localY * chunkVertices + localX]!
     })
-    stream.current!.prefetch()
     // Small interpolated raster avoids hard rectangular material seams. Crisp
     // SVG contour ink supplies the illustrated geological structure above it.
-    const dimension=Math.round(320*rasterScale)
+    const texelsPerCell = Math.round(8 * rasterScale)
+    const dimension = TERRAIN_PATCH_CELLS * texelsPerCell
     const canvas=document.createElement('canvas');canvas.width=dimension;canvas.height=dimension
     const context=canvas.getContext('2d')!,image=context.createImageData(dimension,dimension)
     for(let py=0;py<dimension;py++)for(let px=0;px<dimension;px++) {
-      const gx=px*(count-1)/dimension,gy=py*(count-1)/dimension,ix=Math.floor(gx),iy=Math.floor(gy),u=gx-ix,v=gy-iy
+      const ix = Math.floor(px / texelsPerCell), iy = Math.floor(py / texelsPerCell)
+      const u = (px % texelsPerCell + .5) / texelsPerCell, v = (py % texelsPerCell + .5) / texelsPerCell
       const a=vertices[iy*count+ix]!,b=vertices[iy*count+ix+1]!,c=vertices[(iy+1)*count+ix]!,d=vertices[(iy+1)*count+ix+1]!
       const k=(py*dimension+px)*4
       for(let channel=0;channel<3;channel++)image.data[k+channel]=(1-v)*((1-u)*a.color[channel]!+u*b.color[channel]!)+v*((1-u)*c.color[channel]!+u*d.color[channel]!)
@@ -58,12 +96,15 @@ export function GeneratedGround({state,width,height,rasterScale=1,detail=.75,dia
       }
       return [a]
     })
-    return {url:canvas.toDataURL(),contours,ridges,ice,veins,rock,cells,region}
-  },[active,address,reference,chart?.id,x0,y0,step,count,rasterScale])
+    const url = canvas.toDataURL()
+    const composeMs = performance.now() - started
+    return { url, contours, ridges, ice, veins, rock, cells, region, recipe: recipe.digest,
+      stats: { ...stats, composeMs }, stream: { ...stream.stats } }
+  },[active,address,reference,chart?.id,x0,y0,step,count,rasterScale,stream,chunks])
   if(!patch || !reference)return null
   const [vx,vy]=worldToView(relativeAnchor({frame:'planet:fixture',point:point2(x0,y0),chart},state.camera.anchor,state.frames),state.frames)
-  return <g data-generated-ground={reference.digest} data-stream={JSON.stringify(stream.current.stats)} data-ground-chart={JSON.stringify(patch.region)} data-art-samples={count*count} pointerEvents="none" transform={`translate(${vx*state.camera.pixelsPerM} ${vy*state.camera.pixelsPerM}) rotate(${-state.frames.ship.angle*180/Math.PI}) scale(${state.camera.pixelsPerM})`}>
-    <image href={patch.url} width={40*step} height={40*step} preserveAspectRatio="none" />
+  return <g data-generated-ground={reference.digest} data-stream={JSON.stringify(patch.stream)} data-terrain-chunks={JSON.stringify(patch.stats)} data-terrain-recipe={patch.recipe} data-ground-chart={JSON.stringify(patch.region)} data-art-samples={count*count} pointerEvents="none" transform={`translate(${vx*state.camera.pixelsPerM} ${vy*state.camera.pixelsPerM}) rotate(${-state.frames.ship.angle*180/Math.PI}) scale(${state.camera.pixelsPerM})`}>
+    <image href={patch.url} width={TERRAIN_PATCH_CELLS*step} height={TERRAIN_PATCH_CELLS*step} preserveAspectRatio="none" />
     <path data-terrain-footprint="steep" d={patch.rock} fill="#3f453f" opacity=".22" />
     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
       <path d={patch.veins} stroke="#f2e5c9" strokeWidth=".055" opacity={.26*detail/.75} />
@@ -74,7 +115,7 @@ export function GeneratedGround({state,width,height,rasterScale=1,detail=.75,dia
       <path d={patch.ridges} stroke="#d8c8a9" strokeWidth=".045" />
     </g>
     {diagnostics && <g data-dev-render-chunk>
-      <rect width={40*step} height={40*step} fill="none" stroke="#96cffc" strokeWidth=".12" strokeDasharray=".7 .4" />
+      <rect width={TERRAIN_PATCH_CELLS*step} height={TERRAIN_PATCH_CELLS*step} fill="none" stroke="#96cffc" strokeWidth=".12" strokeDasharray=".7 .4" />
       <text x=".5" y="1.4" fontSize=".52" fill="#e8f6ff">{patch.region.id}</text>
     </g>}
     {patch.cells.map(({x,y,sample})=><g key={`${x}:${y}`} data-ground-position={`${x},${y}`} data-ground-type={sample.groundType} data-ground-slope={sample.slopeRadians} data-ground-steep={String(sample.grade+TERRAIN_CURVATURE_BOUND*(.46+.25+step*Math.SQRT1_2)>Math.tan(WALK_MAX_SLOPE_RADIANS))} />)}

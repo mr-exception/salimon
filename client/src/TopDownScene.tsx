@@ -181,7 +181,8 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
     {passes.map(({ id: layer, beforeTerrain, sprites }) => <g key={layer} data-layer={layer}>
       {layer === 'terrain' && state.scoutLocation.binding && <rect x={-width/2} y={-height/2} width={width} height={height} fill="#b5a58b" />}
       {renderItems(beforeTerrain)}
-      {layer === 'terrain' && showWorld && <GeneratedGround state={state} width={width} height={height} rasterScale={rasterScale} detail={quality.environment / 100} diagnostics={diagnosticsEnabled} />}
+      {layer === 'terrain' && showWorld && state.scoutLocation.binding && state.scoutLocation.surface.definition?.version === 2 &&
+        <GeneratedGround state={state} width={width} height={height} rasterScale={rasterScale} detail={quality.environment / 100} diagnostics={diagnosticsEnabled} />}
       {layer === 'people' && showWorld && quality.shadows === 'dynamic' && <g data-world-shadows="dynamic" pointerEvents="none">
         {items.filter(item => ['core', 'fabricator', 'storage', 'bed'].includes(item.entity.appearance) && intersects(item))
           .map(item => <ellipse key={item.entity.id} transform={svgSpriteTransform(item, pixelsPerM)}

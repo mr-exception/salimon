@@ -34,9 +34,10 @@ import { usePresentationVisibility } from './topDownSprites.tsx'
 /** Reusable presentation. The cockpit lifecycle owner supplies the runtime and
  * local view; no simulation, discovery or view lifetime belongs to the camera.
  */
-export function PanoramicNavigation({ navigation, view, opticalBodies = navigation.bodies, canPilot = () => true, isPaused = () => false, onExit, onSceneReady, advanceSimulation = true, conditionWarning = '', takeoff, landing, environment, graphics }: {
+export function PanoramicNavigation({ navigation, view, opticalBodies = navigation.bodies, canPilot = () => true, isPaused = () => false, onExit, onSceneReady, advanceSimulation = true, conditionWarning = '', onGearAdvisory, takeoff, landing, environment, graphics }: {
   graphics?: ReturnType<typeof useWorldGraphics>
   environment?: ScannerEnvironmentSource
+  onGearAdvisory?: (id: string | null) => void
   landing?: { preview: (bodyId: string) => { denial: string | null; surface?: SurfaceLocation }; activate: (bodyId: string) => void }
   takeoff?: { denial: () => string | null; activate: () => void }; conditionWarning?: string; advanceSimulation?: boolean; navigation: NavigationRuntime; view: ObservationCameraState; canPilot?: () => boolean
   opticalBodies?: readonly Body[]
@@ -137,7 +138,7 @@ export function PanoramicNavigation({ navigation, view, opticalBodies = navigati
     ...warnings.map(w => ({ id: w.id, text: w.message, priority: 'critical' as const, tone: w.severity === 'danger' ? 'danger' as const : 'caution' as const })),
     { id: 'terminal', text: ship.mode === 'destroyed' ? 'Journey ended — ship destroyed' : '', priority: 'critical' },
     { id: 'condition', text: conditionWarning, priority: 'critical' },
-  ]}><div ref={root} className="panoramic expedition-ui metric-readout" data-observation-surface role="region" aria-label="Panoramic navigation" data-observation={JSON.stringify(snapshot)} data-mode={ship.mode} onKeyDown={dismiss}>
+  ]}><div ref={root} className="panoramic expedition-ui metric-readout" data-observation-surface data-interface-motion={graphics?.preferences.interfaceMotion} role="region" aria-label="Panoramic navigation" data-observation={JSON.stringify(snapshot)} data-mode={ship.mode} onKeyDown={dismiss}>
     {webgl2 ? <Canvas dpr={renderDpr(deviceDpr, quality)} frameloop={visible ? 'always' : 'never'} className="panoramic-scene"
       onCreated={state => {
         state.gl.domElement.setAttribute('aria-label', 'Panoramic universe')
@@ -181,7 +182,7 @@ export function PanoramicNavigation({ navigation, view, opticalBodies = navigati
       {ship.contact && <StatusMessage priority={ship.mode === 'destroyed' ? 'critical' : 'status'} tone={ship.mode === 'destroyed' ? 'danger' : 'info'}>{`${ship.mode === 'destroyed' ? 'Journey ended — ship destroyed' : ship.contact.outcome} · impact ${formatSpeed(ship.contact.impactSpeedMps)}`}</StatusMessage>}
       {!navigation.location && !grounded && (ship.mode === 'destroyed' || ship.mode === 'grounded') && <button className="ui-button ui-button--secondary" onClick={() => { navigation.reset(); view.reset(navigation.clock.state); redraw(n => n + 1) }}>Restart navigation</button>}
     </div>
-    <PerspectiveContacts environment={environment} landingSurface={landingPreview?.surface} destinationId={navigation.location?.landing?.surface.bodyId} compact browserOpen={browser} onBrowserChange={setBrowser} scanner={navigation.scanner} geometry={navigation.bodies} view={view}
+    <PerspectiveContacts environment={environment} onGearAdvisory={onGearAdvisory} landingSurface={landingPreview?.surface} destinationId={navigation.location?.landing?.surface.bodyId} compact browserOpen={browser} onBrowserChange={setBrowser} scanner={navigation.scanner} geometry={navigation.bodies} view={view}
       getOrigin={() => navigation.clock.state.position} getShip={() => navigation.clock.state} canPilot={canPilot}
       onSetDirection={body => { navigation.clock.state = setContactDirection(navigation.scanner, navigation.clock.state, body.id, canPilot() && !isPaused() && !document.querySelector('dialog[open]')) }}/>
     <div className="panoramic-instruments"><OrientationCompass ship={ship} view={snapshot}/></div>

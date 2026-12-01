@@ -19,8 +19,9 @@ import { currentContacts, perspectiveMarkers, selectContact, selectedContact } f
  * physical origin and optional flight action. No optical raycaster/hit meshes.
  * Every handler rechecks live scanner authority, including stale DOM events.
  */
-export function PerspectiveContacts({ scanner, geometry, view, getOrigin, getShip, canPilot = () => true, onSetDirection, destinationId = null, compact = false, browserOpen = true, onBrowserChange, environment, landingSurface }: {
+export function PerspectiveContacts({ scanner, geometry, view, getOrigin, getShip, canPilot = () => true, onSetDirection, destinationId = null, compact = false, browserOpen = true, onBrowserChange, environment, landingSurface, onGearAdvisory }: {
  environment?: ScannerEnvironmentSource; landingSurface?: SurfaceLocation
+ onGearAdvisory?: (id: string | null) => void
  destinationId?: string | null
  compact?: boolean; browserOpen?: boolean; onBrowserChange?: (open: boolean) => void
  scanner: Scanner; geometry: readonly Body[]; view: ObservationCameraState; getOrigin: () => Position
@@ -44,6 +45,9 @@ export function PerspectiveContacts({ scanner, geometry, view, getOrigin, getShi
  const equipment = environment?.snapshot.inventory.equipment
  const assessment = useMemo(() => environment && assessScannerEnvironment(selected, environment, landingSurface, equipment),
   [selected, environment, landingSurface, equipment])
+ const gearAdvisory = assessment?.rows.some(row => row.status === 'Missing protection' || row.status === 'Insufficient protection')
+  ? selected?.id ?? null : null
+ useEffect(() => { onGearAdvisory?.(gearAdvisory) }, [gearAdvisory, onGearAdvisory])
  const readings = selected && distances(getShip(), selected)
  const previousSelection = useRef<string | null>(null)
  const [contactLost, setContactLost] = useState(false)

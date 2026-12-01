@@ -1,3 +1,4 @@
+import { InterfaceAudio, type InterfaceCue, type WarningEvent } from './interfaceAudio.ts'
 import { AmbientMusic, type MusicSample } from './ambientMusic.ts'
 import { useEffect, useRef, useState } from 'react'
 import { AudioManager, DEFAULT_VOLUMES, readAudioPreferences, storeAudioPreferences, type AudioChannel, type LoopSources, type SoundPosition } from './audioManager.ts'
@@ -18,7 +19,8 @@ interface ExpeditionAudioState {
   enabled: boolean
   active: boolean
   view: 'world' | 'radar' | 'ended'
-  warning: string
+  warnings: readonly WarningEvent[]
+  completedJobs: readonly (number | undefined)[]
   door: 'open' | 'closed'
   doorPosition: SoundPosition | undefined
   inside: boolean
@@ -37,6 +39,7 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
   const stride = useRef(0)
   const gatheringEpoch = useRef(0)
   const music = useRef<AmbientMusic | null>(null)
+  const feedback = useRef<InterfaceAudio | null>(null)
   current.current = state
 
   const syncLoops = (audio: AudioManager<AudioBuffer>, next: ExpeditionAudioState, crossedDoor: boolean) => {
@@ -50,6 +53,7 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
     const audio = new AudioManager(createWebAudio(), readAudioPreferences(storage), () => performance.now())
     manager.current = audio
     music.current = new AmbientMusic()
+    feedback.current = new InterfaceAudio()
     pageHidden.current = false
     const scope = () => {
       const next = current.current
@@ -57,6 +61,8 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
       audio.setScope({ active: next.active, hidden, view: next.view })
       if (hidden) { stride.current = 0; gatheringEpoch.current++ }
       syncLoops(audio, next, false)
+      feedback.current?.warning(next.world.tick, next.warnings, false)
+      feedback.current?.completed(next.completedJobs, false)
     }
     const hidePage = () => { pageHidden.current = true; scope() }
     const showPage = () => { pageHidden.current = false; scope() }
@@ -94,11 +100,21 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
     const crossedDoor = before.inside !== next.inside && next.door === 'open' && before.active && next.active
     syncLoops(audio, next, crossedDoor)
     if (before.gathering?.id !== next.gathering?.id) gatheringEpoch.current++
-    if (!before.active || !next.active || before.view !== next.view || document.hidden || pageHidden.current) {
+    const continuous = before.active && next.active && before.view === next.view && !document.hidden && !pageHidden.current
+    const warning = feedback.current?.warning(next.world.tick, next.warnings, continuous && audio.audible('conditionWarning'))
+    if (warning) void audio.play(warning.cue, undefined, () => current.current.warnings.some(event =>
+      event.id === warning.event.id && event.level === warning.event.level))
+    if (feedback.current?.completed(next.completedJobs, continuous && audio.audible('uiComplete'))) void audio.play('uiComplete')
+    if (!continuous) {
       stride.current = 0
       return
     }
     if (next.view === 'world') {
+      const receipt = next.world.objectCommand
+      const lastReceipt = before.world.objectCommand
+      if (receipt?.status === 'failed' && (lastReceipt?.status !== receipt.status || lastReceipt.sequence !== receipt.sequence)) {
+        void audio.play('uiReject')
+      }
       const step = footfall(before.world, next.world, stride.current)
       stride.current = step.remainder
       if (step.cue) void audio.play(step.cue.id, step.cue.position)
@@ -108,7 +124,6 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
         void audio.play(tool.id, tool.position, () => gatheringEpoch.current === epoch)
       }
     }
-    if (next.warning && next.warning !== before.warning) void audio.play('conditionWarning')
     if (next.view === 'world' && next.door !== before.door && next.doorPosition) {
       void audio.play(next.door === 'open' ? 'boardingDoor' : 'boardingLock', next.doorPosition)
     }
@@ -116,6 +131,7 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
 
   return {
     preferences,
+    playInterface: (cue: InterfaceCue) => { void manager.current?.play(cue) },
     activeCueIds: () => manager.current?.activeCueIds() ?? [],
     change(next: typeof preferences) {
       setPreferences(next)

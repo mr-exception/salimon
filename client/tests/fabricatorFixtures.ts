@@ -15,7 +15,7 @@ export async function transfer(page: Page, direction: 'deposit' | 'withdraw', gr
   await page.getByRole('button', { name: direction === 'deposit' ? 'Review deposit' : 'Review withdrawal' }).click()
   await page.getByRole('button', { name: `Confirm ${direction}` }).click()
 }
-export function fixture(state: 'journey' | 'empty' | 'ready' | 'powered' | 'paused' | 'complete' | 'full' | 'marker', reserveJ60?: number) {
+export function fixture(state: 'journey' | 'empty' | 'ready' | 'powered' | 'paused' | 'complete' | 'full' | 'marker', reserveJ60?: number, elapsedJobTicks?: number) {
   const initial = createTopDownState('exterior', true)
   const world = state === 'journey' || state === 'marker' ? initial : { ...initial, entities: initial.entities.map(e => e.id === PLAYER_ID ? { ...e, anchor: { frame: 'ship:scout' as const, point: point2(-.7, 3.9) } } : e) }
   let raw: string | null = null
@@ -32,7 +32,7 @@ export function fixture(state: 'journey' | 'empty' | 'ready' | 'powered' | 'paus
     expect(s.depositFabricatorInput('mineral', 2000, s.snapshot.revision)).toBe(true)
     if (state !== 'ready') {
       expect(s.startFabricator(FABRICATOR_RECIPE_ID, s.snapshot.revision)).toBe(true)
-      s.advance({ ...s.world, tick: s.world.tick + (state === 'complete' || state === 'full' || state === 'marker' ? 1200 : 1) })
+      s.advance({ ...s.world, tick: s.world.tick + (elapsedJobTicks ?? (state === 'complete' || state === 'full' || state === 'marker' ? 1200 : 1)) })
     }
     if (state === 'marker') expect(s.claimFabricator(1, s.snapshot.revision)).toBe(true)
     if (state === 'full') expect(s.transfer({ revision: s.snapshot.revision, from: { kind: 'source', id: 'source:landing:mineral:01' }, to: { kind: 'player' }, resourceId: 'mineral', grams: 10000 })).toBe(true)

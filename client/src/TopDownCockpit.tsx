@@ -12,7 +12,7 @@ interface TopDownCockpitProps {
   state: TopDownState
   preload: boolean
   graphics: ReturnType<typeof useWorldGraphics>
-  warning: string
+  onGearAdvisory(id: string | null): void
   navigation: NavigationRuntime
   observation: ObservationCameraState
   current: MutableRefObject<TopDownState>
@@ -29,7 +29,7 @@ function loadNavigationPresentation() {
 }
 
 /** Lazy observation presentation; simulation and command ownership stay in the world. */
-export function TopDownCockpit({ state, preload, graphics, warning, navigation, observation, current, session, paused, update }: TopDownCockpitProps) {
+export function TopDownCockpit({ state, preload, graphics, onGearAdvisory, navigation, observation, current, session, paused, update }: TopDownCockpitProps) {
   const [panoramic, setPanoramic] = useState<{ component?: typeof PanoramicNavigation; error?: boolean }>({})
   const [navigationRetry, setNavigationRetry] = useState(0)
   const needsPanoramic = preload || state.cockpit.view === 'radar'
@@ -50,7 +50,7 @@ export function TopDownCockpit({ state, preload, graphics, warning, navigation, 
         {panoramic.error && <button onClick={() => { setPanoramic({}); setNavigationRetry(value => value + 1) }}>Retry navigation</button>}
         <button onClick={() => update(leaveCockpit(current.current))}>Exit cockpit</button>
       </div>}
-      {NavigationPresentation && <NavigationPresentation graphics={graphics} conditionWarning={warning} navigation={navigation} view={observation} advanceSimulation={false}
+      {NavigationPresentation && <NavigationPresentation graphics={graphics} onGearAdvisory={onGearAdvisory} navigation={navigation} view={observation} advanceSimulation={false}
         isPaused={() => paused.current || !session.current || !!session.current.error || session.current.survival.health === 0 || !controlsCockpit(current.current.cockpit, LOCAL_PLAYER)}
         canPilot={() => !paused.current && !!session.current && !session.current.error && survivalPolicy(session.current.survival).canWork && controlsCockpit(current.current.cockpit, LOCAL_PLAYER)}
         environment={resourceSession ?? undefined}

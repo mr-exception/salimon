@@ -82,3 +82,23 @@ cabin in or out over 450 ms. Opening the door without walking through it plays
 the door cue while the cabin mix stays stable. The character and tools channel
 has its own volume. The sound bank uses the same offline synthesis workflow
 as the Scout cues and is distributed with the project.
+
+## Ambient music and discovery
+
+Three original Salimon stereo tracks use the independent Music gain. The
+presentation scheduler reads committed expedition ticks and makes a track
+available for 14 seconds, then leaves at least 52 seconds of silence. Routine
+music first becomes eligible inside Scout after 24 seconds. A new deliberate
+landmark inspection or scanner-authorized contact selection, departure, visible
+critical health, or recovery inside Scout can select a track when the cooldown
+allows it. General notebook notes and unselected scanner contacts do not cue
+music. Existing knowledge is seeded when a document opens. Events observed
+while muted, paused, hidden or in cooldown are discarded. Music fades in and
+out over 1.2 seconds and pauses with the expedition. No narrative cue plays
+until the game publishes an approved, player-visible narrative event.
+
+The stereo WAVs in `art/sources/audio/` are original compositions for Salimon
+with no samples, third-party recordings or additional usage restrictions.
+Regenerate source and 96 kb/s stereo runtime MP3s from `client/` with
+`node --experimental-strip-types scripts/ambient-music-sources.ts` and FFmpeg.
+Shipped MP3s are bundled from disk. Neither builds nor playback run synthesis.

@@ -1,3 +1,5 @@
+import { MUSIC_FADE_SECONDS } from './ambientMusic.ts'
+
 export const DEFAULT_VOLUMES = {
   master: 100,
   music: 35,
@@ -53,7 +55,10 @@ export const FIELD_CLIPS = {
 const footstep = { channel: 'character', instances: 2, cooldownMs: 140, loop: false } as const
 const toolStrike = { channel: 'character', instances: 2, cooldownMs: 110, loop: false } as const
 
+const musicTrack = { channel: 'music', instances: 1, cooldownMs: 0, loop: true } as const
+
 export const CUES = {
+  musicRefuge: musicTrack, musicDiscovery: musicTrack, musicTension: musicTrack,
   stepDeck: footstep, stepRegolith: footstep, stepSand: footstep, stepRock: footstep, stepIce: footstep,
   mineMineral: toolStrike, mineBiomass: toolStrike,
   conditionWarning: { channel: 'warnings', instances: 1, cooldownMs: 1500, loop: false },
@@ -163,7 +168,7 @@ export class AudioManager<Buffer> {
     if (before.hidden !== scope.hidden && this.unlocked) this.backend.setHidden(scope.hidden)
   }
 
-  private audible(id: CueId) {
+  audible(id: CueId) {
     return !this.disposed && this.unlocked && this.scope.active && !this.scope.hidden && this.scope.view !== 'ended' &&
       this.preferences.volumes.master > 0 && this.preferences.volumes[CUES[id].channel] > 0
   }
@@ -191,7 +196,7 @@ export class AudioManager<Buffer> {
     for (const id of Object.keys(this.loops) as LoopId[]) {
       if (!this.loops[id] || !this.audible(id) || this.now() < (this.retryAfter.get(id) ?? 0) ||
         this.instances.size >= 8 || [...this.instances].some(instance => instance.id === id)) continue
-      void this.start(id, () => this.loops[id], fadeSeconds)
+      void this.start(id, () => this.loops[id], CUES[id].channel === 'music' ? MUSIC_FADE_SECONDS : fadeSeconds)
     }
   }
 
@@ -229,7 +234,7 @@ export class AudioManager<Buffer> {
 
   private stop(instance: Instance, fadeSeconds: number) {
     this.instances.delete(instance)
-    instance.voice?.stop(fadeSeconds)
+    instance.voice?.stop(fadeSeconds > 0 && CUES[instance.id].channel === 'music' ? MUSIC_FADE_SECONDS : fadeSeconds)
   }
 
   private stopAll(fadeSeconds: number) {

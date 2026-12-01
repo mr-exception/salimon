@@ -1,3 +1,4 @@
+import { AmbientMusic, type MusicSample } from './ambientMusic.ts'
 import { useEffect, useRef, useState } from 'react'
 import { AudioManager, DEFAULT_VOLUMES, readAudioPreferences, storeAudioPreferences, type AudioChannel, type LoopSources, type SoundPosition } from './audioManager.ts'
 import { footfall, toolContact, type GatheringSound } from './fieldAudio.ts'
@@ -24,6 +25,7 @@ interface ExpeditionAudioState {
   loops: LoopSources
   world: TopDownState
   gathering: GatheringSound | null
+  music: Omit<MusicSample, 'tick' | 'audible' | 'inside'>
 }
 
 export function useExpeditionAudio(state: ExpeditionAudioState) {
@@ -34,19 +36,27 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
   const pageHidden = useRef(false)
   const stride = useRef(0)
   const gatheringEpoch = useRef(0)
+  const music = useRef<AmbientMusic | null>(null)
   current.current = state
+
+  const syncLoops = (audio: AudioManager<AudioBuffer>, next: ExpeditionAudioState, crossedDoor: boolean) => {
+    const track = music.current?.update({ ...next.music, tick: next.world.tick, inside: next.inside,
+      audible: audio.audible('musicRefuge') })
+    audio.setLoops(track ? { ...next.loops, [track]: { distanceM: 0, rightM: 0 } } : next.loops, crossedDoor ? .45 : .12)
+  }
 
   useEffect(() => {
     if (!state.enabled) return
     const audio = new AudioManager(createWebAudio(), readAudioPreferences(storage), () => performance.now())
     manager.current = audio
+    music.current = new AmbientMusic()
     pageHidden.current = false
     const scope = () => {
       const next = current.current
       const hidden = document.hidden || pageHidden.current
       audio.setScope({ active: next.active, hidden, view: next.view })
       if (hidden) { stride.current = 0; gatheringEpoch.current++ }
-      audio.setLoops(next.loops)
+      syncLoops(audio, next, false)
     }
     const hidePage = () => { pageHidden.current = true; scope() }
     const showPage = () => { pageHidden.current = false; scope() }
@@ -82,7 +92,7 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
     if (!audio) return
     audio.setScope({ active: next.active, hidden: document.hidden || pageHidden.current, view: next.view })
     const crossedDoor = before.inside !== next.inside && next.door === 'open' && before.active && next.active
-    audio.setLoops(next.loops, crossedDoor ? .45 : .12)
+    syncLoops(audio, next, crossedDoor)
     if (before.gathering?.id !== next.gathering?.id) gatheringEpoch.current++
     if (!before.active || !next.active || before.view !== next.view || document.hidden || pageHidden.current) {
       stride.current = 0

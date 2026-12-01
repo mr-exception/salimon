@@ -34,6 +34,7 @@ import { FeedbackScope, StatusMessage } from './ui/Feedback.tsx'
 import { useDismissLayer } from './ui/interaction.ts'
 import './topDown.css'
 
+const noFieldMarks = [] as const
 const openResourceSession = (storage: ResourceStorage, world: TopDownState) => new ResourceSession(storage, world)
 export function TopDownView({ gameplay = false, createResourceSession = openResourceSession }: { gameplay?: boolean; createResourceSession?: typeof openResourceSession }) {
   const graphics = useWorldGraphics()
@@ -151,6 +152,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     vital && vital.fatigue > 0 && vital.fatigue <= METER * .5 ? 'Low fatigue · movement reduced; mining reduced at 20 or below.' : '',
   ].filter(Boolean).join(' ')
   const ended = state.scoutLocation.ship.mode === 'destroyed' || vital?.health === 0
+  const scanner = state.scoutLocation.scanner
   const audio = useExpeditionAudio({
     enabled: gameplay,
     active: !!resourceSession && !resourceSession.error && !paused.current && !ended,
@@ -160,6 +162,12 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     ...scoutAcoustics(state, resourceSession),
     world: state,
     gathering: committedGathering(state, resourceSession),
+    music: {
+      travelling: !state.scoutLocation.binding,
+      knownDanger: !!vital && vital.health <= 40,
+      selectedContact: scanner?.selected && scanner.contactIds.includes(scanner.selected) ? scanner.selected : null,
+      inspectedLandmarks: resourceSession?.fieldMarks ?? noFieldMarks,
+    },
   })
   const gatherBlocked = selectedSource && resourceSession?.equipped && usage && !resourceSession.activeSourceId ? selectedSource.remainingGrams === 0 ? 'Source depleted. No material remains.' : usage.grams >= resourceSession.snapshot.inventory.capacityGrams ? 'Inventory full: weight limit.' : !resourceSession.snapshot.inventory.quantities[selectedSource.resourceId] && usage.slots >= resourceSession.snapshot.inventory.capacitySlots ? 'Inventory full: slot limit.' : '' : ''
   const canAct = state.scoutLocation.ship.mode !== 'destroyed' && !(cockpitTarget && !state.cockpit.powered) && !gatherBlocked && !!selected?.interaction && !paused.current && !resourceSession?.error && vital?.health !== 0 && !(cockpitTarget && vital && !survivalPolicy(vital).canWork) && !(selectedSource && resourceSession?.equipped && vital && !survivalPolicy(vital).canWork)

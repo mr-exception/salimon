@@ -1,3 +1,6 @@
+import musicRefuge from '../../assets/audio/music-refuge.mp3?no-inline'
+import musicDiscovery from '../../assets/audio/music-discovery.mp3?no-inline'
+import musicTension from '../../assets/audio/music-tension.mp3?no-inline'
 import warning from '../../assets/audio/condition-warning.mp3?no-inline'
 import door from '../../assets/audio/boarding-door.mp3?no-inline'
 import doorLock from '../../assets/audio/scout-door-lock.mp3?no-inline'
@@ -9,6 +12,7 @@ import ventilation from '../../assets/audio/scout-ventilation.flac?no-inline'
 import { DEFAULT_VOLUMES, FIELD_CLIPS, type AudioBackend, type AudioChannel, type AudioPreferences, type CueId } from './audioManager.ts'
 
 const urls: Record<Exclude<CueId, keyof typeof FIELD_CLIPS>, string> = {
+  musicRefuge, musicDiscovery, musicTension,
   conditionWarning: warning, boardingDoor: door, boardingLock: doorLock,
   scoutCore: core, scoutFabricator: fabricator, scoutBench: bench,
   scoutCockpit: cockpit, scoutVentilation: ventilation,

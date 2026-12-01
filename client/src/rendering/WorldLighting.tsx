@@ -1,3 +1,4 @@
+import { TOUCHDOWN_FEEDBACK_TICKS } from '../flightFeedback.ts'
 import { useId } from 'react'
 import type { ResourceSession } from '../resourceSession.ts'
 import type { DrawItem } from '../topDownRuntime.ts'
@@ -32,6 +33,19 @@ export function ExteriorShadows({ items, scale, daylight, shadows }: {
         <ellipse data-contact-shadow="" transform={svgSpriteTransform(item, scale)}
           rx={size.halfWidth * 1.12} ry={size.halfHeight * 1.08} fill={`url(#${id})`} />
       </g>
+    })}
+  </g>
+}
+
+export function TouchdownDust({ hull, scale, age, density }: { hull: DrawItem; scale: number; age: number; density: number }) {
+  const progress = age / TOUCHDOWN_FEEDBACK_TICKS
+  const count = Math.ceil(density * 8 / 100)
+  return <g className="touchdown-dust" data-touchdown-dust="" transform={svgSpriteTransform(hull, scale)}
+    fill="#cfc09e" opacity={.32 * (1 - progress)} pointerEvents="none" aria-hidden="true">
+    {Array.from({ length: count }, (_, index) => {
+      const angle = index * 2 * Math.PI / count + .25
+      return <circle key={index} cx={Math.cos(angle) * (3.3 + progress * .75)}
+        cy={Math.sin(angle) * (5.8 + progress * .8)} r={.18 + progress * .26} />
     })}
   </g>
 }

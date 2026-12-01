@@ -1,3 +1,5 @@
+import { flightEvent, type FlightObservation } from '../flightFeedback.ts'
+import { flightLoops } from './flightAudio.ts'
 import { InterfaceAudio, type InterfaceCue, type WarningEvent } from './interfaceAudio.ts'
 import { AmbientMusic, type MusicSample } from './ambientMusic.ts'
 import { useEffect, useRef, useState } from 'react'
@@ -27,6 +29,7 @@ interface ExpeditionAudioState {
   loops: LoopSources
   world: TopDownState
   gathering: GatheringSound | null
+  flight: FlightObservation
   music: Omit<MusicSample, 'tick' | 'audible' | 'inside'>
 }
 
@@ -45,7 +48,9 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
   const syncLoops = (audio: AudioManager<AudioBuffer>, next: ExpeditionAudioState, crossedDoor: boolean) => {
     const track = music.current?.update({ ...next.music, tick: next.world.tick, inside: next.inside,
       audible: audio.audible('musicRefuge') })
-    audio.setLoops(track ? { ...next.loops, [track]: { distanceM: 0, rightM: 0 } } : next.loops, crossedDoor ? .45 : .12)
+    const machinery = flightLoops(next.flight, next.inside)
+    const loops = machinery ? { ...next.loops, ...machinery } : next.loops
+    audio.setLoops(track ? { ...loops, [track]: { distanceM: 0, rightM: 0 } } : loops, crossedDoor ? .45 : .12)
   }
 
   useEffect(() => {
@@ -100,11 +105,18 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
     const crossedDoor = before.inside !== next.inside && next.door === 'open' && before.active && next.active
     syncLoops(audio, next, crossedDoor)
     if (before.gathering?.id !== next.gathering?.id) gatheringEpoch.current++
-    const continuous = before.active && next.active && before.view === next.view && !document.hidden && !pageHidden.current
+    const awake = before.active && next.active && !document.hidden && !pageHidden.current
+    const continuous = awake && before.view === next.view
     const warning = feedback.current?.warning(next.world.tick, next.warnings, continuous && audio.audible('conditionWarning'))
     if (warning) void audio.play(warning.cue, undefined, () => current.current.warnings.some(event =>
       event.id === warning.event.id && event.level === warning.event.level))
     if (feedback.current?.completed(next.completedJobs, continuous && audio.audible('uiComplete'))) void audio.play('uiComplete')
+    if (awake && next.inside) {
+      const event = flightEvent(before.flight, next.flight)
+      const inside = () => current.current.inside
+      if (event === 'startup') void audio.play('flightStart', { rightM: 0, distanceM: 0, level: .62, cutoffHz: 420 }, inside)
+      if (event === 'touchdown') void audio.play('flightTouchdown', { rightM: 0, distanceM: 0, level: .72, cutoffHz: 470 }, inside)
+    }
     if (!continuous) {
       stride.current = 0
       return

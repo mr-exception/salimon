@@ -155,3 +155,16 @@ body:has(.panoramic) .vital-meters { gap:6px }
 @media (prefers-reduced-motion: reduce) {
   .scout-obstruction { transition: none; }
 }
+
+.scout-sensor-transition {
+  position: fixed;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+  background: #10272e;
+  animation: scout-sensor-fade ease-out both;
+}
+@keyframes scout-sensor-fade { from { opacity: .58; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .scout-sensor-transition, .touchdown-dust { display: none; }
+}

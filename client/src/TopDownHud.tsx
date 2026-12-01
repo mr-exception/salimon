@@ -16,6 +16,7 @@ interface SurvivalHudProps {
   paused: boolean
   warning: string
   warningLevel?: WarningLevel
+  touchdown: boolean
   saveStatus: string
   gearNotices: GearNoticeTracker
   powerMessage: string
@@ -24,7 +25,7 @@ interface SurvivalHudProps {
   onHelp(): void
 }
 
-export function SurvivalHud({ state, resourceSession, paused, warning, warningLevel, saveStatus, gearNotices, powerMessage, onFreshRun, onTogglePause, onHelp }: SurvivalHudProps) {
+export function SurvivalHud({ state, resourceSession, paused, warning, warningLevel, touchdown, saveStatus, gearNotices, powerMessage, onFreshRun, onTogglePause, onHelp }: SurvivalHudProps) {
   const vital = resourceSession?.survival
   return <aside className="survival-hud" aria-label="Survival condition">
       {vital ? <>
@@ -39,6 +40,7 @@ export function SurvivalHud({ state, resourceSession, paused, warning, warningLe
       {resourceSession && <EquipmentHud readout={equipmentHudReadout(resourceSession,gearNotices)} />}
       {resourceSession?.error && <StatusMessage priority="error">{resourceSession.error}</StatusMessage>}
       {powerMessage && <StatusMessage priority="critical">{powerMessage}</StatusMessage>}
+      {touchdown && <StatusMessage priority="confirmation">Touchdown · Scout grounded.</StatusMessage>}
       {state.scoutLocation.boardingDoor === 'closed' && <p data-boarding-door-status>Aft door: closed{state.scoutLocation.binding === null ? ' · flight lock' : ''}</p>}
       {state.cockpit.view === 'radar' && resourceSession?.feedback && <StatusMessage>{resourceSession.feedback}</StatusMessage>}
       <Button data-field-help variant="secondary" onClick={onHelp}>Help</Button>

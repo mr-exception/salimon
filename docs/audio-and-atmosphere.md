@@ -139,3 +139,24 @@ scanner-authorized protection assessments and known navigation alerts use
 existing thresholds. The HUD and modal text convey the warning at every gain.
 Regenerate the original UI sound sources and bundled MP3s from `client/` with
 `node --experimental-strip-types scripts/interface-audio-sources.ts` and FFmpeg.
+
+## Cockpit transition and flight feedback
+
+Switching between the Scout interior and panoramic sensors fades the view for
+320 ms at Normal or 250 ms at Reduced. Off and operating-system reduced motion
+show the incoming view immediately. The fade accepts pointer input through to
+the live controls. View changes retain the same admitted clocks and observation
+camera.
+
+The cockpit instrument shows startup, automatic lift, forward or reverse
+thrust, coasting and landing from the ship's actual state. The surface HUD
+confirms touchdown when the landing returns the pilot to the interior. The load
+meter follows the lift acceleration curve or signed manual thrust. The
+Machinery channel uses original low-pass hull-transmitted startup, thrust,
+landing and touchdown recordings. Thrust fades on coast, and flight sounds
+require a listener inside Scout. A brief optional vibration follows startup and
+touchdown. Ground shadows still require a playable surface binding. The overhead
+dust effect requires committed touchdown on sampled basin regolith and respects
+the particle and motion settings. Ice, rock and authored ground stay clear.
+Regenerate the original flight WAVs, loop FLACs and one-shot MP3s from `client/`
+with `node --experimental-strip-types scripts/flight-audio-sources.ts` and FFmpeg.

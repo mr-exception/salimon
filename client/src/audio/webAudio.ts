@@ -1,3 +1,7 @@
+import flightStart from '../../assets/audio/flight-start.mp3?no-inline'
+import flightDrive from '../../assets/audio/flight-drive.flac?no-inline'
+import flightLanding from '../../assets/audio/flight-landing.flac?no-inline'
+import flightTouchdown from '../../assets/audio/flight-touchdown.mp3?no-inline'
 import uiConfirm from '../../assets/audio/ui-confirm.mp3?no-inline'
 import uiReject from '../../assets/audio/ui-reject.mp3?no-inline'
 import uiComplete from '../../assets/audio/ui-complete.mp3?no-inline'
@@ -20,6 +24,7 @@ import { DEFAULT_VOLUMES, FIELD_CLIPS, type AudioBackend, type AudioChannel, typ
 
 const urls: Record<Exclude<CueId, keyof typeof FIELD_CLIPS>, string> = {
   musicRefuge, musicDiscovery, musicTension,
+  flightStart, flightDrive, flightLanding, flightTouchdown,
   uiConfirm, uiReject, uiComplete, uiDeposit, uiWithdraw, uiAdvisory, uiCritical,
   conditionWarning: warning, boardingDoor: door, boardingLock: doorLock,
   scoutCore: core, scoutFabricator: fabricator, scoutBench: bench,

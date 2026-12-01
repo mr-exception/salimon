@@ -63,6 +63,8 @@ test('MENU-892 built transformed edge clamp, repeated pixels and HUD isolation',
   await page.setViewportSize({ width: 960, height: 720 }); await page.clock.runFor(64)
   await page.mouse.move(600, 400); await page.mouse.wheel(0, -300)
   await expect.poll(async () => { await page.clock.runFor(32); return Number(await scene(page).getAttribute('data-camera-scale')) }).toBeGreaterThan(26)
+  // Establish the settled zoom before verifying the menu owns subsequent wheel input.
+  await page.clock.runFor(250)
   const start = await positionIn(page, 'ship:scout')
   const at = await page.locator('[data-entity="scout:chair"]').evaluate(g => {
     const p = new DOMPoint().matrixTransform((g as SVGGraphicsElement).getScreenCTM()!); return { x: p.x, y: p.y }

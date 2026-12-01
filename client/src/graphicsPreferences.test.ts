@@ -5,8 +5,8 @@ import { GRAPHICS_KEY, QUALITY, readGraphics, renderDpr, storeGraphics } from '.
 test('graphics presets and custom values persist independently of gameplay', () => {
   const saved = new Map([['expedition', 'original']])
   const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => { saved.set(key, value) } }
-  assert.deepEqual(readGraphics(storage), { preset: 'Medium', custom: QUALITY.Medium })
-  const preference = { preset: 'Custom', custom: { ...QUALITY.High, dprCap: 1.5, scale: 80 } } as const
+  assert.deepEqual(readGraphics(storage), { preset: 'Medium', custom: QUALITY.Medium, cameraMotion: 'smooth', vibration: 'off' })
+  const preference = { preset: 'Custom', custom: { ...QUALITY.High, dprCap: 1.5, scale: 80 }, cameraMotion: 'instant', vibration: 'full' } as const
   storeGraphics(storage, preference)
   assert.deepEqual(readGraphics(storage), preference)
   assert.equal(saved.get('expedition'), 'original')
@@ -23,7 +23,7 @@ test('graphics values clamp malformed storage and recover inaccessible preferenc
   const invalid = { getItem: () => JSON.stringify({ preset: 'Unknown', custom: {
     scale: -5, dprCap: 600, particles: '100', environment: -10, lighting: 'Wrong', shadows: null,
   } }), setItem: () => {} }
-  assert.deepEqual(readGraphics(invalid), { preset: 'Medium', custom: {
+  assert.deepEqual(readGraphics(invalid), { preset: 'Medium', cameraMotion: 'smooth', vibration: 'off', custom: {
     scale: 50, dprCap: 2, particles: 60, environment: 0, lighting: 'standard', shadows: 'contact',
   } })
 })

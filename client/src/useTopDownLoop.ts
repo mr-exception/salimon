@@ -1,5 +1,5 @@
 import { advanceObjectCommand } from './topDownCommands.ts'
-import { followWorldCamera } from './topDownCamera.ts'
+import { followWorldCamera, resetWorldZoom } from './topDownCamera.ts'
 import { BOARDING_DOOR_ID } from './scoutDoor.ts'
 import { cancelGroundMovement } from './topDownNavigation.ts'
 import { viewToWorld } from './topDownFrames.ts'
@@ -21,6 +21,7 @@ interface TopDownLoopOptions {
   navigation: NavigationRuntime
   paused: MutableRefObject<boolean>
   inventoryExpanded: MutableRefObject<boolean>
+  instantCamera: MutableRefObject<boolean>
   closeObjectMenu(): void
   setGearOpen: Dispatch<SetStateAction<boolean>>
   toggleInventory(open: boolean, restoreFocus?: boolean): void
@@ -31,7 +32,7 @@ interface TopDownLoopOptions {
 }
 
 /** Retain the initial controllers for the sole world clock and keyboard lifecycle. */
-export function useTopDownLoop({ gameplay, current, session, container, navigation, paused, inventoryExpanded, closeObjectMenu, setGearOpen, toggleInventory, setNotebookOpen, setScoutGuiding, setState, openEquipment }: TopDownLoopOptions) {
+export function useTopDownLoop({ gameplay, current, session, container, navigation, paused, inventoryExpanded, instantCamera, closeObjectMenu, setGearOpen, toggleInventory, setNotebookOpen, setScoutGuiding, setState, openEquipment }: TopDownLoopOptions) {
   useEffect(() => {
     const input = new NavigationInput(), clock = new TopDownClock(), timer = new FrameTimer(performance.now())
     let raf = 0, publishedError = ''
@@ -57,8 +58,8 @@ export function useTopDownLoop({ gameplay, current, session, container, navigati
       if (paused.current || session.current?.survival.health === 0 || current.current.scoutLocation.ship.mode === 'destroyed' && event.code !== 'Escape') return
       if (event.code === 'KeyE' && isCockpitTarget(current.current.selectedId) && session.current && (!!session.current.error || !survivalPolicy(session.current.survival).canWork)) return
       if (current.current.cockpit.view === 'radar') return
-      if (event.code === 'Space' && event.target instanceof SVGSVGElement && event.target.classList.contains('top-down-scene') && !document.querySelector('dialog[open]')) {
-        event.preventDefault(); current.current = followWorldCamera(current.current)
+      if ((event.code === 'Space' || event.code === 'Digit0' || event.code === 'Numpad0') && event.target instanceof SVGSVGElement && event.target.classList.contains('top-down-scene') && !document.querySelector('dialog[open]')) {
+        event.preventDefault(); current.current = event.code === 'Space' ? followWorldCamera(current.current) : resetWorldZoom(current.current, instantCamera.current)
         if (session.current) session.current.world = current.current
         setState(current.current); return
       }
@@ -95,11 +96,11 @@ export function useTopDownLoop({ gameplay, current, session, container, navigati
       if (paused.current || document.hidden) { input.clear(); clock.reset() }
       const controls = input.controls
       current.current = clock.advance(current.current, dt, viewToWorld([Number(controls.right) - Number(controls.left), Number(controls.down) - Number(controls.up)], current.current.frames), (world, direction) => {
-        if (!session.current) return advanceObjectCommand({ world: stepTopDown(world, direction), paused: paused.current })
+        if (!session.current) return advanceObjectCommand({ world: stepTopDown(world, direction, 1, instantCamera.current), paused: paused.current })
         if (session.current.error || session.current.survival.health === 0) return world
         const locationBefore = { ...world.scoutLocation }
         if (gameplay) navigation.advance(1 / 60, controlsCockpit(world.cockpit, LOCAL_PLAYER) && survivalPolicy(session.current.survival).canWork ? navigation.pilotInput.controls : undefined)
-        const next = session.current.advance(stepTopDown(world, direction, survivalPolicy(session.current.survival).movement))
+        const next = session.current.advance(stepTopDown(world, direction, survivalPolicy(session.current.survival).movement, instantCamera.current))
         if (next.tick === world.tick) Object.assign(world.scoutLocation, locationBefore)
         const commanded = advanceObjectCommand({ world: next, session: session.current, paused: paused.current }, openEquipment)
         session.current.world = commanded

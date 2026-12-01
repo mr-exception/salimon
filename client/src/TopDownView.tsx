@@ -15,6 +15,7 @@ import { BOARDING_DOOR_ID } from './scoutDoor.ts'
 import { useExpeditionAudio } from './audio/ExpeditionAudio.tsx'
 import { committedGathering } from './audio/fieldAudio.ts'
 import { scoutAcoustics } from './audio/scoutAcoustics.ts'
+import { worldVibration } from './topDownCamera.ts'
 import { cancelGroundMovement, requestGroundMovement } from './topDownNavigation.ts'
 import { METER, survivalPolicy } from './survival.ts'
 import { ObservationCameraState } from './observationCamera.ts'
@@ -38,6 +39,8 @@ const noFieldMarks = [] as const
 const openResourceSession = (storage: ResourceStorage, world: TopDownState) => new ResourceSession(storage, world)
 export function TopDownView({ gameplay = false, createResourceSession = openResourceSession }: { gameplay?: boolean; createResourceSession?: typeof openResourceSession }) {
   const graphics = useWorldGraphics()
+  const instantCamera = useRef(false)
+  instantCamera.current = graphics.preferences.cameraMotion === 'instant'
   const flightFixture = import.meta.env.DEV && gameplay && new URLSearchParams(location.search).has('flightFixture')
   const powerFixture = import.meta.env.DEV && gameplay && new URLSearchParams(location.search).has('powerFixture')
   const [state, setState] = useState(() => createTopDownState(import.meta.env.DEV && new URLSearchParams(location.search).get('view') === 'interior' ? 'interior' : 'exterior', gameplay))
@@ -114,7 +117,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       unlock?.()
     }
   }, [gameplay])
-  useTopDownLoop({ gameplay, current, session, container, navigation, paused, inventoryExpanded, closeObjectMenu, setGearOpen, toggleInventory, setNotebookOpen, setScoutGuiding, setState, openEquipment })
+  useTopDownLoop({ gameplay, current, session, container, navigation, paused, inventoryExpanded, instantCamera, closeObjectMenu, setGearOpen, toggleInventory, setNotebookOpen, setScoutGuiding, setState, openEquipment })
   const selected = state.entities.find(e => e.id === state.selectedId)
   const update = (next: TopDownState) => { current.current = next; setState(next) }
   const cockpitTarget = gameplay && isCockpitTarget(selected?.id ?? null)
@@ -145,6 +148,15 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   const menuActions = objectMenu ? objectActions({ world: state, session: resourceSession, paused: paused.current }, objectMenu.targetId) : []
   useEffect(() => { if (objectMenu && !menuActions.length) closeObjectMenu() }, [objectMenu, menuActions.length, closeObjectMenu])
   const vital = resourceSession?.survival
+  const previousHealth = useRef<number | undefined>(undefined)
+  const [impactTick, setImpactTick] = useState<number>()
+  useEffect(() => {
+    const health = vital?.health
+    if (health !== undefined && health > 0 && health <= 40 && (previousHealth.current ?? health) > 40) setImpactTick(state.tick)
+    previousHealth.current = health
+  }, [vital?.health, state.tick])
+  const vibration = paused.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : graphics.preferences.vibration
+  const shake = worldVibration(state.tick, impactTick, vibration)
   const warning = state.scoutLocation.ship.mode === 'destroyed' ? 'Journey ended — whole ship destroyed. No surface access.' : vital?.health === 0 ? 'Run ended · zero health. Start a fresh character to continue.' : [
     vital && vital.health <= 40 ? 'Low health · critical condition.' : '',
     vital?.fatigue === 0 ? 'Exhausted · gathering and piloting unavailable.' : '',
@@ -203,7 +215,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       actions={menuActions} onClose={closeObjectMenu} onChoose={chooseObjectAction} />}
     <main data-surface-bound={String(state.scoutLocation.binding !== null)} data-tick={state.tick} hidden={state.cockpit.view === 'radar'} data-cockpit-view={state.cockpit.view} data-powered={String(state.cockpit.powered)} data-occupant={state.cockpit.occupantId ?? ''} data-scout-location={gameplay ? JSON.stringify(state.scoutLocation, (_, v) => typeof v === 'bigint' ? v.toString() : v) : undefined} data-ship={gameplay ? JSON.stringify(navigation.clock.state, (_, v) => typeof v === 'bigint' ? v.toString() : v) : undefined} className="top-down-app" data-player-mode={state.player.mode} data-target={state.player.targetId ?? ''}>
     <header className="top-down-sr-only"><h1>Scout · Surface study</h1></header>
-    <section className="top-down-stage"><TopDownScene state={state} quality={graphics.quality} paused={paused.current}
+    <section className="top-down-stage"><TopDownScene state={state} quality={graphics.quality} paused={paused.current} instantCamera={instantCamera.current} shake={shake}
         rawAccess={!!container.current?.opened && container.current.storeId === SCOUT_RESOURCE_CONTAINER_ID}
         equipmentAccess={gearOpen && state.player.targetId === SCOUT_RESOURCE_CONTAINER_ID} activeCues={audio.activeCueIds} session={resourceSession} onCamera={operation => {
         if (paused.current || current.current.cockpit.view !== 'world' || container.current?.opened || document.querySelector('dialog[open]')) return

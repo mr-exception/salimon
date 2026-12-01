@@ -1,6 +1,6 @@
 import { cancelGroundMovement, groundPositionClear, terrainMovementFraction, type GroundCommand } from './topDownNavigation.ts'
 import type { ObjectCommand } from './topDownCommands.ts'
-import { followWorldCamera, type WorldCamera } from './topDownCamera.ts'
+import { advanceWorldCamera, followWorldCamera, type WorldCamera } from './topDownCamera.ts'
 import { surfaceRegion, surfaceToLocal, localToSurface } from './surfaceCoordinates.ts'
 import { BOARDING_DOOR_ID, BOARDING_DOOR_HALF_DEPTH_M, synchronizeDoor, toggleDoor } from './scoutDoor.ts'
 import { startingScoutLocation, type ScoutLocation } from './scoutLocation.ts'
@@ -51,11 +51,11 @@ export function createTopDownState(view: 'interior' | 'exterior' = 'exterior', c
     player: { facing: 0, mode: 'standing', targetId: null }, selectedId: null, feedback: 'Approach a fixture to inspect it. Systems are inactive.',
     frames: scoutLocation.frames,
     entities,
-    camera: { anchor: entities.find(e => e.id === PLAYER_ID)!.anchor, pixelsPerM: view === 'exterior' ? 26 : 32 },
+    camera: { anchor: entities.find(e => e.id === PLAYER_ID)!.anchor, pixelsPerM: view === 'exterior' ? 26 : 32, homeScale: view === 'exterior' ? 26 : 32 },
   }
 }
 // One continuous scene. Crossing changes ownership, never world position.
-export function stepTopDown(state: TopDownState, direction: Point2, speedMultiplier = 1): TopDownState {
+export function stepTopDown(state: TopDownState, direction: Point2, speedMultiplier = 1, instantCamera = false): TopDownState {
   const previousAngle = state.frames.ship.angle
   state = rechartWalking(state)
   direction = rotate2(direction, state.frames.ship.angle - previousAngle)
@@ -63,7 +63,7 @@ export function stepTopDown(state: TopDownState, direction: Point2, speedMultipl
   if (Math.hypot(...direction) > 0 || state.player.mode === 'seated' || state.cockpit.view !== 'world' || state.scoutLocation.ship.mode === 'destroyed') state = cancelGroundMovement(state)
   let command = state.groundCommand
   if (command?.status === 'moving' && !groundPositionClear(state, state.entities.find(e => e.id === PLAYER_ID)!.anchor)) {
-    command = { ...command, status: 'failed', waypoints: [] }
+    command = { ...command, status: 'failed', feedbackTick: state.tick, waypoints: [] }
     state = { ...state, groundCommand: command, feedback: 'Route blocked. Choose another destination.' }
   }
   if (command?.status === 'moving') {
@@ -104,7 +104,7 @@ export function stepTopDown(state: TopDownState, direction: Point2, speedMultipl
   if (command?.status === 'moving') {
     const actual = relativeAnchor(anchor, player.anchor, state.frames)
     if (Math.hypot(actual[0] - x * scale, actual[1] - y * scale) > 1e-6) {
-      state = { ...state, groundCommand: { ...command, status: 'failed', waypoints: [] }, feedback: 'Route blocked. Choose another destination.' }
+      state = { ...state, groundCommand: { ...command, status: 'failed', feedbackTick: state.tick, waypoints: [] }, feedback: 'Route blocked. Choose another destination.' }
     }
   }
   const entities = state.entities.map(e => e.id === PLAYER_ID ? { ...e, anchor } : e)
@@ -121,16 +121,8 @@ export function stepTopDown(state: TopDownState, direction: Point2, speedMultipl
       activity = { ...activity, mode: 'standing', targetId: null }; feedback = 'Inspection cancelled: target unavailable.'
     }
   }
-  // Fixed-step exponential follow: same result at any render cadence. The camera
-  // follows through frame handoff without resetting its lag or zoom.
-  const [cx, cy] = relativeAnchor(anchor, state.camera.anchor, state.frames)
-  const cameraAngle = state.camera.anchor.frame === state.frames.ship.id ? state.frames.ship.angle : 0
-  const deltaCamera = rotate2([cx * .16, cy * .16], -cameraAngle)
-  // Finish a settled follow exactly; residual 1e-14 m transforms can change
-  // subpixel SVG rasterization after view changes. Player/world points stay exact.
-  const cameraAnchor = { ...state.camera.anchor, point: translate(state.camera.anchor.point, [deltaCamera[0], deltaCamera[1], 0]) }
   return { ...state, tick: state.tick + 1, entities, player: activity, selectedId, feedback,
-    camera: state.camera.panned ? state.camera : { ...state.camera, anchor: Math.hypot(cx, cy) < 1e-9 ? anchor : convertAnchor(cameraAnchor, anchor.frame, state.frames) } }
+    camera: advanceWorldCamera(state, anchor, instantCamera) }
 }
 export function capturePlayerLocation(state: TopDownState): PlayerLocation {
   return copyPlayerLocation({ anchor: state.entities.find(e => e.id === PLAYER_ID)!.anchor, facing: state.player.facing })

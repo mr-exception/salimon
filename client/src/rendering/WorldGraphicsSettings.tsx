@@ -24,7 +24,7 @@ export function useWorldGraphics() {
 export function WorldGraphicsSettings({ graphics }: { graphics: ReturnType<typeof useWorldGraphics> }) {
   const { preferences, change } = graphics
   const setCustom = (settings: Partial<WorldQuality>) =>
-    change({ preset: 'Custom', custom: { ...preferences.custom, ...settings } })
+    change({ ...preferences, preset: 'Custom', custom: { ...preferences.custom, ...settings } })
   return <details className="world-graphics-settings">
     <summary>Graphics settings</summary>
     <label>World quality <select value={preferences.preset}
@@ -33,6 +33,17 @@ export function WorldGraphicsSettings({ graphics }: { graphics: ReturnType<typeo
         if (preset) change({ ...preferences, preset })
       }}>
       {presets.map(preset => <option key={preset}>{preset}</option>)}
+    </select></label>
+    <label>World camera motion <select value={preferences.cameraMotion}
+      onChange={event => change({ ...preferences, cameraMotion: event.currentTarget.value === 'instant' ? 'instant' : 'smooth' })}>
+      <option value="smooth">Smooth</option><option value="instant">Instant</option>
+    </select></label>
+    <label>Camera vibration <select value={preferences.vibration}
+      onChange={event => {
+        const value = event.currentTarget.value
+        change({ ...preferences, vibration: value === 'reduced' || value === 'full' ? value : 'off' })
+      }}>
+      <option value="off">Off</option><option value="reduced">Reduced</option><option value="full">Full</option>
     </select></label>
     {preferences.preset === 'Custom' && <>
       {fields.map(([key, label, min]) => <label key={key} className="audio-volume">

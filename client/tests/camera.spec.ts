@@ -69,6 +69,12 @@ test('CAMERA-891 built zoom/pan/Space, transformed routes and smooth doorway fol
     try {
       await boot(page, '', 'http://127.0.0.1:4175')
       const start = await positionIn(page, 'ship:scout')
+      // Compare the camera frames with the same visible autosave feedback.
+      const autosave = page.locator('[data-autosave-status]')
+      await expect.poll(async () => {
+        await page.clock.runFor(200)
+        return autosave.isVisible()
+      }).toBe(true)
       const original = await page.screenshot({ path: info.outputPath(`centered-dpr${dpr}.png`) })
       await pan(page)
       const held = await avatar(page).getAttribute('transform')
@@ -86,10 +92,11 @@ test('CAMERA-891 built zoom/pan/Space, transformed routes and smooth doorway fol
       expect(await lag(page)).toBeLessThan(heldLag)
       await page.clock.runFor(3000)
       expect(await lag(page)).toBeLessThan(1e-6)
+      await expect(autosave).toHaveText('Expedition saved')
       const recentered = await page.screenshot({ path: info.outputPath(`recentered-dpr${dpr}.png`) })
       const repeat = compareImages(original, recentered)
-      expect(repeat.pass).toBe(true)
       await info.attach(`repeat-dpr${dpr}.json`, { body: JSON.stringify({ pass: repeat.pass, changedPixels: repeat.changedPixels, rawChangedPixels: repeat.rawChangedPixels }), contentType: 'application/json' })
+      expect(repeat.pass).toBe(true)
       await pan(page, 80, 0)
       await walkTicks(page, 'a', 2)
       await expect(scene(page)).toHaveAttribute('data-camera-panned', 'false')

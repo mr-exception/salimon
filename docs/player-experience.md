@@ -9,3 +9,20 @@ Death restrained Journey ended with actual cause and available location/duration
 UI consistent empty/loading/unavailable/error states with explanation/action, no raw exceptions. Desktop-first CSS viewport targets 1280x720 minimum, 1366x768, 1920x1080 reference, 2560x1440, 3440x1440, 3840x2160; no stretch, bounded HUD scale, usable panels, mobile deferred. Readable sans-serif, tabular numerals, existing adaptive SI formats authoritative; locale-ready strings separate from art/domain, variable length, number formatting, future direction/fonts; English initially, translations separate.
 Branding: minimal wordmark with orbital symbol, mono variant, favicon, app icon, social preview, typography/spacing, owner-approved reference package, no spoilers. Website shares identity but prioritizes usability, actual gameplay screenshots vs clearly labeled concept, description/version/credits; no misleading marketing. Avoid engagement pressure, FOMO, login rewards, artificial timers, excessive notifications, intrusive promotion; business model separate.
 Acceptance: built actual-control start → guidance → gather/store → Core/manufacture → protection → exposure → safe return → cockpit → takeoff/travel/land → second environment → save/reload → accessibility/death; future narrative/endgame only when underlying contracts delivered. Actual screenshot/audio/functional evidence, not unit tests alone.
+
+## Player settings
+
+Open Help during an expedition to find Graphics, Audio, Controls, Accessibility
+and General settings. Graphics quality and audio gains retain their existing
+browser preferences. The Controls section lists the bindings currently available.
+
+Accessibility offers interface scaling for the field HUD and dialogs, reduced
+motion, and a switch for the brief cockpit light pulse. Reduced motion selects
+instant camera follow and suppresses optional transitions, camera shake and
+walking animation. The system preference still suppresses the effects it
+previously controlled. Audio includes individual gains and mono positional
+playback. General settings can hide the surface shortcut strip. Essential
+warning text remains visible.
+
+These preferences are saved separately from the expedition. Changing them does
+not alter the pilot's position, inventory, clock or saved game.

@@ -1,5 +1,6 @@
-import { ExpeditionAudioSettings, useExpeditionAudio } from './audio/ExpeditionAudio.tsx'
-import { useWorldGraphics, WorldGraphicsSettings } from './rendering/WorldGraphicsSettings.tsx'
+import { PlayerSettings, type usePlayerPreferences } from './PlayerSettings.tsx'
+import type { useExpeditionAudio } from './audio/ExpeditionAudio.tsx'
+import type { useWorldGraphics } from './rendering/WorldGraphicsSettings.tsx'
 import { ResourceSession } from './resourceSession.ts'
 import { Dialog } from './ui/primitives.tsx'
 import { StatusMessage } from './ui/Feedback.tsx'
@@ -10,12 +11,13 @@ interface TopDownHelpProps {
   resourceSession: ResourceSession | null
   audio: ReturnType<typeof useExpeditionAudio>
   graphics: ReturnType<typeof useWorldGraphics>
+  player: ReturnType<typeof usePlayerPreferences>
   onDismiss(): void
   onNotebook(): void
   onGuidance(): void
 }
 
-export function TopDownHelp({ open, gameplay, resourceSession, audio, graphics, onDismiss, onNotebook, onGuidance }: TopDownHelpProps) {
+export function TopDownHelp({ open, gameplay, resourceSession, audio, graphics, player, onDismiss, onNotebook, onGuidance }: TopDownHelpProps) {
   return <Dialog open={open} initialFocus="heading" title="Surface controls" onDismiss={onDismiss}>
       {resourceSession?.error && <StatusMessage priority="error">{resourceSession.error}</StatusMessage>}
       <p>Right-click ground: move around obstacles. Right-click an object: always open its context menu; no action runs until you left-click an enabled option.</p>
@@ -27,7 +29,6 @@ export function TopDownHelp({ open, gameplay, resourceSession, audio, graphics, 
       <button onClick={onNotebook}>Inspect / mark</button>
       <button onClick={onGuidance}>Return to Scout</button>
       <p>In the cockpit use the observation controls and Exit cockpit to stand up.</p>
-      {gameplay && <ExpeditionAudioSettings audio={audio} />}
-      {gameplay && <WorldGraphicsSettings graphics={graphics} />}
+      {gameplay && <PlayerSettings audio={audio} graphics={graphics} player={player} />}
     </Dialog>
 }

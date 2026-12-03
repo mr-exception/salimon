@@ -168,3 +168,18 @@ body:has(.panoramic) .vital-meters { gap:6px }
 @media (prefers-reduced-motion: reduce) {
   .scout-sensor-transition, .touchdown-dust { display: none; }
 }
+
+.player-settings summary { cursor: pointer; }
+.player-settings details + details { margin-top: .55rem; }
+.player-settings details > label { margin-block: .7rem; }
+.expedition-ui[data-interface-motion="off"] .scout-obstruction { transition: none; }
+
+.expedition-ui[data-ui-scale="115"] { --expedition-scale: 1.15; }
+.expedition-ui[data-ui-scale="125"] { --expedition-scale: 1.25; }
+.expedition-ui :is(.ui-dialog, .survival-hud, .resource-hud, .top-down-bottom) {
+  zoom: var(--expedition-scale, 1);
+}
+.expedition-ui[data-ui-scale]:not([data-ui-scale="100"]) .ui-dialog {
+  max-width: calc((100vw - 32px) / var(--expedition-scale));
+  max-height: calc((100dvh - 48px) / var(--expedition-scale));
+}

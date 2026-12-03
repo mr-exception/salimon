@@ -29,7 +29,7 @@ import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 const star = SAMPLE_BODIES.find(body => body.kind === 'star')
 
 // Presentation receives immutable scene state. It has no radar or Three imports.
-export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, instantCamera = false, shake = [0, 0], touchdownAge, rawAccess = false, equipmentAccess = false, activeCues = () => [], session, onGround, onCancelGround, onCamera }: { state: TopDownState; quality?: WorldQuality; paused?: boolean; instantCamera?: boolean; shake?: Point2; touchdownAge?: number; rawAccess?: boolean; equipmentAccess?: boolean; activeCues?: () => readonly string[]; session?: ResourceSession | null; onGround?: (anchor: Anchor, objectId: string | null, pointer: { x: number; y: number }) => void; onCancelGround?: () => void; onCamera?: (operation: (world: TopDownState) => TopDownState) => void }) {
+export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, instantCamera = false, shake = [0, 0], reducedMotion = false, touchdownAge, rawAccess = false, equipmentAccess = false, activeCues = () => [], session, onGround, onCancelGround, onCamera }: { state: TopDownState; quality?: WorldQuality; paused?: boolean; instantCamera?: boolean; shake?: Point2; reducedMotion?: boolean; touchdownAge?: number; rawAccess?: boolean; equipmentAccess?: boolean; activeCues?: () => readonly string[]; session?: ResourceSession | null; onGround?: (anchor: Anchor, objectId: string | null, pointer: { x: number; y: number }) => void; onCancelGround?: () => void; onCamera?: (operation: (world: TopDownState) => TopDownState) => void }) {
   const viewport = useRef<SVGSVGElement>(null)
   const projection = useRef<SVGGElement>(null)
   const cameraInput = useRef({ onCamera, onCancelGround, instantCamera })
@@ -120,7 +120,7 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
   const showWorld = visible && state.cockpit.view === 'world'
   const rasterScale = Math.max(.5, renderDpr(window.devicePixelRatio, quality) / window.devicePixelRatio)
   const pilot = characterArt(session?.snapshot.inventory.equipment, !!session?.equipped, mode, quality.shadows === 'dynamic')
-  const stride = mode === 'walking' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const stride = mode === 'walking' && !reducedMotion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ? .13 * Math.sin(state.tick * Math.PI / 12) : 0
   const request = (entity: DrawItem['entity']) => ({
     ...spriteRequest(entity, false, rasterScale),

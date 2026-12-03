@@ -2,8 +2,10 @@
 
 > **2D documentation:** [Current browser status](docs/current-client-status.md) and [complete migration register](docs/2d-migration-register.md). Rust gameplay/3D model notes in the historical section are not the active client.
 
-The current browser entry starts in a continuous 2D Scout/planet world and opens
-React/Three.js panoramic observation from its grounded cockpit (#815). Start with [the client guide](client/README.md) and
+The browser client opens the expedition menu. A journey takes place in a
+continuous overhead Scout and planetary world, with panoramic observation from
+the cockpit. The built client also serves an [About Salimon page](client/about.html).
+Start with [the client guide](client/README.md) and
 [the playable foundation guide](docs/playable-2d-foundation.md) and
 [current implementation and contract routing](docs/current-client-status.md).
 Development issues follow the [acceptance policy](docs/acceptance-policy.md) and

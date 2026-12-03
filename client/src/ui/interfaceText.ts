@@ -7,6 +7,7 @@ export const menuText = {
   newJourney: 'New journey',
   settings: 'Settings',
   credits: 'Credits',
+  about: 'About Salimon',
   opening: 'Opening expedition…',
   noSave: 'No saved expedition. Start a new journey to begin.',
   storageUnavailable: 'Browser storage is unavailable.',

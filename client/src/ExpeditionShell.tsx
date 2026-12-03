@@ -120,7 +120,7 @@ function ExpeditionMenu({ launch, retry, save, error, begin, focusMenu }: {
       data-ui-scale={player.preferences.uiScale} data-interface-motion={player.reducedMotion ? 'off' : graphics.preferences.interfaceMotion}>
       <div className="menu-celestial" aria-hidden="true"><div className="menu-planet" /></div>
       <div className="menu-content">
-        <h1 ref={mainHeading} tabIndex={-1}>Salimon</h1>
+        <h1 ref={mainHeading} tabIndex={-1}><img src="/branding/wordmark.svg" alt="Salimon" width={510} height={120} /></h1>
         {launch ? <p role="status">{menuText.opening}</p> : <>
           <nav aria-label={menuText.title}>
             <Button disabledReason={!save.available ? menuText.storageUnavailable : save.raw === null ? menuText.noSave : undefined}
@@ -132,6 +132,7 @@ function ExpeditionMenu({ launch, retry, save, error, begin, focusMenu }: {
             }}>{menuText.newJourney}</Button>
             <Button variant="secondary" onClick={() => setDialog('settings')}>{menuText.settings}</Button>
             <Button variant="secondary" onClick={() => setDialog('credits')}>{menuText.credits}</Button>
+            <a href="./about.html">{menuText.about}</a>
           </nav>
           {error && <p role="alert">{error}</p>}
           {save.available && save.raw !== null && <Button variant="secondary" onClick={exportSave}>{menuText.exportSave}</Button>}

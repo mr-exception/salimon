@@ -160,3 +160,36 @@ dust effect requires committed touchdown on sampled basin regolith and respects
 the particle and motion settings. Ice, rock and authored ground stay clear.
 Regenerate the original flight WAVs, loop FLACs and one-shot MP3s from `client/`
 with `node --experimental-strip-types scripts/flight-audio-sources.ts` and FFmpeg.
+
+## Reproduce the atmosphere review
+
+Build the client, then run the production and cockpit projects from `client/`.
+
+```sh
+npm run build
+SALIMON_EVIDENCE_DIR=test-results/atmosphere npm run test:browser -- \
+  --project=production --project=cockpit tests/production.spec.ts tests/flight-feedback.spec.ts \
+  --grep 'SCOUT-AUDIO-962|FIELD-AUDIO-963|MUSIC-964|FEEDBACK-966|FLIGHT-967|built audio settings' --trace on
+```
+
+The tests send keyboard and pointer input to the built client. The seeded
+scenarios use the normal save loader and controlled clock. The evidence includes
+browser captures and Web Audio voice records. WebM attachments contain Chromium's
+post-master mix, including the actual gain and spatial processing. The test tap
+mirrors the speaker connection into a recorder without replacing the connection.
+
+| Scene | Inspect |
+| --- | --- |
+| Quiet Scout | Cabin loops are audible after a trusted gesture. Verify the quieter background before fabrication. |
+| Expedition | Compare the opening and crossing of the aft door. The cabin fades on crossing, and outside steps use contact transmission. |
+| Gathering | Listen for varied mineral contact and check that cancelling stops the work and preserves the committed mass. |
+| Hazards | Compare the critical cue with the visible warning. The warning remains available without focus theft. |
+| Power loss | Listen for the machinery stopping at the paid-tick boundary and check the written power status. |
+| Flight and landing | Listen for the difference between startup, thrust, coasting and touchdown. Compare the instrument originals and the restored grounded state. |
+| Accessibility | Review the muted-critical original and the mono, volume and reduced-motion cases. Essential warnings remain visible. |
+
+Set playback volume to a comfortable level before listening. Record subjective
+balance and intelligibility against the tested revision and state the playback
+device. Report browser timing alongside its software or hardware renderer.
+The WebM files support mix review. Speaker and headphone output require
+separate device verification.

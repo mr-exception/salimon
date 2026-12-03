@@ -33,8 +33,20 @@ interface ExpeditionAudioState {
   music: Omit<MusicSample, 'tick' | 'audible' | 'inside'>
 }
 
-export function useExpeditionAudio(state: ExpeditionAudioState) {
+export function useAudioPreferences() {
   const [preferences, setPreferences] = useState(() => readAudioPreferences(storage))
+  return {
+    preferences,
+    change(next: typeof preferences) {
+      setPreferences(next)
+      storeAudioPreferences(storage, next)
+    },
+  }
+}
+
+export function useExpeditionAudio(state: ExpeditionAudioState) {
+  const settings = useAudioPreferences()
+  const { preferences } = settings
   const manager = useRef<AudioManager<AudioBuffer> | null>(null)
   const current = useRef(state)
   const previous = useRef(state)
@@ -142,17 +154,13 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
   })
 
   return {
-    preferences,
+    ...settings,
     playInterface: (cue: InterfaceCue) => { void manager.current?.play(cue) },
     activeCueIds: () => manager.current?.activeCueIds() ?? [],
-    change(next: typeof preferences) {
-      setPreferences(next)
-      storeAudioPreferences(storage, next)
-    },
   }
 }
 
-export function ExpeditionAudioSettings({ audio }: { audio: ReturnType<typeof useExpeditionAudio> }) {
+export function ExpeditionAudioSettings({ audio }: { audio: ReturnType<typeof useAudioPreferences> }) {
   const { preferences, change } = audio
   return <details>
     <summary>Audio settings</summary>

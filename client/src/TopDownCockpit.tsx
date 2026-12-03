@@ -1,3 +1,4 @@
+import { artworkText } from './ui/interfaceText.ts'
 import { survivalPolicy } from './survival.ts'
 import type { PanoramicNavigation } from './PanoramicNavigation.tsx'
 import { ObservationCameraState } from './observationCamera.ts'
@@ -62,8 +63,8 @@ export function TopDownCockpit({ state, preload, graphics, onGearAdvisory, fligh
   const resourceSession = session.current
   return <>{state.cockpit.view === 'radar' && <div inert={paused.current || !!resourceSession?.error}>
       {!NavigationPresentation && <div className="world-art-error">
-        <p role={panoramic.error ? 'alert' : 'status'}>{panoramic.error ? 'Navigation artwork could not load.' : 'Loading navigation…'}</p>
-        {panoramic.error && <button onClick={() => { setPanoramic({}); setNavigationRetry(value => value + 1) }}>Retry navigation</button>}
+        <p role={panoramic.error ? 'alert' : 'status'}>{panoramic.error ? artworkText.navigationUnavailable : artworkText.navigationLoading}</p>
+        {panoramic.error && <button onClick={() => { setPanoramic({}); setNavigationRetry(value => value + 1) }}>{artworkText.navigationRetry}</button>}
         <button onClick={() => update(leaveCockpit(current.current))}>Exit cockpit</button>
       </div>}
       {NavigationPresentation && <NavigationPresentation graphics={graphics} onGearAdvisory={onGearAdvisory} flight={flight} flightPulse={flightPulse} navigation={navigation} view={observation} advanceSimulation={false}

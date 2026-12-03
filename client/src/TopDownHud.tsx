@@ -1,3 +1,4 @@
+import { formatCargoKilograms } from './metricFormat.ts'
 import type { WarningLevel } from './audio/interfaceAudio.ts'
 import { EquipmentHud } from './EquipmentHud.tsx'
 import { GearNoticeTracker, equipmentHudReadout } from './equipmentHud.ts'
@@ -85,15 +86,15 @@ export function InventoryHud({ resourceSession, paused, saveStatus, inventoryOpe
   return <aside className="resource-hud" aria-label="Resource inventory" data-gathering={resourceSession?.activeSourceId ?? ''}>
         <button ref={inventoryTrigger} aria-expanded={inventoryOpen} aria-controls="field-inventory" onClick={() => toggleInventory(!inventoryOpen)}>Field inventory <KeyHint>I</KeyHint></button>
         {resourceSession && usage && <>
-          <p data-inventory-weight><strong>{usage.grams / 1000}</strong> / {resourceSession.snapshot.inventory.capacityGrams / 1000} kg</p>
+          <p data-inventory-weight><strong>{formatCargoKilograms(usage.grams)}</strong> / {formatCargoKilograms(resourceSession.snapshot.inventory.capacityGrams)} kg</p>
           <p data-inventory-slots><strong>{usage.slots}</strong> / {resourceSession.snapshot.inventory.capacitySlots} slots</p>
           <div id="field-inventory" ref={inventoryPanel} className="hud-utility" data-ui-utility hidden={!inventoryOpen} tabIndex={-1} onKeyDown={event => { if (event.code !== 'Escape') event.stopPropagation() }}>
           <UtilityPanel title="Carried resources and items">
-          <ul aria-label="Raw resources">{Object.entries(RESOURCE_CATALOG).map(([id, entry]) => <li key={id}>{entry.name} <span data-resource={id}>{(resourceSession.snapshot.inventory.quantities[id] ?? 0) / 1000} kg</span></li>)}</ul>
+          <ul aria-label="Raw resources">{Object.entries(RESOURCE_CATALOG).map(([id, entry]) => <li key={id}>{entry.name} <span data-resource={id}>{formatCargoKilograms(resourceSession.snapshot.inventory.quantities[id] ?? 0)} kg</span></li>)}</ul>
           <p className="resource-note">Each carried raw type uses 1 slot.</p>
           <ul aria-label="Count items">{Object.entries(resourceSession.snapshot.inventory.items).map(([id, count]) => {
             const meta = resourceSession.itemCatalog[id]!
-            return <li className="count-item" key={id} data-item={id}><span>{meta.name ?? id} × {count}</span><span>{count * meta.gramsPerItem / 1000} kg · {Math.ceil(count / meta.stackSize)} slots</span></li>
+            return <li className="count-item" key={id} data-item={id}><span>{meta.name ?? id} × {count}</span><span>{formatCargoKilograms(count * meta.gramsPerItem)} kg · {Math.ceil(count / meta.stackSize)} slots</span></li>
           })}</ul>
           <Button onClick={onEquipment}>Equipment and storage</Button>
           <MarkerDeployment session={resourceSession} blocked={paused || resourceSession.survival.health === 0 || !!resourceSession.error} onChange={onChange} />

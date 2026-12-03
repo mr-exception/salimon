@@ -51,8 +51,9 @@ body:has(.panoramic) .power-fixture { bottom:82px; left:auto; right:12px }
 .hud-utility { position:absolute; top:calc(100% + 8px); right:0; width:280px; max-height:calc(100dvh - 190px); overflow:auto; background:var(--ui-void); border:1px solid var(--ui-active); border-radius:4px }
 .hud-utility:focus-visible { outline:2px solid var(--ui-active); outline-offset:2px }
 .hud-utility .ui-panel { margin:0; padding:12px }
-.expedition-ui .top-down-bottom { width:max-content; max-width:calc(100% - 24px); min-width:280px; max-height:35%; font-size:12px }
-.expedition-ui .top-down-interaction { padding:6px 10px; gap:10px }
+.expedition-ui .top-down-bottom { width:max-content; max-width:calc((100vw - 24px) / var(--expedition-scale, 1)); min-width:min(280px, 100%); max-height:35%; font-size:12px }
+.expedition-ui .top-down-interaction { padding:6px 10px; gap:10px; flex-wrap:wrap; overflow-wrap:anywhere }
+.expedition-ui .top-down-interaction button { max-inline-size:100%; overflow-wrap:anywhere }
 .expedition-ui .top-down-interaction:has([data-prompt][hidden]):has([role=status]:empty) { display:none }
 .source-summary, .gathering-status { margin:0; padding:0 10px 6px; font-size:12px }
 .gathering-status .ui-meter { margin:0 }
@@ -81,8 +82,8 @@ body:has(.panoramic) .vital-meters { gap:6px }
    Keep the full right-hand column clear, including panel borders and a gap. */
 .expedition-ui:has(.exploration-hud > p) .top-down-bottom {
   box-sizing: border-box;
-  max-width: calc(100% - 260px);
-  min-width: min(280px, calc(100% - 260px));
+  max-width: calc((100vw - 260px) / var(--expedition-scale, 1));
+  min-width: min(280px, calc((100vw - 260px) / var(--expedition-scale, 1)));
 }
 .expedition-ui .object-context-menu {
   position: fixed; z-index: 50; box-sizing: border-box;
@@ -104,7 +105,7 @@ body:has(.panoramic) .vital-meters { gap:6px }
 
 .audio-volume {
   display: grid;
-  grid-template-columns: minmax(9rem, 1fr) minmax(5rem, 1fr) 3.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   align-items: center;
   gap: .5rem;
 }
@@ -116,6 +117,11 @@ body:has(.panoramic) .vital-meters { gap:6px }
   z-index: 1;
   inset: 50% auto auto 50%;
   transform: translate(-50%, -50%);
+  inline-size: max-content;
+  max-inline-size: min(90vw, 32rem);
+  overflow-wrap: anywhere;
+  border: 1px solid var(--ui-muted);
+  border-radius: var(--ui-radius);
   padding: .75rem;
   background: var(--ui-panel, #152326);
   color: var(--ui-text, #fff);
@@ -127,7 +133,7 @@ body:has(.panoramic) .vital-meters { gap:6px }
 }
 
 .world-graphics-settings select {
-  margin-inline-start: .4rem;
+  margin-inline-start: 0;
 }
 
 .world-render-diagnostics {
@@ -189,7 +195,8 @@ body:has(.panoramic) .vital-meters { gap:6px }
   top: 12px;
   left: 50%;
   z-index: 6;
-  width: min(340px, calc(100vw - 600px));
+  width: min(340px, calc(100vw / var(--expedition-scale, 1) - 590px));
+  overflow-wrap: anywhere;
   transform: translateX(-50%);
   zoom: var(--expedition-scale, 1);
   border: 1px solid var(--ui-surface);
@@ -208,7 +215,17 @@ body:has(.panoramic) .vital-meters { gap:6px }
 .field-manual dt { font-weight: 600; }
 .field-manual dt small { color: var(--ui-muted); font-weight: normal; }
 @media (max-width: 900px) {
-  .first-use-tip { top: auto; bottom: 24px; width: min(340px, calc(100vw - 32px)); }
+  .first-use-tip { top: auto; bottom: 24px; width: min(340px, calc((100vw - 32px) / var(--expedition-scale, 1))); }
 }
 .field-control-reference summary { cursor: pointer; }
 .field-help-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 12px; }
+
+.expedition-ui :is(.survival-hud, .resource-hud, .hud-utility, .player-settings, .object-context-menu) {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.expedition-ui .player-settings input[type="range"] { min-inline-size: 0; }
+.expedition-ui .survival-hud { max-height: calc((100dvh - 24px) / var(--expedition-scale, 1)); }
+body:has(.panoramic) .expedition-ui .survival-hud {
+  max-height: calc((100dvh - 410px) / var(--expedition-scale, 1));
+}

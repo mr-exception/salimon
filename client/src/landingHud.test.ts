@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { enterCockpit, LOCAL_PLAYER } from './cockpit.ts'
 import { translate } from './coordinates.ts'
-import { landingReadout, landingProgress } from './landingHud.ts'
+import { landingReadout, landingProgress, maneuverTimeRemaining } from './landingHud.ts'
 import { NavigationRuntime } from './navigationRuntime.ts'
 import { ResourceSession } from './resourceSession.ts'
 import { SAMPLE_BODIES } from './sampleUniverse.ts'
@@ -36,10 +36,21 @@ test('landing HUD exposes only detected contacts, full relative speed, altitude 
   assert.equal(landingReadout(n).relativeSpeedMps, null)
   n.clock.state = { ...n.clock.state, velocityMps: [0, 0, 0] }
   assert.equal(s.transitionScout(land, s.snapshot.revision, s.world.cockpit), true)
+  const plan = n.location!.landing!
   assert.match(landingProgress(n)!, /Descent · 0%/)
+  assert.ok(landingProgress(n)!.includes(maneuverTimeRemaining(plan.durationTicks, 0) + ' remaining'))
   n.advance(.1)
   assert.match(s.scoutActionDenial(land)!, /maneuver is already running/)
 })
+test('maneuver time describes only the admitted simulation interval', () => {
+  assert.equal(maneuverTimeRemaining(360, 0), '6 s')
+  assert.equal(maneuverTimeRemaining(360, -1), '6 s')
+  assert.equal(maneuverTimeRemaining(360, 359), '1 s')
+  assert.equal(maneuverTimeRemaining(360, 360), '0 s')
+  assert.equal(maneuverTimeRemaining(360, 361), '0 s')
+  assert.equal(maneuverTimeRemaining(60 * 3725, 0), '1 h 2 min 5 s')
+})
+
 test('admission readout and command reject without mutating world, ledger, feedback or save', () => {
   for (const [change, reason] of [
     [(s: ResourceSession) => { s.world.scoutLocation.ship = { ...s.world.scoutLocation.ship, velocityMps: [0, 0, 20.01] } }, /20 m\/s/],

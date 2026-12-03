@@ -10,7 +10,7 @@ import { OrientationCompass } from './OrientationCompass.tsx'
 import { HelpDialog } from './HelpDialog.tsx'
 import { FrameTimer, acceptsFlightShortcut, axisForCode } from './input.ts'
 import { setContactDirection } from './contactCommands.ts'
-import { landingReadout, landingProgress } from './landingHud.ts'
+import { landingReadout, landingProgress, maneuverTimeRemaining } from './landingHud.ts'
 import { LIGHT_SECOND_M } from './coordinates.ts'
 import { SCANNER_RADIUS_LS } from './sampleUniverse.ts'
 import { TAKEOFF_TICKS } from './takeoff.ts'
@@ -131,6 +131,15 @@ export function PanoramicNavigation({ navigation, view, opticalBodies = navigati
     : isPaused() ? 'Resume the expedition before landing.'
     : approach.body ? landingPreview?.denial ?? null : 'Scan a target planet or moon before requesting landing.'
   const progress = landingProgress(navigation)
+  const launch = navigation.location?.launch
+  const launchElapsed = launch ? Math.max(0, ship.tick - launch.startTick) : 0
+  const destination = navigation.location?.landing?.surface.bodyId
+  const destinationName = destination && navigation.bodies.find(body => body.id === destination)?.name
+  const travelStatus = destinationName ? 'Landing destination · ' + destinationName
+    : launch ? 'Automatic launch'
+    : grounded ? ship.mode + ' · ' + grounded.body.name
+    : navigation.location && ship.mode === 'flying' ? 'Manual flight · no arrival estimate'
+    : ship.mode
   const throttle = (value: number) => { if (canPilot() && !isPaused() && ship.mode === 'flying' && !document.querySelector('dialog[open]')) navigation.clock.state = setThrottle(navigation.clock.state, value); redraw(n => n + 1) }
   const dismiss = (e: { key: string; preventDefault(): void; stopPropagation(): void }) => {
     if (e.key !== 'Escape') return
@@ -178,7 +187,7 @@ export function PanoramicNavigation({ navigation, view, opticalBodies = navigati
     <header className="panoramic-status ui-panel ui-panel--utility">
       <strong className="ui-eyebrow">SALIMON · OBSERVATION</strong>
       <StatusMessage>{navigation.scanner.pulse === 0 ? 'Scanner awaiting first 5-second pulse' : `Scanner active · ${navigation.scanner.contacts.length} contacts`}</StatusMessage>
-      <span className="scanner-pulse" aria-live="off">Pulse {navigation.scanner.pulse} · </span><span>{ship.mode}{grounded ? ` · ${grounded.body.name}` : ''} · sample inertial frame</span>
+      <span className="scanner-pulse" aria-live="off">Pulse {navigation.scanner.pulse} · </span><span data-travel-status>{travelStatus} · sample inertial frame</span>
       <span className="scanner-readings">Range {formatDistance(SCANNER_RADIUS_LS * LIGHT_SECOND_M)} · FOV {snapshot.fov.toFixed(1)}°</span>
     </header>
     <nav className="panoramic-utilities" aria-label="Cockpit utilities">
@@ -210,7 +219,7 @@ export function PanoramicNavigation({ navigation, view, opticalBodies = navigati
       <section className="panoramic-maneuvers" aria-label="Ship maneuvers">
       {takeoff && (!landing || ship.mode === 'grounded' || ship.mode === 'taking-off') && <div className="launch-control">
         <button className="ui-button" disabled={!!takeoff.denial()} aria-describedby="takeoff-status" onClick={() => { if (!isPaused() && !document.querySelector('dialog[open]') && !takeoff.denial()) { input.current.clear(); takeoff.activate(); redraw(n => n + 1) } }}>Take off</button>
-        <span id="takeoff-status" role="status">{navigation.location?.launch ? `Taking off · ${Math.min(100, Math.floor((ship.tick - navigation.location.launch.startTick) / TAKEOFF_TICKS * 100))}% · automatic launch` : ship.mode === 'flying' ? 'Flying · manual controls available' : takeoff.denial() ?? 'Ready for takeoff'}</span>
+        <span id="takeoff-status" role="status" aria-live={launch ? 'off' : undefined}>{launch ? `Taking off · ${Math.min(100, Math.floor(launchElapsed / TAKEOFF_TICKS * 100))}% · automatic launch · ${maneuverTimeRemaining(TAKEOFF_TICKS, launchElapsed)} remaining` : ship.mode === 'flying' ? 'Flying · manual controls available' : takeoff.denial() ?? 'Ready for takeoff'}</span>
       </div>}
       {landing && ship.mode !== 'grounded' && ship.mode !== 'taking-off' && <div className="launch-control landing-control">
         <button className="ui-button" disabled={!!landingDenial} aria-describedby="landing-status landing-readings" onClick={() => {
@@ -220,7 +229,7 @@ export function PanoramicNavigation({ navigation, view, opticalBodies = navigati
           }
         }}>Land</button>
         <div><span id="landing-readings">{approach.body ? `${approach.body.name} · altitude ${formatDistance(approach.altitudeM!)} · full relative speed ${formatSpeed(approach.relativeSpeedMps!)}` : 'No scanned landing target'}</span>
-          <span id="landing-status" role="status">{ship.mode === 'destroyed' ? 'Journey ended — whole ship destroyed. No surface access.' : progress ?? landingDenial ?? 'Ready to land · no heading requirement'}</span></div>
+          <span id="landing-status" role="status" aria-live={progress ? 'off' : undefined}>{ship.mode === 'destroyed' ? 'Journey ended — whole ship destroyed. No surface access.' : progress ?? landingDenial ?? 'Ready to land · no heading requirement'}</span></div>
       </div>}
       </section>
       <section className="panoramic-systems ui-panel ui-panel--utility" aria-label="Available ship systems">
@@ -235,7 +244,7 @@ export function PanoramicNavigation({ navigation, view, opticalBodies = navigati
       <p>Yaw {(ship.yaw * 180 / Math.PI).toFixed(1)}° · pitch {(ship.pitch * 180 / Math.PI).toFixed(1)}° · {ship.alignment ? 'Turning' : 'Manual'}</p>
       <p>Cell {ship.position.cell.map(String).join(' / ')} · local {ship.position.offsetM.map(formatDistance).join(' / ')}</p>
       {grounded && <p>Scout grounded. Close the aft door and use Take off when authorized; observation and scanner remain available.</p>}
-      <p>Illustrative universe · unlimited energy. Impacts at 100 m/s or faster end the run.</p>
+      <p>Flight propulsion uses prototype unlimited energy. Impacts at 100 m/s or faster end the run.</p>
     </section>}
     {help && <HelpDialog panoramic onClose={() => setHelp(false)}>{graphics && <WorldGraphicsSettings graphics={graphics} />}</HelpDialog>}
   </div></FeedbackScope>

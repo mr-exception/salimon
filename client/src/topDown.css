@@ -229,3 +229,17 @@ body:has(.panoramic) .vital-meters { gap:6px }
 body:has(.panoramic) .expedition-ui .survival-hud {
   max-height: calc((100dvh - 410px) / var(--expedition-scale, 1));
 }
+
+.field-journal-records {
+  padding: 0;
+  list-style: none;
+}
+.field-journal-records li {
+  margin-block: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-inline-start: 2px solid var(--ui-muted);
+  background: var(--ui-void);
+}
+.field-journal-records p { margin-block: var(--ui-space-1) 0; }
+.field-journal-records small { color: var(--ui-muted); }
+.field-journal summary { cursor: pointer; }

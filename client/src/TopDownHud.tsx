@@ -18,17 +18,23 @@ interface SurvivalHudProps {
   warningLevel?: WarningLevel
   touchdown: boolean
   saveStatus: string
+  showSaved: boolean
   gearNotices: GearNoticeTracker
   powerMessage: string
   onFreshRun(): void
+  onRecovery?(): void
   onTogglePause(): void
   onHelp(): void
   onSettings?(): void
   onReturnToMenu?(): void
 }
 
-export function SurvivalHud({ state, resourceSession, paused, warning, warningLevel, touchdown, saveStatus, gearNotices, powerMessage, onFreshRun, onTogglePause, onHelp, onSettings, onReturnToMenu }: SurvivalHudProps) {
+export function SurvivalHud({ state, resourceSession, paused, warning, warningLevel, touchdown, saveStatus, showSaved, gearNotices, powerMessage, onFreshRun, onRecovery, onTogglePause, onHelp, onSettings, onReturnToMenu }: SurvivalHudProps) {
   const vital = resourceSession?.survival
+  const destroyed = state.scoutLocation.ship.mode === 'destroyed'
+  const ended = destroyed || vital?.health === 0
+  const recorded = resourceSession?.snapshot
+  const seconds = recorded ? Math.floor(recorded.survival.activeTicks / 60) : 0
   return <aside className="survival-hud" aria-label="Survival condition">
       {vital ? <>
         <StatusMessage priority={warningLevel === 'critical' ? 'critical' : 'status'}>{[paused ? 'Paused · active time stopped' : '', warning].filter(Boolean).join(' · ')}</StatusMessage>
@@ -37,14 +43,23 @@ export function SurvivalHud({ state, resourceSession, paused, warning, warningLe
         <Meter label="Hunger" value={Math.ceil(vital.hunger / METER * 100)} max={100} unit="" />
         <Meter label="Fatigue" value={Math.ceil(vital.fatigue / METER * 100)} max={100} unit="" />
         </div>
-        {vital.health === 0 ? <button onClick={event => { event.currentTarget.blur(); onFreshRun() }}>Start fresh character · keep world resources</button> : <button onClick={event => { event.currentTarget.blur(); onTogglePause() }}>{paused ? 'Resume' : 'Pause'} [P]</button>}
-      </> : <p>{resourceSession?.error || saveStatus}</p>}
+        {ended && recorded ? <section aria-label="Journey ended">
+          <h2>Journey ended</h2>
+          <p>{destroyed ? 'Scout destroyed.' : 'The pilot reached zero health.'}</p>
+          <p>{state.scoutLocation.binding ? `Location: ${state.scoutLocation.body.name}` : 'Location: aboard the Scout'}</p>
+          <p>Recorded active time: {Math.floor(seconds / 60)} min {seconds % 60} s</p>
+          <p>Recorded regions visited: {recorded.journal.visits.length}</p>
+          {!destroyed && <Button variant="secondary" disabledReason={resourceSession?.error || undefined} onClick={onFreshRun}>Start fresh character · keep world resources</Button>}
+        </section> : <button onClick={event => { event.currentTarget.blur(); onTogglePause() }}>{paused ? 'Resume' : 'Pause'} [P]</button>}
+        {showSaved && !resourceSession?.error && <p data-autosave-status role="status">{saveStatus}</p>}
+      </> : <p role="status">{saveStatus}</p>}
       {resourceSession && <EquipmentHud readout={equipmentHudReadout(resourceSession,gearNotices)} />}
       {resourceSession?.error && <StatusMessage priority="error">{resourceSession.error}</StatusMessage>}
       {powerMessage && <StatusMessage priority="critical">{powerMessage}</StatusMessage>}
       {touchdown && <StatusMessage priority="confirmation">Touchdown · Scout grounded.</StatusMessage>}
       {state.scoutLocation.boardingDoor === 'closed' && <p data-boarding-door-status>Aft door: closed{state.scoutLocation.binding === null ? ' · flight lock' : ''}</p>}
       {state.cockpit.view === 'radar' && resourceSession?.feedback && <StatusMessage>{resourceSession.feedback}</StatusMessage>}
+      {onRecovery && <Button variant="secondary" onClick={onRecovery}>Return to main menu for recovery</Button>}
       {paused && onReturnToMenu && <nav aria-label="Pause menu" className="pause-menu-actions">
         <Button variant="secondary" onClick={onSettings}>Settings</Button>
         <Button variant="secondary" onClick={onReturnToMenu}>Return to main menu</Button>

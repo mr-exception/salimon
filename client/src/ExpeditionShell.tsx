@@ -32,6 +32,15 @@ export function ExpeditionShell({ direct }: { direct: boolean }) {
   const [save, setSave] = useState(readSavedJourney)
   const [error, setError] = useState('')
   const focusMenu = useRef(false)
+  useEffect(() => {
+    const refresh = () => setSave(readSavedJourney())
+    window.addEventListener('storage', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [])
 
   const begin = (request: Launch) => {
     setError('')
@@ -83,6 +92,17 @@ function ExpeditionMenu({ launch, retry, save, error, begin, focusMenu }: {
   focusMenu: boolean
 }) {
   const [dialog, setDialog] = useState<'new' | 'settings' | 'credits'>()
+  const [replacement, setReplacement] = useState<string>()
+  const exportSave = () => {
+    const current = readSavedJourney()
+    if (!current.available || current.raw === null) return
+    const url = URL.createObjectURL(new Blob([current.raw], { type: 'application/octet-stream' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'salimon-expedition-save.json'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  }
   const mainHeading = useRef<HTMLHeadingElement>(null)
   const player = usePlayerPreferences()
   const graphics = useWorldGraphics()
@@ -107,12 +127,13 @@ function ExpeditionMenu({ launch, retry, save, error, begin, focusMenu }: {
             <Button variant="secondary" disabledReason={!save.available ? 'Browser storage is unavailable.' : undefined} onClick={() => {
               if (!save.available) return
               if (save.raw === null) openJourney({ kind: 'new', expectedSave: null })
-              else setDialog('new')
+              else { setReplacement(save.raw); setDialog('new') }
             }}>New journey</Button>
             <Button variant="secondary" onClick={() => setDialog('settings')}>Settings</Button>
             <Button variant="secondary" onClick={() => setDialog('credits')}>Credits</Button>
           </nav>
           {error && <p role="alert">{error}</p>}
+          {save.available && save.raw !== null && <Button variant="secondary" onClick={exportSave}>Export saved expedition</Button>}
           {retry && <Button variant="secondary" onClick={() => openJourney(retry)}>Retry opening expedition</Button>}
         </>}
       </div>
@@ -125,7 +146,7 @@ function ExpeditionMenu({ launch, retry, save, error, begin, focusMenu }: {
       </Dialog>}
       {dialog === 'new' && <Dialog open title="Start a new journey?" initialFocus="heading" dismissLabel="Keep saved expedition"
         onDismiss={() => setDialog(undefined)} actions={<Button variant="danger" onClick={() => {
-          if (save.available) openJourney({ kind: 'new', expectedSave: save.raw })
+          if (replacement !== undefined) openJourney({ kind: 'new', expectedSave: replacement })
         }}>Replace saved expedition</Button>}>
         <p>This browser’s existing expedition will be replaced. Your settings will carry over.</p>
       </Dialog>}

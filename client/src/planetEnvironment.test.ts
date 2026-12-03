@@ -6,6 +6,7 @@ import { definitionDigest, planetDefinition, geologicalDefinition } from './plan
 import { surfaceRegion, surfaceToLocal, localToSurface, type SurfaceLocation } from './surfaceCoordinates.ts'
 import { RegionStream } from './regionStream.ts'
 import { normal, scale, type Vec3 } from './math.ts'
+import { decodeResourceSave } from './resourceSave.ts'
 import { ResourceSession } from './resourceSession.ts'
 import { createTopDownState } from './topDownRuntime.ts'
 const point = (bodyId: string, direction: Vec3): SurfaceLocation => ({ bodyId, radialM: scale(normal(direction), planetDefinition(bodyId).radiusM + 5) })
@@ -73,7 +74,8 @@ test('legacy absence binds v1 lazily; unknown publication and failed write prese
  storage.fail=false;const retry=open(storage);assert.equal(retry.upgrade(12000,14),true);assert.equal(JSON.parse(storage.raw!).environmentPublication,ENVIRONMENT_PUBLICATION)
  for(const publication of [null,'environment:v2','wrong',{},5]) {
   storage.raw=JSON.stringify({...saved,environmentPublication:publication});const invalid=storage.raw,bad=open(storage)
-  assert.match(bad.error,/environmental publication/);bad.checkpoint();assert.equal(storage.raw,invalid)
+  assert.throws(() => decodeResourceSave(invalid, createTopDownState()), /environmental publication/)
+  assert.match(bad.error,/could not be loaded safely/);bad.checkpoint();assert.equal(storage.raw,invalid)
  }
 })
 test('reject malformed locations, unknown bodies and changed catalog/publication instead of silently resampling', () => {

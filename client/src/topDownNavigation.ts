@@ -11,6 +11,7 @@ export interface GroundCommand {
   readonly objectSequence?: number
   readonly destination: Anchor
   readonly waypoints: readonly Anchor[]
+  readonly feedbackTick?: number
   readonly status: 'moving' | 'arrived' | 'failed' | 'cancelled'
 }
 export const ROUTE_RANGE_M = 48
@@ -24,13 +25,15 @@ export function groundFromView(state: TopDownState, svg: Point2): Anchor {
 }
 export function interactiveAt(state: TopDownState, anchor: Anchor, spriteId?: string | null): string | null {
   const visible = drawList(state).map(item => item.entity)
-  // DOM sprite picking is admitted only from the same rendered publication.
-  if (visible.some(object => object.id === spriteId && object.interaction)) return spriteId!
-  return visible.reverse().find(object => {
-    if (!object.interaction || state.frames.ship.parent === null && object.anchor.frame !== anchor.frame) return false
+  const painted = visible.find(object => object.id === spriteId)
+  if (painted?.interaction) return painted.id
+  if (painted?.footprint) return null
+  const target = visible.reverse().find(object => {
+    if ((!object.interaction && !object.footprint) || state.frames.ship.parent === null && object.anchor.frame !== anchor.frame) return false
     const [x, y] = rotate2(relativeAnchor(anchor, object.anchor, state.frames), -objectAngle(object, state.frames))
     return Math.abs(x) <= (object.footprint?.halfWidth ?? .65) && Math.abs(y) <= (object.footprint?.halfHeight ?? .3)
-  })?.id ?? null
+  })
+  return target?.interaction ? target.id : null
 }
 /** Shared walking authority, also used to validate every planned edge. */
 export function terrainMovementFraction(state: TopDownState, anchor: Anchor, delta: Point2): number {
@@ -147,5 +150,5 @@ export function requestGroundMovement(state: TopDownState, destination: Anchor):
   if (state.player.mode === 'seated' || state.cockpit.view !== 'world' || state.scoutLocation.ship.mode === 'destroyed') return state
   state = followWorldCamera(state)
   const waypoints = planGroundRoute(state, destination)
-  return { ...state, groundCommand: { destination, waypoints: waypoints ?? [], status: waypoints ? 'moving' : 'failed' }, player: { ...state.player, mode: 'standing', targetId: null }, feedback: waypoints ? 'Moving to destination. Escape to cancel.' : 'Destination unreachable or outside the local route range.' }
+  return { ...state, groundCommand: { destination, waypoints: waypoints ?? [], status: waypoints ? 'moving' : 'failed', feedbackTick: waypoints ? undefined : state.tick }, player: { ...state.player, mode: 'standing', targetId: null }, feedback: waypoints ? 'Moving to destination. Escape to cancel.' : 'Destination unreachable or outside the local route range.' }
 }

@@ -66,3 +66,13 @@ test('registry exposes only implemented capability and tool, exhaustion, capacit
   assert.deepEqual(objectActions({ world, paused: false }, 'scout:core').map(a => a.id), ['inspect'])
   assert.deepEqual(objectActions(context(), 'scout:core').map(a => a.id), ['inspect', 'core'])
 })
+
+test('painted physical blockers and overlapping footprints absorb a world pick', () => {
+  const world = createTopDownState('interior', true)
+  const chair = world.entities.find(entity => entity.id === 'scout:chair')!
+  const screen = { ...chair, id: 'foreground-blocker', interaction: undefined, layer: 'cues' as const }
+  const covered = { ...world, entities: [...world.entities, screen] }
+  assert.equal(interactiveAt(covered, chair.anchor, screen.id), null)
+  assert.equal(interactiveAt(covered, chair.anchor), null)
+  assert.equal(interactiveAt(world, chair.anchor), chair.id)
+})

@@ -102,3 +102,20 @@ with no samples, third-party recordings or additional usage restrictions.
 Regenerate source and 96 kb/s stereo runtime MP3s from `client/` with
 `node --experimental-strip-types scripts/ambient-music-sources.ts` and FFmpeg.
 Shipped MP3s are bundled from disk. Neither builds nor playback run synthesis.
+
+## Surface camera and mouse feedback
+
+Smooth follow and wheel zoom ease on the existing world ticks. The camera
+bounds follow lag to keep normal movement near the center, while middle-mouse
+pan stays available for inspection. With the world focused, Space resumes
+follow and 0 restores the starting zoom. Help → Graphics settings offers
+instant camera motion and off, reduced or full vibration. Vibration is off by
+default and respects the operating system's reduced-motion preference.
+
+A ground command shows a temporary diamond. A rejected destination shows a
+cross for up to 1.5 seconds and the HUD gives the reason in text. Active
+approaches mark the selected target until the command ends. The painted
+foreground can take precedence over a target behind it. Pointer picking uses
+the inverse transform of the same SVG group that draws the scene, including
+any brief camera vibration after the pilot enters critical health. Routes
+and collisions continue to use the established world coordinates.

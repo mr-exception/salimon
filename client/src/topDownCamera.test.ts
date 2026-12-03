@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CameraDrag, CAMERA_MAX_SCALE, CAMERA_MIN_SCALE, CAMERA_PAN_RADIUS_M, followWorldCamera, panWorldCamera, zoomWorldCamera } from './topDownCamera.ts'
+import { CameraDrag, CAMERA_MAX_SCALE, CAMERA_MIN_SCALE, CAMERA_PAN_RADIUS_M, followWorldCamera, panWorldCamera, resetWorldZoom, worldVibration, zoomWorldCamera } from './topDownCamera.ts'
 import { convertAnchor, point2, relativeAnchor, worldToView } from './topDownFrames.ts'
 import { groundFromView, requestGroundMovement } from './topDownNavigation.ts'
 import { createTopDownState, PLAYER_ID, rechartWalking, stepTopDown } from './topDownRuntime.ts'
@@ -14,12 +14,17 @@ test('zoom clamps and pan is bounded; malformed deltas never corrupt state or ga
   assert.equal(panWorldCamera(initial, [Infinity, 0]), initial)
   let s = initial
   for (let i = 0; i < 20; i++) s = zoomWorldCamera(s, -1000)
-  assert.equal(s.camera.pixelsPerM, CAMERA_MAX_SCALE)
+  assert.equal(s.camera.pixelsPerM, initial.camera.pixelsPerM)
+  assert.equal(s.camera.zoomTarget, CAMERA_MAX_SCALE)
+  s = stepTopDown(s, [0, 0])
+  assert.ok(s.camera.pixelsPerM > initial.camera.pixelsPerM && s.camera.pixelsPerM < CAMERA_MAX_SCALE)
   for (let i = 0; i < 20; i++) s = zoomWorldCamera(s, 1000)
+  assert.equal(s.camera.zoomTarget, CAMERA_MIN_SCALE)
+  for (let i = 0; i < 20; i++) s = stepTopDown(s, [0, 0])
   assert.equal(s.camera.pixelsPerM, CAMERA_MIN_SCALE)
   s = panWorldCamera(s, [1e6, -1e6])
   assert.ok(Math.abs(lag(s) - CAMERA_PAN_RADIUS_M) < 1e-9)
-  assert.equal(s.entities, initial.entities)
+  assert.deepEqual(s.entities, initial.entities)
   assert.equal(s.scoutLocation, initial.scoutLocation)
   assert.equal(s.cockpit, initial.cockpit)
 })
@@ -114,4 +119,20 @@ test('subpixel picked routes sweep the planned diagonal past the Core/crate corn
     assert.equal(s.groundCommand?.status, 'arrived')
     assert.ok(Math.hypot(...relativeAnchor(player(s), { ...anchor, point: point2(x, -1.65) }, s.frames)) < 1e-9)
   }
+})
+
+
+test('instant camera centers and resets zoom without changing collision or player position', () => {
+  const initial = createTopDownState('interior')
+  const panned = panWorldCamera(zoomWorldCamera(initial, -500, true), [300, 10])
+  const centered = stepTopDown(followWorldCamera(resetWorldZoom(panned, true)), [0, 0], 1, true)
+  assert.equal(centered.camera.pixelsPerM, initial.camera.pixelsPerM)
+  assert.equal(lag(centered), 0)
+  assert.deepEqual(player(centered), player(initial))
+  const smooth = stepTopDown(followWorldCamera(panWorldCamera(initial, [10_000, 0])), [0, 0])
+  assert.ok(lag(smooth) <= 6 + 1e-9)
+  assert.deepEqual(player(smooth), player(initial))
+  assert.deepEqual(worldVibration(103, 100, 'off'), [0, 0])
+  assert.notDeepEqual(worldVibration(103, 100, 'full'), [0, 0])
+  assert.deepEqual(worldVibration(120, 100, 'full'), [0, 0])
 })

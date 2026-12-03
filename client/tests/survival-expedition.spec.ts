@@ -9,13 +9,20 @@ import { healthValue } from '../src/survival.ts'
 import * as exact from '../src/exact.ts'
 import { compareImages } from '../scripts/visual-comparison.ts'
 import { origin, panel, transfer } from './fabricatorFixtures'
-import { boot, walkTicks, walkTo } from './worldJourney'
+import { scene, walkTicks, walkTo } from './worldJourney'
+import { observeAudio } from './audioCapture.ts'
+import { installAtmosphereRecording, saveAtmosphereRecording } from './atmosphereEvidence.ts'
 
 const player = (page: Page) => page.locator('[data-entity="person:player"]')
 const read = (page: Page): Promise<ResourceSave> => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), RESOURCE_SAVE_KEY)
 const checkpoint = async (page: Page) => {
-  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
-  return read(page)
+  // Use the real pause checkpoint. A synthetic pagehide would leave the
+  // production audio scope suspended until the next document lifecycle event.
+  const hud = page.getByLabel('Survival condition')
+  await hud.getByRole('button', { name: 'Pause [P]', exact: true }).click()
+  const save = await read(page)
+  await hud.getByRole('button', { name: 'Resume [P]', exact: true }).click()
+  return save
 }
 const shipPath = [[0, 4.7], [0, 2], [0, .45], [1.35, .45], [1.35, -1.65], [0, -1.65], [0, -3.1]]
 const mineral = 'source:landing:mineral:01'
@@ -58,8 +65,14 @@ async function openBench(page: Page) {
 
 test.use({ actionTimeout: 10_000, trace: { mode: 'on', snapshots: false, screenshots: false, sources: true } })
 
-test('H10-922 fresh production expedition conserves equipment, cargo, power and survival', async ({ page }, info) => {
-  test.setTimeout(600_000)
+test('H10-922 fresh production expedition from main menu through terminal recovery (H01-976)', async ({ page }, info) => {
+  test.setTimeout(process.env.SALIMON_SLOW_BROWSER === '1' ? 1_200_000 : 600_000)
+  const epoch = new Date('2026-11-04T00:00:00Z')
+  await installAtmosphereRecording(page)
+  const audio = await observeAudio(page)
+  const performance = await page.context().newCDPSession(page)
+  await performance.send('Performance.enable')
+  const measurements: Record<string, unknown> = {}
   const stages: Record<string, ResourceSave> = {}
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -70,8 +83,25 @@ test('H10-922 fresh production expedition conserves equipment, cargo, power and 
     return save
   }
   const capture = async (label: string) => {
-    const original = await page.screenshot({ path: info.outputPath(`${label}.png`) })
-    const repeat = await page.screenshot({ path: info.outputPath(`${label}-repeat.png`) })
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      await Promise.all([...document.querySelectorAll('svg image')].map(async element => {
+        const url = element.getAttribute('href')
+        if (!url) return
+        const bitmap = new Image()
+        bitmap.src = url
+        await bitmap.decode()
+      }))
+    })
+    const { metrics } = await performance.send('Performance.getMetrics')
+    const measured = Object.fromEntries(metrics.filter(metric =>
+      ['Timestamp', 'TaskDuration', 'LayoutDuration', 'ScriptDuration', 'JSHeapUsedSize', 'Nodes'].includes(metric.name))
+      .map(metric => [metric.name, metric.value]))
+    const artwork = await page.evaluate(() => document.querySelector('.top-down-scene')?.getAttribute('data-art-resources'))
+    measurements[label] = { ...measured, artwork: artwork ? JSON.parse(artwork) : null }
+    expect(measured.JSHeapUsedSize).toBeGreaterThan(0)
+    const original = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${label}.png`) })
+    const repeat = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${label}-repeat.png`) })
     expect(compareImages(original, repeat).pass, label).toBe(true)
     return original
   }
@@ -102,18 +132,45 @@ test('H10-922 fresh production expedition conserves equipment, cargo, power and 
     await expect.poll(async () => { await page.clock.runFor(32); return page.locator('.top-down-scene').getAttribute('data-render-ready') }).toBe('true')
   }
   try {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.clock.install({ time: epoch })
+    await page.clock.pauseAt(new Date(epoch.getTime() + 1000))
     // Deliberately request legacy development switches against the shipping build.
-    await boot(page, '?flightFixture&powerFixture&view=interior', origin)
+    await page.goto(origin + '/?flightFixture&powerFixture&view=interior')
+    const menu = page.getByRole('navigation', { name: 'Main menu' })
+    await expect(menu.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled()
+    await menu.getByRole('button', { name: 'Settings', exact: true }).press('Enter')
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.getByText('Accessibility', { exact: true }).press('Enter')
+    const motion = settings.getByRole('checkbox', { name: 'Reduce motion' })
+    await motion.press('Space')
+    await expect(motion).toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(menu.getByRole('button', { name: 'Settings', exact: true })).toBeFocused()
+    await expect(page.locator('.expedition-menu')).toHaveAttribute('data-interface-motion', 'off')
+    await page.getByRole('img', { name: 'Salimon', exact: true }).evaluate(image => (image as HTMLImageElement).decode())
+    await capture('main-menu')
+    await menu.getByRole('button', { name: 'New journey', exact: true }).press('Enter')
+    await expect.poll(async () => { await page.clock.runFor(32); return scene(page).getAttribute('data-render-ready') }).toBe('true')
     await expect(page.locator('.power-fixture')).toHaveCount(0)
     await expect(player(page)).toHaveAttribute('data-frame', 'planet:fixture')
+    await expect(page.getByRole('complementary', { name: 'First-use guidance', exact: true })).toBeVisible()
+    await capture('first-use')
     const start = await record('fresh', true)
+    expect(samplePlanetEnvironment(start.scout.surface, start.scout.surface.definition).safeStartingRegion).toBe(true)
     const starter = start.inventory.equipment!.instances
     expect(starter.map(item => item.location.kind)).toEqual(['equipped', 'installed'])
     for (const point of approachPath) await walkTo(page, point, 'planet:fixture', true)
     for (const point of [[0, 7], ...shipPath]) await walkTo(page, point, 'ship:scout', true)
+    await scene(page).focus()
+    await page.keyboard.press('Shift')
+    await expect.poll(async () => (await audio()).some(event =>
+      event.op === 'start' && /^scout-ventilation-/.test(event.clip) && event.rms > 0),
+    { message: 'A trusted cockpit approach starts the real Scout ventilation audio' }).toBe(true)
     await openCockpit()
     await selectContact('Vesper Moon')
     await expect(page.getByText('Planetary environment · Gear warning', { exact: true })).toBeVisible()
+    await expect(pano.locator('.selected-contact')).toHaveCSS('animation-name', 'none')
     await capture('starter-scans-hazardous-moon')
     await exitCockpit()
     for (const point of [...shipPath.slice(0, -1).reverse(), [0, 7]]) await walkTo(page, point, 'ship:scout', true)
@@ -211,6 +268,8 @@ test('H10-922 fresh production expedition conserves equipment, cargo, power and 
     await expect(page.getByText('Planetary environment', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Take off' }).click()
     await expect(pano).toHaveAttribute('data-mode', 'taking-off')
+    await expect(page.locator('#takeoff-status')).toContainText('remaining')
+    await capture('automatic-launch')
     // Unattended flight still advances while the player stands in Scout.
     await exitCockpit()
     await advance(6500)
@@ -240,12 +299,16 @@ test('H10-922 fresh production expedition conserves equipment, cargo, power and 
     await expect(land).toBeEnabled()
     await land.click(); await page.clock.runFor(32)
     await expect(pano).toHaveAttribute('data-mode', 'landing')
+    await expect(pano.locator('[data-travel-status]')).toContainText('Landing destination · Vesper')
+    await expect(page.locator('#landing-status')).toContainText('remaining')
+    await capture('automatic-descent')
     await exitCockpit()
     for (let step = 0; step < 300 && (await ship()).mode === 'landing'; step++) await page.clock.fastForward(200)
     expect((await ship()).mode).toBe('grounded')
     await expect(main).toHaveAttribute('data-surface-bound', 'true')
     const touchdown = await record('touchdown')
     const site = samplePlanetEnvironment(touchdown.scout.surface, touchdown.scout.surface.definition)
+    expect(touchdown.scout.binding).not.toBe(start.scout.binding)
     expect(site.safeStartingRegion).toBe(false)
     expect(touchdown.survival.health).toBe(200)
     await expect(page.getByLabel('Equipment and environmental condition')).toContainText('Local temperature: 24°C')
@@ -293,6 +356,10 @@ test('H10-922 fresh production expedition conserves equipment, cargo, power and 
     expect(healthValue(recovered.survival)).toEqual(healthValue(inside.survival))
     expect(recovered.inventory.equipment).toEqual(inside.inventory.equipment)
     expect(exact.cmp(exact.decode(recovered.hazards.exposure.poison), exact.decode(inside.hazards.exposure.poison))).toBeLessThan(0)
+    const cues = await audio()
+    expect(cues.some(event => event.op === 'start' && event.rms > 0)).toBe(true)
+    await info.attach('production-audio-cues.json', { body: JSON.stringify(cues), contentType: 'application/json' })
+    await saveAtmosphereRecording(page, info, 'integrated-expedition')
     await page.clock.setSystemTime(new Date('2026-11-04T02:00:00Z'))
     await refresh()
     const restored = await record('offline-reload')
@@ -307,6 +374,7 @@ test('H10-922 fresh production expedition conserves equipment, cargo, power and 
     }
     expect(restored.survival.fatigue).toBeGreaterThan(recovered.survival.fatigue)
     expect(restored.stores).toEqual(recovered.stores)
+    await expect(page.locator('.expedition-ui[data-ui-scale]')).toHaveAttribute('data-interface-motion', 'off')
     expect(healthValue(restored.survival)).toEqual(healthValue(recovered.survival))
     // Separate depleted-durability boundary on the just-produced valid save.
     // This compresses hundreds of seconds of wear while retaining actual
@@ -351,9 +419,38 @@ test('H10-922 fresh production expedition conserves equipment, cargo, power and 
     await page.keyboard.press('Escape')
     await refresh()
     expect((await record('replacement-reload')).inventory.equipment).toEqual(replacement.inventory.equipment)
+    // Continue from the recovered save. Actual exposure exhausts the pilot's
+    // health at this site, then the production reset keeps the resource ledger.
+    for (const point of [[0, 3], [0, 4.7]]) await walkTo(page, point, 'ship:scout', true)
+    await walkTicks(page, 's', 70)
+    await expect(player(page)).toHaveAttribute('data-frame', 'planet:fixture')
+    for (let batch = 0; batch < 6 && (await read(page)).survival.health > 0; batch++) await advance(12_000)
+    const terminal = await record('terminal')
+    expect(terminal.survival.health).toBe(0)
+    await expect(page.getByRole('heading', { name: 'Journey ended' })).toBeVisible()
+    await capture('journey-ended')
+    await refresh()
+    expect((await record('terminal-reload')).survival.health).toBe(0)
+    const restart = page.getByRole('button', { name: /Start fresh character/ })
+    await restart.click()
+    await page.getByRole('button', { name: 'Keep ended run' }).press('Enter')
+    expect((await read(page)).survival.health).toBe(0)
+    await restart.click()
+    await page.getByRole('button', { name: 'Confirm fresh character' }).press('Enter')
+    const fresh = await record('explicit-reset')
+    expect(fresh.survival.health).toBe(200)
+    expect(fresh.sources).toEqual(terminal.sources)
+    expect(fresh.stores).toEqual(terminal.stores)
     expect(errors).toEqual([])
-    await info.attach('run-context.json', { body: JSON.stringify({ backend, browser: page.context().browser()!.version(), viewport: page.viewportSize(), site }), contentType: 'application/json' })
+    await info.attach('run-context.json', { body: JSON.stringify({
+      backend, browser: page.context().browser()!.version(), viewport: page.viewportSize(),
+      dpr: 1, epoch, site, input: 'Playwright keyboard and mouse',
+      performanceUnits: { Timestamp: 'monotonic seconds', TaskDuration: 'cumulative seconds',
+        LayoutDuration: 'cumulative seconds', ScriptDuration: 'cumulative seconds',
+        JSHeapUsedSize: 'bytes', Nodes: 'live node count', artwork: 'production sprite counts and bytes' },
+    }), contentType: 'application/json' })
   } finally {
+    await info.attach('production-measurements.json', { body: JSON.stringify(measurements), contentType: 'application/json' })
     await info.attach('expedition-states.json', { body: JSON.stringify(stages), contentType: 'application/json' })
   }
 })

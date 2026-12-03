@@ -71,6 +71,11 @@
 @media(prefers-reduced-motion:reduce) {
  .panoramic .ui-button, .panoramic [data-ui-utility], .panoramic .selected-contact { transition:none; animation:none }
 }
+.panoramic[data-interface-motion="off"] :is(.ui-button, [data-ui-utility], .selected-contact) {
+ transition:none;
+ animation:none;
+}
+
 /* Grid items paint above projected markers so edge controls retain hit targets. */
 .panoramic-status, .panoramic-utilities, .panoramic-contacts, .panoramic-instruments, .panoramic-controls > section { z-index:1 }
 @media(max-width:1100px) {

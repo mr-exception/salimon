@@ -1,3 +1,4 @@
+import { installAtmosphereRecording, saveAtmosphereRecording } from './atmosphereEvidence.ts'
 import { test, expect } from '@playwright/test'
 import { NavigationRuntime } from '../src/navigationRuntime.ts'
 import { ResourceSession } from '../src/resourceSession.ts'
@@ -56,6 +57,7 @@ test('FLIGHT-967 sensor fade and hull audio follow production takeoff and coast'
      }
    }).observe(document, { childList: true, subtree: true })
  })
+ await installAtmosphereRecording(page)
  const audio = await observeAudio(page)
  const records = async () => (await audio()).filter(event => event.clip.startsWith('flight-'))
  const observed = (clip: string, operation: 'start' | 'stop') => expect.poll(async () =>
@@ -140,6 +142,7 @@ test('FLIGHT-967 sensor fade and hull audio follow production takeoff and coast'
  await page.clock.runFor(64)
  await expect(mode('coast')).toBeVisible()
  await observed('flight-drive-', 'stop').toBe(2)
+ await saveAtmosphereRecording(page, info, 'takeoff')
  await info.attach('takeoff-observations.json', { body: JSON.stringify({ renderer, beforeCabin, inCabin,
    transitions: await transitions(), audio: await records(), liftRepeat: liftRepeat.changedPixels,
    hiddenIndicator: negative.changedPixels }), contentType: 'application/json' })
@@ -149,6 +152,7 @@ test('FLIGHT-967 committed touchdown plays once across the automatic cockpit exi
  test.setTimeout(120_000)
  page.setDefaultTimeout(10_000)
  await seed(page, flightSave(true))
+ await installAtmosphereRecording(page)
  const audio = await observeAudio(page)
  const records = async () => (await audio()).filter(event => event.clip.startsWith('flight-'))
  const observed = (clip: string, operation: 'start' | 'stop') => expect.poll(async () =>
@@ -190,6 +194,7 @@ test('FLIGHT-967 committed touchdown plays once across the automatic cockpit exi
  await expect(page.locator('[data-touchdown-dust]')).toHaveCount(0)
  await expect(page.locator('.top-down-scene')).toHaveAttribute('data-render-ready', 'true')
  await page.screenshot({ path: info.outputPath('touchdown-ground.png'), timeout: 25_000 })
+ await saveAtmosphereRecording(page, info, 'landing')
  const evidence = { audio: await records(), landed: await ship() }
  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
  const landed = await saved(page)

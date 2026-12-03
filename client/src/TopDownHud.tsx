@@ -23,9 +23,11 @@ interface SurvivalHudProps {
   onFreshRun(): void
   onTogglePause(): void
   onHelp(): void
+  onSettings?(): void
+  onReturnToMenu?(): void
 }
 
-export function SurvivalHud({ state, resourceSession, paused, warning, warningLevel, touchdown, saveStatus, gearNotices, powerMessage, onFreshRun, onTogglePause, onHelp }: SurvivalHudProps) {
+export function SurvivalHud({ state, resourceSession, paused, warning, warningLevel, touchdown, saveStatus, gearNotices, powerMessage, onFreshRun, onTogglePause, onHelp, onSettings, onReturnToMenu }: SurvivalHudProps) {
   const vital = resourceSession?.survival
   return <aside className="survival-hud" aria-label="Survival condition">
       {vital ? <>
@@ -43,6 +45,10 @@ export function SurvivalHud({ state, resourceSession, paused, warning, warningLe
       {touchdown && <StatusMessage priority="confirmation">Touchdown · Scout grounded.</StatusMessage>}
       {state.scoutLocation.boardingDoor === 'closed' && <p data-boarding-door-status>Aft door: closed{state.scoutLocation.binding === null ? ' · flight lock' : ''}</p>}
       {state.cockpit.view === 'radar' && resourceSession?.feedback && <StatusMessage>{resourceSession.feedback}</StatusMessage>}
+      {paused && onReturnToMenu && <nav aria-label="Pause menu" className="pause-menu-actions">
+        <Button variant="secondary" onClick={onSettings}>Settings</Button>
+        <Button variant="secondary" onClick={onReturnToMenu}>Return to main menu</Button>
+      </nav>}
       <Button data-field-help variant="secondary" onClick={onHelp}>Help</Button>
     </aside>
 }

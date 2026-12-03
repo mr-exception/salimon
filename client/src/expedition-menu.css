@@ -1,0 +1,67 @@
+.expedition-menu {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  align-items: center;
+  z-index: 20;
+  overflow: auto;
+  isolation: isolate;
+  background: #070e18;
+}
+.menu-celestial {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(1px 1px at 66% 14%, #e8e4d7 98%, transparent),
+    radial-gradient(1px 1px at 73% 10%, #aebaca 98%, transparent),
+    radial-gradient(1px 1px at 94% 28%, #eee6d0 98%, transparent),
+    radial-gradient(1px 1px at 49% 18%, #a6b0bd 98%, transparent),
+    radial-gradient(1px 1px at 56% 64%, #a6b0bd 98%, transparent),
+    radial-gradient(1px 1px at 83% 75%, #a6b0bd 98%, transparent),
+    radial-gradient(ellipse at 68% 28%, #17273a, #070e18 74%);
+}
+.menu-planet {
+  position: absolute;
+  width: min(60vw, 900px);
+  aspect-ratio: 1;
+  right: -9vw;
+  top: 16vh;
+  border-radius: 50%;
+  box-shadow: -2px -3px 34px #9caebb40, inset 3px 3px 15px #e4d3b5ab;
+  background:
+    radial-gradient(ellipse at 71% 75%, #060c15 22%, transparent 76%),
+    radial-gradient(ellipse at 27% 18%, #b7ad98 2%, #716f67 16%, #293440 49%, #101724 72%);
+}
+.menu-content {
+  box-sizing: border-box;
+  width: min(100%, 33rem);
+  margin-left: clamp(24px, 9vw, 150px);
+  padding: 32px 32px 32px 0;
+  zoom: var(--expedition-scale, 1);
+}
+.menu-content h1 {
+  margin-bottom: 32px;
+  color: #e8e1d1;
+  font-size: clamp(2.6rem, 7vw, 6rem);
+  font-weight: 450;
+  letter-spacing: .13em;
+  line-height: 1.08;
+}
+.menu-content nav { display: grid; gap: .75rem; width: min(100%, 16rem); }
+.menu-content nav button { text-align: left; }
+.expedition-menu a { color: var(--ui-active); }
+.pause-menu-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 6px; }
+@media (max-width: 650px) {
+  .menu-content { margin: 0; padding: 24px; }
+  .menu-planet { right: -23vw; top: 11vh; width: 95vw; }
+}
+@keyframes menu-orbit { to { transform: translate(-2.5vw, -1.5vh); } }
+.expedition-menu:not([data-interface-motion="off"]) .menu-planet {
+  animation: menu-orbit 36s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .expedition-menu .menu-planet { animation: none !important; }
+}

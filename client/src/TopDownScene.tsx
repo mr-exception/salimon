@@ -189,6 +189,7 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
     && worldToView(relativeAnchor(groundCommand.destination, anchor, frames), frames)
   const cueTransform = ([x, y]: Point2) => `translate(${x * pixelsPerM} ${y * pixelsPerM})`
   return <>
+  {!artwork.ready && !artwork.error && <p className="world-art-error" role="status">Loading world artwork…</p>}
   {artwork.error && <div className="world-art-error" role="alert">
     Some world artwork could not load. <button onClick={artwork.retry}>Retry artwork</button>
   </div>}

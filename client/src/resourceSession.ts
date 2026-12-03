@@ -70,7 +70,7 @@ export class ResourceSession {
   private readonly storeDefinitions: ResourceStoreCatalog
   private readonly now: () => number
   readonly itemCatalog: CountItemCatalog
-  constructor(storage: ResourceStorage, world: TopDownState, storeDefinitions: ResourceStoreCatalog = SCOUT_RESOURCE_STORES, itemDefinitions: CountItemCatalog = ITEM_CATALOG, now: () => number = () => Math.floor(Date.now())) {
+  constructor(storage: ResourceStorage, world: TopDownState, storeDefinitions: ResourceStoreCatalog = SCOUT_RESOURCE_STORES, itemDefinitions: CountItemCatalog = ITEM_CATALOG, now: () => number = () => Math.floor(Date.now()), newJourney?: { expectedSave: string | null }) {
     this.now = now
     this.survival = freshSurvival(now())
     this.itemCatalog = registerCountItems(itemDefinitions)
@@ -81,7 +81,8 @@ export class ResourceSession {
     try {
       validateResourceLedger(this.snapshot, RESOURCE_SOURCES, this.storeDefinitions, RESOURCE_CATALOG, this.itemCatalog)
       this.persisted = storage.getItem(RESOURCE_SAVE_KEY)
-      if (this.persisted !== null) {
+      if (newJourney && this.persisted !== newJourney.expectedSave) throw new Error('The saved expedition changed before confirmation')
+      if (!newJourney && this.persisted !== null) {
         this.snapshot = decodeResourceSave(this.persisted, world, this.storeDefinitions, this.itemCatalog)
         this.survival = this.snapshot.survival
         this.miningWork = { ...this.snapshot.miningWork }
@@ -92,6 +93,11 @@ export class ResourceSession {
         const location = this.snapshot.location
         this.world = materializeSite(synchronizeDoor({ ...world, entities: world.entities.map(e => e.id === PLAYER_ID ? { ...e, anchor: location.anchor } : e),
           camera: { ...world.camera, anchor: location.anchor }, player: { facing: location.facing, mode: 'standing', targetId: null }, feedback: 'Saved expedition restored. Gathering is stopped.' }), this.snapshot.sites)
+      }
+      if (newJourney) {
+        this.syncDeposits()
+        this.commit(this.snapshot)
+        return
       }
       if (this.persisted !== null && JSON.parse(this.persisted).version >= 6) {
         const recovered = recoverOffline(this.survival, now())

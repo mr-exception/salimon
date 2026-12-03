@@ -346,3 +346,25 @@ test('session mass counts flat stores and onboard player exactly once', () => {
   session.world = place(session.world, 0, 2, 'ship:scout')
   for (let i = 0; i < 300; i++) assert.deepEqual(session.payload(), { playerGrams: 333, storeGrams: 667, shipGrams: 4500 })
 })
+
+test('starting a new expedition replaces only the confirmed save and rolls back a failed write', () => {
+  const { store, session } = make()
+  session.start(mineral)
+  ticks(session, 60)
+  const previous = store.raw!
+  const start = (expectedSave: string | null) => new ResourceSession(
+    store, createTopDownState('exterior', true), undefined, undefined, undefined, { expectedSave },
+  )
+
+  assert.match(start(null).error, /changed before confirmation/)
+  assert.equal(store.raw, previous)
+  store.fail = true
+  assert.match(start(previous).error, /Saving failed/)
+  assert.equal(store.raw, previous)
+  store.fail = false
+  const fresh = start(previous)
+  assert.equal(fresh.error, '')
+  assert.notEqual(store.raw, previous)
+  assert.deepEqual(decodeResourceSave(store.raw!, fresh.world).inventory.quantities, {})
+  assert.equal(store.writes, 2)
+})

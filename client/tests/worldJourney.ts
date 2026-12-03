@@ -6,7 +6,9 @@ export const position = async (page: Page) => (await page.locator('[data-entity=
 export async function boot(page: Page, view = '', origin = 'http://127.0.0.1:5175') {
   await page.clock.install({ time: new Date('2026-11-04T00:00:00Z') })
   await page.clock.pauseAt(new Date('2026-11-04T00:00:01Z'))
-  await page.goto(`${origin}/${view}`)
+  const expedition = new URL(view || '/', origin)
+  if (!expedition.searchParams.has('scene')) expedition.searchParams.set('scene', 'expedition')
+  await page.goto(expedition.href)
   // Advance the controlled clock while React commits the world adapter.
   await expect.poll(async () => { await page.clock.runFor(50); return scene(page).count() }).toBe(1)
   await expect(scene(page)).toBeVisible()

@@ -26,3 +26,22 @@ warning text remains visible.
 
 These preferences are saved separately from the expedition. Changing them does
 not alter the pilot's position, inventory, clock or saved game.
+
+## Main menu and pause
+
+The root page opens the main menu. Continue opens the existing expedition through
+the same browser save lock and decoder used by the expedition route. The
+opening status follows the actual storage operation. If another tab holds the
+save or the expedition cannot load, the menu shows the failure and offers a
+retry. The world presents loading and retry status for its own artwork.
+
+New journey asks for confirmation when a save already exists. The new
+expedition is validated and written as one save under the exclusive lock.
+A save that changed after confirmation or a failed write preserves the previous
+bytes. Settings remain independent of that replacement.
+
+Pause stops the admitted expedition clock as before. Resume returns to play.
+Settings and Help remain accessible while paused. Returning to the main menu
+requires confirmation, checkpoints the expedition and releases the save lock.
+The game uses `?scene=expedition` while playing so a refresh restores the
+expedition directly. The menu background remains static under reduced motion.

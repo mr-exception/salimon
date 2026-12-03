@@ -68,7 +68,7 @@ test('LANDING-844 built Land control completes Vesper/moon walk, reload, cargo a
   return a
  }
  await page.clock.install({ time: epoch }); await page.clock.pauseAt(new Date(epoch.getTime() + 1000))
- await page.goto('http://127.0.0.1:4175/')
+ await page.goto('http://127.0.0.1:4175/?scene=expedition')
  for (const bodyId of ['vesper', 'vesper-moon']) {
   const initial = approach(bodyId)
   await page.evaluate(({ key, value }) => localStorage.setItem(key, JSON.stringify(value)), { key: RESOURCE_SAVE_KEY, value: initial })
@@ -241,7 +241,7 @@ test('SCAN-921 production scan gates the environment and warnings preserve landi
  await page.setViewportSize({ width: 960, height: 600 })
  await page.clock.install({ time: epoch })
  await page.clock.pauseAt(new Date(epoch.getTime() + 1000))
- await page.goto('http://127.0.0.1:4175/')
+ await page.goto('http://127.0.0.1:4175/?scene=expedition')
  const enter = async () => {
   await expect.poll(async () => {
    await page.clock.runFor(32)

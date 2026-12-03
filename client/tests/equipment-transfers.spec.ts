@@ -39,7 +39,7 @@ test('GEAR-915 built production adapter rechecks actual boarding/reach and atomi
  await info.attach('equipment-transactions.json',{body:JSON.stringify({stored:state,beforeFailedWrite:before,errors},null,2),contentType:'application/json'})
 })
 test('normal shipping build excludes equipment fixture controls and code', async ({ page }) => {
- await page.goto('http://127.0.0.1:4175/?equipmentFixture=1')
+ await page.goto('http://127.0.0.1:4175/?scene=expedition&equipmentFixture=1')
  await expect(page.getByRole('navigation',{name:'Non-shipping equipment adapter'})).toHaveCount(0)
  const response = await page.request.get('http://127.0.0.1:4175/tests/equipment-transfers.html')
  expect(await response.text()).not.toContain('equipment-transfers.tsx')

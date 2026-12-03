@@ -182,7 +182,7 @@ test('TERRAIN-955 built albedo overlaps exactly across chunk pans and stays boun
   await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), { key, raw })
   // Fix the save clock while retaining real RAF and composition timings.
   await page.clock.setFixedTime(new Date('2026-11-04T00:00:00Z'))
-  await page.goto('http://127.0.0.1:4175/')
+  await page.goto('http://127.0.0.1:4175/?scene=expedition')
   const ground = page.locator('[data-generated-ground]')
   const scene = page.locator('.top-down-scene')
   await expect(scene).toHaveAttribute('data-render-ready', 'true')

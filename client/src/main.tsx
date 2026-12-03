@@ -2,11 +2,16 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { App } from './App'
 import './styles.css'
-
+import { ExpeditionShell } from './ExpeditionShell.tsx'
 import { TopDownView } from './TopDownView'
-const scene = new URLSearchParams(location.search).get('scene')
-const Root = scene === 'radar' ? App : () => <TopDownView gameplay={!(import.meta.env.DEV && scene === 'top-down')} />
+
+const params = new URLSearchParams(location.search)
+const scene = params.get('scene')
+const developerFixture = import.meta.env.DEV && ['flightFixture', 'powerFixture', 'view'].some(key => params.has(key))
+const root = scene === 'radar' ? <App /> : import.meta.env.DEV && scene === 'top-down'
+  ? <TopDownView />
+  : <ExpeditionShell direct={scene === 'expedition' || developerFixture} />
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><React.Suspense fallback={null}><Root /></React.Suspense></React.StrictMode>
+  <React.StrictMode><React.Suspense fallback={null}>{root}</React.Suspense></React.StrictMode>
 )

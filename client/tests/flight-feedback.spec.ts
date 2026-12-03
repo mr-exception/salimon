@@ -160,7 +160,7 @@ test('FLIGHT-967 committed touchdown plays once across the automatic cockpit exi
  const epoch = new Date('2026-11-04T00:00:00Z')
  await page.clock.install({ time: epoch })
  await page.clock.pauseAt(new Date(epoch.getTime() + 1000))
- await page.goto(origin)
+ await page.goto(`${origin}/?scene=expedition`)
  const main = page.locator('main'), panoramic = page.getByRole('region', { name: 'Panoramic navigation' })
  const ship = async () => JSON.parse((await main.getAttribute('data-ship'))!)
  const enter = page.getByRole('button', { name: 'Use cockpit', exact: true })

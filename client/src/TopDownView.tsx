@@ -1,4 +1,4 @@
-import { usePlayerPreferences } from './PlayerSettings.tsx'
+import { PlayerSettings, usePlayerPreferences } from './PlayerSettings.tsx'
 import { TopDownHelp } from './TopDownHelp.tsx'
 import { TopDownCockpit } from './TopDownCockpit.tsx'
 import { TopDownScene } from './TopDownScene.tsx'
@@ -34,14 +34,19 @@ import { resourceInventoryUsage } from './resourceInventory.ts'
 import { ResourceContainerInteraction } from './resourceContainerInteraction.ts'
 import { ResourceContainerPanel } from './ResourceContainerPanel.tsx'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
-import { Button, Progress } from './ui/primitives.tsx'
+import { Button, Dialog, Progress } from './ui/primitives.tsx'
 import { FeedbackScope, StatusMessage } from './ui/Feedback.tsx'
 import { useDismissLayer } from './ui/interaction.ts'
 import './topDown.css'
 
 const noFieldMarks = [] as const
 const openResourceSession = (storage: ResourceStorage, world: TopDownState) => new ResourceSession(storage, world)
-export function TopDownView({ gameplay = false, createResourceSession = openResourceSession }: { gameplay?: boolean; createResourceSession?: typeof openResourceSession }) {
+export function TopDownView({ gameplay = false, createResourceSession = openResourceSession, onStartup, onReturnToMenu }: {
+  gameplay?: boolean
+  createResourceSession?: typeof openResourceSession
+  onStartup?: (error: string | null) => void
+  onReturnToMenu?: () => void
+}) {
   const playerSettings = usePlayerPreferences()
   const storedGraphics = useWorldGraphics()
   const graphics = playerSettings.preferences.reducedMotion
@@ -82,6 +87,9 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   const inventoryTrigger = useRef<HTMLButtonElement>(null)
   const inventoryPanel = useRef<HTMLDivElement>(null)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [returnOpen, setReturnOpen] = useState(false)
+  const [returnFailed, setReturnFailed] = useState(false)
   const [scannerAdvisory, setScannerAdvisory] = useState<string | null>(null)
   const [notebookOpen, setNotebookOpen] = useState(false)
   const [scoutGuiding, setScoutGuiding] = useState(false)
@@ -102,10 +110,11 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   useEffect(() => {
     if (!gameplay) return
     let disposed = false, unlock: (() => void) | undefined
-    if (!navigator.locks) { setSaveStatus('Saving needs HTTPS or localhost. Gathering is paused.'); return }
+    const failStartup = (message: string) => { setSaveStatus(message); onStartup?.(message) }
+    if (!navigator.locks) { failStartup('Saving needs HTTPS or localhost. Gathering is paused.'); return }
     lockAttempt.current = lockAttempt.current.then(() => navigator.locks.request(RESOURCE_SAVE_KEY, { mode: 'exclusive', ifAvailable: true }, async lock => {
       if (disposed) return
-      if (!lock) { setSaveStatus('Another tab has this expedition open. Close it and reload to gather.'); return }
+      if (!lock) { failStartup('Another tab has this expedition open. Close it before retrying.'); return }
       try {
         session.current = createResourceSession(localStorage, current.current)
         navigation.surfaceDefinitionForBody = id => session.current!.bodyDefinition(id)
@@ -113,9 +122,10 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
         current.current = session.current.world
         setState(current.current)
         setSaveStatus('Expedition saves automatically on this browser.')
+        onStartup?.(session.current.error ? 'The expedition could not open safely. Your previous save was kept.' : null)
         await new Promise<void>(resolve => { unlock = resolve })
-      } catch { setSaveStatus('Browser storage is unavailable. Gathering is paused.') }
-    })).catch(() => { if (!disposed) setSaveStatus('Could not open saved expedition. Gathering is paused.') })
+      } catch { failStartup('Browser storage is unavailable. Gathering is paused.') }
+    })).catch(() => { if (!disposed) failStartup('Could not open saved expedition. Gathering is paused.') })
     return () => {
       disposed = true
       session.current?.cancel()
@@ -244,7 +254,21 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       warning={warning} saveStatus={saveStatus} gearNotices={gearNotices} powerMessage={powerMessage} warningLevel={publishedConditions[0]?.level} touchdown={touchdown !== undefined}
       onFreshRun={() => { if (resourceSession!.freshRun()) observation.reset(navigation.clock.state); setState({ ...current.current }) }}
       onTogglePause={() => { paused.current = !paused.current; current.current = cancelGroundMovement(current.current); resourceSession!.world = current.current; resourceSession!.cancel(); resourceSession!.checkpoint(); setState({ ...current.current }) }}
-      onHelp={() => setHelpOpen(true)} />}
+      onHelp={() => setHelpOpen(true)} onSettings={onReturnToMenu && (() => setSettingsOpen(true))}
+      onReturnToMenu={onReturnToMenu && (() => { setReturnFailed(false); setReturnOpen(true) })} />}
+    {settingsOpen && <Dialog open title="Settings" initialFocus="heading" onDismiss={() => setSettingsOpen(false)}>
+      <PlayerSettings audio={audio} graphics={storedGraphics} player={playerSettings} />
+    </Dialog>}
+    {returnOpen && <Dialog open title="Return to main menu?" initialFocus="heading" dismissLabel="Stay in expedition"
+      onDismiss={() => setReturnOpen(false)}
+      actions={<Button variant="secondary" onClick={() => {
+        if (returnFailed || !resourceSession) { onReturnToMenu?.(); return }
+        resourceSession.checkpoint()
+        if (resourceSession.error) setReturnFailed(true)
+        else onReturnToMenu?.()
+      }}>{returnFailed ? 'Return using the last saved state' : 'Return to main menu'}</Button>}>
+      <p>{returnFailed ? 'The latest state could not be saved.' : 'You can continue from this expedition’s saved state.'}</p>
+    </Dialog>}
     <TopDownHelp open={helpOpen} gameplay={gameplay} resourceSession={resourceSession} audio={audio} graphics={storedGraphics} player={playerSettings}
       onDismiss={() => setHelpOpen(false)}
       onNotebook={() => { setHelpOpen(false); session.current?.cancel(); setNotebookOpen(true) }}

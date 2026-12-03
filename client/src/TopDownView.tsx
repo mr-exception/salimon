@@ -1,3 +1,4 @@
+import { FirstUseTip, useFirstUseGuide } from './FirstUseGuide.tsx'
 import { PlayerSettings, usePlayerPreferences } from './PlayerSettings.tsx'
 import { TopDownHelp } from './TopDownHelp.tsx'
 import { TopDownCockpit } from './TopDownCockpit.tsx'
@@ -41,8 +42,9 @@ import './topDown.css'
 
 const noFieldMarks = [] as const
 const openResourceSession = (storage: ResourceStorage, world: TopDownState) => new ResourceSession(storage, world)
-export function TopDownView({ gameplay = false, createResourceSession = openResourceSession, onStartup, onReturnToMenu }: {
+export function TopDownView({ gameplay = false, createResourceSession = openResourceSession, guidedEntry = false, onStartup, onReturnToMenu }: {
   gameplay?: boolean
+  guidedEntry?: boolean
   createResourceSession?: typeof openResourceSession
   onStartup?: (error: string | null) => void
   onReturnToMenu?: () => void
@@ -137,7 +139,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       unlock?.()
     }
   }, [gameplay])
-  useTopDownLoop({ gameplay, current, session, container, navigation, paused, inventoryExpanded, instantCamera, closeObjectMenu, setGearOpen, toggleInventory, setNotebookOpen, setScoutGuiding, setState, openEquipment })
+  useTopDownLoop({ gameplay, current, session, container, navigation, paused, inventoryExpanded, instantCamera, closeObjectMenu, setGearOpen, toggleInventory, setNotebookOpen, setScoutGuiding, setHelpOpen, setState, openEquipment })
   const selected = state.entities.find(e => e.id === state.selectedId)
   const update = (next: TopDownState) => { current.current = next; setState(next) }
   const cockpitTarget = gameplay && isCockpitTarget(selected?.id ?? null)
@@ -249,6 +251,34 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     { id: 'live-exposure', text: warnings.some(event => event.id === 'live-exposure') ? 'Environmental exposure is damaging the pilot.' : '',
       priority: 'status' as const, tone: 'caution' as const },
   ]
+  const cockpitOpen = state.cockpit.view === 'radar'
+  const equipmentOpen = container.current?.opened ? container.current.equipment : undefined
+  const hazard = warnings.some(event => event.id === 'live-exposure' || event.id === 'health')
+  const guide = useFirstUseGuide(gameplay && guidedEntry, gameplay && playerSettings.preferences.showContextualGuidance, {
+    movement: !cockpitOpen,
+    context: !!selected && !cockpitOpen,
+    gathering: !!selectedSource && !cockpitOpen,
+    inventory: !!usage?.grams && !cockpitOpen,
+    core: selected?.id === 'scout:core',
+    crafting: selected?.id === 'scout:fabricator' || selected?.id === 'scout:gear-bench',
+    hazards: hazard,
+    cockpit: cockpitTarget && !cockpitOpen,
+    flight: cockpitOpen,
+  }, {
+    movement: state.player.mode === 'walking',
+    context: !!objectMenu && menuActions.length > 0,
+    gathering: !!resourceSession?.activeSourceId,
+    inventory: inventoryOpen,
+    core: equipmentOpen === 'core',
+    crafting: equipmentOpen === 'fabricator' || equipmentOpen === 'bench',
+    hazards: hazard && helpOpen,
+    cockpit: cockpitOpen,
+    flight: flightImpulse?.kind === 'startup',
+  })
+  const navigationWarning = cockpitOpen && warnings.some(event => event.id.startsWith('navigation:'))
+  const showGuide = !navigationWarning && resourceSession && !resourceSession.error && !ended && !paused.current
+    && !helpOpen && !objectMenu && !gearOpen && !equipmentOpen && !inventoryOpen && !notebookOpen
+  const tip = showGuide ? guide.topic : undefined
   return <FeedbackScope messages={persistentMessages}><div className="expedition-ui" data-interface-motion={graphics.preferences.interfaceMotion} data-ui-scale={playerSettings.preferences.uiScale}>
     {gameplay && <SurvivalHud state={state} resourceSession={resourceSession} paused={paused.current}
       warning={warning} saveStatus={saveStatus} gearNotices={gearNotices} powerMessage={powerMessage} warningLevel={publishedConditions[0]?.level} touchdown={touchdown !== undefined}
@@ -269,7 +299,8 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       }}>{returnFailed ? 'Return using the last saved state' : 'Return to main menu'}</Button>}>
       <p>{returnFailed ? 'The latest state could not be saved.' : 'You can continue from this expedition’s saved state.'}</p>
     </Dialog>}
-    <TopDownHelp open={helpOpen} gameplay={gameplay} resourceSession={resourceSession} audio={audio} graphics={storedGraphics} player={playerSettings}
+    {tip && <FirstUseTip id={tip} onDismiss={() => guide.dismiss(tip)} />}
+    <TopDownHelp guideProgress={guide.progress} onResetGuide={guide.reset} open={helpOpen} gameplay={gameplay} resourceSession={resourceSession} audio={audio} graphics={storedGraphics} player={playerSettings}
       onDismiss={() => setHelpOpen(false)}
       onNotebook={() => { setHelpOpen(false); session.current?.cancel(); setNotebookOpen(true) }}
       onGuidance={() => { setHelpOpen(false); setScoutGuiding(value => !value) }} />

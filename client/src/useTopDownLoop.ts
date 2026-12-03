@@ -27,12 +27,13 @@ interface TopDownLoopOptions {
   toggleInventory(open: boolean, restoreFocus?: boolean): void
   setNotebookOpen: Dispatch<SetStateAction<boolean>>
   setScoutGuiding: Dispatch<SetStateAction<boolean>>
+  setHelpOpen: Dispatch<SetStateAction<boolean>>
   setState: Dispatch<SetStateAction<TopDownState>>
   openEquipment(world: TopDownState): boolean
 }
 
 /** Retain the initial controllers for the sole world clock and keyboard lifecycle. */
-export function useTopDownLoop({ gameplay, current, session, container, navigation, paused, inventoryExpanded, instantCamera, closeObjectMenu, setGearOpen, toggleInventory, setNotebookOpen, setScoutGuiding, setState, openEquipment }: TopDownLoopOptions) {
+export function useTopDownLoop({ gameplay, current, session, container, navigation, paused, inventoryExpanded, instantCamera, closeObjectMenu, setGearOpen, toggleInventory, setNotebookOpen, setScoutGuiding, setHelpOpen, setState, openEquipment }: TopDownLoopOptions) {
   useEffect(() => {
     const input = new NavigationInput(), clock = new TopDownClock(), timer = new FrameTimer(performance.now())
     let raf = 0, publishedError = ''
@@ -40,6 +41,11 @@ export function useTopDownLoop({ gameplay, current, session, container, navigati
     const clear = () => { setGearOpen(false);closeObjectMenu(); release(); session.current?.cancel(); container.current?.close(); current.current = cancelInteraction(current.current); if (session.current) session.current.world = current.current; session.current?.checkpoint(); setState(current.current) }
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return
+      if (gameplay && event.code === 'F1' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault()
+        if (!document.querySelector('dialog[open]')) setHelpOpen(true)
+        return
+      }
       if (event.code === 'Escape' && inventoryExpanded.current && !container.current?.opened) {
         event.preventDefault(); release(); toggleInventory(false, true); return
       }

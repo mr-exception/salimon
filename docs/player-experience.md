@@ -45,3 +45,17 @@ Settings and Help remain accessible while paused. Returning to the main menu
 requires confirmation, checkpoints the expedition and releases the save lock.
 The game uses `?scene=expedition` while playing so a refresh restores the
 expedition directly. The menu background remains static under reduced motion.
+
+## First-use guidance and help
+
+Starting or continuing through the main menu enables optional first-use prompts.
+The expedition shows one prompt at a time when its controls or context are
+available. Before first use, the prompt can be dismissed. Completing an action
+records its topic even if its prompt was dismissed. Progress is kept separately
+from the expedition and survives reloads. General settings can hide prompts at
+any time.
+
+Open Help or press F1 to reach the field manual. Search the Surface, Survival,
+Scout and Flight topics for the currently implemented controls and equipment.
+Reset first-use guide clears topic progress without changing the saved
+expedition or the preference to show prompts.

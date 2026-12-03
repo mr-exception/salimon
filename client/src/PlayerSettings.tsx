@@ -59,6 +59,8 @@ export function PlayerSettings({ audio, graphics, player }: {
     </details>
     <details>
       <summary>General</summary>
+      <label><input type="checkbox" checked={preferences.showContextualGuidance}
+        onChange={event => change({ showContextualGuidance: event.currentTarget.checked })} /> Show first-use guidance</label>
       <label><input type="checkbox" checked={preferences.showControlHints}
         onChange={event => change({ showControlHints: event.currentTarget.checked })} /> Show surface shortcut hints</label>
     </details>

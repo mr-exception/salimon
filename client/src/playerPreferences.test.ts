@@ -9,7 +9,7 @@ test('player preferences round trip without reading or writing a journey save', 
     setItem: (key: string, value: string) => { values.set(key, value) },
   }
   assert.deepEqual(readPlayerPreferences(storage), DEFAULT_PLAYER_PREFERENCES)
-  const settings = { uiScale: 125, reducedMotion: true, flightPulse: false, showControlHints: false } as const
+  const settings = { uiScale: 125, reducedMotion: true, flightPulse: false, showControlHints: false, showContextualGuidance: false } as const
   storePlayerPreferences(storage, settings)
   assert.deepEqual(readPlayerPreferences(storage), settings)
   values.delete('journey')

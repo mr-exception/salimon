@@ -65,7 +65,7 @@ export function ExpeditionShell({ direct }: { direct: boolean }) {
 
   return <>
     {(playing || launch) && <div inert={!playing} aria-hidden={!playing || undefined}>
-      <TopDownView gameplay onStartup={launch && startup} onReturnToMenu={returnToMenu}
+      <TopDownView gameplay guidedEntry={Boolean(launch && playing)} onStartup={launch && startup} onReturnToMenu={returnToMenu}
         createResourceSession={launch?.kind === 'new'
           ? (storage, world) => new ResourceSession(storage, world, undefined, undefined, undefined, { expectedSave: launch.expectedSave })
           : undefined} />

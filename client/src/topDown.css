@@ -183,3 +183,32 @@ body:has(.panoramic) .vital-meters { gap:6px }
   max-width: calc((100vw - 32px) / var(--expedition-scale));
   max-height: calc((100dvh - 48px) / var(--expedition-scale));
 }
+
+.first-use-tip {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  z-index: 6;
+  width: min(340px, calc(100vw - 600px));
+  transform: translateX(-50%);
+  zoom: var(--expedition-scale, 1);
+  border: 1px solid var(--ui-surface);
+  border-radius: var(--ui-radius);
+  background: var(--ui-void);
+  padding: 10px 12px;
+  font-size: .8125rem;
+}
+.first-use-tip p { margin: 3px 0 8px; }
+.first-use-tip .ui-button { min-height: 32px; padding: 4px 8px; }
+.field-manual { margin-block: 12px; }
+.field-manual summary { cursor: pointer; }
+.field-manual h3 { margin: .8rem 0 .3rem; font-size: 1rem; color: var(--ui-mechanical); }
+.field-manual dl { margin: 0 0 .75rem; }
+.field-manual dd { margin: 0 0 .6rem; }
+.field-manual dt { font-weight: 600; }
+.field-manual dt small { color: var(--ui-muted); font-weight: normal; }
+@media (max-width: 900px) {
+  .first-use-tip { top: auto; bottom: 24px; width: min(340px, calc(100vw - 32px)); }
+}
+.field-control-reference summary { cursor: pointer; }
+.field-help-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 12px; }

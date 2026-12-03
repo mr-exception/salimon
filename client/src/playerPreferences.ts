@@ -6,6 +6,7 @@ export interface PlayerPreferences {
   reducedMotion: boolean
   flightPulse: boolean
   showControlHints: boolean
+  showContextualGuidance: boolean
 }
 
 export const DEFAULT_PLAYER_PREFERENCES: PlayerPreferences = {
@@ -13,6 +14,7 @@ export const DEFAULT_PLAYER_PREFERENCES: PlayerPreferences = {
   reducedMotion: false,
   flightPulse: true,
   showControlHints: true,
+  showContextualGuidance: true,
 }
 
 type StorageAccess = Pick<Storage, 'getItem' | 'setItem'>
@@ -25,6 +27,7 @@ export function readPlayerPreferences(storage: StorageAccess): PlayerPreferences
       reducedMotion: saved?.reducedMotion === true,
       flightPulse: saved?.flightPulse !== false,
       showControlHints: saved?.showControlHints !== false,
+      showContextualGuidance: saved?.showContextualGuidance !== false,
     }
   } catch {
     return DEFAULT_PLAYER_PREFERENCES

@@ -84,3 +84,20 @@
 .scanner-environment p, .scanner-environment ul { margin:var(--ui-space-1) 0 }
 .scanner-environment ul { padding-inline-start:1rem }
 .scanner-environment summary { color:var(--ui-text); font-weight:600; cursor:pointer }
+
+.flight-feedback {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding-inline: var(--ui-space-1);
+  border-inline-start: 2px solid var(--ui-active);
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  font-family: var(--ui-mono);
+}
+.flight-feedback meter { width: 44%; min-width: 3em; }
+.flight-feedback[data-flight-feedback="landing"] {
+  border-color: var(--ui-mechanical);
+}

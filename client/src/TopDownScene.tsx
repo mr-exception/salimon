@@ -1,10 +1,11 @@
-import { ExteriorShadows, InteriorContactShadow, ScoutLighting } from './rendering/WorldLighting.tsx'
+import { ExteriorShadows, InteriorContactShadow, ScoutLighting, TouchdownDust } from './rendering/WorldLighting.tsx'
 import { surfaceDaylight } from './rendering/stellarLighting.ts'
 import { surfaceRegion } from './surfaceCoordinates.ts'
 import { SAMPLE_BODIES } from './sampleUniverse.ts'
 import { SurfaceScatter } from './rendering/SurfaceScatter.tsx'
 import { surfaceObjectArt } from './rendering/surfaceObjects.ts'
 import { CameraDrag, panWorldCamera, zoomWorldCamera } from './topDownCamera.ts'
+import { canDisturbGround } from './flightFeedback.ts'
 import { FieldMarkCues } from './ExplorationHud.tsx'
 import { GeneratedGround } from './GeneratedGround.tsx'
 import { BOARDING_DOOR_ID } from './scoutDoor.ts'
@@ -28,7 +29,7 @@ import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 const star = SAMPLE_BODIES.find(body => body.kind === 'star')
 
 // Presentation receives immutable scene state. It has no radar or Three imports.
-export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, instantCamera = false, shake = [0, 0], rawAccess = false, equipmentAccess = false, activeCues = () => [], session, onGround, onCancelGround, onCamera }: { state: TopDownState; quality?: WorldQuality; paused?: boolean; instantCamera?: boolean; shake?: Point2; rawAccess?: boolean; equipmentAccess?: boolean; activeCues?: () => readonly string[]; session?: ResourceSession | null; onGround?: (anchor: Anchor, objectId: string | null, pointer: { x: number; y: number }) => void; onCancelGround?: () => void; onCamera?: (operation: (world: TopDownState) => TopDownState) => void }) {
+export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, instantCamera = false, shake = [0, 0], touchdownAge, rawAccess = false, equipmentAccess = false, activeCues = () => [], session, onGround, onCancelGround, onCamera }: { state: TopDownState; quality?: WorldQuality; paused?: boolean; instantCamera?: boolean; shake?: Point2; touchdownAge?: number; rawAccess?: boolean; equipmentAccess?: boolean; activeCues?: () => readonly string[]; session?: ResourceSession | null; onGround?: (anchor: Anchor, objectId: string | null, pointer: { x: number; y: number }) => void; onCancelGround?: () => void; onCamera?: (operation: (world: TopDownState) => TopDownState) => void }) {
   const viewport = useRef<SVGSVGElement>(null)
   const projection = useRef<SVGGElement>(null)
   const cameraInput = useRef({ onCamera, onCancelGround, instantCamera })
@@ -131,6 +132,8 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
   const intersects = (item: DrawItem, margin = 0) => svgArtIntersects(item,
     spriteBounds({ entity: item.entity, selected: false }), width / pixelsPerM, height / pixelsPerM, margin)
   const grounded = showWorld && state.scoutLocation.binding !== null
+  const touchdownHull = grounded && touchdownAge !== undefined && quality.particles > 0 && canDisturbGround(state.scoutLocation)
+    && items.find(item => item.entity.appearance === 'hull' && intersects(item))
   const daylight = grounded ? surfaceDaylight(state.scoutLocation.body, star,
     frames.surface?.chart ?? surfaceRegion(state.scoutLocation.surface, state.scoutLocation.surface.definition),
     frames.ship.angle, state.scoutLocation.ship.tick) : undefined
@@ -214,6 +217,8 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
         opacity={(.035 + .10 * (1 - Math.max(0, daylight.elevation))) * (quality.lighting === 'reduced' ? .66 : 1)} />}
       {layer === 'terrain' && showWorld && <ExteriorShadows items={grounded ? items.filter(item => intersects(item)) : []}
         scale={pixelsPerM} shadows={quality.shadows} daylight={daylight} />}
+      {layer === 'terrain' && touchdownHull && <TouchdownDust hull={touchdownHull} scale={pixelsPerM}
+        age={touchdownAge!} density={quality.particles} />}
       {renderItems(sprites)}
       {layer === 'interior' && boardingDoor && renderItems([boardingDoor])}
       {layer === 'props' && deck && <ScoutLighting deck={deck} items={items} scale={pixelsPerM}

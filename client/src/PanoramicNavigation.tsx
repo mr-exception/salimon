@@ -15,6 +15,7 @@ import { LIGHT_SECOND_M } from './coordinates.ts'
 import { SCANNER_RADIUS_LS } from './sampleUniverse.ts'
 import { TAKEOFF_TICKS } from './takeoff.ts'
 import { setThrottle } from './simulation.ts'
+import type { FlightObservation } from './flightFeedback.ts'
 import { navigationWarnings } from './contact.ts'
 import type { NavigationRuntime } from './navigationRuntime.ts'
 import type { Body } from './sampleUniverse.ts'
@@ -31,13 +32,20 @@ import { WorldGraphicsSettings, type useWorldGraphics } from './rendering/WorldG
 import { diagnosticsEnabled, FrameDiagnostics } from './rendering/RenderDiagnostics.tsx'
 import { usePresentationVisibility } from './topDownSprites.tsx'
 
+const flightLabels: Record<FlightObservation['phase'], string> = {
+  parked: 'Parked', startup: 'Engine startup', lift: 'Automatic lift', thrust: 'Forward thrust',
+  reverse: 'Reverse thrust', coast: 'Coasting', landing: 'Landing sequence', recovery: 'Contact recovery', ended: 'Propulsion offline',
+}
+
 /** Reusable presentation. The cockpit lifecycle owner supplies the runtime and
  * local view; no simulation, discovery or view lifetime belongs to the camera.
  */
-export function PanoramicNavigation({ navigation, view, opticalBodies = navigation.bodies, canPilot = () => true, isPaused = () => false, onExit, onSceneReady, advanceSimulation = true, conditionWarning = '', onGearAdvisory, takeoff, landing, environment, graphics }: {
+export function PanoramicNavigation({ navigation, view, opticalBodies = navigation.bodies, canPilot = () => true, isPaused = () => false, onExit, onSceneReady, advanceSimulation = true, conditionWarning = '', onGearAdvisory, flight, flightPulse = 0, takeoff, landing, environment, graphics }: {
   graphics?: ReturnType<typeof useWorldGraphics>
   environment?: ScannerEnvironmentSource
   onGearAdvisory?: (id: string | null) => void
+  flight?: FlightObservation
+  flightPulse?: number
   landing?: { preview: (bodyId: string) => { denial: string | null; surface?: SurfaceLocation }; activate: (bodyId: string) => void }
   takeoff?: { denial: () => string | null; activate: () => void }; conditionWarning?: string; advanceSimulation?: boolean; navigation: NavigationRuntime; view: ObservationCameraState; canPilot?: () => boolean
   opticalBodies?: readonly Body[]
@@ -189,6 +197,12 @@ export function PanoramicNavigation({ navigation, view, opticalBodies = navigati
     <footer className="panoramic-controls">
       <section className="panoramic-propulsion ui-panel ui-panel--utility" aria-label="Velocity and thrust">
         <strong className="ui-eyebrow">Velocity / thrust</strong>
+        {flight && flight.phase !== 'parked' && <div className="flight-feedback"
+          data-flight-feedback={flight.phase}
+          style={{ boxShadow: flightPulse ? `inset 0 0 10px rgba(238, 195, 130, ${flightPulse * .38})` : undefined }}>
+          <span>{flightLabels[flight.phase]}</span>
+          {flight.effort > 0 && <meter aria-label="Propulsion load" min={0} max={1} value={flight.effort} />}
+        </div>}
         <output className="velocity-readout" aria-live="off" aria-label="Inertial speed" title={`${speed} m/s (sample inertial frame)`}>{formatSpeed(speed)}</output>
         <label>Throttle {ship.throttle}%<input aria-label="Throttle" type="range" min="-100" max="100" value={ship.throttle} disabled={ship.mode !== 'flying' || !canPilot()} onChange={e => throttle(Number(e.target.value))}/></label>
         <button className="ui-button ui-button--secondary" disabled={ship.mode !== 'flying' || !canPilot()} onClick={() => throttle(0)}>Zero throttle (Space)</button>

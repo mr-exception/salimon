@@ -17,6 +17,7 @@ import type { WarningEvent } from './audio/interfaceAudio.ts'
 import { useExpeditionAudio } from './audio/ExpeditionAudio.tsx'
 import { committedGathering } from './audio/fieldAudio.ts'
 import { scoutAcoustics } from './audio/scoutAcoustics.ts'
+import { flightEvent, observeFlight, TOUCHDOWN_FEEDBACK_TICKS } from './flightFeedback.ts'
 import { worldVibration } from './topDownCamera.ts'
 import { cancelGroundMovement, requestGroundMovement } from './topDownNavigation.ts'
 import { METER, survivalPolicy } from './survival.ts'
@@ -158,8 +159,20 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     if (health !== undefined && health > 0 && health <= 40 && (previousHealth.current ?? health) > 40) setImpactTick(state.tick)
     previousHealth.current = health
   }, [vital?.health, state.tick])
+  const flight = observeFlight(state.scoutLocation)
+  const previousFlight = useRef(flight)
+  const [flightImpulse, setFlightImpulse] = useState<{ tick: number; kind: 'startup' | 'touchdown' }>()
+  useEffect(() => {
+    const kind = flightEvent(previousFlight.current, flight)
+    previousFlight.current = flight
+    if (kind) setFlightImpulse({ tick: state.tick, kind })
+  }, [flight.phase, flight.bound, state.tick])
+  const touchdownAge = flightImpulse?.kind === 'touchdown' && flight.phase === 'parked' ? state.tick - flightImpulse.tick : -1
+  const touchdown = touchdownAge >= 0 && touchdownAge < TOUCHDOWN_FEEDBACK_TICKS ? touchdownAge : undefined
   const vibration = paused.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : graphics.preferences.vibration
-  const shake = worldVibration(state.tick, impactTick, vibration)
+  const flightShake = worldVibration(state.tick, flightImpulse?.tick, vibration)
+  const healthShake = worldVibration(state.tick, impactTick, vibration)
+  const shake = [healthShake[0] + flightShake[0], healthShake[1] + flightShake[1]] as const
   const destroyed = state.scoutLocation.ship.mode === 'destroyed'
   const ended = destroyed || vital?.health === 0
   const condition = [
@@ -196,6 +209,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     ...scoutAcoustics(state, resourceSession),
     world: state,
     gathering: committedGathering(state, resourceSession),
+    flight,
     music: {
       travelling: !state.scoutLocation.binding,
       knownDanger: !!vital && vital.health <= 40,
@@ -221,7 +235,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   ]
   return <FeedbackScope messages={persistentMessages}><div className="expedition-ui" data-interface-motion={graphics.preferences.interfaceMotion}>
     {gameplay && <SurvivalHud state={state} resourceSession={resourceSession} paused={paused.current}
-      warning={warning} saveStatus={saveStatus} gearNotices={gearNotices} powerMessage={powerMessage} warningLevel={publishedConditions[0]?.level}
+      warning={warning} saveStatus={saveStatus} gearNotices={gearNotices} powerMessage={powerMessage} warningLevel={publishedConditions[0]?.level} touchdown={touchdown !== undefined}
       onFreshRun={() => { if (resourceSession!.freshRun()) observation.reset(navigation.clock.state); setState({ ...current.current }) }}
       onTogglePause={() => { paused.current = !paused.current; current.current = cancelGroundMovement(current.current); resourceSession!.world = current.current; resourceSession!.cancel(); resourceSession!.checkpoint(); setState({ ...current.current }) }}
       onHelp={() => setHelpOpen(true)} />}
@@ -229,7 +243,8 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       onDismiss={() => setHelpOpen(false)}
       onNotebook={() => { setHelpOpen(false); session.current?.cancel(); setNotebookOpen(true) }}
       onGuidance={() => { setHelpOpen(false); setScoutGuiding(value => !value) }} />
-    <TopDownCockpit state={state} preload={cockpitTarget} graphics={graphics} onGearAdvisory={setScannerAdvisory}
+    <TopDownCockpit state={state} preload={cockpitTarget} graphics={graphics} onGearAdvisory={setScannerAdvisory} flight={flight}
+      flightPulse={Math.min(1, Math.hypot(...flightShake) / 5)}
       navigation={navigation} observation={observation} current={current} session={session} paused={paused} update={update} />
     {flightFixture && <div className="power-fixture">{(['begin-takeoff', 'finish-takeoff', 'begin-landing', 'finish-landing'] as const).map(kind => <button key={kind} onClick={event => { event.currentTarget.blur(); if (session.current) { session.current.world = current.current; session.current.transitionScout(kind === 'begin-landing' ? { kind, siteId: current.current.scoutLocation.siteId, bodyId: current.current.scoutLocation.body.id } : { kind }, session.current.snapshot.revision, current.current.cockpit); update({ ...session.current.world }) } }}>{kind}</button>)}</div>}
     {powerFixture && <div className="power-fixture" style={flightFixture ? { transform: 'translateY(-50px)' } : undefined}><button onClick={event => { update(setCockpitPower(current.current, !current.current.cockpit.powered)); event.currentTarget.blur() }}>{state.cockpit.powered ? 'Test cockpit power loss' : 'Restore cockpit power'}</button></div>}
@@ -241,6 +256,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     <main data-surface-bound={String(state.scoutLocation.binding !== null)} data-tick={state.tick} hidden={state.cockpit.view === 'radar'} data-cockpit-view={state.cockpit.view} data-powered={String(state.cockpit.powered)} data-occupant={state.cockpit.occupantId ?? ''} data-scout-location={gameplay ? JSON.stringify(state.scoutLocation, (_, v) => typeof v === 'bigint' ? v.toString() : v) : undefined} data-ship={gameplay ? JSON.stringify(navigation.clock.state, (_, v) => typeof v === 'bigint' ? v.toString() : v) : undefined} className="top-down-app" data-player-mode={state.player.mode} data-target={state.player.targetId ?? ''}>
     <header className="top-down-sr-only"><h1>Scout · Surface study</h1></header>
     <section className="top-down-stage"><TopDownScene state={state} quality={graphics.quality} paused={paused.current} instantCamera={instantCamera.current} shake={shake}
+        touchdownAge={graphics.preferences.interfaceMotion === 'off' ? undefined : touchdown}
         rawAccess={!!container.current?.opened && container.current.storeId === SCOUT_RESOURCE_CONTAINER_ID}
         equipmentAccess={gearOpen && state.player.targetId === SCOUT_RESOURCE_CONTAINER_ID} activeCues={audio.activeCueIds} session={resourceSession} onCamera={operation => {
         if (paused.current || current.current.cockpit.view !== 'world' || container.current?.opened || document.querySelector('dialog[open]')) return

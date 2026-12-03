@@ -1,3 +1,10 @@
+import uiConfirm from '../../assets/audio/ui-confirm.mp3?no-inline'
+import uiReject from '../../assets/audio/ui-reject.mp3?no-inline'
+import uiComplete from '../../assets/audio/ui-complete.mp3?no-inline'
+import uiDeposit from '../../assets/audio/ui-deposit.mp3?no-inline'
+import uiWithdraw from '../../assets/audio/ui-withdraw.mp3?no-inline'
+import uiAdvisory from '../../assets/audio/ui-advisory.mp3?no-inline'
+import uiCritical from '../../assets/audio/ui-critical.mp3?no-inline'
 import musicRefuge from '../../assets/audio/music-refuge.mp3?no-inline'
 import musicDiscovery from '../../assets/audio/music-discovery.mp3?no-inline'
 import musicTension from '../../assets/audio/music-tension.mp3?no-inline'
@@ -13,6 +20,7 @@ import { DEFAULT_VOLUMES, FIELD_CLIPS, type AudioBackend, type AudioChannel, typ
 
 const urls: Record<Exclude<CueId, keyof typeof FIELD_CLIPS>, string> = {
   musicRefuge, musicDiscovery, musicTension,
+  uiConfirm, uiReject, uiComplete, uiDeposit, uiWithdraw, uiAdvisory, uiCritical,
   conditionWarning: warning, boardingDoor: door, boardingLock: doorLock,
   scoutCore: core, scoutFabricator: fabricator, scoutBench: bench,
   scoutCockpit: cockpit, scoutVentilation: ventilation,

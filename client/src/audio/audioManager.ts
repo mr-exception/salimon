@@ -55,13 +55,16 @@ export const FIELD_CLIPS = {
 const footstep = { channel: 'character', instances: 2, cooldownMs: 140, loop: false } as const
 const toolStrike = { channel: 'character', instances: 2, cooldownMs: 110, loop: false } as const
 
+const interfaceCue = { channel: 'interface', instances: 1, cooldownMs: 180, loop: false } as const
+const warningCue = { channel: 'warnings', instances: 1, cooldownMs: 1500, loop: false } as const
 const musicTrack = { channel: 'music', instances: 1, cooldownMs: 0, loop: true } as const
 
 export const CUES = {
   musicRefuge: musicTrack, musicDiscovery: musicTrack, musicTension: musicTrack,
   stepDeck: footstep, stepRegolith: footstep, stepSand: footstep, stepRock: footstep, stepIce: footstep,
   mineMineral: toolStrike, mineBiomass: toolStrike,
-  conditionWarning: { channel: 'warnings', instances: 1, cooldownMs: 1500, loop: false },
+  uiConfirm: interfaceCue, uiReject: interfaceCue, uiComplete: interfaceCue, uiDeposit: interfaceCue, uiWithdraw: interfaceCue,
+  conditionWarning: warningCue, uiAdvisory: warningCue, uiCritical: warningCue,
   boardingDoor: { channel: 'machinery', instances: 1, cooldownMs: 150, loop: false },
   boardingLock: { channel: 'machinery', instances: 1, cooldownMs: 150, loop: false },
   scoutCore: { channel: 'machinery', instances: 1, cooldownMs: 0, loop: true },

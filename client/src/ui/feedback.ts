@@ -6,9 +6,12 @@ const rank: Record<FeedbackPriority, number> = { critical: 0, error: 1, pending:
 /** Stable owner identity and text, never frame counters or progress readings. */
 export function orderedFeedback(messages: readonly FeedbackMessage[]): FeedbackMessage[] {
   const texts = new Set<string>()
+  const ids = new Set<string>()
   return [...messages].sort((a, b) => rank[a.priority] - rank[b.priority]).filter(message => {
-    if (!message.text.trim() || texts.has(message.text)) return false
-    texts.add(message.text); return true
+    if (!message.text.trim() || texts.has(message.text) || ids.has(message.id)) return false
+    texts.add(message.text)
+    ids.add(message.id)
+    return true
   })
 }
 export function announcement(messages: readonly FeedbackMessage[]): string {

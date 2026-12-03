@@ -119,3 +119,23 @@ foreground can take precedence over a target behind it. Pointer picking uses
 the inverse transform of the same SVG group that draws the scene, including
 any brief camera vibration after the pilot enters critical health. Routes
 and collisions continue to use the established world coordinates.
+
+## Interface feedback and warnings
+
+The shared Interface gain controls short original cues for accepted drafts and
+confirmations, rejected operations, committed deposits and withdrawals, and
+newly completed Fabricator or Gear Bench work. A material-transfer cue requires
+a successful save. The active dialog labels rejected, pending and committed
+outcomes. Native focus and context-menu behavior remain immediate. Dialogs use
+an opacity fade of 180 ms at Normal, 100 ms at Reduced and zero at Off. The
+operating system's reduced-motion preference also takes effect.
+
+The Warnings gain controls an advisory chime, a warning tone and a critical
+pattern. The strongest published warning gets priority. Repeats use admitted
+world ticks and are spaced at least 15 seconds for warnings or 8 seconds for
+critical conditions. Advisory transitions play once. A change to a higher level
+can sound early, with a minimum 750 ms gap. Current exposure, critical health,
+scanner-authorized protection assessments and known navigation alerts use
+existing thresholds. The HUD and modal text convey the warning at every gain.
+Regenerate the original UI sound sources and bundled MP3s from `client/` with
+`node --experimental-strip-types scripts/interface-audio-sources.ts` and FFmpeg.

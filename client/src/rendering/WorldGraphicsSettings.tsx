@@ -45,6 +45,13 @@ export function WorldGraphicsSettings({ graphics }: { graphics: ReturnType<typeo
       }}>
       <option value="off">Off</option><option value="reduced">Reduced</option><option value="full">Full</option>
     </select></label>
+    <label>Interface motion <select value={preferences.interfaceMotion}
+      onChange={event => {
+        const value = event.currentTarget.value
+        change({ ...preferences, interfaceMotion: value === 'off' || value === 'reduced' ? value : 'normal' })
+      }}>
+      <option value="normal">Normal</option><option value="reduced">Reduced</option><option value="off">Off</option>
+    </select></label>
     {preferences.preset === 'Custom' && <>
       {fields.map(([key, label, min]) => <label key={key} className="audio-volume">
         <span>{label}</span>

@@ -5,11 +5,12 @@ import type { GearCommand } from './scoutEquipment.ts'
 import { EquipmentDraft, equipmentActionDenial } from './equipmentUi.ts'
 import { EquipmentDialog, Button, Progress } from './ui/primitives.tsx'
 import { EquipmentIcon } from './rendering/EquipmentIcon.tsx'
+import type { InterfaceCue } from './audio/interfaceAudio.ts'
 import { StatusMessage } from './ui/Feedback.tsx'
 import * as q from './exact.ts'
 import './equipmentUi.css'
 const hp=(value:string)=>q.number(q.decode(value))
-export const EquipmentPanel=memo(function EquipmentPanel({session,onClose,onChange}:{session:ResourceSession;onClose:()=>void;onChange:()=>void;viewKey:string}) {
+export const EquipmentPanel=memo(function EquipmentPanel({session,onClose,onChange,onCue}:{session:ResourceSession;onClose:()=>void;onChange:()=>void;onCue:(cue:InterfaceCue)=>void;viewKey:string}) {
  const [,refresh]=useState(0)
  const changed=()=>{refresh(n=>n+1);onChange()}
  const draft=useRef(new EquipmentDraft()).current
@@ -20,7 +21,7 @@ export const EquipmentPanel=memo(function EquipmentPanel({session,onClose,onChan
  const suits=gear.filter(g=>GEAR_DEFINITIONS[g.definitionId]!.kind==='suit'&&g.location.kind!=='bench')
  const [selectedSuit,setSelectedSuit]=useState(equipped?.id??suits[0]?.id??'')
  const suit=suits.find(g=>g.id===selectedSuit)??equipped??suits[0]
- const review=(command:GearCommand)=>{draft.review(session,command);changed()}
+ const review=(command:GearCommand)=>{draft.review(session,command);onCue(draft.failed?'uiReject':'uiConfirm');changed()}
  const move=(g:GearInstance,to:GearLocation):GearCommand=>({kind:'move',id:g.id,from:g.location,to})
  const action=(label:string,command:GearCommand)=><Button key={label} disabledReason={equipmentActionDenial(session,command)} onClick={()=>review(command)}>{label}</Button>
  return <div className="expedition-ui equipment-panel"><EquipmentDialog open title="Equipment and storage" eyebrow="Scout / Survival equipment" onDismiss={onClose}
@@ -49,6 +50,6 @@ export const EquipmentPanel=memo(function EquipmentPanel({session,onClose,onChan
     </div>}
    </li>
   })}</ul>
-  {draft.pending&&<section ref={confirmation} aria-label="Confirm equipment change"><p>Move selected equipment from {draft.pending.command.from.kind} to {draft.pending.command.kind==='switch'?`equipped; removed suit goes to ${draft.pending.command.unequipTo.kind}`:draft.pending.command.to.kind}?</p><Button onClick={()=>{draft.confirm(session);changed()}}>Confirm equipment change</Button><Button variant="secondary" onClick={()=>{draft.pending=null;draft.message='Equipment change cancelled.';changed()}}>Cancel change</Button></section>}
+  {draft.pending&&<section ref={confirmation} aria-label="Confirm equipment change"><p>Move selected equipment from {draft.pending.command.from.kind} to {draft.pending.command.kind==='switch'?`equipped; removed suit goes to ${draft.pending.command.unequipTo.kind}`:draft.pending.command.to.kind}?</p><Button onClick={()=>{onCue(draft.confirm(session)?'uiConfirm':'uiReject');changed()}}>Confirm equipment change</Button><Button variant="secondary" onClick={()=>{draft.pending=null;draft.message='Equipment change cancelled.';changed()}}>Cancel change</Button></section>}
  </EquipmentDialog></div>
 },(before,after)=>before.viewKey===after.viewKey)

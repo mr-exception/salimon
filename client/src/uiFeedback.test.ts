@@ -9,6 +9,7 @@ test('persistent critical state outranks rejection, work and confirmation; dupli
     { id: 'work', text: 'Review · nothing moved.', priority: 'pending' },
     { id: 'capacity', text: 'Overweight · nothing moved.', priority: 'error' },
     { id: 'health', text: 'Run ended · zero health.', priority: 'critical' },
+    { id: 'health', text: 'An earlier health reading.', priority: 'status' },
     { id: 'copy', text: 'Run ended · zero health.', priority: 'critical' },
     { id: 'empty', text: '', priority: 'status' },
   ]

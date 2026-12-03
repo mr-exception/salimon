@@ -1,3 +1,4 @@
+import type { WarningLevel } from './audio/interfaceAudio.ts'
 import { EquipmentHud } from './EquipmentHud.tsx'
 import { GearNoticeTracker, equipmentHudReadout } from './equipmentHud.ts'
 import { EquipmentIcon } from './rendering/EquipmentIcon.tsx'
@@ -14,6 +15,7 @@ interface SurvivalHudProps {
   resourceSession: ResourceSession | null
   paused: boolean
   warning: string
+  warningLevel?: WarningLevel
   saveStatus: string
   gearNotices: GearNoticeTracker
   powerMessage: string
@@ -22,11 +24,11 @@ interface SurvivalHudProps {
   onHelp(): void
 }
 
-export function SurvivalHud({ state, resourceSession, paused, warning, saveStatus, gearNotices, powerMessage, onFreshRun, onTogglePause, onHelp }: SurvivalHudProps) {
+export function SurvivalHud({ state, resourceSession, paused, warning, warningLevel, saveStatus, gearNotices, powerMessage, onFreshRun, onTogglePause, onHelp }: SurvivalHudProps) {
   const vital = resourceSession?.survival
   return <aside className="survival-hud" aria-label="Survival condition">
       {vital ? <>
-        <StatusMessage priority={warning ? 'critical' : 'status'}>{[paused ? 'Paused · active time stopped' : '', warning].filter(Boolean).join(' · ')}</StatusMessage>
+        <StatusMessage priority={warningLevel === 'critical' ? 'critical' : 'status'}>{[paused ? 'Paused · active time stopped' : '', warning].filter(Boolean).join(' · ')}</StatusMessage>
         <div className="vital-meters">
         <div className="ui-meter"><span>Health: {Math.ceil(vital.health)} / 200 HP</span><meter aria-label="Health" min={0} max={200} value={vital.health} aria-valuetext={`${vital.health} / 200 HP`} /></div>
         <Meter label="Hunger" value={Math.ceil(vital.hunger / METER * 100)} max={100} unit="" />

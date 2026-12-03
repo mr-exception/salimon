@@ -12,6 +12,8 @@ import { ObjectContextMenu, type ObjectMenuSelection } from './ObjectContextMenu
 import { objectActions, type ObjectActionId } from './topDownActions.ts'
 import { ExplorationHud } from './ExplorationHud.tsx'
 import { BOARDING_DOOR_ID } from './scoutDoor.ts'
+import { navigationWarnings } from './contact.ts'
+import type { WarningEvent } from './audio/interfaceAudio.ts'
 import { useExpeditionAudio } from './audio/ExpeditionAudio.tsx'
 import { committedGathering } from './audio/fieldAudio.ts'
 import { scoutAcoustics } from './audio/scoutAcoustics.ts'
@@ -73,6 +75,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   const inventoryTrigger = useRef<HTMLButtonElement>(null)
   const inventoryPanel = useRef<HTMLDivElement>(null)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [scannerAdvisory, setScannerAdvisory] = useState<string | null>(null)
   const [notebookOpen, setNotebookOpen] = useState(false)
   const [scoutGuiding, setScoutGuiding] = useState(false)
   const notebookWasOpen = useRef(false)
@@ -157,19 +160,38 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   }, [vital?.health, state.tick])
   const vibration = paused.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : graphics.preferences.vibration
   const shake = worldVibration(state.tick, impactTick, vibration)
-  const warning = state.scoutLocation.ship.mode === 'destroyed' ? 'Journey ended — whole ship destroyed. No surface access.' : vital?.health === 0 ? 'Run ended · zero health. Start a fresh character to continue.' : [
-    vital && vital.health <= 40 ? 'Low health · critical condition.' : '',
-    vital?.fatigue === 0 ? 'Exhausted · gathering and piloting unavailable.' : '',
-    vital && vital.hunger < METER * .2 ? 'Low hunger · starvation at zero. Movement and mining reduced.' : '',
-    vital && vital.fatigue > 0 && vital.fatigue <= METER * .5 ? 'Low fatigue · movement reduced; mining reduced at 20 or below.' : '',
-  ].filter(Boolean).join(' ')
-  const ended = state.scoutLocation.ship.mode === 'destroyed' || vital?.health === 0
+  const destroyed = state.scoutLocation.ship.mode === 'destroyed'
+  const ended = destroyed || vital?.health === 0
+  const condition = [
+    { id: 'terminal', level: 'critical', text: destroyed ? 'Journey ended — whole ship destroyed. No surface access.'
+      : vital?.health === 0 ? 'Run ended · zero health. Start a fresh character to continue.' : '' },
+    { id: 'health', level: 'critical', text: !ended && vital && vital.health <= 40 ? 'Low health · critical condition.' : '' },
+    { id: 'exhaustion', level: 'warning', text: !ended && vital?.fatigue === 0 ? 'Exhausted · gathering and piloting unavailable.' : '' },
+    { id: 'hunger', level: 'warning', text: !ended && vital && vital.hunger < METER * .2 ? 'Low hunger · starvation at zero. Movement and mining reduced.' : '' },
+    { id: 'fatigue', level: 'advisory', text: !ended && vital && vital.fatigue > 0 && vital.fatigue <= METER * .5 ? 'Low fatigue · movement reduced; mining reduced at 20 or below.' : '' },
+  ] as const
+  const publishedConditions = condition.filter(message => message.text)
+  const warning = publishedConditions.map(message => message.text).join(' ')
   const scanner = state.scoutLocation.scanner
+  const powerLost = state.player.mode === 'seated' && !state.cockpit.powered
+  const powerMessage = powerLost ? 'Cockpit unpowered · observation unavailable. Stand up or restore power.' : ''
+  const warnings: WarningEvent[] = [...publishedConditions]
+  if (powerLost) warnings.push({ id: 'cockpit-power', level: 'critical' })
+  if (resourceSession && resourceSession.environmentDamageHpPerSecond > 0) warnings.push({ id: 'live-exposure', level: 'warning' })
+  if (state.cockpit.view === 'radar') {
+    if (scannerAdvisory && scanner?.selected === scannerAdvisory && scanner.contactIds.includes(scannerAdvisory)) {
+      warnings.push({ id: `scanner-gear:${scannerAdvisory}`, level: 'advisory' })
+    }
+    for (const alert of navigationWarnings(navigation.clock.state, navigation.scanner.contacts)) {
+      warnings.push({ id: `navigation:${alert.id}`, level: alert.severity === 'danger' ? 'critical' : 'warning' })
+    }
+  }
   const audio = useExpeditionAudio({
     enabled: gameplay,
     active: !!resourceSession && !resourceSession.error && !paused.current && !ended,
     view: ended ? 'ended' : state.cockpit.view,
-    warning,
+    warnings,
+    completedJobs: [resourceSession?.snapshot.fabricator.tray?.jobId, resourceSession?.snapshot.bench.tray?.jobId],
     door: state.scoutLocation.boardingDoor,
     ...scoutAcoustics(state, resourceSession),
     world: state,
@@ -191,12 +213,15 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     update(next)
   }
   const persistentMessages = [
-    { id: 'survival', text: warning, priority: 'critical' as const },
-    { id: 'power', text: state.player.mode === 'seated' && !state.cockpit.powered ? 'Cockpit unpowered · observation unavailable. Stand up or restore power.' : '', priority: 'critical' as const },
+    ...publishedConditions.map(({ id, text, level }) => ({ id, text, priority: level === 'critical' ? 'critical' as const : 'status' as const,
+      tone: level === 'critical' ? 'danger' as const : level === 'warning' ? 'caution' as const : 'info' as const })),
+    { id: 'power', text: powerMessage, priority: 'critical' as const },
+    { id: 'live-exposure', text: warnings.some(event => event.id === 'live-exposure') ? 'Environmental exposure is damaging the pilot.' : '',
+      priority: 'status' as const, tone: 'caution' as const },
   ]
-  return <FeedbackScope messages={persistentMessages}><div className="expedition-ui">
+  return <FeedbackScope messages={persistentMessages}><div className="expedition-ui" data-interface-motion={graphics.preferences.interfaceMotion}>
     {gameplay && <SurvivalHud state={state} resourceSession={resourceSession} paused={paused.current}
-      warning={warning} saveStatus={saveStatus} gearNotices={gearNotices} powerMessage={persistentMessages[1].text}
+      warning={warning} saveStatus={saveStatus} gearNotices={gearNotices} powerMessage={powerMessage} warningLevel={publishedConditions[0]?.level}
       onFreshRun={() => { if (resourceSession!.freshRun()) observation.reset(navigation.clock.state); setState({ ...current.current }) }}
       onTogglePause={() => { paused.current = !paused.current; current.current = cancelGroundMovement(current.current); resourceSession!.world = current.current; resourceSession!.cancel(); resourceSession!.checkpoint(); setState({ ...current.current }) }}
       onHelp={() => setHelpOpen(true)} />}
@@ -204,12 +229,12 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       onDismiss={() => setHelpOpen(false)}
       onNotebook={() => { setHelpOpen(false); session.current?.cancel(); setNotebookOpen(true) }}
       onGuidance={() => { setHelpOpen(false); setScoutGuiding(value => !value) }} />
-    <TopDownCockpit state={state} preload={cockpitTarget} graphics={graphics} warning={warning}
+    <TopDownCockpit state={state} preload={cockpitTarget} graphics={graphics} onGearAdvisory={setScannerAdvisory}
       navigation={navigation} observation={observation} current={current} session={session} paused={paused} update={update} />
     {flightFixture && <div className="power-fixture">{(['begin-takeoff', 'finish-takeoff', 'begin-landing', 'finish-landing'] as const).map(kind => <button key={kind} onClick={event => { event.currentTarget.blur(); if (session.current) { session.current.world = current.current; session.current.transitionScout(kind === 'begin-landing' ? { kind, siteId: current.current.scoutLocation.siteId, bodyId: current.current.scoutLocation.body.id } : { kind }, session.current.snapshot.revision, current.current.cockpit); update({ ...session.current.world }) } }}>{kind}</button>)}</div>}
     {powerFixture && <div className="power-fixture" style={flightFixture ? { transform: 'translateY(-50px)' } : undefined}><button onClick={event => { update(setCockpitPower(current.current, !current.current.cockpit.powered)); event.currentTarget.blur() }}>{state.cockpit.powered ? 'Test cockpit power loss' : 'Restore cockpit power'}</button></div>}
-    {gearOpen && resourceSession && <EquipmentPanel viewKey={JSON.stringify([resourceSession.snapshot.inventory,state.entities.find(e=>e.id===PLAYER_ID)?.anchor,state.player.mode,state.cockpit.view,state.scoutLocation.ship.mode,resourceSession.survival.health===0,resourceSession.error],(_,value)=>typeof value==='bigint'?String(value):value)} session={resourceSession} onClose={()=>setGearOpen(false)} onChange={()=>setState({...current.current})} />}
-    {container.current?.opened && <ResourceContainerPanel interaction={container.current} onClose={closeContainer} onChange={() => setState({ ...current.current })} />}
+    {gearOpen && resourceSession && <EquipmentPanel viewKey={JSON.stringify([resourceSession.snapshot.inventory,state.entities.find(e=>e.id===PLAYER_ID)?.anchor,state.player.mode,state.cockpit.view,state.scoutLocation.ship.mode,resourceSession.survival.health===0,resourceSession.error],(_,value)=>typeof value==='bigint'?String(value):value)} session={resourceSession} onCue={audio.playInterface} onClose={()=>setGearOpen(false)} onChange={()=>setState({...current.current})} />}
+    {container.current?.opened && <ResourceContainerPanel interaction={container.current} onCue={audio.playInterface} onClose={closeContainer} onChange={() => setState({ ...current.current })} />}
     {objectMenu && menuActions.length > 0 && <ObjectContextMenu key={objectMenu.targetId} selection={objectMenu}
       label={state.entities.find(e => e.id === objectMenu.targetId)!.interaction!.label}
       actions={menuActions} onClose={closeObjectMenu} onChoose={chooseObjectAction} />}

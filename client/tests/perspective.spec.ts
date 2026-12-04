@@ -114,13 +114,16 @@ test('SENSOR-3 adversarial optical leak and stale marker click-through', async (
  await expect(sceneMarkers(page)).toHaveCount(3)
  const planet = page.getByRole('button', { name: 'Sensor contact Detected planet', exact: true })
  await planet.click()
- expect((await state(page)).selected).toBe('planet')
+ await expect(planet).toHaveAttribute('aria-pressed', 'true')
+ // The diagnostic snapshot is published by the WebGL frame loop after input.
+ await expect.poll(async () => (await state(page)).selected).toBe('planet')
  for (const hidden of ['hidden', 'back', 'outside']) {
   await expect(page.getByRole('button', { name: `Sensor contact Detected ${hidden}`, exact: true })).toHaveCount(0)
  }
  const detached = await planet.elementHandle()
  await page.getByRole('button', { name: 'Leave range', exact: true }).click()
  await expect(sceneMarkers(page)).toHaveCount(0)
+ await expect.poll(async () => (await state(page)).selected).toBeNull()
  // A captured pointer target must not resurrect a stale or occluded contact.
  await detached!.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })))
  await expect(page.getByRole('button', { name: 'Set direction', exact: true })).toHaveCount(0)

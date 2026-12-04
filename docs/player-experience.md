@@ -86,3 +86,19 @@ has no arrival estimate.
 The Archive, narrative awakening, Absenat and Hall, and Jump Drive remain
 separate future mechanics. The journal and cockpit expose the currently
 delivered observations and maneuver plans.
+
+## Integrated expedition replay
+
+The built cockpit-project replay in
+[`survival-expedition.spec.ts`](../client/tests/survival-expedition.spec.ts)
+starts at the menu and checks guidance, materials, Core and crafting, gear,
+flight, a different surface environment, sheltered return, reload and terminal
+recovery. The reduced-motion preference is set through the menu and checked
+after reload. The replay retains original images, an audio recording, an
+action trace, saved state and browser measurements in the test output. The
+separate Vesper and Moon revisit checks use the built landing controls from
+valid saved approaches.
+
+Software-rendered measurements and recorded audio describe the test
+environment. The owner reviews the artistic and audio reference decisions.
+Physical GPU and listening qualification remain separate.

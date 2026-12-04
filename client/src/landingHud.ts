@@ -29,10 +29,21 @@ export function landingReadout(navigation: NavigationRuntime) {
     relativeSpeedMps: length(sub(ship.velocityMps, surfaceVelocity(body, scale(normal(radial), radius)))) }
 }
 
+/** Remaining simulation time from an admitted trajectory. Round a positive
+ * fraction up so the display reaches zero only at the terminal tick. */
+export function maneuverTimeRemaining(durationTicks: number, elapsedTicks: number): string {
+  const total = Math.ceil(Math.max(0, durationTicks - Math.max(0, elapsedTicks)) * STEP_SECONDS)
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor(total / 60) % 60
+  const seconds = total % 60
+  return [hours ? hours + ' h' : '', hours || minutes ? minutes + ' min' : '', seconds + ' s'].filter(Boolean).join(' ')
+}
+
 export function landingProgress(navigation: NavigationRuntime): string | null {
   const plan = navigation.location?.landing
   if (!plan) return null
-  const progress = Math.max(0, Math.min(1, (navigation.clock.state.tick - plan.startTick) / plan.durationTicks))
+  const elapsed = navigation.clock.state.tick - plan.startTick
+  const progress = Math.max(0, Math.min(1, elapsed / plan.durationTicks))
   // Labels describe trajectory progress; they do not drive the domain clock.
-  return `${progress >= .9 ? 'Touchdown approach' : progress >= .7 ? 'Flare' : 'Descent'} · ${Math.floor(progress * 100)}% · automatic landing · maneuver already running · unlimited prototype energy`
+  return `${progress >= .9 ? 'Touchdown approach' : progress >= .7 ? 'Flare' : 'Descent'} · ${Math.floor(progress * 100)}% · automatic landing · ${maneuverTimeRemaining(plan.durationTicks, elapsed)} remaining`
 }

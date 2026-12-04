@@ -76,3 +76,13 @@ focused controls usable at the supported scales. English menu, settings and
 unavailable-state messages live apart from saved preferences and domain IDs.
 Instrumentation uses tabular figures and adaptive distance and speed units.
 Cargo readings keep kilograms throughout each comparison with gram precision.
+
+The Field notebook shows deliberate notes and physical observations separately
+from retained surface visits. Search covers only stored records. The cockpit
+shows the current world or an admitted landing destination, live inertial speed,
+and remaining simulation time for automatic takeoff and landing. Manual flight
+has no arrival estimate.
+
+The Archive, narrative awakening, Absenat and Hall, and Jump Drive remain
+separate future mechanics. The journal and cockpit expose the currently
+delivered observations and maneuver plans.

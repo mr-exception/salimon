@@ -1,21 +1,8 @@
 import { test, expect } from '@playwright/test'
-import { RESOURCE_SAVE_KEY, ResourceSession } from '../src/resourceSession.ts'
-import { createTopDownState, PLAYER_ID } from '../src/topDownRuntime.ts'
-import { surfaceScoutLocation } from '../src/scoutLocation.ts'
-import { resolveSurface, siteEntities } from '../src/surfaceSite.ts'
-import { planetDefinition } from '../src/planetDefinition.ts'
-import { point2 } from '../src/topDownFrames.ts'
+import { RESOURCE_SAVE_KEY } from '../src/resourceSession.ts'
 import { compareImages } from '../scripts/visual-comparison.ts'
-import { boot, position, walkTicks } from './worldJourney'
-
-function walkingSave() {
-  const d=planetDefinition('vesper-moon'),address={bodyId:d.bodyId,radialM:[d.radiusM+5,0,0] as const,yaw:0}
-  const scoutLocation=surfaceScoutLocation(address),site=resolveSurface(address),base=createTopDownState('exterior',true)
-  const anchor={frame:'planet:fixture' as const,point:point2(-20,-20)}
-  const session=new ResourceSession({getItem:()=>null,setItem:()=>{}},{...base,scoutLocation,frames:site.frames,camera:{...base.camera,anchor},entities:[...base.entities.filter(e=>e.layer!=='terrain').map(e=>e.id===PLAYER_ID?{...e,anchor}:e),...siteEntities(site)]})
-  if(session.error)throw Error(session.error)
-  return JSON.stringify(session.snapshot,(_,v)=>typeof v==='bigint'?String(v):v)
-}
+import { boot, position, walkBatchedTicks, walkTicks } from './worldJourney'
+import { vesperWalkingSave } from './walkingFixtures'
 
 test('EXPLORE-852 deliberate discovery, notes, focus, projected physical cues and negative/repeat captures',async({page},info)=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message))
@@ -85,22 +72,15 @@ test('EXPLORE-852 deliberate discovery, notes, focus, projected physical cues an
 
 test('EXPLORE-852 bounded return walk crosses seams, preserves marks/resources and loses an unsupported fix on reload',async({page},info)=>{
   test.setTimeout(600000)
-  await page.addInitScript(({key,value})=>{if(!localStorage.getItem(key))localStorage.setItem(key,value)},{key:RESOURCE_SAVE_KEY,value:walkingSave()})
+  await page.addInitScript(({key,value})=>{if(!localStorage.getItem(key))localStorage.setItem(key,value)},{key:RESOURCE_SAVE_KEY,value:vesperWalkingSave([0,64],[-20,20])})
   await boot(page,'','http://127.0.0.1:4175')
   const save=async()=>{await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));return page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),RESOURCE_SAVE_KEY)}
   const initial=await save(),start=await position(page)
   // Starting outside visual reacquisition range has no invented fix.
   await page.keyboard.press('g')
   await expect(page.locator('[data-scout-guidance]')).toHaveAttribute('data-fix','false')
-  const move=async(key:string,ticks:number)=>{
-    const tick=async()=>Number(await page.locator('main').getAttribute('data-tick')),target=await tick()+ticks
-    await page.keyboard.down(key)
-    while(target-await tick()>16)await page.clock.fastForward(200)
-    await page.keyboard.up(key)
-    const rest=target-await tick();if(rest>0)await walkTicks(page,key,rest)
-  }
   // Sight the real hull to obtain a local estimate, then walk 140 m out/back.
-  await move('d',200)
+  await walkBatchedTicks(page,'d',200)
   await expect(page.locator('[data-scout-guidance]')).toHaveAttribute('data-fix','true')
   await page.locator('main').click({position:{x:640,y:350}}); await page.keyboard.press('m')
   await page.getByRole('button',{name:'Mark current location',exact:true}).click()
@@ -108,14 +88,14 @@ test('EXPLORE-852 bounded return walk crosses seams, preserves marks/resources a
   const markId=await page.locator('[data-field-mark]').getAttribute('data-field-mark')
   await page.locator('main').click({position:{x:640,y:350}})
   const near=await position(page)
-  await move('w',3500)
+  await walkBatchedTicks(page,'w',3500)
   await expect(page.locator('[data-scout-guidance]')).toHaveAttribute('data-fix','true')
   await expect(page.locator('[data-scout-guidance]')).toContainText('behind')
   const far=await save()
   const farPosition=await position(page)
   expect(Math.hypot(farPosition[0]!-near[0]!,farPosition[1]!-near[1]!)).toBeCloseTo(140,2)
   await page.screenshot({path:info.outputPath('guidance-far.png')})
-  await move('s',3500)
+  await walkBatchedTicks(page,'s',3500)
   await expect(page.locator('[data-field-mark]')).toHaveAttribute('data-field-mark',markId!)
   await expect(page.locator('[data-entity="ship:scout"]')).toHaveCount(1)
   const returned=await save()
@@ -123,7 +103,7 @@ test('EXPLORE-852 bounded return walk crosses seams, preserves marks/resources a
   expect(Math.hypot(returnedPosition[0]!-near[0]!,returnedPosition[1]!-near[1]!)).toBeLessThan(.001)
   expect(returned.sources).toEqual(initial.sources);expect(returned.inventory).toEqual(initial.inventory)
   expect(returned.scout.surface).toEqual(initial.scout.surface);expect(returned.scout.ship.position).toEqual(initial.scout.ship.position);expect(returned.scout.ship.mode).toBe(initial.scout.ship.mode)
-  await move('w',3500);await save();await page.reload();await page.clock.runFor(200)
+  await walkBatchedTicks(page,'w',3500);await save();await page.reload();await page.clock.runFor(200)
   await page.keyboard.press('g')
   await expect(page.locator('[data-scout-guidance]')).toHaveAttribute('data-fix','false')
   await page.screenshot({path:info.outputPath('guidance-unavailable.png')})

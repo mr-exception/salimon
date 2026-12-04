@@ -248,8 +248,9 @@ P05 collectible generation or P07 wider persistence transactions.
 regions and chart changes, actual Scout visibility, face/pole/winding routes,
 deterministic cache stress/budget rejection, save replay and forged-chart
 rejection. `tests/streaming.spec.ts` exercises the built production route with
-real keyboard input in all four directions, original/repeat/negative captures,
-chart handoff and reload. `tests/terrain.spec.ts` retains the v2 shared
+four independent 170 m keyboard routes in Vesper's safe starting area,
+original/repeat/negative captures, and a 260 m chart handoff and reload.
+`tests/terrain.spec.ts` retains the v2 shared
 collision/render route; existing gathering/traversal/flight tests protect source,
 door and detached cabin semantics. Full world CI includes streaming in the
 existing cockpit project and uploads ignored `client/test-results/` artifacts
@@ -302,7 +303,9 @@ are created. `sourceDeltas()` exposes exact cumulative debited grams by source
 replay, body/seam validation, bounded queries, conservation, survival/capacity,
 interruption, failed writes and eviction/reload. `tests/deposits.spec.ts` exercises
 built Chromium input, source originals/repeats, missing-source negative comparison,
-depletion and a 240 m out/back eviction-and-reload journey. The gathering, surface-site
+depletion and an out/back eviction-and-reload journey beyond the two-ring
+deposit cache. Its Vesper Moon fixture equips Tier III radiation and toxicity
+modules and uses the live environmental rules. The gathering, surface-site
 and terrain-art suites retain their authored-source and physical/art checks;
 old assertions that all generated regions contain zero resources now prohibit
 copied authored sources and generated biology instead. New originals remain in

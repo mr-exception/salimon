@@ -6,6 +6,7 @@ import { regionDeposits } from '../src/planetDeposits.ts'
 import { point2, walkingFrames } from '../src/topDownFrames.ts'
 import { resolveSurface, siteEntities } from '../src/surfaceSite.ts'
 import { surfaceScoutLocation } from '../src/scoutLocation.ts'
+import { validateEquipment } from '../src/equipment.ts'
 export function depositFixture(index = 0) {
   const definition = geologicalDefinition('vesper-moon')
   const origin = surfaceRegion({ bodyId: definition.bodyId, radialM: [definition.radiusM + 5, 0, 0] }, definition)
@@ -19,4 +20,21 @@ export function depositFixture(index = 0) {
   const session = new ResourceSession({getItem: () => null,setItem: () => {}}, world, undefined, undefined, () => Date.parse('2026-11-04T00:00:00Z'))
   if (session.error) throw Error(session.error)
   return {raw: JSON.stringify(session.snapshot, (_,v) => typeof v === 'bigint' ? String(v) : v), deposit}
+}
+
+export function walkingDepositFixture() {
+  // Two real Tier III modules protect the loop through this mild-temperature corridor.
+  const { raw, deposit } = depositFixture(118)
+  if (!deposit) throw Error('Expected the Vesper Moon walking deposit')
+  const save = JSON.parse(raw)
+  const gear = validateEquipment(save.inventory.equipment)
+  const suit = gear.instances.find(instance => instance.location.kind === 'equipped')!
+  save.inventory.equipment = validateEquipment({ ...gear, instances: [
+    suit,
+    ...(['radiation', 'poison'] as const).map((hazard, slot) => ({
+      id: `gear:0:journey-${hazard}`, definitionId: `module:${hazard}:t3`, remaining: '1000/1',
+      location: { kind: 'installed', suitId: suit.id, slot },
+    })),
+  ] })
+  return { raw: JSON.stringify(save), deposit }
 }

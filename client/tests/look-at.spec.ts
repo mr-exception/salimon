@@ -84,6 +84,10 @@ test('LOOK-1 rear browser contact, opaque foreground, independent ship alignment
 test('LOOK-2 shared grounded Scout observes other bodies, Vesper actions remain disabled', async ({ page }, info) => {
  await boot(page, true)
  await page.getByRole('button', { name: 'Pulse', exact: true }).click()
+ await expect.poll(async () => {
+  const { contacts } = await state(page)
+  return contacts.some(body => body.id === 'vesper') && contacts.some(body => body.id !== 'vesper')
+ }, 'the scanner frame publishes Vesper and another contact').toBe(true)
  const initial = await state(page)
  const planet = initial.contacts.find(b => b.id === 'vesper')!
  await choose(page, planet.name)

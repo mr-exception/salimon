@@ -20,10 +20,13 @@ const records=[]
 const selected=mutations.filter(m=>!process.env.SALIMON_MUTATION||m.id===process.env.SALIMON_MUTATION)
 if(!selected.length)throw Error('Unknown SALIMON_MUTATION; no regression was tested')
 for(const mutation of selected) {
- const scratch=await mkdtemp(join(tmpdir(),'salimon-negative-'))
+ const workspace=await mkdtemp(join(tmpdir(),'salimon-negative-'))
+ const scratch=join(workspace,'client')
  try {
   await cp(root,scratch,{recursive:true,filter:path=>!['node_modules','test-results','playwright-report','.git'].includes(basename(path))})
   await symlink(join(root,'node_modules'),join(scratch,'node_modules'),'dir')
+  // The production asset packager reads authoring input from the sibling art directory.
+  if(mutation.build)await symlink(resolve(root,'../art'),join(workspace,'art'),'dir')
   const target=join(scratch,mutation.file),original=await readFile(target,'utf8')
   if(original.split(mutation.before).length!==2)throw Error(`Mutation no longer matches exactly once: ${mutation.id}`)
   const changed=original.replace(mutation.before,mutation.after)
@@ -47,5 +50,5 @@ for(const mutation of selected) {
   await writeFile(join(output,'summary.json'),JSON.stringify({schema_version:1,status:records.every(r=>r.result==='EXPECTED_FAILURE')?'PASS':'FAIL',mutations:records},null,2)+'\n')
   if(!detected)throw Error(`Expected assertion was not detected: ${mutation.id}. See ${evidence}`)
   console.log(`${mutation.id}: expected assertion failure retained`)
- } finally {await rm(scratch,{recursive:true,force:true})}
+ } finally {await rm(workspace,{recursive:true,force:true})}
 }

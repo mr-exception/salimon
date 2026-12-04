@@ -5,6 +5,7 @@ import { useWorldGraphics } from './rendering/WorldGraphicsSettings.tsx'
 import { RESOURCE_SAVE_KEY, ResourceSession } from './resourceSession.ts'
 import { TopDownView } from './TopDownView.tsx'
 import { Button, Dialog } from './ui/primitives.tsx'
+import { menuText } from './ui/interfaceText.ts'
 import './expedition-menu.css'
 
 type Launch = { kind: 'continue' } | { kind: 'new'; expectedSave: string | null }
@@ -120,35 +121,35 @@ function ExpeditionMenu({ launch, retry, save, error, begin, focusMenu }: {
       <div className="menu-celestial" aria-hidden="true"><div className="menu-planet" /></div>
       <div className="menu-content">
         <h1 ref={mainHeading} tabIndex={-1}>Salimon</h1>
-        {launch ? <p role="status">Opening expedition…</p> : <>
-          <nav aria-label="Main menu">
-            <Button disabledReason={!save.available ? 'Browser storage is unavailable.' : save.raw === null ? 'No saved expedition.' : undefined}
-              onClick={() => openJourney({ kind: 'continue' })}>Continue</Button>
-            <Button variant="secondary" disabledReason={!save.available ? 'Browser storage is unavailable.' : undefined} onClick={() => {
+        {launch ? <p role="status">{menuText.opening}</p> : <>
+          <nav aria-label={menuText.title}>
+            <Button disabledReason={!save.available ? menuText.storageUnavailable : save.raw === null ? menuText.noSave : undefined}
+              onClick={() => openJourney({ kind: 'continue' })}>{menuText.continue}</Button>
+            <Button variant="secondary" disabledReason={!save.available ? menuText.storageUnavailable : undefined} onClick={() => {
               if (!save.available) return
               if (save.raw === null) openJourney({ kind: 'new', expectedSave: null })
               else { setReplacement(save.raw); setDialog('new') }
-            }}>New journey</Button>
-            <Button variant="secondary" onClick={() => setDialog('settings')}>Settings</Button>
-            <Button variant="secondary" onClick={() => setDialog('credits')}>Credits</Button>
+            }}>{menuText.newJourney}</Button>
+            <Button variant="secondary" onClick={() => setDialog('settings')}>{menuText.settings}</Button>
+            <Button variant="secondary" onClick={() => setDialog('credits')}>{menuText.credits}</Button>
           </nav>
           {error && <p role="alert">{error}</p>}
-          {save.available && save.raw !== null && <Button variant="secondary" onClick={exportSave}>Export saved expedition</Button>}
-          {retry && <Button variant="secondary" onClick={() => openJourney(retry)}>Retry opening expedition</Button>}
+          {save.available && save.raw !== null && <Button variant="secondary" onClick={exportSave}>{menuText.exportSave}</Button>}
+          {retry && <Button variant="secondary" onClick={() => openJourney(retry)}>{menuText.retry}</Button>}
         </>}
       </div>
-      {dialog === 'settings' && <Dialog open title="Settings" initialFocus="heading" onDismiss={() => setDialog(undefined)}>
+      {dialog === 'settings' && <Dialog open title={menuText.settings} initialFocus="heading" onDismiss={() => setDialog(undefined)}>
         <PlayerSettings audio={audio} graphics={graphics} player={player} />
       </Dialog>}
-      {dialog === 'credits' && <Dialog open title="Credits" initialFocus="heading" onDismiss={() => setDialog(undefined)}>
+      {dialog === 'credits' && <Dialog open title={menuText.credits} initialFocus="heading" onDismiss={() => setDialog(undefined)}>
         <p>Salimon is developed by the Salimon project contributors.</p>
         <p><a href="https://github.com/mr-exception/salimon">Source code and contributors</a></p>
       </Dialog>}
-      {dialog === 'new' && <Dialog open title="Start a new journey?" initialFocus="heading" dismissLabel="Keep saved expedition"
+      {dialog === 'new' && <Dialog open title={menuText.confirmTitle} initialFocus="heading" dismissLabel={menuText.keepSave}
         onDismiss={() => setDialog(undefined)} actions={<Button variant="danger" onClick={() => {
           if (replacement !== undefined) openJourney({ kind: 'new', expectedSave: replacement })
-        }}>Replace saved expedition</Button>}>
-        <p>This browser’s existing expedition will be replaced. Your settings will carry over.</p>
+        }}>{menuText.replaceSave}</Button>}>
+        <p>{menuText.replaceWarning}</p>
       </Dialog>}
     </main>
 }

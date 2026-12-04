@@ -101,3 +101,11 @@
 .flight-feedback[data-flight-feedback="landing"] {
   border-color: var(--ui-mechanical);
 }
+
+/* Keep narrow telemetry and utility cells readable with expanded labels. */
+.panoramic :is(.panoramic-status, .panoramic-utilities, .panoramic-propulsion, .panoramic-systems, .panoramic-contacts) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.panoramic-propulsion { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.panoramic-utilities { flex-wrap: wrap; }

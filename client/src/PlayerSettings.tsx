@@ -1,3 +1,4 @@
+import { settingsText } from './ui/interfaceText.ts'
 import { useEffect, useState } from 'react'
 import { ExpeditionAudioSettings, type useAudioPreferences } from './audio/ExpeditionAudio.tsx'
 import { WorldGraphicsSettings, type useWorldGraphics } from './rendering/WorldGraphicsSettings.tsx'
@@ -40,29 +41,29 @@ export function PlayerSettings({ audio, graphics, player }: {
     <WorldGraphicsSettings graphics={graphics} />
     <ExpeditionAudioSettings audio={audio} />
     <details>
-      <summary>Controls</summary>
-      <p>W A S D to move, E to interact, I for inventory and P to pause. Right-click ground to move or an object to open its actions.</p>
-      <p>In the cockpit, drag or use W A S D to look. Arrow keys steer the ship during flight. Space zeros the throttle.</p>
+      <summary>{settingsText.controls}</summary>
+      <p>{settingsText.surfaceControls}</p>
+      <p>{settingsText.cockpitControls}</p>
     </details>
     <details>
-      <summary>Accessibility</summary>
-      <label>Interface scale <select value={preferences.uiScale} onChange={event => {
+      <summary>{settingsText.accessibility}</summary>
+      <label>{settingsText.interfaceScale} <select value={preferences.uiScale} onChange={event => {
         const scale = UI_SCALES.find(value => String(value) === event.currentTarget.value)
         if (scale) change({ uiScale: scale })
       }}>
         {UI_SCALES.map(scale => <option key={scale} value={scale}>{scale}%</option>)}
       </select></label>
       <label><input type="checkbox" checked={preferences.reducedMotion}
-        onChange={event => change({ reducedMotion: event.currentTarget.checked })} /> Reduce motion</label>
+        onChange={event => change({ reducedMotion: event.currentTarget.checked })} /> {settingsText.reducedMotion}</label>
       <label><input type="checkbox" checked={preferences.flightPulse}
-        onChange={event => change({ flightPulse: event.currentTarget.checked })} /> Show cockpit light pulses</label>
+        onChange={event => change({ flightPulse: event.currentTarget.checked })} /> {settingsText.cockpitPulses}</label>
     </details>
     <details>
-      <summary>General</summary>
+      <summary>{settingsText.general}</summary>
       <label><input type="checkbox" checked={preferences.showContextualGuidance}
-        onChange={event => change({ showContextualGuidance: event.currentTarget.checked })} /> Show first-use guidance</label>
+        onChange={event => change({ showContextualGuidance: event.currentTarget.checked })} /> {settingsText.contextualGuidance}</label>
       <label><input type="checkbox" checked={preferences.showControlHints}
-        onChange={event => change({ showControlHints: event.currentTarget.checked })} /> Show surface shortcut hints</label>
+        onChange={event => change({ showControlHints: event.currentTarget.checked })} /> {settingsText.controlHints}</label>
     </details>
   </div>
 }

@@ -70,3 +70,9 @@ Journey ended shows the recorded active time and retained region count, with
 the pilot’s terminal condition or the Scout’s destruction. A pilot reset
 requires confirmation and preserves the existing world ledger. A destroyed
 Scout requires a separate new journey through the main menu.
+
+The expedition interface wraps longer labels and keeps menus, panels and
+focused controls usable at the supported scales. English menu, settings and
+unavailable-state messages live apart from saved preferences and domain IDs.
+Instrumentation uses tabular figures and adaptive distance and speed units.
+Cargo readings keep kilograms throughout each comparison with gram precision.

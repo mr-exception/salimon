@@ -228,6 +228,11 @@ test('built artwork culls offscreen sprites, releases URLs on hide, and recovers
  const player = page.locator('[data-entity="person:player"]')
  const physicalPosition = await player.getAttribute('data-position')
  await page.mouse.move(0, 0)
+ // Capture both artwork states with the same live autosave feedback.
+ await expect.poll(async () => {
+   await page.clock.runFor(200)
+   return page.locator('[data-autosave-status]').isVisible()
+ }).toBe(true)
  const original = await page.screenshot({ path: info.outputPath('world-initial.png') })
  await page.mouse.move(140, 480)
  await page.mouse.down({ button: 'middle' })
@@ -254,6 +259,7 @@ test('built artwork culls offscreen sprites, releases URLs on hide, and recovers
  await expect.poll(art).toEqual(normal)
  await expect.poll(urls).toBe(normal.count)
  await page.mouse.move(0, 0)
+ await expect(page.locator('[data-autosave-status]')).toBeVisible()
  const restored = await page.screenshot({ path: info.outputPath('world-restored.png') })
  const comparison = compareImages(original, restored)
  await info.attach('world-diff.png', { body: comparison.diff, contentType: 'image/png' })
@@ -1148,3 +1154,86 @@ test('SAVE-972 exports corrupt bytes and rejects stale destructive confirmation'
  await expect(page.locator('[data-autosave-status]')).toHaveText('Expedition saved')
  expect(JSON.parse((await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY))!).version).toBeGreaterThan(0)
 })
+
+for (const viewport of [{ width: 1280, height: 720 }, { width: 3440, height: 1440 }, { width: 3840, height: 2160 }]) {
+ test('UI-973 expanded labels and keyboard play at ' + viewport.width + '×' + viewport.height, async ({ page }, info) => {
+  // Raster delivery under software Chromium at 4K can take longer than the
+  // default whole-test timeout. Layout and repeat assertions stay identical.
+  test.setTimeout(150_000)
+  const { origin, saved } = await import('./fabricatorFixtures.ts')
+  const { position, scene, walkTicks } = await import('./worldJourney.ts')
+  const { compareImages } = await import('../scripts/visual-comparison.ts')
+  const epoch = new Date('2026-11-04T00:00:00Z')
+  await page.setViewportSize(viewport)
+  await page.clock.install({ time: epoch })
+  await page.clock.pauseAt(new Date(epoch.getTime() + 1000))
+  await page.goto(origin)
+  const continueButton = page.getByRole('button', { name: 'Continue', exact: true })
+  await expect(continueButton).toHaveAccessibleDescription(/Start a new journey/)
+  await expect(continueButton).toBeDisabled()
+  await continueButton.press('Enter')
+  await expect(page.getByRole('navigation', { name: 'Main menu' })).toBeVisible()
+
+  const settings = page.getByRole('button', { name: 'Settings', exact: true })
+  await settings.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
+  await expect(dialog.getByRole('heading', { name: 'Settings' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByText('Graphics settings', { exact: true })).toBeFocused()
+  await dialog.getByText('Accessibility', { exact: true }).press('Enter')
+  await dialog.getByRole('combobox', { name: 'Interface scale' }).press('End')
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeFocused()
+  await settings.press('Enter')
+  await dialog.getByText('Audio settings', { exact: true }).press('Enter')
+  const audioLabel = dialog.locator('.audio-volume span').first()
+  // Stress a long, unbroken label in the built controls at maximum UI scale.
+  await audioLabel.evaluate(el => { el.textContent = 'Expeditioninstrumentenlautstärkeeinstellung'.repeat(4) })
+  const overflow = () => dialog.evaluate(el => el.scrollWidth > el.clientWidth ||
+    [...el.querySelectorAll('.audio-volume span')].some(label => label.scrollWidth > label.clientWidth))
+  expect(await overflow()).toBe(false)
+  const original = await page.screenshot({ path: info.outputPath('expanded-settings.png') })
+  const repeat = await page.screenshot({ path: info.outputPath('expanded-settings-repeat.png') })
+  expect(compareImages(original, repeat).pass).toBe(true)
+  if (viewport.width === 1280) {
+   const mutation = await page.addStyleTag({ content: '.audio-volume span { white-space: nowrap; overflow-wrap: normal }' })
+   expect(await overflow()).toBe(true)
+   const negative = await page.screenshot({ path: info.outputPath('clipped-label-negative.png') })
+   expect(compareImages(original, negative).pass).toBe(false)
+   await mutation.evaluate(el => el.parentNode?.removeChild(el))
+  }
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeFocused()
+
+  await page.getByRole('button', { name: 'New journey', exact: true }).press('Enter')
+  await expect.poll(async () => {
+   await page.clock.runFor(32)
+   return scene(page).getAttribute('data-render-ready', { timeout: 500 })
+  }, { timeout: 75_000 }).toBe('true')
+  await scene(page).focus()
+  const before = await position(page)
+  await walkTicks(page, 'w', 12)
+  expect(await position(page)).not.toEqual(before)
+  await page.getByRole('button', { name: 'Pause [P]', exact: true }).click()
+  const snapshot = await saved(page)
+  await page.getByRole('button', { name: /Field inventory/ }).press('Enter')
+  await expect(page.getByText('No items carried.', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: /Field inventory/ })).toBeFocused()
+  expect(await saved(page)).toEqual(snapshot)
+  const bounds = await page.evaluate(() => [...document.querySelectorAll('.survival-hud, .resource-hud, .top-down-bottom')]
+   .map(el => {
+    const { x, y, width, height } = el.getBoundingClientRect()
+    return { x, y, width, height, overflowing: el.scrollWidth > el.clientWidth }
+   }))
+  for (const box of bounds) {
+   expect(box.overflowing).toBe(false)
+   expect(box.x).toBeGreaterThanOrEqual(0)
+   expect(box.y).toBeGreaterThanOrEqual(0)
+   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
+   expect(box.y + box.height).toBeLessThanOrEqual(viewport.height)
+  }
+  await page.screenshot({ path: info.outputPath('expedition-viewport.png') })
+  await info.attach('viewport-geometry.json', { body: JSON.stringify({ viewport, bounds, dpr: 1, scale: 125 }), contentType: 'application/json' })
+ })
+}

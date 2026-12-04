@@ -1,3 +1,4 @@
+import { scannerText } from './ui/interfaceText.ts'
 import { formatDistance, formatSpeed } from './metricFormat.ts'
 import './metricFormat.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -95,7 +96,10 @@ export function PerspectiveContacts({ scanner, geometry, view, getOrigin, getShi
    {browserOpen && <div data-ui-utility id="scanned-browser" className={compact ? "scanned-browser ui-panel ui-panel--utility" : undefined}>
    <label>Search contacts <input value={query} onChange={e => { setQuery(e.target.value); setPage(0) }}/></label>
    {group && <button className={buttonClass} onClick={() => { setGroup(null); setPage(0) }}>All contacts</button>}
-   {group && !activeGroup && <p>Group no longer visible</p>}
+   {group && !activeGroup && <p role="status">{scannerText.groupLost}</p>}
+   {entries.length === 0 && (!group || activeGroup) && <p role="status">
+    {contacts.length ? scannerText.noMatches : scanner.pulse === 0 ? scannerText.awaitingPulse : scannerText.noContacts}
+   </p>}
    <ul>{entries.slice(currentPage * 8, currentPage * 8 + 8).map(body => <li key={body.id}><button className={buttonClass} aria-pressed={selected?.id === body.id} onClick={() => choose(body.id)}>{body.name}</button></li>)}</ul>
    <button className={buttonClass} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous</button>
    <span> {currentPage + 1}/{last + 1} </span>

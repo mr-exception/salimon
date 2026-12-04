@@ -69,7 +69,7 @@ export function Dialog({ open, title, children, onDismiss, eyebrow, status, feed
       event.stopPropagation()
       if (event.key !== 'Tab') return
       const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-        'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex]:not([tabindex="-1"])',
+        'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary:first-of-type,a[href],[tabindex]:not([tabindex="-1"])',
       )).filter(element => element.getClientRects().length > 0 && !element.closest('[inert]'))
       const first = controls[0], last = controls.at(-1)
       if (!first) { event.preventDefault(); event.currentTarget.focus(); return }

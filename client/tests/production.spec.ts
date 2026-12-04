@@ -158,7 +158,8 @@ test('built SVG round trips through the cockpit on one 60 Hz clock and reloads t
        await info.attach(`${name}-diff.png`, { body: comparison.diff, contentType: 'image/png' })
        expect(comparison.pass, `${name} changed ${comparison.changedPixels} pixels`).toBe(true)
      }
-     expect(await scene(page).locator(':scope > [data-layer]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-layer')))).toEqual([...LAYERS])
+     const layers = scene(page).locator('[data-world-projection] > [data-layer]')
+     expect(await layers.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-layer')))).toEqual([...LAYERS])
      const worldTicks = await measureSecond()
      await capture('world')
      let gpu = ''

@@ -35,7 +35,11 @@ test('VIS-1/2 eight navigation screens match reference pixels',async({page,brows
  if(manifest)expect(environment,'VISUAL_ENVIRONMENT_DRIFT: propose separately reviewed candidates').toEqual(manifest.environment)
  for(const fixture of cases) {
   const c:{id:string;scenario?:string;vector?:string;pan?:boolean;selected?:boolean;zoom?:number}=fixture
-  await boot(page,`scenario=${c.scenario??'seeded'}&seed=750&view=front&vector=${c.vector??'zero'}&zoom=${c.zoom??.5}`)
+  // Keep the seeded moving vectors while freezing the displayed ship position.
+  // Otherwise the asynchronous mount can shift the first HUD refresh by a tick.
+  const fixedVectorPose=c.vector==='different'||c.vector==='opposite'
+  const fixedPoseQuery=fixedVectorPose?'&fixed-vector-pose=1':''
+  await boot(page,`scenario=${c.scenario??'seeded'}&seed=750&view=front&vector=${c.vector??'zero'}&zoom=${c.zoom??.5}${fixedPoseQuery}`)
   await page.evaluate(()=>document.fonts.ready)
   if(c.selected)await page.getByLabel('Scanned contacts (4)',{exact:true}).selectOption('moon')
   if(c.pan){await page.keyboard.down('d');await page.clock.runFor(160);await page.keyboard.up('d')}
@@ -44,6 +48,10 @@ test('VIS-1/2 eight navigation screens match reference pixels',async({page,brows
   await page.clock.runFor(32)
   await page.mouse.move(1279,799)
   const state=await snapshot(page)
+  if(fixedVectorPose){
+   expect(state.navigation.ship.tick).toBe(305)
+   await expect(page.getByText('Scanner pulse 1: 4 temporary contacts')).toBeVisible()
+  }
   expect(state.scene.renderer,'VISUAL_BACKEND').toContain('SwiftShader')
   if(manifest)expect(state.scene.renderer,'VISUAL_RENDERER_DRIFT').toBe(manifest.renderer)
   if(c.scenario==='seeded-empty')expect(state.navigation.pulse).toBe(0)

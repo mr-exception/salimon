@@ -55,3 +55,24 @@ export async function walkTicks(page: Page, key: string | string[], ticks: numbe
   for (const code of keys) await page.keyboard.up(code)
   expect(await tick()).toBe(target)
 }
+
+export async function walkBatchedTicks(page: Page, key: string | string[], ticks: number) {
+  const tick = async () => Number(await page.locator('main').getAttribute('data-tick'))
+  let current = await tick()
+  const target = current + ticks
+  const keys = typeof key === 'string' ? [key] : key
+  for (const code of keys) await page.keyboard.down(code)
+  try {
+    // At 5 Hz, each rendered frame advances twelve 60 Hz simulation steps.
+    while (target - current > 16) {
+      await page.clock.fastForward(200)
+      const next = await tick()
+      expect(next, `walking clock stalled at tick ${current} on the way to ${target}`).toBeGreaterThan(current)
+      current = next
+    }
+  } finally {
+    for (const code of keys) await page.keyboard.up(code)
+  }
+  if (current < target) await walkTicks(page, keys, target - current)
+  expect(await tick()).toBe(target)
+}

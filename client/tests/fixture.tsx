@@ -53,4 +53,13 @@ const view=params.get('view'),zoom=Number(params.get('zoom')??.5)
 if(!Number.isFinite(zoom)||zoom<.001||zoom>30)throw Error('Invalid fixture zoom')
 const target:[number,number,number]=[view==='panned'?-1250:view==='outside'?1200:0,0,0]
 const position:[number,number,number]=[target[0],view==='tilted'?125000:0,200000]
-ReactDOM.createRoot(document.getElementById('root')!).render(<App navigation={navigation} onSceneReady={state=>observeScene(state,view?{position,target,zoom}:undefined)}/> )
+const fixedVectorPose=params.has('fixed-vector-pose')
+let firstVectorFrame:number|undefined
+const pauseVectorPose=()=>{
+ const now=performance.now()
+ firstVectorFrame??=now
+ const elapsed=now-firstVectorFrame
+ // Reset the mount-dependent delta, then allow six fixed 16 ms frames for HUD publication.
+ return elapsed===0||elapsed>96
+}
+ReactDOM.createRoot(document.getElementById('root')!).render(<App navigation={navigation} isPaused={fixedVectorPose?pauseVectorPose:undefined} onSceneReady={state=>observeScene(state,view?{position,target,zoom}:undefined)}/> )

@@ -9,3 +9,6 @@ separately from this directory.
 The first seven [Scout and expedition studies](references/initial-reference-studies.md)
 include SVG masters and PNG review exports. Use the [overhead reference prompt
 standard](prompts/overhead-reference-standard.md) for related authoring.
+
+The [Salimon branding studies](references/branding.md) cover the wordmark, icons,
+and share image for owner review.

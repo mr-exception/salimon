@@ -42,14 +42,8 @@
   padding: 32px 32px 32px 0;
   zoom: var(--expedition-scale, 1);
 }
-.menu-content h1 {
-  margin-bottom: 32px;
-  color: #e8e1d1;
-  font-size: clamp(2.6rem, 7vw, 6rem);
-  font-weight: 450;
-  letter-spacing: .13em;
-  line-height: 1.08;
-}
+.menu-content h1 { margin: 0 0 32px; }
+.menu-content h1 img { display: block; inline-size: min(100%, 440px); block-size: auto; }
 .menu-content nav { display: grid; gap: .75rem; width: min(100%, 16rem); grid-template-columns: minmax(0, 1fr); }
 .menu-content nav button { text-align: left; }
 .expedition-menu a { color: var(--ui-active); }

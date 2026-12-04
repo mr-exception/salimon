@@ -1237,3 +1237,64 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 3440, height: 144
   await info.attach('viewport-geometry.json', { body: JSON.stringify({ viewport, bounds, dpr: 1, scale: 125 }), contentType: 'application/json' })
  })
 }
+
+test('BRAND-974 built identity, truthful About page and keyboard game entry', async ({ page }, info) => {
+ const { origin } = await import('./fabricatorFixtures.ts')
+ const { readFile } = await import('node:fs/promises')
+ const { version } = JSON.parse(await readFile('package.json', 'utf8'))
+ const { scene, position, walkTicks } = await import('./worldJourney.ts')
+ const { compareImages } = await import('../scripts/visual-comparison.ts')
+ const epoch = new Date('2026-11-04T00:00:00Z')
+ await page.clock.install({ time: epoch })
+ await page.clock.pauseAt(new Date(epoch.getTime() + 1000))
+ await page.goto(origin)
+ await expect(page.getByRole('heading', { name: 'Salimon', exact: true })).toBeVisible()
+ await expect(page.getByRole('img', { name: 'Salimon', exact: true })).toBeVisible()
+ await page.getByRole('link', { name: 'About Salimon' }).press('Enter')
+ await expect(page).toHaveTitle('About Salimon')
+ await expect(page.getByRole('heading', { name: 'Salimon', exact: true })).toBeVisible()
+ await expect(page.locator('[data-build-version]')).toHaveText('Browser build ' + version)
+ await expect(page.getByText('Gameplay screenshot from the Salimon browser build')).toBeVisible()
+ const game = page.getByRole('img', { name: /pilot stands outside the Scout/ })
+ expect(await game.evaluate(async image => {
+   const picture = image as HTMLImageElement
+   await picture.decode()
+   return [picture.naturalWidth, picture.naturalHeight]
+ })).toEqual([1280, 800])
+ const logo = page.getByRole('img', { name: 'Salimon', exact: true })
+ await logo.evaluate(el => (el as HTMLImageElement).decode())
+ for (const [file, type] of [
+   ['favicon.svg', 'image/svg+xml'], ['app-icon.svg', 'image/svg+xml'],
+   ['wordmark-mono.svg', 'image/svg+xml'], ['apple-touch-icon.png', 'image/png'], ['social.png', 'image/png'],
+ ]) {
+   const result = await page.request.get(origin + '/branding/' + file)
+   expect(result.ok(), file).toBe(true)
+   expect(result.headers()['content-type'], file).toContain(type)
+ }
+ const desktop = await page.screenshot({ path: info.outputPath('about-desktop.png') })
+ const repeat = await page.screenshot({ path: info.outputPath('about-desktop-repeat.png') })
+ expect(compareImages(desktop, repeat).pass).toBe(true)
+ await page.setViewportSize({ width: 390, height: 844 })
+ expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+ await page.screenshot({ path: info.outputPath('about-narrow.png'), fullPage: true })
+
+ await page.setViewportSize({ width: 1280, height: 800 })
+ await page.getByRole('link', { name: 'Play Salimon' }).press('Enter')
+ await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled()
+ await page.getByRole('button', { name: 'New journey', exact: true }).press('Enter')
+ await expect.poll(async () => {
+   await page.clock.runFor(64)
+   return scene(page).getAttribute('data-render-ready', { timeout: 500 })
+ }).toBe('true')
+ const start = await position(page)
+ await scene(page).focus()
+ await walkTicks(page, 'w', 12)
+ const moved = await position(page)
+ expect(moved).not.toEqual(start)
+ await page.getByRole('button', { name: 'Pause [P]', exact: true }).click()
+ await page.reload()
+ await expect.poll(async () => {
+   await page.clock.runFor(16)
+   return await scene(page).isVisible() ? await position(page) : null
+ }).toEqual(moved)
+})

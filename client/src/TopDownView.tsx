@@ -108,11 +108,18 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   useDismissLayer(inventoryOpen, () => toggleInventory(false, true))
   useEffect(() => { if (inventoryOpen) inventoryPanel.current?.focus({ preventScroll: true }) }, [inventoryOpen])
   useEffect(() => { if (state.cockpit.view !== 'world') toggleInventory(false) }, [state.cockpit.view])
-  const [saveStatus, setSaveStatus] = useState('Opening saved expedition…')
+  const [startupMessage, setStartupMessage] = useState('Opening saved expedition…')
+  const [startupFailed, setStartupFailed] = useState(false)
+  const [freshRunOpen, setFreshRunOpen] = useState(false)
+  const [showSaved, setShowSaved] = useState(false)
   useEffect(() => {
     if (!gameplay) return
     let disposed = false, unlock: (() => void) | undefined
-    const failStartup = (message: string) => { setSaveStatus(message); onStartup?.(message) }
+    const failStartup = (message: string) => {
+      setStartupMessage(message)
+      setStartupFailed(true)
+      onStartup?.(message)
+    }
     if (!navigator.locks) { failStartup('Saving needs HTTPS or localhost. Gathering is paused.'); return }
     lockAttempt.current = lockAttempt.current.then(() => navigator.locks.request(RESOURCE_SAVE_KEY, { mode: 'exclusive', ifAvailable: true }, async lock => {
       if (disposed) return
@@ -123,8 +130,8 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
         container.current = new ResourceContainerInteraction(session.current)
         current.current = session.current.world
         setState(current.current)
-        setSaveStatus('Expedition saves automatically on this browser.')
-        onStartup?.(session.current.error ? 'The expedition could not open safely. Your previous save was kept.' : null)
+        if (session.current.error) failStartup(session.current.error)
+        else onStartup?.(null)
         await new Promise<void>(resolve => { unlock = resolve })
       } catch { failStartup('Browser storage is unavailable. Gathering is paused.') }
     })).catch(() => { if (!disposed) failStartup('Could not open saved expedition. Gathering is paused.') })
@@ -145,6 +152,16 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   const cockpitTarget = gameplay && isCockpitTarget(selected?.id ?? null)
 
   const resourceSession = session.current
+  const lastSavedRevision = resourceSession?.lastSavedRevision
+  useEffect(() => {
+    if (lastSavedRevision === undefined) return
+    setShowSaved(true)
+    const hide = window.setTimeout(() => setShowSaved(false), 2400)
+    return () => window.clearTimeout(hide)
+  }, [lastSavedRevision])
+  const saveStatus = resourceSession && !startupFailed
+    ? showSaved ? 'Expedition saved' : 'Expedition saves automatically on this browser.'
+    : startupMessage
   const usage = resourceSession && resourceInventoryUsage(resourceSession.snapshot.inventory, RESOURCE_CATALOG, resourceSession.itemCatalog)
   const selectedContainer = resourceSession && [SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(selected?.id ?? '')
   const closeContainer = () => { container.current?.close(); current.current = session.current?.world ?? current.current; (document.activeElement as HTMLElement | null)?.blur(); setState({ ...current.current }) }
@@ -281,11 +298,24 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   const tip = showGuide ? guide.topic : undefined
   return <FeedbackScope messages={persistentMessages}><div className="expedition-ui" data-interface-motion={graphics.preferences.interfaceMotion} data-ui-scale={playerSettings.preferences.uiScale}>
     {gameplay && <SurvivalHud state={state} resourceSession={resourceSession} paused={paused.current}
-      warning={warning} saveStatus={saveStatus} gearNotices={gearNotices} powerMessage={powerMessage} warningLevel={publishedConditions[0]?.level} touchdown={touchdown !== undefined}
-      onFreshRun={() => { if (resourceSession!.freshRun()) observation.reset(navigation.clock.state); setState({ ...current.current }) }}
+      warning={warning} saveStatus={saveStatus} showSaved={showSaved} gearNotices={gearNotices} powerMessage={powerMessage} warningLevel={publishedConditions[0]?.level} touchdown={touchdown !== undefined}
+      onFreshRun={() => setFreshRunOpen(true)}
+      onRecovery={onReturnToMenu && (startupFailed || !!resourceSession?.error || destroyed) ? () => {
+        if (startupFailed || destroyed && !resourceSession?.error) onReturnToMenu()
+        else { setReturnFailed(true); setReturnOpen(true) }
+      } : undefined}
       onTogglePause={() => { paused.current = !paused.current; current.current = cancelGroundMovement(current.current); resourceSession!.world = current.current; resourceSession!.cancel(); resourceSession!.checkpoint(); setState({ ...current.current }) }}
       onHelp={() => setHelpOpen(true)} onSettings={onReturnToMenu && (() => setSettingsOpen(true))}
       onReturnToMenu={onReturnToMenu && (() => { setReturnFailed(false); setReturnOpen(true) })} />}
+    {freshRunOpen && <Dialog open title="Start a fresh character?" initialFocus="heading" dismissLabel="Keep ended run"
+      onDismiss={() => setFreshRunOpen(false)}
+      actions={<Button variant="danger" onClick={() => {
+        if (resourceSession?.freshRun()) observation.reset(navigation.clock.state)
+        setState({ ...current.current })
+        setFreshRunOpen(false)
+      }}>Confirm fresh character</Button>}>
+      <p>Your current character will be replaced. The world, stored resources and depletion will carry over.</p>
+    </Dialog>}
     {settingsOpen && <Dialog open title="Settings" initialFocus="heading" onDismiss={() => setSettingsOpen(false)}>
       <PlayerSettings audio={audio} graphics={storedGraphics} player={playerSettings} />
     </Dialog>}

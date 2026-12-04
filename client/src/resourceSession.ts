@@ -64,6 +64,7 @@ export class ResourceSession {
   get progressTicks() { return this.activeSourceId ? (this.miningWork[this.activeSourceId] ?? 0) / 16 : 0 }
   feedback = ''
   error = ''
+  lastSavedRevision: number | undefined
   private persisted: string | null = null
   private checkpointTick = 0
   private readonly storage: ResourceStorage
@@ -80,8 +81,16 @@ export class ResourceSession {
     this.snapshot = freshResourceSave(world, storeDefinitions, this.itemCatalog, this.survival, this.hazards)
     try {
       validateResourceLedger(this.snapshot, RESOURCE_SOURCES, this.storeDefinitions, RESOURCE_CATALOG, this.itemCatalog)
-      this.persisted = storage.getItem(RESOURCE_SAVE_KEY)
-      if (newJourney && this.persisted !== newJourney.expectedSave) throw new Error('The saved expedition changed before confirmation')
+      try {
+        this.persisted = storage.getItem(RESOURCE_SAVE_KEY)
+      } catch {
+        this.error = 'Browser storage is unavailable. The expedition is paused.'
+        return
+      }
+      if (newJourney && this.persisted !== newJourney.expectedSave) {
+        this.error = 'The saved expedition changed before confirmation. Review the current save and try again.'
+        return
+      }
       if (!newJourney && this.persisted !== null) {
         this.snapshot = decodeResourceSave(this.persisted, world, this.storeDefinitions, this.itemCatalog)
         this.survival = this.snapshot.survival
@@ -108,8 +117,8 @@ export class ResourceSession {
         this.snapshot = { ...this.snapshot, hazards: this.hazards, survival: this.survival }
       }
       this.syncDeposits()
-    } catch (error) {
-      this.error = `Saved expedition could not be loaded safely (${(error as Error).message}). Existing data kept; export the save before recovery. Gathering paused.`
+    } catch {
+      this.error = 'Saved expedition could not be loaded safely. Existing data kept. Export the save before recovery.'
     }
   }
   private depositKey = ''
@@ -156,6 +165,7 @@ export class ResourceSession {
       decodeResourceSave(raw, this.world, this.storeDefinitions, this.itemCatalog)
       this.storage.setItem(RESOURCE_SAVE_KEY, raw)
       this.persisted = raw
+      this.lastSavedRevision = candidate.revision
       this.snapshot = candidate
       this.survival = candidate.survival
       this.hazards = candidate.hazards

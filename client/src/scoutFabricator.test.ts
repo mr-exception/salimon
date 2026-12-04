@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ResourceSession, ITEM_CATALOG } from './resourceSession.ts'
+import { decodeResourceSave } from './resourceSave.ts'
 import { createTopDownState } from './topDownRuntime.ts'
 import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, MARKER_KIT_ID, FABRICATOR_TICKS, FABRICATOR_WATTS, freshFabricator, stepFabricator, validateFabricator } from './scoutFabricator.ts'
 
@@ -214,5 +215,8 @@ test('non-Fabricator power receipts cannot fund forged fabrication progress, inc
   next.s.advance({ ...next.s.world, tick: 1 }, { watts: 1000000 }); next.start()
   const corrupt = JSON.parse(next.storage.raw!); corrupt.fabricator.job.remainingTicks--
   next.storage.raw = JSON.stringify(corrupt)
-  assert.match(next.open().error, /Unpaid Fabricator work/)
+  const bytes = next.storage.raw
+  assert.throws(() => decodeResourceSave(bytes, createTopDownState('interior', true), undefined, next.s.itemCatalog), /Unpaid Fabricator work/)
+  assert.match(next.open().error, /could not be loaded safely/)
+  assert.equal(next.storage.raw, bytes)
 })

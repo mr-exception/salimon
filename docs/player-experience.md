@@ -59,3 +59,14 @@ Open Help or press F1 to reach the field manual. Search the Surface, Survival,
 Scout and Flight topics for the currently implemented controls and equipment.
 Reset first-use guide clears topic progress without changing the saved
 expedition or the preference to show prompts.
+
+A successful write briefly shows “Expedition saved.” A failure pauses the
+expedition and offers a confirmed return to the last saved state. The main
+menu can download the stored bytes before a player explicitly replaces an
+unreadable save. The save lock and confirmation both protect another tab’s
+changes.
+
+Journey ended shows the recorded active time and retained region count, with
+the pilot’s terminal condition or the Scout’s destruction. A pilot reset
+requires confirmation and preserves the existing world ledger. A destroyed
+Scout requires a separate new journey through the main menu.

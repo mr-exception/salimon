@@ -9,6 +9,7 @@ async function boot(page: Page, translated = false) {
 }
 test('SENSOR-1 scanner authority, hidden/browser contacts, group pagination and eviction', async ({ page }, info) => {
  const errors: string[] = []; page.on('pageerror', e => errors.push(e.message))
+ const selectionStatus = page.locator('.selected-contact').getByRole('status')
  await boot(page)
  expect((await state(page)).contacts).toEqual([])
  await expect(sceneMarkers(page)).toHaveCount(0)
@@ -29,11 +30,11 @@ test('SENSOR-1 scanner authority, hidden/browser contacts, group pagination and 
  expect(scanned.markers.flatMap(m => m.ids).sort()).toEqual(['planet', 'tiny', ...Array.from({ length: 18 }, (_, i) => `dense-${String(i).padStart(2, '0')}`)].sort())
  await info.attach('scanned.png', { body: await page.screenshot(), contentType: 'image/png' })
  await page.getByRole('button', { name: 'Sensor contact Detected tiny', exact: true }).click()
- await expect(page.getByRole('status')).toHaveText('Selected: Detected tiny')
+ await expect(selectionStatus).toHaveText('Selected: Detected tiny')
  for (const id of ['hidden', 'back', 'outside']) {
   await page.getByRole('textbox').fill(id)
   await page.getByRole('button', { name: `Detected ${id}`, exact: true }).click()
-  await expect(page.getByRole('status')).toHaveText(`Selected: Detected ${id}`)
+  await expect(selectionStatus).toHaveText(`Selected: Detected ${id}`)
  }
  await page.getByRole('button', { name: 'Set direction', exact: true }).click()
  await expect.poll(async () => (await state(page)).actions).toBe(1)
@@ -55,9 +56,11 @@ test('SENSOR-1 scanner authority, hidden/browser contacts, group pagination and 
  await expect(sceneMarkers(page)).toHaveCount(1)
  await page.getByRole('button', { name: 'Sensor contact Detected tiny', exact: true }).click()
  await info.attach('tiny-telescope.png', { body: await page.screenshot(), contentType: 'image/png' })
- await expect(page.getByRole('status')).toHaveText('Selected: Detected tiny')
+ await expect(selectionStatus).toHaveText('Selected: Detected tiny')
  await page.getByRole('button', { name: 'Leave range', exact: true }).click()
- await expect(page.getByRole('status')).toHaveText('Error: Scanner contact lost · target actions unavailable.')
+ await expect(selectionStatus).toHaveText('Error: Scanner contact lost · target actions unavailable.')
+ await expect(selectionStatus).toHaveAttribute('aria-live', 'assertive')
+ await expect(page.locator('#scanned-browser').getByRole('status')).toHaveText('No contacts detected in scanner range.')
  await expect(page.getByRole('button', { name: 'Set direction', exact: true })).toHaveCount(0)
  await expect(sceneMarkers(page)).toHaveCount(0)
  expect((await state(page)).selected).toBeNull()

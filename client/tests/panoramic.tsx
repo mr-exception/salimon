@@ -34,7 +34,7 @@ Object.assign(window, {
   if (kind === 'destroyed') navigation.clock.state = { ...navigation.clock.state, mode: 'destroyed', throttle: 0, contact: { bodyId: bodies[0].id, outcome: 'destroyed', impactSpeedMps: 200, normal: [0, 0, 1], ageTicks: 0 } }
  }
 })
-createRoot(document.getElementById('root')!).render(<PanoramicNavigation navigation={navigation} view={view} conditionWarning={params.has('bright') ? 'Low health · critical condition.' : ''} opticalBodies={params.has('environment') ? [] : params.has('bright') ? [{ id: 'bright-fixture', name: 'Unscanned bright star', kind: 'star', position: translate(navigation.clock.state.position, [0, 0, -1e9]), radiusKm: 990000 }] : bodies.slice(0, 2)} onExit={() => exits++} onSceneReady={({ gl }) => {
+createRoot(document.getElementById('root')!).render(<PanoramicNavigation navigation={navigation} view={view} advanceSimulation={!params.has('fixed-hud-pose')} conditionWarning={params.has('bright') ? 'Low health · critical condition.' : ''} opticalBodies={params.has('environment') ? [] : params.has('bright') ? [{ id: 'bright-fixture', name: 'Unscanned bright star', kind: 'star', position: translate(navigation.clock.state.position, [0, 0, -1e9]), radiusKm: 990000 }] : bodies.slice(0, 2)} onExit={() => exits++} onSceneReady={({ gl }) => {
  graphics = gl
  const ctx = gl.getContext(), debug = ctx.getExtension('WEBGL_debug_renderer_info')
  renderer = debug ? ctx.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null

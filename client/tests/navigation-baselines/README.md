@@ -49,6 +49,8 @@ screenshot project; ordinary production/browser routes retain host font coverage
 report/CI runner rather than asserting Debian and Ubuntu are the same OS.
 Seed 750, fixture front camera, fixed zooms, DPR 1, en-US/UTC, dark scheme and
 paused RAF/performance clock are recorded in `manifest.json` and observations.
+The two moving-vector screenshots hold the ship at tick 305 after the first HUD
+publication so the position readout stays stable while the renderer draws the guides.
 The capture waits for fonts and completed production frames. Screenshot capture
 never fast-forwards animations. Traces are retained even on success.
 
@@ -116,6 +118,8 @@ Generate a complete proposal with
 inspect it, then copy the proposed PNGs/manifest here in a reviewable change.
 Normal comparisons run the shared pixel policy, and the negative driver retains
 a deliberately mutated expected telescope image, its isolated failure and trace.
+The HUD captures advance the scanner explicitly and hold each ship pose while
+the cockpit publishes its warnings, telemetry and orientation readouts.
 Deployed-version review and merge authority remain with the owner.
 
 

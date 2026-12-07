@@ -98,7 +98,9 @@ test('PANO-VIS panoramic optical, sensor, actions and HUD reference matrix', asy
  await page.clock.runFor(320)
  expect(((await state(page, 'look')).ship as { yaw: number }).yaw).not.toBe((before as { yaw: number }).yaw)
  await capture('set-direction', 'look')
- await boot('/tests/panoramic.html', 'hud')
+ // The fixture advances the scanner explicitly and then holds each published pose.
+ // Renderer startup and HUD refresh timing must not change the telemetry text.
+ await boot('/tests/panoramic.html?fixed-hud-pose', 'hud')
  await page.evaluate(() => (window as unknown as { hudAdvance(s: number): void }).hudAdvance(5))
  await settle()
  expect(((await state(page, 'hud')).contacts as string[]).length).toBe(40)

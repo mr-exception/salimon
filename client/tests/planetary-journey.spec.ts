@@ -3,7 +3,7 @@ import { RESOURCE_SAVE_KEY, ResourceSession } from '../src/resourceSession.ts'
 import { createTopDownState } from '../src/topDownRuntime.ts'
 import { localToSurface, surfaceRegion } from '../src/surfaceCoordinates.ts'
 import { compareImages } from '../scripts/visual-comparison.ts'
-import { boot, walkTicks, walkTo } from './worldJourney'
+import { boot, walkBatchedTicks, walkTicks, walkTo } from './worldJourney'
 
 test.use({ trace: { mode: 'on', snapshots: false, screenshots: true, sources: true } })
 
@@ -41,21 +41,25 @@ test('PLANET-854 restored Vesper walk, four regions, turn, mine, mark, Scout sto
   await page.locator('main').click({position:{x:640,y:350}})
   const marked = await saved(page)
   expect(marked.journal.marks).toHaveLength(1)
-  // The authored west corridor connects to canonical geological regions. Every
-  // movement step goes through production collision and the sole 60 Hz clock.
+  // Approach the northwest end of Vesper's safe starting area through the
+  // authored west corridor. Cross the diagonal through the clear perimeter of
+  // the landing site, then retrace the same legs after reloading the far save.
+  // These keyboard legs follow the oblique Scout camera, about (-122, -122)
+  // to (122, 122) in the planet's starting chart.
   for (const p of [[-6,3],[-20,3],[-20,0]]) await walkTo(page,p,'planet:fixture',true)
+  await walkBatchedTicks(page, 'w', 1167)
+  await walkBatchedTicks(page, ['a', 'w'], 3064)
   const near = physical(await saved(page))
-  const move = async (key: string, ticks: number) => {
-    const tick = async () => Number(await page.locator('main').getAttribute('data-tick'))
-    const target = await tick() + ticks
-    await page.keyboard.down(key)
-    while (target - await tick() > 16) await page.clock.fastForward(200)
-    await page.keyboard.up(key)
-    const rest = target - await tick(); if (rest > 0) await walkTicks(page, key, rest)
-    expect(await tick()).toBe(target)
-  }
-  for (let i = 0; i < 5; i++) {
-    await move('a', 1600)
+  const legs = [
+    { outbound: ['d', 's'], inbound: ['a', 'w'], ticks: 1500 },
+    { outbound: ['d', 's'], inbound: ['a', 'w'], ticks: 1564 },
+    { outbound: 'd', inbound: 'a', ticks: 1000 },
+    { outbound: 's', inbound: 'w', ticks: 2475 },
+    { outbound: ['d', 's'], inbound: ['a', 'w'], ticks: 1500 },
+    { outbound: ['d', 's'], inbound: ['a', 'w'], ticks: 1550 },
+  ]
+  for (const { outbound, ticks } of legs) {
+    await walkBatchedTicks(page, outbound, ticks)
     const s = await saved(page), ground = page.locator('[data-generated-ground]')
     const stats = JSON.parse((await ground.getAttribute('data-stream'))!)
     expect(stats.regions).toBeLessThanOrEqual(32)
@@ -65,17 +69,24 @@ test('PLANET-854 restored Vesper walk, four regions, turn, mine, mark, Scout sto
     routes.push({ location: s.location, region: surfaceRegion(physical(s)).id, stats })
   }
   const far = await saved(page)
+  expect(far.survival.health).toBe(start.survival.health)
   expect(far.journal.visits.length).toBeGreaterThanOrEqual(5)
   expect(new Set(routes.map(r => (r as {region:string}).region)).size).toBeGreaterThanOrEqual(4)
-  expect(Math.hypot(...physical(far).radialM.map((n,i) => n-near.radialM[i]!))).toBeGreaterThan(319)
+  const displacementM = Math.hypot(...physical(far).radialM.map((n,i) => n-near.radialM[i]!))
+  expect(displacementM).toBeGreaterThanOrEqual(320)
   await expect(page.locator('[data-entity="ship:scout"]')).toHaveCount(0)
   await walkTicks(page, [], 180)
   const original = await page.screenshot({ path: info.outputPath('geological-far.png') })
   expect(compareImages(original, await page.screenshot({ path: info.outputPath('geological-far-repeat.png') })).pass).toBe(true)
   await page.reload(); await page.clock.runFor(200)
   expect(physical(await saved(page))).toEqual(physical(far))
-  for (let i = 0; i < 5; i++) await move('d', 1600)
-  expect(Math.hypot(...physical(await saved(page)).radialM.map((n,i) => n-near.radialM[i]!))).toBeLessThan(.001)
+  for (const { inbound, ticks } of [...legs].reverse()) await walkBatchedTicks(page, inbound, ticks)
+  const returned = await saved(page)
+  const returnErrorM = Math.hypot(...physical(returned).radialM.map((n,i) => n-near.radialM[i]!))
+  expect(returnErrorM).toBeLessThan(.001)
+  expect(returned.survival.health).toBe(start.survival.health)
+  await walkBatchedTicks(page, ['d', 's'], 3064)
+  await walkBatchedTicks(page, 's', 1167)
   await expect(page.locator('[data-entity="ship:scout"]')).toHaveCount(1)
   await expect(page.locator('[data-field-mark]')).toHaveAttribute('data-field-mark', marked.journal.marks[0].id)
   await expect(page.locator('[data-entity="source:landing:mineral:01"]')).toHaveAttribute('data-remaining-grams','59000')
@@ -109,7 +120,7 @@ test('PLANET-854 restored Vesper walk, four regions, turn, mine, mark, Scout sto
   await expect(page.locator('[data-entity="ship:scout"]')).toBeVisible()
   await page.screenshot({ path: info.outputPath('returned-storage.png') })
   expect(errors).toEqual([])
-  await info.attach('journey.json', { body: JSON.stringify({ start, interrupted, marked, routes, far, restored, browser:page.context().browser()!.version(), input:'Playwright keyboard/mouse', renderer:'Chromium SVG/Canvas CPU; cockpit ANGLE SwiftShader', viewport:info.project.use.viewport, dpr:1, clock:'2026-11-04T00:00:00Z', limits:'Bounded region/sample/work counts; no hardware FPS or heap-byte claim' }), contentType:'application/json' })
+  await info.attach('journey.json', { body: JSON.stringify({ start, interrupted, marked, near, routes, far, displacementM, returnErrorM, restored, browser:page.context().browser()!.version(), input:'Playwright keyboard/mouse', renderer:'Chromium SVG/Canvas CPU; cockpit ANGLE SwiftShader', viewport:info.project.use.viewport, dpr:1, clock:'2026-11-04T00:00:00Z', limits:'Bounded region/sample/work counts; no hardware FPS or heap-byte claim' }), contentType:'application/json' })
 })
 
 test('PLANET-854 corrupt, mismatched publication and excessive inventory retain saved bytes', async ({page},info) => {

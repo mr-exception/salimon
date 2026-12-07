@@ -1,5 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
-import { PNG } from 'pngjs'
+import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import { compareImages, POLICY } from '../scripts/visual-comparison.ts'
 import { convertAnchor, point2, type FrameId } from '../src/topDownFrames.ts'
 import { createTopDownState } from '../src/topDownRuntime.ts'
@@ -18,13 +17,37 @@ async function boot(page: Page, view = 'interior') {
   await page.clock.runFor(32)
 }
 
+// Compare the original with one artwork group absent to measure its visible
+// contribution without depending on the exact palette or lighting tint.
+async function paintedPixels(page: Page, original: Buffer, selector: string, info: TestInfo, name: string) {
+  const artwork = scene(page).locator(selector)
+  expect(await artwork.count()).toBeGreaterThan(0)
+  const visibility = await artwork.evaluateAll(nodes => nodes.map(node => {
+    const previous = node.getAttribute('visibility')
+    node.setAttribute('visibility', 'hidden')
+    return previous
+  }))
+  try {
+    const withoutArtwork = await scene(page).screenshot({ path: info.outputPath(`${name}-hidden.png`), animations: 'allow' })
+    return compareImages(original, withoutArtwork).rawChangedPixels
+  } finally {
+    await artwork.evaluateAll((nodes, previous) => nodes.forEach((node, index) => {
+      const value = previous[index]
+      if (value == null) node.removeAttribute('visibility')
+      else node.setAttribute('visibility', value)
+    }), visibility)
+  }
+}
+
+const cabinFloor = '[data-scout-module="cabin-floor"]'
+
 test('TD-1/4 one scene, stable layers, visible interior and identical fresh-run baseline captures', async ({ page }, info) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
   const captures: Buffer[] = [], observations = []
   for (let replay = 0; replay < 2; replay++) {
     await boot(page)
     await expect(page.locator('canvas')).toHaveCount(0)
-    const layers = await scene(page).locator(':scope > g').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-layer')))
+    const layers = await scene(page).locator('[data-world-projection] > g[data-layer]').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-layer')))
     expect(layers).toEqual(['terrain', 'hull', 'interior', 'people', 'props', 'cues'])
     await expect(page.locator('[data-entity="ship:scout"]')).toHaveCount(1)
     await expect(page.locator('[data-entity="person:player"]')).toHaveAttribute('data-frame', 'ship:scout')
@@ -33,12 +56,10 @@ test('TD-1/4 one scene, stable layers, visible interior and identical fresh-run 
     for (const value of [box.x, box.y, box.width, box.height]) expect(value).toBe(Math.round(value))
     const original = await scene(page).screenshot({ path: info.outputPath(`top-down-baseline-${replay}.png`), animations: 'allow' })
     captures.push(original)
-    const png = PNG.sync.read(original), counts = { floor: 0, player: 0, rocks: 0 }
-    for (let i = 0; i < png.data.length; i += 4) {
-      const [r, g, b] = png.data.subarray(i, i + 3)
-      if (r === 223 && g === 217 && b === 198) counts.floor++
-      if (r === 226 && g === 216 && b === 185) counts.player++
-      if (r === 130 && g === 127 && b === 115) counts.rocks++
+    const counts = {
+      floor: await paintedPixels(page, original, cabinFloor, info, `cabin-floor-${replay}`),
+      player: await paintedPixels(page, original, '[data-entity="person:player"]', info, `player-${replay}`),
+      rocks: await paintedPixels(page, original, '[data-entity^="rock:"]', info, `rocks-${replay}`),
     }
     expect(counts.floor).toBeGreaterThan(1000); expect(counts.player).toBeGreaterThan(50); expect(counts.rocks).toBeGreaterThan(500)
     observations.push({ layers, counts, player: await transform(page, 'person:player'), viewport: page.viewportSize(), browser: page.context().browser()!.version(), dpr: await page.evaluate(() => devicePixelRatio) })
@@ -107,7 +128,8 @@ test('TD-3 collisions, keyboard detour, selection and request/cancel use the con
   await walk(page, ['w'], 700)
   expect((await position(page))[1]).toBeCloseTo(.36, 6)
   await scene(page).screenshot({ path: info.outputPath('crate-collision.png') })
-  await walkTo(page, [1.35, .36])
+  await walkTo(page, [0, 1.8])
+  await walkTo(page, [.8, 1.8])
   await expect(page.locator('[data-selection="scout:core"]')).toHaveCount(1)
   await expect(page.locator('[data-prompt]')).toContainText('Core')
   await page.keyboard.press('e')
@@ -119,6 +141,9 @@ test('TD-3 collisions, keyboard detour, selection and request/cancel use the con
   await page.keyboard.press('e')
   await page.evaluate(() => window.dispatchEvent(new Event('blur')))
   await expect(page.locator('main')).toHaveAttribute('data-player-mode', 'standing')
+  await walkTo(page, [0, 1.8])
+  await walkTo(page, [0, .45])
+  await walkTo(page, [1.35, .45])
   await walkTo(page, [1.35, -1.65])
   await walkTo(page, [0, -1.65])
   await walkTo(page, [0, -3.1])
@@ -177,9 +202,7 @@ test('SCOUT-1 wide cargo route, module anchors and exposed exterior cutaway', as
     await expect(page.locator(`[data-entity="${id}"]`)).toBeVisible()
   }
   const outside = await scene(page).screenshot({ path: info.outputPath('exterior-cutaway.png') })
-  const png = PNG.sync.read(outside)
-  let floorPixels = 0
-  for (let i = 0; i < png.data.length; i += 4) if (png.data[i] === 223 && png.data[i + 1] === 217 && png.data[i + 2] === 198) floorPixels++
+  const floorPixels = await paintedPixels(page, outside, cabinFloor, info, 'exterior-cabin-floor')
   expect(floorPixels).toBeGreaterThan(1000)
   await info.attach('exterior-cutaway.png', { body: outside, contentType: 'image/png' })
 })

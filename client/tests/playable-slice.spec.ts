@@ -57,7 +57,8 @@ test('SLICE-1 built outdoor sources, doorway, cutaway, radar, standing exit and 
         }
       }
       await capture('slice-outdoor-spawn')
-      await page.keyboard.press('e'); await expect(page.getByRole('status')).toContainText('No available object')
+      await page.keyboard.press('e')
+      await expect(page.getByRole('complementary', { name: 'Nearby interaction' }).getByRole('status')).toContainText('No available object')
       // Walk to both physical source footprints and use their shared interaction.
       await walkTicks(page, 'w', 75); await walkTicks(page, 'a', 100)
       expect((await position(page))[0]).toBeCloseTo(-7.34, 6)
@@ -141,8 +142,9 @@ test('SLICE-1 built outdoor sources, doorway, cutaway, radar, standing exit and 
       await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')))
       await page.reload()
       await expect.poll(async () => { await page.clock.runFor(50); return scene(page).getAttribute('data-render-ready') }).toBe('true')
+      await expect(page.getByRole('complementary', { name: 'Nearby interaction' }).getByRole('status')).toContainText('Saved expedition restored')
       await page.getByRole('button', { name: 'Field inventory' }).click()
-      await expect(page.getByText('Expedition saves automatically on this browser.')).toBeVisible()
+      await expect(page.getByRole('region', { name: 'Carried resources and items' })).toBeVisible()
       await page.keyboard.press('Escape')
       expect(await position(page)).toEqual(savedPosition)
       await assertGrounded()

@@ -24,7 +24,7 @@ without changing physics ticks, assertions or tolerances.
 
 | Criteria | Check owner | Observable result |
 | --- | --- | --- |
-| AC-1/2 | `tests/planetary-journey.spec.ts` | Restore Vesper; interrupt/resume mining; inspect landmark; walk 320 m across 4+ regions, turn/reload/backtrack; one fixed Scout; deposit 1,000 g through its panel; reload in ship frame with identical marks/depletion and 60,000 g conserved. |
+| AC-1/2 | `tests/planetary-journey.spec.ts` | Restore Vesper; interrupt/resume mining; inspect landmark; cross 4+ regions with at least 320 m displacement on a diagonal within the safe starting area; reload and retrace the route; keep one fixed Scout; deposit 1,000 g through its panel; reload in ship frame with identical marks/depletion and 60,000 g conserved. |
 | AC-1/2 | `tests/deposits.spec.ts` | Actual generated common/dense/rare/barren sources, interrupted mining, worked-source eviction/reload/revisit with durable mark and exact grams; no automatic replenishment. |
 | AC-1/2/3 | `tests/landing.spec.ts` | Real production Land request from launch-derived Vesper/synthetic moon approach; actual descent and correct physical touchdown, door walk, reload, relaunch/re-land with cargo and a deliberately recorded destination mark. Moon is an illustrative sample, not generated astronomy. |
 | AC-3 | `tests/planetary-journey.spec.ts`, `tests/exploration.spec.ts` | Malformed/version/publication/inventory saves remain byte-identical with recovery feedback; quota failure preserves prior note and blocks replacement. |

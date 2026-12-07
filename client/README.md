@@ -222,9 +222,11 @@ existing `compareImages` policy permits zero pixels beyond its fixed 0.1
 perceptual threshold, includes antialiasing and applies no masks; raw changed
 pixels and diff images are retained. A wrong-checkpoint comparison must fail.
 Full-viewport PNG readback preserves the viewer pixel grid; the SVG adapter
-requests geometric precision. The earlier static TD-1/4 byte-identity check is
-preserved. Domain tests cover clear outdoor spawn, source reach, repeated inert
-inspection, footprint blocking and independence from the camera/ship pose.
+requests geometric precision. TD-1/4 compares fresh captures byte for byte and
+measures the visible contribution of the cabin floor, pilot and rocks by hiding
+each group for a separate capture. Domain tests cover clear outdoor spawn,
+source reach, repeated inert inspection, footprint blocking and independence
+from the camera/ship pose.
 The default production `/` integrates cockpit entry (#766), doorway frame transfer
 (#765) and durable local gathering/location saves (#757).
 
@@ -232,9 +234,10 @@ The default production `/` integrates cockpit entry (#766), doorway frame transf
 
 See the [full journey, local commands and mining reuse boundary](../docs/playable-2d-foundation.md).
 `SLICE-1` in the `cockpit` Playwright project exercises the built default entry,
-both source archetypes, continuous doorway/camera handoffs, actual radar controls,
-standing return and walking back outside, twice in fresh browser contexts.
-Original screenshots and raw frame/source measurements are retained in the issue report.
+both source archetypes, continuous doorway/camera handoffs, actual cockpit controls,
+standing return, walking back outside and restoring the saved position. The test
+replays the journey in two fresh browser contexts and keeps screenshots and raw
+frame/source measurements in the ignored test results.
 This proves foundation playability. #757 adds gathering and local saves below;
 Marker-kit use, multiplayer and localized damage remain future features; whole-ship destructive flight collision is delivered.
 

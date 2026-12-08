@@ -316,8 +316,13 @@ for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) {
       await page.mouse.move(0, 0)
       await page.clock.runFor(250)
       await panel.evaluate(el => { el.scrollTop = 0 })
-      const first = await panel.screenshot({ animations:'disabled' })
-      const repeat = await panel.screenshot({ animations:'disabled' })
+      const box = (await panel.boundingBox())!
+      const x = Math.floor(box.x), y = Math.floor(box.y)
+      const clip = { x, y, width: Math.ceil(box.x + box.width) - x, height: Math.ceil(box.y + box.height) - y }
+      // Reuse the same viewport crop so capture never scrolls the dialog's content.
+      const screenshot = () => page.screenshot({ clip, animations:'disabled', caret:'hide' })
+      const first = await screenshot()
+      const repeat = await screenshot()
       await info.attach(`${state}-original`, { body:first, contentType:'image/png' })
       await info.attach(`${state}-repeat`, { body:repeat, contentType:'image/png' })
       expect(repeat.equals(first)).toBe(true)
@@ -326,8 +331,8 @@ for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) {
       captures[name] = createHash('sha256').update(first).digest('hex')
       if ((state === 'pending' || state === 'rejected') && await panel.evaluate(el => el.scrollHeight > el.clientHeight)) {
         await panel.evaluate(el => { el.scrollTop = el.scrollHeight })
-        const lower = await panel.screenshot({ animations:'disabled' })
-        expect((await panel.screenshot({ animations:'disabled' })).equals(lower)).toBe(true)
+        const lower = await screenshot()
+        expect((await screenshot()).equals(lower)).toBe(true)
         const lowerName = `industrial-${width}-${state}-controls.png`
         await writeFile(`${directory}/${lowerName}`, lower)
         captures[lowerName] = createHash('sha256').update(lower).digest('hex')

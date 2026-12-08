@@ -168,17 +168,16 @@ for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) {
     const capture = async (name: string) => {
       const dialog = panel(page); await dialog.focus(); await page.mouse.move(0, 0)
       await dialog.evaluate(el => { el.scrollTop = 0 })
-      const box = (await dialog.boundingBox())!
-      const x = Math.floor(box.x), y = Math.floor(box.y)
-      const clip = { x, y, width: Math.ceil(box.x + box.width) - x, height: Math.ceil(box.y + box.height) - y }
-      const original = await page.screenshot({ clip, animations: 'disabled', path: info.outputPath(`${name}.png`) })
-      const repeat = await page.screenshot({ clip, animations: 'disabled', path: info.outputPath(`${name}-repeat.png`) })
+      // Retain the whole viewport so the two frames and the backdrop between them
+      // are compared at the same raster origin.
+      const original = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${name}.png`) })
+      const repeat = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${name}-repeat.png`) })
       const result = compareImages(original, repeat)
       expect(result.pass).toBe(true); captures[name] = original
       await info.attach(`${name}-diff.png`, { body: result.diff, contentType: 'image/png' })
       if (await dialog.evaluate(el => el.scrollHeight > el.clientHeight)) {
         await dialog.evaluate(el => { el.scrollTop = el.scrollHeight })
-        await dialog.screenshot({ path: info.outputPath(`${name}-controls.png`) })
+        await page.screenshot({ path: info.outputPath(`${name}-controls.png`) })
       }
       results.push({ name, pass: result.pass, changedPixels: result.changedPixels, state: await saved(page) })
     }

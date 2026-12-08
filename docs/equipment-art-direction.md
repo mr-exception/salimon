@@ -1,4 +1,6 @@
 # Scout equipment and modular ship artwork
+
+> **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) supersede earlier future ship-camera and flight-control assumptions. Retain the approved planetary identity, discovery, art, interaction and experience rules that do not conflict.
 Approved phase 3, 2026-11-26. Existing [Scout interior](scout-interior-art-direction.md), [construction](scout-and-modular-construction.md), [survival](spacesuit-and-hazards.md) and domain footprints govern actual gameplay. One starting spaceship named Scout; player expands/customizes the same vessel. No purchasable/craftable complete ship packages or classes in current scope. Progression is construction and equipment, not replacement.
 
 ## Modular ship

@@ -1,5 +1,7 @@
 # Active browser launch and landing contract
 
+> **Navigation redesign (2026-12-08):** This guide records the existing browser implementation or retained integration contract. The future 3D celestial world view and physically funded takeoff-to-orbit, orbital insertion, landing and programmed maneuver target are in [navigation design](navigation-design.md). Current scripted assists, manual controls and infinite-energy flight are predecessor behavior, not approved future flight mechanics. No implementation status is changed by the redesign.
+
 The default built `/` starts outdoors at the authored Vesper patch. Browser
 issues #838–#844 deliver the lifecycle, door, takeoff, flight, deterministic sites,
 landing planner and cockpit controls. This React/TypeScript implementation is
@@ -42,8 +44,8 @@ camera is session-local, not durable authoritative state.
 Energy is explicitly unlimited; cockpit power is a test fixture, not a Core.
 Canonical terrain/rendering, gravity, ephemerides, atmosphere, EVA, Core funding,
 multiplayer and server reconnect remain future work. See [planet generation and
-its implementation boundary](canonical-planet-generation.md), [gravity](universe-gravity.md),
-[Core](core-upgrades.md), [backend](backend-architecture.md) and their linked
+its implementation boundary](canonical-planet-generation.md), [gravity](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-gravity.md),
+[Core](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/core-upgrades.md), [backend](backend-architecture.md) and their linked
 implementation plans. These samples are not canonical planet qualification. Browser planetary follow-ups
 are [#847 canonical surface adapter](https://github.com/mr-exception/salimon/issues/847),
 [#850 illustrated terrain](https://github.com/mr-exception/salimon/issues/850),

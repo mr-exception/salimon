@@ -1,4 +1,6 @@
 # Browser rendering architecture and evaluation
+
+> **Navigation redesign (2026-12-08):** This guide records the existing browser implementation or retained integration contract. The future 3D celestial world view and physically funded takeoff-to-orbit, orbital insertion, landing and programmed maneuver target are in [navigation design](navigation-design.md). Current scripted assists, manual controls and infinite-energy flight are predecessor behavior, not approved future flight mechanics. No implementation status is changed by the redesign.
 Approved future direction 2026-11-26; no renderer migration authorized until comparative evidence. Current 2D SVG adapter caches illustrations (64 texels/m, terrain 32); React/TypeScript/Vite and Three.js/R3F panoramic remain. Read [client guide](../client/README.md), [top-down](top-down-art-direction.md), [production](art-production-guide.md).
 
 ## Boundary and evaluation

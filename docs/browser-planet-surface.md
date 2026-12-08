@@ -342,7 +342,7 @@ HUD leaves walking, gathering, doors and cockpit interaction with their owners.
 marks save immediately with source balances, inventory, survival, player frame
 and the shared Scout state. Reload and cache eviction retain notes; failed or
 stale writes publish no new mark. No second storage key or writer is introduced.
-See [the expedition save contract](save-contract.md#browser-expedition-journal-853).
+See [the expedition save contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/save-contract.md#browser-expedition-journal-853).
 
 **Return to Scout** enables an on-demand local walking estimate; it never moves
 the player. A nearby hull (within 24 m) reacquires a fix. The estimate's uncertainty

@@ -115,7 +115,7 @@ approves a baseline, data rights, tuning or performance threshold.
    merely because it ran the checks.
 
 Existing commands, including Xvfb environment setup, are maintained in
-[validation](validation.md#native-graphical-gates),
+[validation](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/validation.md#native-graphical-gates),
 [runner usage](https://github.com/mr-exception/salimon/blob/8f112bb6e6be9f813174efb47d706a8601930d04/scripts/README.md) and
 [visual verification](https://github.com/mr-exception/salimon/blob/8f112bb6e6be9f813174efb47d706a8601930d04/scenarios/visual/README.md). This policy does not invent
 scenario names or imply future Universe/Building adapters already exist.
@@ -161,7 +161,7 @@ The 2026-10-31 local M1 collection delivers reports for #557/#561/#563/#660.
 Their unresolved physical trials and explicit owner decisions transfer respectively
 to #720/#721/#722/#723; source closure records evidence delivery, not qualification.
 Existing links to the source issues retain historical context. Use the current
-owners below and the [Mac procedure](macos-qualification.md) for new evidence.
+owners below and the [Mac procedure](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/macos-qualification.md) for new evidence.
 
 | Work | Auto issues | Human evidence/decision owner |
 | --- | --- | --- |

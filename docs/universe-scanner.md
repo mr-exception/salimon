@@ -1,6 +1,8 @@
 # Scanner discovery contract
 
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**; the orthographic radar is an isolated engineering fixture at `/?scene=radar`. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Keep approved versioned identities, environmental and simulation rules; represent planets in authoritative top-down illustrated layers and footprint collision, with physical optical sky and scanner-gated contacts in the panoramic cockpit. Native mesh/camera/GPU and Rust source details are archived. See the [migration register](2d-migration-register.md) for readiness and ownership.
+> **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) and [flight physics/power](flight-physics-and-power.md) supersede earlier future ship-camera and flight-control assumptions. Preserve compatible construction, ship systems, art and discovery requirements. Historical tuning is not a promise of balanced orbital flight.
+
+> Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 
 
 `salimon-universe::scanner::Contacts` owns player discovery independently of immutable
@@ -139,7 +141,7 @@ explicit frame and either unknown uncertainty or a finite nonnegative radius in
 meters. Unknown uncertainty is never zero. Leads cannot verify themselves or
 create a verified route. `record_lead` consumes coordinates actually supplied by
 the trusted inference/recovered-message owner; it never fills missing coordinates
-from the catalog. The [#470 investigation owner](opening-and-investigations.md) supplies the two completed packet leads without inventing missing information.
+from the catalog. The [#470 investigation owner](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/opening-and-investigations.md) supplies the two completed packet leads without inventing missing information.
 
 The chart bounds observed identities to scanner capacity plus 256 independent
 leads, and retains up to 4,096 explicit route annotations. Observe/lead/route
@@ -227,9 +229,9 @@ actual hardware/M1/Metal budgets #563 remain separate unverified qualifications.
 
 ## Closed-game runtime integration (#433)
 
-[Chronological funding, stationary analytic pulses and curved-path boundaries](universe-offline-propagation.md#offline-timed-systems-and-scanner-433) are implemented in runtime `session/offline.rs`, `scanner.rs` and `scanner/offline.rs`. Actual Nacre/Vesper sources share the canonical model epoch; contacts/chart validate before exact fractional Core debit. The idle fast lane retains early funded returns, checked pulse counts and three-hour expiry without per-pulse replay. Active paths retain actual physical samples. Final sub-ticks settle before canonical launch publication; reconstruction alone invents no detections.
+[Chronological funding, stationary analytic pulses and curved-path boundaries](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-offline-propagation.md#offline-timed-systems-and-scanner-433) are implemented in runtime `session/offline.rs`, `scanner.rs` and `scanner/offline.rs`. Actual Nacre/Vesper sources share the canonical model epoch; contacts/chart validate before exact fractional Core debit. The idle fast lane retains early funded returns, checked pulse counts and three-hour expiry without per-pulse replay. Active paths retain actual physical samples. Final sub-ticks settle before canonical launch publication; reconstruction alone invents no detections.
 
 
 ### Voluntary transmitted-site routes (#470)
 
-`Chart::route_to_lead` retains a chosen immutable lead source and exact coordinates in an explicitly unverified same-frame route. `salimon-site` IDs require body-local coordinates with a validated celestial body. This does not create scanner observations or promote claims to truth. Checkpoint restore rejects missing/duplicate provenance, altered route coordinates and predating timestamps. The [investigation contract](opening-and-investigations.md) owns packet admission, sites and physical inspection; ordinary `route_to` still requires observed discovery.
+`Chart::route_to_lead` retains a chosen immutable lead source and exact coordinates in an explicitly unverified same-frame route. `salimon-site` IDs require body-local coordinates with a validated celestial body. This does not create scanner observations or promote claims to truth. Checkpoint restore rejects missing/duplicate provenance, altered route coordinates and predating timestamps. The [investigation contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/opening-and-investigations.md) owns packet admission, sites and physical inspection; ordinary `route_to` still requires observed discovery.

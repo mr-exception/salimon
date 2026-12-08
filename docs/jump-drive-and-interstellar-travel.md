@@ -1,6 +1,8 @@
 # Spatial Jump Drive, sub-light travel and shared-time propulsion
 
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**; the orthographic radar is an isolated engineering fixture at `/?scene=radar`. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Reuse conceptual design only after explicit browser implementation and checks; previous native code, commands and completion notes do not certify any current 2D feature. See the [migration register](2d-migration-register.md) for readiness and ownership.
+> **Scope boundary (2026-12-08):** The previously approved Jump Drive remains the extraordinary-distance mechanism; further design is deferred. [Navigation redesign](navigation-design.md) retains funded-joule propulsion and the shared real-time clock. Programmed offline thrust exceptions to the established engines-off rule are not yet approved.
+
+> Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 
 
 Status: **Jump Drive/shared-time travel remains approved future design, not implemented**.
@@ -112,4 +114,4 @@ The current **60 GJ** starter Core cannot fund even **one whole light-second** a
 - **Remaining owner decisions** requiring explicit follow-up: safe departure zones/arrival clearance; handling when v>=c or approaching c; late-game realistic energy/capacity/efficiency economics for galaxy-scale progression; whether and how upgrades reduce N; how future upgrades fit physical machinery and Fabricator constraints; optional destination selection beyond a forward-vector jump; damage/interruption and multiplayer jump consensus; whether ordinary continuous thrust may deliberately exceed c. No implementation may invent these as if approved.
 
 
-The #547 [utility-module delivery](non-core-modules.md) establishes paid maintenance and commissioning on a working optional processor. The owner deferred Jump Drive recipes/footprint/N tuning; [#633](https://github.com/mr-exception/salimon/issues/633) retains actual Jump Drive physical-installation and commissioned-N acceptance. Closing #547 grants no drive tuning or operation approval.
+The #547 [utility-module delivery](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/non-core-modules.md) establishes paid maintenance and commissioning on a working optional processor. The owner deferred Jump Drive recipes/footprint/N tuning; [#633](https://github.com/mr-exception/salimon/issues/633) retains actual Jump Drive physical-installation and commissioned-N acceptance. Closing #547 grants no drive tuning or operation approval.

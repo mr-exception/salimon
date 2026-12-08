@@ -1,5 +1,7 @@
 # Playable Scout / planet foundation (#767)
 
+> **Predecessor implementation:** The 2026-12-08 [navigation redesign](navigation-design.md) replaces the forward manual-flight and ship-centered camera direction with interactive 3D celestial cartography and physical programs. This document describes the existing browser/fixture, not the new approved target.
+
 Planetary exploration V1 (#847–#853) delivers versioned canonical geology,
 continuous illustrated regional walking, mineral deposits, deliberate landmarks/marks
 and schema-v13 sparse persistence in the React/TypeScript browser.
@@ -80,8 +82,8 @@ cockpit return, return outdoors, grounded Vesper horizon and reloaded outdoors. 
 wrong checkpoint must fail. These are review evidence/candidates; they do not
 promote or alter approved navigation reference PNGs. Results, original captures,
 measurements, visual-review verdict and limitations live in the
-[#767 report](../reports/issue-767/README.md); cockpit evidence lives in the
-[#766 report](../reports/issue-766/README.md). Review is explicitly by the same
+[#767 report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-767/README.md); cockpit evidence lives in the
+[#766 report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-766/README.md). Review is explicitly by the same
 implementing agent in the active chat, with actual browser evidence; no separate
 reviewer or independent execution is claimed.
 
@@ -176,7 +178,7 @@ resize, DPR 2 and the dev fixture. Repeated originals use the existing pixel
 policy; an intentional inset-stage mutation must fail. Captures remain review
 candidates, not approved navigation baselines. The existing gathering, count-item,
 storage, survival and cockpit journeys cover domain adapter continuity.
-See [#827 evidence](../reports/issue-827/README.md).
+See [#827 evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-827/README.md).
 
 ### Universal ship-up orientation
 

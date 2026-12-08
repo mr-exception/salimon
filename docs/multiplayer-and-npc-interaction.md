@@ -1,5 +1,7 @@
 # Multiplayer & NPC Interaction
 
+> Use [backend architecture](backend-architecture.md), [Stasis Pod](stasis-pod-and-transfer.md) and [navigation redesign](navigation-design.md) as the current shared-time and reconnect/flight authority. Older conflicting reconnection and prototype assumptions are superseded.
+
 ## Current implementation and 2D presence boundary
 
 **No multiplayer server or NPC world exists in the current browser.** The local cockpit owner/chair reservation and Web Lock are **not** authoritative online admission, player presence, anti-cheat or reconnect. This document is future multiplayer design; implement authoritative actor/ship state separately before marking any session-crossing scenario complete.
@@ -7,12 +9,11 @@
 When implemented, the world appearance remains overhead 2D: a pilot using the 3D radar stays seated and visible to others; disconnect removes the avatar and releases interactions. **Future login is at the assigned [Stasis Pod](stasis-pod-and-transfer.md), not the previous planet/ship position.** Pod loss while offline means death/fresh run; the last physical ship location alone does not determine pod-loss death. Combat damage stays ship-wide; deliberate modular dismantling is separate future construction.
 
 
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**; the orthographic radar is an isolated engineering fixture at `/?scene=radar`. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Reuse conceptual design only after explicit browser implementation and checks; previous native code, commands and completion notes do not certify any current 2D feature. See the [migration register](2d-migration-register.md) for readiness and ownership.
+> Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 
 
 > **Updated player presence (2026-11-04):** The approved [cockpit, disconnect and reconnect contract](cockpit-navigation-and-reconnect.md) supersedes any implication below that an **offline avatar stays visible** or a disconnected player retains an occupied ship chair. Individual room/module damage is deferred; ship-wide damage/destruction governs the new 2D gameplay scope. No multiplayer backend is implemented in the current navigation-only client.
 
-> Migrated from the Salimon project documents on 2026-09-29. For current task status and dependencies, use [GitHub issues](https://github.com/mr-exception/salimon/issues).
 
 ## Multiplayer direction
 Salimon uses a **persistent shared world**. Multiplayer is not a separate session mode; players physically inhabit the same evolving universe and encounter one another by traveling to the same places.

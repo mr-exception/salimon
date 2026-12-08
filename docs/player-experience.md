@@ -1,4 +1,6 @@
 # Complete browser player experience
+
+> **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) supersede earlier future ship-camera and flight-control assumptions. Retain all compatible design and art requirements.
 Approved phase 6, 2026-11-26. Future presentation targets; preserve [narrative](narrative-and-lost-journey.md), [Archive](archive-recovery-and-navigation.md), [endgame](absenat-and-hall.md), [HUD](hud-ui-style-guide.md) and actual gameplay/save contracts.
  
 Minimal cinematic main menu with celestial background/static reduced-motion option; Continue, New journey, Settings, Credits; no spoilers, promotions or forced accounts. Playable awakening with short fade, unfamiliar environment, equipment, Scout shelter, physical investigation and fragmented records; actual approved start conditions govern. Optional short contextual first-use guidance for movement/right click, gathering, weight/storage, Core, crafting, hazards, cockpit, takeoff; dismiss without immediate repeat, completion tracked on actual action, preserve preferences, new mechanic guidance, searchable/reopenable help by category. No mandatory tutorial campaign.

@@ -1,5 +1,7 @@
 # Planetary environmental art direction and exploration contract
 
+> **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) supersede earlier future ship-camera and flight-control assumptions. Retain all compatible design and art requirements.
+
 **Approved browser visual supplement (2026-11-26):** [Planetary visual production](planetary-visual-production.md) defines deterministic materials, relief, continuity, streaming, effects and orbital consistency. Existing physical environment and generation contracts remain authoritative; historical native delivery does not imply browser delivery.
 
 
@@ -10,7 +12,7 @@ The **authoritative gameplay view is overhead illustrated 2D**, not an overhead 
 The current authored landing site has **two sample resources only**. Neither real canonical terrain/weather nor biological family generation is implemented in the browser. World generation/planet-pack production is a **data input** to future 2D layers, not permission to inject the old Rust terrain/mesh/effects pipeline. When source data arrives, require separately tested identity/depletion/planet-anchor mapping, stable cutaway/occlusion, environment effects with no invented health damage and actual browser captures before declaring a planet integrated. Native render/hardware evidence applies only to the historical client.
 
 
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Keep approved versioned identities, environmental and simulation rules; represent planets in authoritative top-down illustrated layers and footprint collision, with physical optical sky and scanner-gated contacts in the panoramic cockpit; faceted radar proxies remain isolated in the engineering fixture. Native mesh/camera/GPU and Rust source details are archived. See the [migration register](2d-migration-register.md) for readiness and ownership.
+> Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 
 
 > **2D migration (2026-11-04):** Keep approved deterministic geology, climate, weather, alien biology and landmark identities, but illustrate environments in [strict top-down 2D](top-down-art-direction.md). Harvested raw resource units enter [the player's inventory directly](resource-inventory-and-gathering.md). Historical physical fragment workflows are superseded.
@@ -124,7 +126,7 @@ Check existing #424 (terrain LOD), #425 (landing/mining), #419 (atmospheric drag
 
 ## Implemented geology boundary (#612)
 
-[Terrain-bound geology](planetary-geology.md) now supplies versioned deterministic
+[Terrain-bound geology](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/planetary-geology.md) now supplies versioned deterministic
 province, history, substrate and layer observations without changing published
 terrain or resources. This additive implementation does not implement weather,
 active sites, biospheres or new terrain migrations. Surface presentation is #613.
@@ -132,7 +134,7 @@ active sites, biospheres or new terrain migrations. Surface presentation is #613
 
 ## Implemented surface presentation (#613)
 
-[Geological materials](geological-materials.md) now map versioned geology into
+[Geological materials](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/geological-materials.md) now map versioned geology into
 neutral exposure/weathering response and filtered layers in production terrain.
 Vesper remains unchanged. This does not implement climate, active sites, biology
 or physical terrain migrations.
@@ -140,14 +142,14 @@ or physical terrain migrations.
 
 ## Implemented regional climate boundary (#615)
 
-[Regional climate](planetary-climate.md) supplies versioned geology-bound inputs
+[Regional climate](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/planetary-climate.md) supplies versioned geology-bound inputs
 and deterministic shared-TT weather metadata. Atmospheric rendering remains #616;
 active sites, biospheres and environmental audio retain their own scopes.
 
 
 ## Implemented active source boundary (#617)
 
-[Active geological sources](active-geology.md) expose immutable suitable sites
+[Active geological sources](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/active-geology.md) expose immutable suitable sites
 and bounded shared-TT plume/thermal/acoustic metadata without altering terrain,
 resources or hazards. Existing bodies gain no activity automatically; source
 presentation consumers and environmental sound retain their own owners.
@@ -155,7 +157,7 @@ presentation consumers and environmental sound retain their own owners.
 
 ## Implemented biosphere boundary (#618)
 
-[Rare biosphere publications](planetary-ecology.md) separate fixed existence from
+[Rare biosphere publications](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/planetary-ecology.md) separate fixed existence from
 suitability, with continuous geology/climate-bound ecological regions, independent
 family/patch identity and strict catalog/save references. Observed bodies gain no
 confirmed life and Vesper stays sterile. Organism meshes/physical instances and
@@ -164,41 +166,41 @@ harvesting remain #619–#621; this metadata does not introduce them or hydrolog
 
 ## Optical atmosphere implementation (#614)
 
-See [planetary optical atmosphere](planetary-atmosphere.md) for source/test ownership,
+See [planetary optical atmosphere](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/planetary-atmosphere.md) for source/test ownership,
 physical inputs, bounded depth-aware scattering and exact fixture/native limits.
 Clouds/weather presentation remains #616; human/hardware qualification is separate.
 
 
 ## Coherent weather presentation (#616)
 
-[Implemented weather visuals](planetary-weather-visuals.md) route authoritative
+[Implemented weather visuals](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/planetary-weather-visuals.md) route authoritative
 shared-time samples through runtime lighting and fixed production renderer
 fields. Acoustic integration remains #627 and hardware/human qualification separate.
 
 
 ## Organism family presentation (#619)
 
-[Procedural organism families](planetary-organisms.md) map the world grammar,
+[Procedural organism families](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/planetary-organisms.md) map the world grammar,
 stable cosmetic surface tiles, runtime adapter and bounded renderer/test owners.
 Physical colliders/landing safety are #620; biological material response is #622.
 
 
 ## Physical organisms and clearance (#620)
 
-[Physical organism placement](physical-organisms.md) owns stable source/part
+[Physical organism placement](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/physical-organisms.md) owns stable source/part
 bindings, root/exclusion rules, common physics sweeps and live character/ship
 clearance. Vesper remains sterile; mutable harvesting/removal remains #621.
 
 ## Environmental sound delivery (#627)
 
-The [implemented source and transmission contract](planetary-audio.md) maps local
+The [implemented source and transmission contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/planetary-audio.md) maps local
 world definitions into the continuous mixer. Positive listening fixtures are
 explicit atmospheric worlds; canonical Vesper remains quiet/sterile. Hardware
 listening and subjective tuning remain #561.
 
 ## Biological harvesting delivery (#621)
 
-The [implemented transfer/depletion contract](biological-harvesting.md) uses explicit
+The [implemented transfer/depletion contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/biological-harvesting.md) uses explicit
 source authoring, a brief F separation, one original natural object, existing
 spherical mining and source-bound checkpoints. Vesper remains sterile. Subjective
 art/listening and M1 qualification remain #561/#563.

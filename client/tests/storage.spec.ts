@@ -130,7 +130,10 @@ test('STORE-DRAG desktop panel preview, exact transfers, cancel, invalid targets
   const gap = inventoryBox.x - (moduleBox.x + moduleBox.width)
   expect(gap).toBeGreaterThanOrEqual(16)
   const point = { x: moduleBox.x + moduleBox.width + gap / 2, y: moduleBox.y + 20 }
-  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, point)).toBe('DIALOG')
+  expect(await page.evaluate(({ x, y }) => {
+    const hit = document.elementFromPoint(x, y)
+    return !!hit?.closest('dialog[open]') && !hit.closest('.ui-transfer-surface')
+  }, point)).toBe(true)
   await expect(page.locator('dialog[open]')).toHaveCount(1)
   await expect(panel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await carried.dragTo(panel, { targetPosition: { x: point.x - outer.x, y: point.y - outer.y } })

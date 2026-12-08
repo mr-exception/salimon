@@ -1,5 +1,5 @@
-.scout-storage .ui-dialog { width:min(480px, calc(100vw - 32px)); }
-.scout-storage--transfer .ui-dialog { width:min(880px, calc(100vw - 32px)); }
+.resource-container.scout-storage .ui-dialog { width:min(480px, calc(100vw - 32px)); }
+.resource-container.scout-storage--transfer .ui-dialog { width:min(880px, calc(100vw - 32px)); }
 .scout-storage .storage-sides { display:grid; grid-template-columns:minmax(0, 1fr); gap:12px; }
 .scout-storage--transfer .storage-sides { grid-template-columns:repeat(2,minmax(0, 1fr)); }
 .scout-storage .storage-side { --storage-ink:var(--ui-mechanical); min-width:0; border-top:3px solid var(--storage-ink); }
@@ -9,7 +9,7 @@
 .scout-storage .storage-weight { display:grid; gap:4px; font-variant-numeric:tabular-nums; }
 .scout-storage .storage-weight > span { font-weight:700; }
 .scout-storage small,.scout-storage .storage-empty { color:var(--ui-muted); }
-.scout-storage progress { width:100%; height:8px; accent-color:var(--storage-ink); }
+.scout-storage progress { width:100%; height:8px; appearance:none; accent-color:var(--storage-ink); }
 .scout-storage progress::-webkit-progress-bar { background:var(--ui-surface); border-radius:4px; }
 .scout-storage progress::-webkit-progress-value { background:var(--storage-ink); border-radius:4px; }
 .scout-storage .storage-items { margin:10px 0 0; padding:0; list-style:none; }

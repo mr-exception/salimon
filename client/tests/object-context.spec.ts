@@ -113,6 +113,7 @@ test('MENU-892 built container confirmation, door and cockpit dispatch retain E 
   await expect(inspect.getByRole('button', { name: 'Store', exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(inspect).toHaveCount(0)
+  await page.clock.runFor(32)
   await expect(page.locator('.top-down-scene')).toBeFocused()
   await objectClick(page, 'scout:storage')
   await chooseAction(page, 'Transfer')

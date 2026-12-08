@@ -75,11 +75,11 @@ export function ScoutStoragePanel({ session, transfer, onClose }: { session: Res
           const items = isPlayer ? Object.entries(inventory.items) : []
           const gear = isPlayer ? inventory.equipment?.instances.filter(item => item.location.kind === 'inventory') ?? [] : []
           return <section key={title} id={`${cardId}-side-${side}`} hidden={tabbed && selectedSide !== side}
-            role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? `${cardId}-tab-${side}` : `${cardId}-title-${side}`}
+            role={tabbed ? 'tabpanel' : undefined} aria-label={transfer ? undefined : title} aria-labelledby={tabbed ? `${cardId}-tab-${side}` : transfer ? `${cardId}-title-${side}` : undefined}
             className={`ui-panel ui-panel--equipment storage-side ${isPlayer ? 'storage-side--player' : ''}`}>
-            <h3 id={`${cardId}-title-${side}`}><span aria-hidden="true" className="storage-icon">{isPlayer ? '▥' : '▤'}</span>{title}</h3>
+            {transfer && <h3 id={`${cardId}-title-${side}`}><span aria-hidden="true" className="storage-icon">{isPlayer ? '▥' : '▤'}</span>{title}</h3>}
             <div className="storage-weight">
-              <span data-carried-capacity={isPlayer || undefined} data-container-capacity={!isPlayer || undefined}>{kg(used)} / {kg(capacity)} kg</span>
+              <span>{!transfer && <span aria-hidden="true" className="storage-icon">▤ </span>}<span data-carried-capacity={isPlayer || undefined} data-container-capacity={!isPlayer || undefined}>{kg(used)} / {kg(capacity)} kg</span></span>
               <progress aria-label={`${title} weight`} aria-valuetext={`${kg(used)} / ${kg(capacity)} kg`} value={used} max={capacity} />
               <small>{weight(used, capacity)}{isPlayer && ` · ${carried.slots === inventory.capacitySlots ? 'Slots full' : `${carried.slots} / ${inventory.capacitySlots} slots`}`}</small>
             </div>

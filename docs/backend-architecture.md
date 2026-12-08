@@ -4,6 +4,8 @@
 
 **Decisions recorded:** NestJS + TypeScript + MongoDB; a modular monolith running simulation **inside the single NestJS Node.js process initially**; **fully server-authoritative** gameplay with client-side input prediction; one canonical persistent universe; and checkpoint-based crash recovery with strict staleness suspension. The companion [persistence/recovery contract](backend-persistence-recovery.md) owns durability, write ordering, failure modes, and restart behavior.
 
+**B1 authentication and rollout:** The owner-approved [authentication specification](backend-authentication.md) and [external configuration handover](backend-b1-configuration.md) govern account policy and the `core/` location. Existing client-only gameplay stays independent until B8.
+
 **Specification precedence:** Current browser capabilities are inventoried in [current-client-status](current-client-status.md), [technical-architecture](technical-architecture.md) and [playable-2d-foundation](playable-2d-foundation.md). Existing approved multiplayer/presence, [cockpit/reconnect](cockpit-navigation-and-reconnect.md), [Stasis Pod/run lifecycle](stasis-pod-and-transfer.md), [resource/inventory](resource-inventory-and-gathering.md), [canonical planetary generation](canonical-planet-generation.md), and [universe expansion](universe-expansion-approved-design.md) define gameplay rules. This file introduces backend boundaries, not new balancing, damage, physics, canonical catalog, or authentication-product decisions. Historical Rust/native save or networking notes are **not** current browser implementation.
 
 ## 1. Technology and deployment scope
@@ -16,7 +18,7 @@
 | Session identity | JWT-based authenticated sessions proposed | Exact issuance/refresh, account policies and provider are future decisions |
 | Simulation | Fixed-step, framework-independent TypeScript game core | One logical authoritative writer per region, initially all owned by one process |
 | Client | Existing React/TypeScript overhead 2D + cockpit 3D radar | Predict local movement, render/interpolate, reconcile; never author canonical changes |
-| Packaging | `server/`, `shared/protocol/`, `shared/game-core/`, `docker/Dockerfile.server` proposed | No actual files/services are delivered by this document |
+| Packaging | `core/`, `shared/protocol/`, `shared/game-core/`, `docker/Dockerfile.server` proposed | No actual files/services are delivered by this document |
 | Deployment | Docker / Coolify; future root Compose service | **One active simulation-owning server replica** until handoff/fencing exists |
 
 Do **not** introduce Kafka, Redis, Kubernetes or microservices for the first vertical slice. Leaving domain interfaces extractable does not imply distributed execution is already supported. MongoDB transactions require replica-set or sharded deployment; a single-member replica set is suitable for local development **but not highly available**. Production backups, monitoring, TLS, secret handling and failover require implementation plans.
@@ -44,7 +46,7 @@ Do **not** introduce Kafka, Redis, Kubernetes or microservices for the first ver
 
 ```text
 client/                         # Existing 2D React client and panoramic cockpit
-server/
+core/
   src/
     main.ts
     app.module.ts
@@ -124,7 +126,7 @@ An observer subscribes to authorized nearby physical entities in the same canoni
 
 Inactive regions are eligible for event-driven or analytic advancement only when it preserves the required motion, power, collision and causal outcomes. Do not skip destructive ship encounters because both pilots are offline. When a region becomes active, reconstruct its state at the common universe epoch and validate any scheduled/possible contacts before publishing it. If available ephemeris/collider information is insufficient, block affected activation rather than fabricate safety. No user-controlled time acceleration.
 
-Later multiple workers need region owner handoff, lease fencing, cross-region event ordering and atomic publication. Running `node server` in two live replicas before those mechanisms exist would create conflicting authorities.
+Later multiple workers need region owner handoff, lease fencing, cross-region event ordering and atomic publication. Running `node core` in two live replicas before those mechanisms exist would create conflicting authorities.
 
 ## 5. Presence, cockpit, Stasis Pod and offline behavior
 
@@ -142,7 +144,7 @@ Follow [Stasis Pod, logout, transfer and permadeath](stasis-pod-and-transfer.md)
 
 | Phase | Delivery | Required evidence |
 | --- | --- | --- |
-| 1. Bootstrap | `server/` NestJS, MongoDB replica-set development config, WS/REST auth skeleton, health/readiness, ownership fence | Build, config/health, one-instance ownership, startup with unavailable DB |
+| 1. Bootstrap | `core/` NestJS, MongoDB replica-set development config, WS/REST auth skeleton, health/readiness, ownership fence | Build, config/health, one-instance ownership, startup with unavailable DB |
 | 2. Movement | Pure 2D movement and collision contracts, server 60 Hz scheduler, typed inputs, prediction/reconciliation, two clients | Deterministic tick/reference tests, malformed commands, latency/jitter/reorder, actual browser E2E |
 | 3. Shared mining | Source/ledger conservation, atomic gram transfers, count-item validation, checked revisions, durable operations | Two-player depletion race, retries, full capacity, crash at each commit boundary |
 | 4. Ship, pod and reconnect | Owner-only chair, modular pod placement, safe/unsafe logout, single-use approved transfer, per-run ownership and pod-loss death | Two players aboard, cargo-safe logout vs dropped suit/gear, 1h code races, online/offline pod loss, fresh run, 2D destination spawn |

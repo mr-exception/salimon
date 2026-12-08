@@ -157,3 +157,9 @@ Local Data Recovery #468 is delivered through configurable Fabricator hardware,
 Archive controls, Core-funded progress and schema 7. Full destination leads remain
 #470 after charting/world integration; native/physical/balance approval is #515.
 See [implementation boundaries](data-recovery-module.md).
+
+
+## Backend delivery and authentication
+
+- [B1 authentication and backend delivery phases](backend-authentication.md)
+- [B1 external configuration and owner handover](backend-b1-configuration.md)

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { useDismissLayer, restoreFocus } from './interaction.ts'
 import { WarningSummary } from './Feedback.tsx'
 import { meterValue } from './values.ts'
@@ -11,6 +11,7 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'disabled'> & {
   pending?: boolean
   variant?: 'primary' | 'secondary' | 'danger'
   active?: boolean
+  ref?: Ref<HTMLButtonElement>
 }
 
 // aria-disabled keeps the explanation reachable by keyboard. Activation is blocked
@@ -70,7 +71,7 @@ export function Dialog({ open, title, children, onDismiss, eyebrow, status, feed
       if (event.key !== 'Tab') return
       const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
         'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary:first-of-type,a[href],[tabindex]:not([tabindex="-1"])',
-      )).filter(element => element.getClientRects().length > 0 && !element.closest('[inert]'))
+      )).filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0 && !element.closest('[inert]'))
       const first = controls[0], last = controls.at(-1)
       if (!first) { event.preventDefault(); event.currentTarget.focus(); return }
       if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) {

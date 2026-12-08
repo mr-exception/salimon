@@ -1,5 +1,13 @@
 # Salimon browser prototypes
 
+## Backend rollout boundary
+
+The browser game remains standalone through backend phases B1–B7. Running or
+building the client does not require the `core/` service, MongoDB, or external
+authentication credentials. Client integration begins in B8. See the
+[B1 authentication plan](../docs/backend-authentication.md) and
+[configuration handover](../docs/backend-b1-configuration.md).
+
 See the [active browser launch/landing contract](../docs/browser-launch-landing.md) for the delivered
 production loop, supported sample sites, safety/save boundaries and QA coverage.
 

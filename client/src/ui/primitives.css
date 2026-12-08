@@ -104,6 +104,7 @@
 .expedition-ui .ui-transfer-surfaces {
   display:grid;
   grid-template-columns:minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-columns:minmax(0, 1fr) minmax(0, round(down, calc((100% - 20px) * .4), 1px));
   gap:20px;
   align-items:start;
 }

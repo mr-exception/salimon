@@ -26,7 +26,7 @@
 @media (max-width:400px) {
   .scout-storage .storage-directions { grid-template-columns:minmax(0,1fr); }
 }
-.scout-storage .storage-items [draggable=true] { cursor:grab; }
+.scout-storage .storage-items [draggable=true] { cursor:grab; user-select:none; }
 .scout-storage [data-drag-source] { background:var(--ui-surface); }
 .scout-storage [data-drop-target] { outline:2px solid var(--ui-active); outline-offset:-2px; }
 .scout-storage .storage-drag-preview { display:grid; gap:4px; margin:10px 0 0; padding:8px; background:var(--ui-void); }

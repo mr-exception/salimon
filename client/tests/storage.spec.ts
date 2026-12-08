@@ -129,12 +129,13 @@ test('STORE-DRAG desktop panel preview, exact transfers, cancel, invalid targets
   await expect(panel.getByRole('button', { name: 'Confirm store' })).toHaveCount(0)
   expectSameResourceState(await saved(page), before)
 
-  const from = (await carried.boundingBox())!, to = (await storage.boundingBox())!
   async function hoverStorage() {
-    await page.mouse.move(from.x + 20, from.y + 12)
+    await expect(carried).toHaveAttribute('draggable', 'true')
+    await carried.hover()
+    const target = storage.getByRole('heading')
     await page.mouse.down()
-    await page.mouse.move(to.x + 24, to.y + 20, { steps: 12 })
-    await page.mouse.move(to.x + 26, to.y + 20)
+    await target.hover()
+    await target.hover({ position: { x: 20, y: 10 } })
     await expect(storage).toHaveAttribute('data-drop-target', 'true')
     await expect(carried).toHaveAttribute('data-drag-source', 'true')
     await expect(panel.locator('.storage-drag-preview')).toContainText('8 kg of Banded mineral · 3 kg free at destination')

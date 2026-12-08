@@ -1,4 +1,6 @@
 # Browser art production foundation
+
+> **Navigation target updated 2026-12-08:** [interactive world view and orbital programs](navigation-design.md) supersede prior forward camera/manual-flight assumptions; preserve the approved art, interface, discovery and narrative constraints that do not conflict. Existing browser flight remains the predecessor until migration.
 Owner-approved 2026-11-26 (phase 2). Future delivery, not implementation evidence. See [master direction](browser-art-direction.md) and [acceptance](acceptance-policy.md).
 
 ## Authoring and assets

@@ -31,7 +31,7 @@ export function scoutEntities(): Entity2D[] {
     prop('scout:gear-bench', 2.2, -.1, 'fabricator', .2, .65, 'Gear Crafting Bench'),
     prop('scout:core', 1.9, 1.8, 'core', .4, .7, 'Core'),
     prop('scout:fabricator', -1.85, 3.9, 'fabricator', .6, .65, 'Fabricator'),
-    prop('scout:storage', 1.85, 4.25, 'storage', .55, .7, 'Resource Container · 50 kg'),
+    prop('scout:storage', 1.85, 4.25, 'storage', .55, .7, 'Scout Storage · 50 kg'),
     prop('fixture:crate', 0, -.6, 'crate', .6, .5),
     ...[
       ['wall:port', -2.65, .5, .15, 5], ['wall:starboard', 2.65, .5, .15, 5],

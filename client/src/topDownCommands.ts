@@ -1,3 +1,4 @@
+import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { translate, relativeM, ORIGIN } from './coordinates.ts'
 import { objectActions, type ActionContext, type ObjectActionId } from './topDownActions.ts'
 import { relativeAnchor, type Anchor } from './topDownFrames.ts'
@@ -108,7 +109,10 @@ export function advanceObjectCommand(context: ActionContext, openEquipment: (wor
       const session = context.session
       if (session) { session.world = world; session.feedback = '' }
       let succeeded = true
-      if (command.actionId === 'inspect') world = { ...world, feedback: `${target.interaction!.label}. Physical actions require proximity.` }
+      if (command.actionId === 'inspect' && session && target.id === SCOUT_RESOURCE_CONTAINER_ID) {
+        succeeded = openEquipment(world)
+        world = session.world
+      } else if (command.actionId === 'inspect') world = { ...world, feedback: `${target.interaction!.label}. Physical actions require proximity.` }
       else if (['container', 'core', 'fabricator', 'bench', 'equipment'].includes(command.actionId)) {
         succeeded = !!session && openEquipment(world)
         if (session) world = session.world

@@ -33,6 +33,7 @@ import { useWorldGraphics } from './rendering/WorldGraphicsSettings.tsx'
 import { RESOURCE_CATALOG, RESOURCE_SAVE_KEY, ResourceSession, type ResourceStorage } from './resourceSession.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
 import { ResourceContainerInteraction } from './resourceContainerInteraction.ts'
+import { ScoutStoragePanel } from './ScoutStoragePanel.tsx'
 import { ResourceContainerPanel } from './ResourceContainerPanel.tsx'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { Button, Dialog, Progress } from './ui/primitives.tsx'
@@ -68,8 +69,13 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   const gearNotices=useRef(new GearNoticeTracker()).current
   const [gearOpen,setGearOpen]=useState(false)
   const container = useRef<ResourceContainerInteraction | null>(null)
+  const [storageInspect, setStorageInspect] = useState(false)
   const openEquipment = (world: TopDownState) => {
     if (!session.current || ![SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(world.selectedId ?? '')) return false
+    if (world.selectedId === SCOUT_RESOURCE_CONTAINER_ID && world.objectCommand?.actionId === 'inspect' && world.objectCommand.status === 'executing') {
+      setStorageInspect(true)
+      return true
+    }
     if(world.selectedId===SCOUT_RESOURCE_CONTAINER_ID&&world.objectCommand?.actionId==='equipment'){
       container.current?.close();session.current.cancel();session.current.world=requestInteraction(world,SCOUT_RESOURCE_CONTAINER_ID);session.current.checkpoint();setGearOpen(true);return true
     }
@@ -164,6 +170,9 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     : startupMessage
   const usage = resourceSession && resourceInventoryUsage(resourceSession.snapshot.inventory, RESOURCE_CATALOG, resourceSession.itemCatalog)
   const selectedContainer = resourceSession && [SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(selected?.id ?? '')
+  const focusStorageReturn = () => requestAnimationFrame(() => {
+    if (document.activeElement === document.body) document.querySelector<SVGSVGElement>('.top-down-scene')?.focus()
+  })
   const closeContainer = () => { container.current?.close(); current.current = session.current?.world ?? current.current; (document.activeElement as HTMLElement | null)?.blur(); setState({ ...current.current }) }
   const selectedSource = resourceSession && selected && resourceSession.source(selected.id)
   const interact = () => {
@@ -340,7 +349,10 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     {flightFixture && <div className="power-fixture">{(['begin-takeoff', 'finish-takeoff', 'begin-landing', 'finish-landing'] as const).map(kind => <button key={kind} onClick={event => { event.currentTarget.blur(); if (session.current) { session.current.world = current.current; session.current.transitionScout(kind === 'begin-landing' ? { kind, siteId: current.current.scoutLocation.siteId, bodyId: current.current.scoutLocation.body.id } : { kind }, session.current.snapshot.revision, current.current.cockpit); update({ ...session.current.world }) } }}>{kind}</button>)}</div>}
     {powerFixture && <div className="power-fixture" style={flightFixture ? { transform: 'translateY(-50px)' } : undefined}><button onClick={event => { update(setCockpitPower(current.current, !current.current.cockpit.powered)); event.currentTarget.blur() }}>{state.cockpit.powered ? 'Test cockpit power loss' : 'Restore cockpit power'}</button></div>}
     {gearOpen && resourceSession && <EquipmentPanel viewKey={JSON.stringify([resourceSession.snapshot.inventory,state.entities.find(e=>e.id===PLAYER_ID)?.anchor,state.player.mode,state.cockpit.view,state.scoutLocation.ship.mode,resourceSession.survival.health===0,resourceSession.error],(_,value)=>typeof value==='bigint'?String(value):value)} session={resourceSession} onCue={audio.playInterface} onClose={()=>setGearOpen(false)} onChange={()=>setState({...current.current})} />}
-    {container.current?.opened && <ResourceContainerPanel interaction={container.current} onCue={audio.playInterface} onClose={closeContainer} onChange={() => setState({ ...current.current })} />}
+    {storageInspect && resourceSession && <ScoutStoragePanel session={resourceSession} onClose={() => { setStorageInspect(false); focusStorageReturn() }} />}
+    {container.current?.opened && (container.current.equipment === 'container'
+      ? <ScoutStoragePanel session={container.current.session} transfer={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusStorageReturn() }} />
+      : <ResourceContainerPanel interaction={container.current} onCue={audio.playInterface} onClose={closeContainer} onChange={() => setState({ ...current.current })} />)}
     {objectMenu && menuActions.length > 0 && <ObjectContextMenu key={objectMenu.targetId} selection={objectMenu}
       label={state.entities.find(e => e.id === objectMenu.targetId)!.interaction!.label}
       actions={menuActions} onClose={closeObjectMenu} onChoose={chooseObjectAction} />}
@@ -373,7 +385,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     <div className="top-down-bottom">
     <aside className="top-down-interaction" aria-label="Nearby interaction">
       <div><p data-prompt hidden={!canAct}>{selected?.interaction ? `${selected.interaction.label} · ${cockpitTarget ? 'Navigate' : selectedContainer ? 'Use' : resourceSession?.activeSourceId ? 'Stop gathering' : selectedSource && resourceSession?.equipped ? 'Gather' : selected.interaction.action} [E]` : ''}</p><StatusMessage announce={!resourceSession?.error} priority={resourceSession?.error ? 'error' : resourceSession?.activeSourceId ? 'pending' : 'status'}>{resourceSession?.error || resourceSession?.feedback || state.feedback}</StatusMessage></div>
-      {canAct && <button onClick={event => { interact(); event.currentTarget.blur() }}>{selected?.id === BOARDING_DOOR_ID ? selected.interaction?.action : selectedContainer ? selected?.id === 'scout:gear-bench' ? 'Use Gear Crafting Bench' : selected?.id === 'scout:fabricator' ? 'Use Fabricator' : selected?.id === 'scout:core' ? 'Use Energy Core' : 'Use container' : resourceSession?.activeSourceId ? 'Stop gathering' : selectedSource && resourceSession?.equipped ? 'Gather' : state.player.mode === 'interacting' ? 'Cancel inspection' : cockpitTarget ? 'Use cockpit' : 'Inspect fixture'}</button>}
+      {canAct && <button onClick={event => { interact(); event.currentTarget.blur() }}>{selected?.id === BOARDING_DOOR_ID ? selected.interaction?.action : selectedContainer ? selected?.id === 'scout:gear-bench' ? 'Use Gear Crafting Bench' : selected?.id === 'scout:fabricator' ? 'Use Fabricator' : selected?.id === 'scout:core' ? 'Use Energy Core' : 'Transfer' : resourceSession?.activeSourceId ? 'Stop gathering' : selectedSource && resourceSession?.equipped ? 'Gather' : state.player.mode === 'interacting' ? 'Cancel inspection' : cockpitTarget ? 'Use cockpit' : 'Inspect fixture'}</button>}
     </aside>
     {gatherBlocked && <p className="source-summary">{gatherBlocked}</p>}
     {selectedSource && <p className="source-summary" data-source-summary>{RESOURCE_CATALOG[selectedSource.resourceId as keyof typeof RESOURCE_CATALOG].name} · {selectedSource.remainingGrams / 1000} kg remaining</p>}

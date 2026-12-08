@@ -26,5 +26,5 @@ export function useDismissLayer(open: boolean, onDismiss: () => void, modal = fa
   }, [open, modal])
 }
 export function restoreFocus(element: Element | null) {
-  if (element instanceof HTMLElement && element.isConnected && element.getClientRects().length && !element.closest('[inert], [hidden]') && !element.matches(':disabled')) element.focus({ preventScroll: true })
+  if ((element instanceof HTMLElement || element instanceof SVGElement) && element.isConnected && element.getClientRects().length && !element.closest('[inert], [hidden]') && !element.matches(':disabled')) element.focus({ preventScroll: true })
 }

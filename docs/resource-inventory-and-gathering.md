@@ -148,7 +148,14 @@ Processing and consumer power semantics are documented in the [E03 contract](bro
 
 ## Playable container interface (#785)
 
-Use the existing `scout:storage` anchor through shared nearby selection/reach.
+Right-click the existing `scout:storage` anchor and choose **Inspect** to see the
+Scout’s stored contents and 50 kg weight meter. **Transfer** uses the existing
+approach and reach rules. The nearby **Transfer** button and **E** open the same
+dialog. The transfer view pairs **Scout Storage** with **Your Inventory**, with
+named tabs on narrow screens and explicit **Store** and **Take** directions.
+Amounts are entered in kg to three decimal places and converted to integer grams
+before review. Carried count items and gear are listed separately alongside raw
+resources; only raw resources can move through this panel.
 The interface controller records an exact positive-gram draft and expected
 revision; only confirmation calls `ResourceSession.deposit`/`withdraw`. It
 consumes the confirmation before committing, so repeated input cannot replay it.

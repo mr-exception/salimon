@@ -383,29 +383,26 @@ Store mass contributes once to ship simulation independently of player location.
 The default game opens the playable panel described below; the isolated development
 world retains inspection-only fixtures.
 
-## Resource Container transfers (#785)
+## Scout Storage inspection and transfers (#1044)
 
-Approach the labelled 50 kg container on the starboard side of the aft cargo bay,
-then press **E / Use container**. The modal shows both inventories in fractional
-kg, player weight/slots and remaining container weight. Choose a raw resource and
-an exact positive whole-gram amount, select **Review deposit** or **Review
-withdrawal**, then **Confirm**. Reviewing/editing/cancelling never moves material.
-A rejected request explains insufficient balance, weight/slots, stale revision or
-save access; no smaller amount is silently transferred.
+Right-click Scout Storage in the starboard aft cargo bay. **Inspect** shows the
+Scout’s contents and 50 kg capacity. **Transfer** approaches the storage fixture
+if needed and opens the two-sided dialog. Within reach, **E** or the **Transfer**
+button opens the same view. **Your Inventory** shows carried items, its own weight
+and used slots. Narrow layouts put the two sides in named tabs.
+
+Choose a raw resource and enter kg to three decimal places. **Store** moves it
+from Your Inventory to Scout Storage. **Take** moves it back. Each direction
+shows available stock and destination space. Confirm the exact reviewed amount.
+Rejection leaves both balances intact. Count items and gear stay in their
+existing inventory and equipment flows.
 
 Escape, Close, window focus loss, resize/hidden state, movement/target range loss
-or cockpit/scene transitions cancel only the draft. Committed transfers remain
-saved. Modal focus contains keyboard/mouse interaction; editable fields keep their
-keys. The normal world controls resume on close; ship simulation remains active.
-`resourceContainerInteraction.ts` owns admission/draft/confirmation/cancellation;
-`ResourceContainerPanel.tsx` and `resourceContainer.css` own accessible responsive
-presentation through shared `EquipmentDialog`, Button and Progress primitives
-(#829). The opaque industrial shell shares identity/title/status, machine content,
-feedback and dismiss/action regions. Carried/container kg, exact g meters and free
-capacity stay visible alongside the raw table. Draft, committed and rejected
-states use explicit words; save-blocked controls retain reachable explanations.
-Small desktop windows scroll inside the native dialog. No production state setters
-are exposed.
+or cockpit/scene transitions cancel an active transfer draft. Committed transfers
+remain saved. The native modal contains focus, and closing it restores world
+input while ship simulation continues. `ScoutStoragePanel.tsx` owns presentation.
+`resourceContainerInteraction.ts` retains exact-gram draft and confirmation
+authority through the existing save transaction.
 
 `tests/storage.spec.ts` uses the built default entry to mine → enter → deposit →
 withdraw → exit → reload twice, compares original panel/error captures and

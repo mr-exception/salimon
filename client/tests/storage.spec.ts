@@ -102,16 +102,85 @@ test('STORE-UI-1 built mine, enter, confirm deposit/withdraw, cancel, exit and r
 })
 
 /** Valid prior expedition fixture, not a production state setter. */
-function fullSave() {
+function fullSave(storeGrams = 50000, playerGrams = 1000) {
   const initial = createTopDownState('exterior', true)
   const world = { ...initial, entities: initial.entities.map(e => e.id === PLAYER_ID ? { ...e, anchor: { frame: 'ship:scout' as const, point: point2(.5, 4.25) } } : e) }
   let raw: string | null = null
   const session = new ResourceSession({ getItem: () => raw, setItem: (_key, value) => { raw = value } }, world)
-  for (const [kind, grams] of [['store', 50000], ['player', 1000]] as const) {
+  for (const [kind, grams] of [['store', storeGrams], ['player', playerGrams]] as const) {
     expect(session.transfer({ revision: session.snapshot.revision, from: { kind: 'source', id: 'source:landing:mineral:01' }, to: kind === 'store' ? { kind, id: containerId } : { kind }, resourceId: 'mineral', grams })).toBe(true)
   }
   return raw!
 }
+test('STORE-DRAG desktop panel preview, exact transfers, cancel, invalid targets and stale capacity', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const original = fullSave(47000, 8000)
+  await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), { key: RESOURCE_SAVE_KEY, raw: original })
+  await boot(page, '', 'http://127.0.0.1:4175')
+  await page.keyboard.press('e')
+  const panel = dialog(page)
+  const storage = panel.getByRole('region', { name: 'Scout Storage' })
+  const player = panel.getByRole('region', { name: 'Your Inventory' })
+  const carried = player.getByRole('listitem').filter({ hasText: 'Banded mineral' })
+  const stored = storage.getByRole('listitem').filter({ hasText: 'Banded mineral' })
+  const before = await saved(page)
+  await carried.dragTo(player.getByRole('heading'))
+  await carried.dragTo(panel.getByRole('heading', { name: 'Scout Storage', exact: true }).first())
+  await expect(panel.getByRole('button', { name: 'Confirm store' })).toHaveCount(0)
+  expectSameResourceState(await saved(page), before)
+
+  async function hoverStorage() {
+    await expect(carried).toHaveAttribute('draggable', 'true')
+    await carried.hover()
+    const target = storage.getByRole('heading')
+    await page.mouse.down()
+    await target.hover()
+    await target.hover({ position: { x: 20, y: 10 } })
+    await expect(storage).toHaveAttribute('data-drop-target', 'true')
+    await expect(carried).toHaveAttribute('data-drag-source', 'true')
+    await expect(panel.locator('.storage-drag-preview')).toContainText('8 kg of Banded mineral · 3 kg free at destination')
+    await expect(panel.locator('.storage-drag-preview')).toContainText('Store up to 3 kg · 0 kg free after transfer')
+  }
+  await hoverStorage()
+  await page.screenshot({ path: info.outputPath('scout-storage-drag-preview.png') })
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(panel.getByRole('button', { name: 'Confirm store' })).toHaveCount(0)
+  expectSameResourceState(await saved(page), before)
+  if (!(await panel.isVisible())) await page.keyboard.press('e')
+
+  await carried.dragTo(storage.getByRole('heading'))
+  await expect(panel.getByText('Store up to 3 kg', { exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('scout-storage-drag-confirmation.png') })
+  await panel.getByRole('button', { name: 'Cancel transfer' }).click()
+  expectSameResourceState(await saved(page), before)
+  await carried.dragTo(storage.getByRole('heading'))
+  await panel.getByRole('button', { name: 'Confirm store' }).press('Enter')
+  await expect(storage.locator('[data-container-raw="mineral"]')).toHaveText('50')
+  await expect(player.locator('[data-carried-raw="mineral"]')).toHaveText('5')
+
+  // Make 0.333 kg of headroom through the real button transaction, then take it back by drag.
+  await panel.getByRole('textbox', { name: 'Amount in kg' }).fill('4.667')
+  await panel.getByRole('button', { name: 'Take', exact: true }).click()
+  await panel.getByRole('button', { name: 'Confirm take' }).click()
+  await stored.dragTo(player.getByRole('heading'))
+  await expect(panel.getByText('Take up to 0.333 kg', { exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Confirm take' }).click()
+  await expect(player.locator('[data-carried-raw="mineral"]')).toHaveText('10')
+  await expect(storage.locator('[data-container-raw="mineral"]')).toHaveText('45')
+
+  await carried.dragTo(storage.getByRole('heading'))
+  await expect(panel.getByText('Store up to 5 kg', { exact: true })).toBeVisible()
+  // Simulate another expedition tab publishing a valid save with less free space.
+  const otherTab = fullSave(48000, 8000)
+  await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: RESOURCE_SAVE_KEY, raw: otherTab })
+  await panel.getByRole('button', { name: 'Confirm store' }).click()
+  await expect(panel.getByRole('status', { name: 'Container feedback' })).toContainText('save changed elsewhere')
+  await expect(player.locator('[data-carried-raw="mineral"]')).toHaveText('10')
+  await expect(storage.locator('[data-container-raw="mineral"]')).toHaveText('45')
+  expect(await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)).toBe(otherTab)
+})
+
 test('STORE-UI-2 full/overweight, stale-save failure, confirmation cancellation and narrow viewport', async ({ page }, info) => {
   await page.addInitScript(({ key, raw }) => localStorage.setItem(key, raw), { key: RESOURCE_SAVE_KEY, raw: fullSave() })
   await boot(page, '', 'http://127.0.0.1:4175')

@@ -99,6 +99,8 @@
   border-radius:0;
   box-shadow:none;
 }
+.expedition-ui .ui-dialog--equipment-transfer:focus-visible { outline:none; }
+.expedition-ui .ui-dialog--equipment-transfer:focus-visible .ui-transfer-surface--module { outline:2px solid var(--ui-active); outline-offset:2px; }
 .expedition-ui .ui-transfer-surfaces {
   display:grid;
   grid-template-columns:minmax(0, 3fr) minmax(0, 2fr);

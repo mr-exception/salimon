@@ -124,12 +124,12 @@ export function ScoutStoragePanel({ session, transfer, onClose }: { session: Res
       feedback={<StatusMessage label="Container feedback" priority={phase === 'neutral' ? 'status' : phase}>
         {session.error || interaction?.message?.replace(/^Player /, 'Your Inventory ').replace(/^Container /, 'Scout Storage ') || ''}
       </StatusMessage>}>
-      {activeDrag && <p className="storage-drag-preview">
-        <strong>{titles[activeDrag.side]} → {titles[1 - activeDrag.side]}</strong>
-        <span>{kg(activeDrag.grams)} kg of {RESOURCE_CATALOG[activeDrag.resource as keyof typeof RESOURCE_CATALOG].name} · {kg(destinationFree)} kg free at destination</span>
-        <span>{offeredGrams > 0 ? `${dragDeposit ? 'Store' : 'Take'}${offeredGrams < activeDrag.grams ? ' up to' : ''} ${kg(offeredGrams)} kg · ${kg(destinationFree - offeredGrams)} kg free after transfer` : slotBlocked ? 'Your Inventory slots are full' : 'Destination weight is full'}</span>
-      </p>}
-      {transfer && <StorageTransfer transfer={transfer} limitedOffer={limitedOffer} clearOffer={() => setLimitedOffer(null)} storageFree={store.capacityGrams - stored} inventoryFree={inventory.capacityGrams - carried.grams} />}
+        {activeDrag && <p className="storage-drag-preview">
+          <strong>{titles[activeDrag.side]} → {titles[1 - activeDrag.side]}</strong>
+          <span>{kg(activeDrag.grams)} kg of {RESOURCE_CATALOG[activeDrag.resource as keyof typeof RESOURCE_CATALOG].name} · {kg(destinationFree)} kg free at destination</span>
+          <span>{offeredGrams > 0 ? `${dragDeposit ? 'Store' : 'Take'}${offeredGrams < activeDrag.grams ? ' up to' : ''} ${kg(offeredGrams)} kg · ${kg(destinationFree - offeredGrams)} kg free after transfer` : slotBlocked ? 'Your Inventory slots are full' : 'Destination weight is full'}</span>
+        </p>}
+        <StorageTransfer transfer={transfer} limitedOffer={limitedOffer} clearOffer={() => setLimitedOffer(null)} storageFree={store.capacityGrams - stored} inventoryFree={inventory.capacityGrams - carried.grams} />
     </EquipmentTransferDialog> : <EquipmentDialog open title={titles[0]} eyebrow="Scout / Cargo bay" onDismiss={onClose}>
       <section className="ui-panel ui-panel--equipment storage-inspect" aria-label={titles[0]}>{contents(0)}</section>
     </EquipmentDialog>}

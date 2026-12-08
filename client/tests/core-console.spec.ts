@@ -82,6 +82,7 @@ test.describe('Core narrow touch', () => {
 
 test('CORE-UI-1 built gather, reachable Core deposit/withdraw, interruptions and durable reload', async ({ page }, info) => {
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message))
+  await page.setViewportSize({ width: 1440, height: 1000 })
   await boot(page, '', origin)
   await expect(panel(page)).toHaveCount(0)
   await walkTicks(page, 'w', 75); await walkTicks(page, 'a', 25)
@@ -128,7 +129,6 @@ test('CORE-UI-1 built gather, reachable Core deposit/withdraw, interruptions and
   await page.clock.runFor(1000) // Conversion alone must not make confirmation unusable.
   await page.getByRole('button', { name: 'Confirm withdraw' }).click()
   expect((await saved(page)).inventory.quantities.mineral).toBe(778)
-  await page.setViewportSize({ width: 1440, height: 1000 })
   await page.clock.runFor(32)
   await panel(page).evaluate(element => { element.scrollTop = 0 })
   await page.mouse.move(0, 0)

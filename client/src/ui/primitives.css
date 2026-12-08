@@ -89,3 +89,33 @@
 .expedition-ui:is([data-ui-scale], .panoramic) .ui-reason {
   max-inline-size: min(24ch, 100%);
 }
+
+/* One focus boundary and backdrop, with each transfer surface framed separately. */
+.expedition-ui .ui-dialog.ui-dialog--equipment-transfer {
+  width:min(920px, calc(100vw - 32px));
+  background:transparent;
+  border:0;
+  padding:4px;
+  border-radius:0;
+  box-shadow:none;
+}
+.expedition-ui .ui-transfer-surfaces {
+  display:grid;
+  grid-template-columns:minmax(0, 3fr) minmax(0, 2fr);
+  gap:20px;
+  align-items:start;
+}
+.expedition-ui .ui-transfer-surface {
+  min-width:0;
+  padding:var(--ui-space-6);
+  border-top:3px solid var(--ui-mechanical);
+}
+.expedition-ui .ui-transfer-surface--inventory { border-top-color:var(--ui-active); }
+.expedition-ui .ui-transfer-surface--inventory .ui-eyebrow { color:var(--ui-active); }
+.expedition-ui .ui-transfer-tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+.expedition-ui .ui-transfer-tabs button { min-height:44px; }
+.expedition-ui .ui-transfer-tabs button[aria-selected=true] { border-color:var(--ui-active); color:var(--ui-active); }
+@media (max-width:680px) {
+  .expedition-ui .ui-transfer-surfaces { grid-template-columns:minmax(0, 1fr); gap:12px; }
+  .expedition-ui .ui-transfer-surface--inventory { grid-row:1; }
+}

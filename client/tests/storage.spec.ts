@@ -125,7 +125,17 @@ test('STORE-DRAG desktop panel preview, exact transfers, cancel, invalid targets
   const stored = storage.getByRole('listitem').filter({ hasText: 'Banded mineral' })
   const before = await saved(page)
   await carried.dragTo(player.getByRole('heading'))
-  await carried.dragTo(panel.getByRole('heading', { name: 'Scout Storage', exact: true }).first())
+  const moduleBox = (await storage.boundingBox())!, inventoryBox = (await player.boundingBox())!
+  const outer = (await panel.boundingBox())!
+  const gap = inventoryBox.x - (moduleBox.x + moduleBox.width)
+  expect(gap).toBeGreaterThanOrEqual(16)
+  const point = { x: moduleBox.x + moduleBox.width + gap / 2, y: moduleBox.y + 20 }
+  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, point)).toBe('DIALOG')
+  await expect(page.locator('dialog[open]')).toHaveCount(1)
+  await expect(panel).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await carried.dragTo(panel, { targetPosition: { x: point.x - outer.x, y: point.y - outer.y } })
+  await page.mouse.move(0, 0)
+  await page.screenshot({ path: info.outputPath('scout-storage-adjacent-inventory.png') })
   await expect(panel.getByRole('button', { name: 'Confirm store' })).toHaveCount(0)
   expectSameResourceState(await saved(page), before)
 
@@ -284,7 +294,7 @@ for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) {
       for (const token of ['--ui-text', '--ui-muted', '--ui-active', '--ui-mechanical', '--ui-danger']) {
         const probe = document.createElement('span'); probe.style.color = `var(${token})`; el.append(probe)
         const ink = luminance(getComputedStyle(probe).color); probe.remove()
-        const background = luminance(style.backgroundColor)
+        const background = luminance(getComputedStyle(input.closest('.ui-transfer-surface')!).backgroundColor)
         contrast[token] = (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05)
       }
       return { box: { x:box.x, y:box.y, width:box.width, height:box.height }, scrollHeight:el.scrollHeight, clientHeight:el.clientHeight,

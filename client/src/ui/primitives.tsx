@@ -46,8 +46,9 @@ export const UtilityPanel = (props: PanelProps) => <Panel {...props} kind="utili
 
 // Native modal supplies inert background, focus containment and Escape semantics.
 // Render within .expedition-ui so the top-layer dialog inherits the same tokens.
-type DialogProps = { open: boolean; title: string; children: ReactNode; onDismiss: () => void; eyebrow?: string; status?: ReactNode; feedback?: ReactNode; actions?: ReactNode; className?: string; dismissLabel?: string; initialFocus?: 'dialog' | 'heading' | 'dismiss' }
-export function Dialog({ open, title, children, onDismiss, eyebrow, status, feedback, actions, className = '', dismissLabel, initialFocus = 'dialog' }: DialogProps) {
+type DialogRegions = { identity: ReactNode; warnings: ReactNode; body: ReactNode; footer: ReactNode; titleId: string }
+type DialogProps = { renderLayout?: (regions: DialogRegions) => ReactNode; open: boolean; title: string; children: ReactNode; onDismiss: () => void; eyebrow?: string; status?: ReactNode; feedback?: ReactNode; actions?: ReactNode; className?: string; dismissLabel?: string; initialFocus?: 'dialog' | 'heading' | 'dismiss' }
+export function Dialog({ open, title, children, onDismiss, eyebrow, status, feedback, actions, className = '', dismissLabel, initialFocus = 'dialog', renderLayout }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const warningId = useId()
@@ -64,6 +65,12 @@ export function Dialog({ open, title, children, onDismiss, eyebrow, status, feed
     else dialog.focus()
     return () => { dialog.close(); restoreFocus(previous) }
   }, [open, initialFocus])
+  const identity = <header className="ui-dialog-identity">{eyebrow && <p className="ui-eyebrow">{eyebrow}</p>}
+    <h2 id={titleId} tabIndex={initialFocus === 'heading' ? -1 : undefined}>{title}</h2>{status}</header>
+  const warnings = <WarningSummary id={warningId} />
+  const body = <div className="ui-dialog-content">{children}</div>
+  const footer = <>{feedback && <div className="ui-dialog-feedback">{feedback}</div>}
+    <div className="ui-dialog-actions">{actions}<Button data-dialog-dismiss variant="secondary" onClick={onDismiss}>{dismissLabel ?? `Close ${title}`}</Button></div></>
   return <dialog ref={ref} className={`ui-dialog ${className}`} tabIndex={-1} aria-labelledby={titleId} aria-describedby={warningId}
     onCancel={event => { event.preventDefault(); dismiss.current() }}
     onKeyDown={event => {
@@ -80,16 +87,12 @@ export function Dialog({ open, title, children, onDismiss, eyebrow, status, feed
         event.preventDefault(); first.focus()
       }
     }} onKeyUp={event => event.stopPropagation()}>
-    <header className="ui-dialog-identity">{eyebrow && <p className="ui-eyebrow">{eyebrow}</p>}
-      <h2 id={titleId} tabIndex={initialFocus === 'heading' ? -1 : undefined}>{title}</h2>{status}</header>
-    <WarningSummary id={warningId} /><div className="ui-dialog-content">{children}</div>
-    {feedback && <div className="ui-dialog-feedback">{feedback}</div>}
-    <div className="ui-dialog-actions">{actions}<Button data-dialog-dismiss variant="secondary" onClick={onDismiss}>{dismissLabel ?? `Close ${title}`}</Button></div>
+    {renderLayout ? renderLayout({ identity, warnings, body, footer, titleId }) : <>{identity}{warnings}{body}{footer}</>}
   </dialog>
 }
 
 /** Presentation regions only: machine owners retain all draft/commit authority. */
-export function EquipmentDialog(props: Omit<DialogProps, 'className'>) {
+export function EquipmentDialog(props: Omit<DialogProps, 'className' | 'renderLayout'>) {
   return <Dialog {...props} className="ui-dialog--equipment" />
 }
 

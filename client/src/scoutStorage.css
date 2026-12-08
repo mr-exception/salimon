@@ -1,10 +1,7 @@
-.resource-container.scout-storage .ui-dialog { width:min(480px, calc(100vw - 32px)); }
-.resource-container.scout-storage--transfer .ui-dialog { width:min(880px, calc(100vw - 32px)); }
-.scout-storage .storage-sides { display:grid; grid-template-columns:minmax(0, 1fr); gap:12px; }
-.scout-storage--transfer .storage-sides { grid-template-columns:repeat(2,minmax(0, 1fr)); }
-.scout-storage .storage-side { --storage-ink:var(--ui-mechanical); min-width:0; border-top:3px solid var(--storage-ink); }
+.resource-container.scout-storage .ui-dialog:not(.ui-dialog--equipment-transfer) { width:min(480px, calc(100vw - 32px)); }
+.scout-storage .storage-inspect { border-top:3px solid var(--ui-mechanical); }
+.scout-storage .storage-side { --storage-ink:var(--ui-mechanical); min-width:0; }
 .scout-storage .storage-side--player { --storage-ink:var(--ui-active); }
-.scout-storage .storage-side h3 { display:flex; align-items:center; gap:8px; margin:0 0 10px; }
 .scout-storage .storage-icon,.scout-storage .storage-item-icon { color:var(--storage-ink); }
 .scout-storage .storage-weight { display:grid; gap:4px; font-variant-numeric:tabular-nums; }
 .scout-storage .storage-weight > span { font-weight:700; }
@@ -17,12 +14,7 @@
 .scout-storage .storage-transfer { margin-top:14px; }
 .scout-storage .storage-directions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .scout-storage .storage-directions > div { display:flex; align-items:flex-start; flex-direction:column; gap:4px; padding:8px; background:var(--ui-void); }
-.scout-storage .storage-tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
-.scout-storage .storage-tabs button[aria-selected=true] { border-color:var(--ui-active); color:var(--ui-active); }
-.scout-storage :is(.storage-tabs button,.storage-transfer button) { min-height:44px; }
-@media (max-width:680px) {
-  .scout-storage--transfer .storage-sides { grid-template-columns:minmax(0,1fr); }
-}
+.scout-storage .storage-transfer button { min-height:44px; }
 @media (max-width:400px) {
   .scout-storage .storage-directions { grid-template-columns:minmax(0,1fr); }
 }

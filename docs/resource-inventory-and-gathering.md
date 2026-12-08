@@ -151,8 +151,15 @@ Processing and consumer power semantics are documented in the [E03 contract](bro
 Right-click the existing `scout:storage` anchor and choose **Inspect** to see the
 Scout’s stored contents and 50 kg weight meter. **Transfer** uses the existing
 approach and reach rules. The nearby **Transfer** button and **E** open the same
-dialog. The transfer view pairs **Scout Storage** with **Your Inventory**, with
-named tabs on narrow screens and explicit **Store** and **Take** directions.
+dialog. Desktop transfer shows **Scout Storage** and **Your Inventory** in two
+separately framed, titled surfaces with a gap. The surfaces share a modal,
+backdrop, and focus boundary. Named tabs switch the inventory readout on narrow
+screens while **Store** and **Take** remain available.
+
+Equipment interactions that access carried inventory should use
+`EquipmentTransferDialog` for this composition. Core and Fabricator can provide
+their own module content and transaction controls while sharing the same
+inventory companion layout. Inspection uses a single equipment dialog.
 Amounts are entered in kg to three decimal places and converted to integer grams
 before review. Carried count items and gear are listed separately alongside raw
 resources; only raw resources can move through this panel.

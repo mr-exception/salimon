@@ -1,0 +1,36 @@
+.energy-core .core-telemetry,
+.energy-core .core-fuel {
+  padding: 10px 12px;
+  border: 1px solid var(--ui-surface);
+  background: var(--ui-void);
+}
+.energy-core :is(.core-fuel, .core-transfer) { margin-top: 12px; }
+.energy-core :is(p, h3) { margin-block: 4px 8px; }
+.energy-core .core-readouts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.energy-core .core-readouts p { color: var(--ui-active); }
+.energy-core :is(.core-telemetry, .core-fuel) progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-block: 4px 8px;
+  accent-color: var(--ui-active);
+}
+.energy-core .core-fuel progress { accent-color: var(--ui-mechanical); }
+.energy-core .core-materials { list-style: none; padding: 0; margin-block: 4px; }
+.energy-core .core-materials li {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--ui-surface);
+}
+.energy-core small { color: var(--ui-muted); }
+.energy-core .core-directions > div { display: grid; align-content: start; gap: 6px; }
+.energy-core .core-transfer button { min-height: 44px; }
+@media (max-width: 440px) {
+  .energy-core .core-readouts { grid-template-columns: minmax(0, 1fr); }
+}

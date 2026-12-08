@@ -34,6 +34,52 @@ async function seed(page: Page, raw: string) {
 }
 const material = (s: any) => ({ inventory: s.inventory, stores: s.stores, converted: s.convertedGrams })
 
+test.describe('Core narrow touch', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('CORE-UI-1045 Inspect has no companion, then touch uses the fuel transfer tabs', async ({ page }) => {
+    await seed(page, fixture('empty'))
+    await boot(page, '', origin)
+    const before = await saved(page)
+    const point = await page.locator('[data-entity="scout:core"]').evaluate(element => {
+      const p = new DOMPoint().matrixTransform((element as SVGGraphicsElement).getScreenCTM()!)
+      return { x: p.x, y: p.y }
+    })
+    await page.mouse.click(point.x, point.y, { button: 'right' })
+    await page.getByRole('menuitem', { name: 'Inspect', exact: true }).click()
+    await expect.poll(async () => {
+      await page.clock.runFor(64)
+      return page.locator('[data-command-status]').getAttribute('data-command-status')
+    }).toBe('completed')
+    const core = panel(page)
+    await expect(core.getByRole('region', { name: 'Fuel reserve' })).toBeVisible()
+    await expect(core.getByRole('heading', { name: 'Your Inventory' })).toHaveCount(0)
+    await expect(core.getByRole('button', { name: 'Review deposit' })).toHaveCount(0)
+    await core.getByRole('button', { name: 'Close Energy Core' }).tap()
+    await page.clock.runFor(32)
+    await expect(page.locator('.top-down-scene')).toBeFocused()
+    expect(material(await saved(page))).toEqual(material(before))
+
+    await page.getByRole('button', { name: 'Use Energy Core' }).tap()
+    const moduleTab = core.getByRole('tab', { name: 'Energy Core' })
+    const inventoryTab = core.getByRole('tab', { name: 'Your Inventory' })
+    await moduleTab.focus(); await page.keyboard.press('ArrowRight')
+    await expect(inventoryTab).toBeFocused()
+    await expect(core.getByRole('tabpanel', { name: 'Your Inventory' })).toBeVisible()
+    await expect(core.getByRole('tabpanel', { name: 'Energy Core' })).toHaveCount(0)
+    await moduleTab.tap()
+    await expect(core.getByRole('tabpanel', { name: 'Energy Core' })).toBeVisible()
+    await expect(core.getByRole('tabpanel', { name: 'Your Inventory' })).toHaveCount(0)
+    await core.getByRole('textbox', { name: 'Amount in grams' }).fill('123')
+    await core.getByRole('button', { name: 'Review deposit' }).tap()
+    await expect(core.getByText('123 g (0.123 kg) of Banded mineral')).toBeVisible()
+    await expect(core.getByText('Your Inventory → Energy Core')).toBeVisible()
+    await core.getByRole('button', { name: 'Confirm deposit' }).tap()
+    expect((await saved(page)).stores[fuelId].quantities.mineral).toBe(123)
+    expect(await core.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(false)
+  })
+})
+
 test('CORE-UI-1 built gather, reachable Core deposit/withdraw, interruptions and durable reload', async ({ page }, info) => {
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message))
   await boot(page, '', origin)
@@ -48,6 +94,23 @@ test('CORE-UI-1 built gather, reachable Core deposit/withdraw, interruptions and
   await page.getByRole('button', { name: 'Use Energy Core' }).click()
   await expect(panel(page)).toBeVisible(); await expect(panel(page)).toBeFocused()
   const input = page.getByRole('textbox', { name: 'Amount in grams' })
+  const eligible = panel(page).getByRole('combobox', { name: 'Eligible fuel' })
+  expect(await eligible.getByRole('option').allTextContents()).toEqual(['Banded mineral', 'Plate biomass'])
+  const cargo = panel(page).getByRole('region', { name: 'Your Inventory' })
+  const module = panel(page).getByRole('region', { name: 'Energy Core' })
+  await expect(cargo).not.toContainText('Temperature module')
+  await expect(cargo).toContainText('Installed equipment stays with the suit.')
+  const box = (await module.boundingBox())!, companion = (await cargo.boundingBox())!
+  expect(companion.x - box.x - box.width).toBeGreaterThanOrEqual(16)
+  await expect(page.locator('dialog[open]')).toHaveCount(1)
+  const beforeInvalid = await saved(page)
+  // An unexpected selection still passes through the real transfer validator.
+  await eligible.evaluate(element => element.append(new Option('Installed module', 'module:temperature:t1')))
+  await eligible.selectOption('module:temperature:t1')
+  await page.getByRole('button', { name: 'Review deposit' }).click()
+  await expect(page.getByRole('status', { name: 'Container feedback' })).toContainText('Invalid raw resource')
+  expect(material(await saved(page))).toEqual(material(beforeInvalid))
+  await eligible.selectOption('mineral')
   await input.fill('333'); await page.getByRole('button', { name: 'Review deposit' }).click()
   const draft = await saved(page); expect(draft.stores[fuelId].quantities).toEqual({})
   await page.getByRole('button', { name: 'Confirm deposit' }).press('Enter'); await page.keyboard.press('Enter')
@@ -65,7 +128,11 @@ test('CORE-UI-1 built gather, reachable Core deposit/withdraw, interruptions and
   await page.clock.runFor(1000) // Conversion alone must not make confirmation unusable.
   await page.getByRole('button', { name: 'Confirm withdraw' }).click()
   expect((await saved(page)).inventory.quantities.mineral).toBe(778)
-  await page.screenshot({ path: info.outputPath('core-transferred.png') })
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.clock.runFor(32)
+  await panel(page).evaluate(element => { element.scrollTop = 0 })
+  await page.mouse.move(0, 0)
+  await page.screenshot({ path: info.outputPath('energy-core-fuel-transfer.png') })
   const committed = await saved(page)
   const check = async () => expect(material(await saved(page))).toEqual(material(committed))
   for (const value of ['99999', '0', '-1', '0.5', '1e3']) {
@@ -101,8 +168,11 @@ for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) {
     const capture = async (name: string) => {
       const dialog = panel(page); await dialog.focus(); await page.mouse.move(0, 0)
       await dialog.evaluate(el => { el.scrollTop = 0 })
-      const original = await dialog.screenshot({ animations: 'disabled', path: info.outputPath(`${name}.png`) })
-      const repeat = await dialog.screenshot({ animations: 'disabled', path: info.outputPath(`${name}-repeat.png`) })
+      const box = (await dialog.boundingBox())!
+      const x = Math.floor(box.x), y = Math.floor(box.y)
+      const clip = { x, y, width: Math.ceil(box.x + box.width) - x, height: Math.ceil(box.y + box.height) - y }
+      const original = await page.screenshot({ clip, animations: 'disabled', path: info.outputPath(`${name}.png`) })
+      const repeat = await page.screenshot({ clip, animations: 'disabled', path: info.outputPath(`${name}-repeat.png`) })
       const result = compareImages(original, repeat)
       expect(result.pass).toBe(true); captures[name] = original
       await info.attach(`${name}-diff.png`, { body: result.diff, contentType: 'image/png' })

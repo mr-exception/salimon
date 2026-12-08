@@ -1156,10 +1156,13 @@ and raw saved states stay in ignored test output and existing CI uploads.
 
 ### Reachable Energy Core console (#876)
 
-Walk to the Core in the Scout engineering compartment and use **E** or **Use
-Energy Core**. The shared industrial EquipmentDialog shows each raw fuel type in
-g/kg, the independent 50 kg fuel buffer, live reserve in J, generation and consumer
-draw in W, and processing/empty/full/outage/save-error states. Rates are the last
+Right-click the Energy Core in the Scout engineering compartment and choose
+**Inspect** for the machine readout alone. Use **E** or **Use Energy Core**
+within reach to open the fuel transfer controls and **Your Inventory**. The
+two separately framed surfaces share a modal. Named tabs switch readouts on
+narrow screens. The Core reports eligible fuel in g/kg, the independent 50 kg
+fuel reserve, energy reserve in J, generation and consumer draw in W, and
+processing, empty, full, outage, and save-error states. Rates are the last
 committed 1/60 s receipt, not an estimated steady rate: whole-gram generation
 pulses can exceed 10,000 W for one tick while the existing accumulated conversion
 budget enforces 10,000 W over time. No consumer work means zero draw; flight

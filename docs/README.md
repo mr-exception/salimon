@@ -98,3 +98,9 @@ the contracts without implying these tools or assets exist in the current client
 ## Approved planetary survival contract (#913)
 
 [Survival and equipment](spacesuit-and-hazards.md) owns approved gear identities, mass/custody, environment publication, proportional wear, bench recipes/power order and repair rounding. #914–#922 deliver these separately; this contract publication changes no runtime behavior.
+
+
+## Backend delivery and authentication
+
+- [B1 authentication and backend delivery phases](backend-authentication.md)
+- [B1 external configuration and owner handover](backend-b1-configuration.md)

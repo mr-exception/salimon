@@ -93,3 +93,42 @@ The UTC clock is injectable. Session and token lookups check expiry explicitly.
 The lifecycle helper distinguishes account access from gameplay admission
 after the verification deadline. These foundations have no public account
 endpoints, issue no credentials, and create no gameplay entities.
+
+## Durable mail
+
+Run the account index migration before starting a worker. It adds the v2
+outbox indexes and suppression collection. For local development, use
+`MAIL_PROVIDER=mock` (the default outside production) or `MAIL_PROVIDER=mailpit`
+with SMTP on loopback port 1025 (`MAILPIT_PORT` overrides the port). Supply two
+distinct base64-encoded 32-byte secrets through the process environment:
+`MAIL_PAYLOAD_KEY` for AES-GCM and `MAIL_SUPPRESSION_KEY` for recipient
+digests. Share these keys among workers of the same deployment. Drain
+outstanding jobs before replacing the payload key. Keep the suppression key
+stable across payload key changes to preserve suppressions.
+
+Run `npm run mail:worker` as a separate process. Producers may enqueue using
+their MongoDB transaction session. They must enqueue the matching action URL
+and hashed token for the intended account, purpose and normalized address,
+and consume or invalidate older tokens when superseding them. The worker
+checks that binding, expiry and suppression immediately before sending.
+A send already in flight can complete if the token is then invalidated or a
+bounce arrives. The action endpoint must still enforce token validity.
+
+Workers atomically claim leases and retry with backoff up to five claims.
+If SES accepted a message before timing out, or the worker stopped before
+saving the acknowledgement, the same job may be delivered again. SES messages
+carry the outbox ID as a correlation tag. An acknowledgement indicates
+provider acceptance. Terminal jobs discard sensitive payloads and recipient
+digests. MongoDB TTL is a fallback for expired payloads when workers are
+offline.
+
+Production mail commands require `MAIL_PROVIDER=ses`,
+`SES_CONFIGURATION_SET`, and the exact Frankfurt `SES_SNS_TOPIC_ARN`.
+The SES SDK uses the configured AWS credential chain and the fixed Salimon
+sender in `eu-central-1`. An authenticated relay or operator can pipe a single
+original SNS JSON envelope to `npm run mail:sns`. The consumer checks that
+topic, verifies SNS signature version 2 using the certificate from the
+regional AWS HTTPS endpoint, and suppresses permanent bounces and complaints.
+Replay is safe because suppression is idempotent. Configure SNS signature
+version 2 and confirm the subscription separately during staging. This
+command does not start a public HTTP listener or follow confirmation URLs.

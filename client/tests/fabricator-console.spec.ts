@@ -1,28 +1,122 @@
 import { test, expect } from '@playwright/test'
 import { RESOURCE_SAVE_KEY } from '../src/resourceSession.ts'
-import { MARKER_KIT_ID } from '../src/scoutFabricator.ts'
+import { FABRICATOR_INPUT_ID, MARKER_KIT_ID } from '../src/scoutFabricator.ts'
 import { compareImages, POLICY } from '../scripts/visual-comparison.ts'
 import { boot } from './worldJourney'
 import { origin, panel, saved, seed, transfer, fixture } from './fabricatorFixtures'
 
 test.use({ trace: { mode: 'on', snapshots: false, screenshots: true, sources: true } })
 
+async function reloadFabricatorWorld(page: import('@playwright/test').Page) {
+  await page.reload()
+  await expect.poll(async () => {
+    await page.clock.runFor(50)
+    return page.locator('[data-render-ready]').getAttribute('data-render-ready')
+  }).toBe('true')
+  await page.evaluate(() => document.fonts.ready)
+  await page.clock.runFor(32)
+}
+
+test.describe('Fabricator narrow touch', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('FAB-UI-1047 Inspect alone, then touch return and claim through the shared tabs', async ({ page }) => {
+    await seed(page, fixture('complete'))
+    await boot(page, '', origin)
+    const before = await saved(page)
+    const point = await page.locator('[data-entity="scout:fabricator"]').evaluate(element => {
+      const p = new DOMPoint().matrixTransform((element as SVGGraphicsElement).getScreenCTM()!)
+      return { x: p.x, y: p.y }
+    })
+    await page.mouse.click(point.x, point.y, { button: 'right' })
+    await page.getByRole('menuitem', { name: 'Inspect', exact: true }).click()
+    await expect.poll(async () => {
+      await page.clock.runFor(64)
+      return page.locator('[data-command-status]').getAttribute('data-command-status')
+    }).toBe('completed')
+    const dialog = panel(page)
+    await expect(dialog.getByRole('region', { name: 'Recipe and job' })).toBeVisible()
+    await expect(dialog.getByRole('region', { name: 'Ingredient reserve' })).toContainText('1 / 50 kg')
+    await expect(dialog.getByRole('region', { name: 'Output tray' })).toContainText('1 Field marker kit')
+    await expect(dialog.getByRole('heading', { name: 'Your Inventory' })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'Claim output' })).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Close Fabricator' }).tap()
+    await page.clock.runFor(32)
+    await expect(page.locator('.top-down-scene')).toBeFocused()
+    const inspected = await saved(page)
+    expect(inspected.inventory).toEqual(before.inventory)
+    expect(inspected.fabricator).toEqual(before.fabricator)
+    expect(inspected.stores).toEqual(before.stores)
+
+    await page.getByRole('button', { name: 'Use Fabricator', exact: true }).tap()
+    const moduleTab = dialog.getByRole('tab', { name: 'Fabricator' })
+    const inventoryTab = dialog.getByRole('tab', { name: 'Your Inventory' })
+    await moduleTab.focus(); await page.keyboard.press('ArrowRight')
+    await expect(inventoryTab).toBeFocused()
+    await expect(dialog.getByRole('tabpanel', { name: 'Your Inventory' })).toBeVisible()
+    await expect(dialog.getByRole('tabpanel', { name: 'Fabricator' })).toHaveCount(0)
+    await dialog.getByRole('textbox', { name: 'Amount in grams' }).fill('333')
+    await dialog.getByRole('button', { name: 'Review withdrawal' }).tap()
+    await expect(dialog.getByText('333 g (0.333 kg) of Banded mineral')).toBeVisible()
+    await expect(dialog.getByText('Fabricator ingredients → Your Inventory')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Confirm withdraw' }).tap()
+    expect((await saved(page)).stores[FABRICATOR_INPUT_ID].quantities.mineral).toBe(667)
+    await moduleTab.tap()
+    await expect(dialog.getByText('Fabricator output tray → Your Inventory')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Claim output' }).tap()
+    const claimed = await saved(page)
+    expect(claimed.inventory.quantities.mineral).toBe(333)
+    expect(claimed.inventory.items[MARKER_KIT_ID]).toBe(1)
+    expect(claimed.fabricator.tray).toBeNull()
+    expect(await dialog.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(false)
+    await reloadFabricatorWorld(page)
+    await expect(page.getByRole('button', { name: 'Use Fabricator', exact: true })).toBeVisible()
+    expect((await saved(page)).inventory).toEqual(claimed.inventory)
+  })
+})
+
+test('FAB-UI-1047 desktop transfer and output tray use two separately framed surfaces', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 1150 })
+  await seed(page, fixture('complete'))
+  await boot(page, '', origin)
+  await page.keyboard.press('e')
+  const dialog = panel(page)
+  const module = dialog.getByRole('region', { name: 'Fabricator' })
+  const inventory = dialog.getByRole('region', { name: 'Your Inventory' })
+  await expect(module.getByRole('region', { name: 'Output tray' })).toBeVisible()
+  await expect(inventory.getByText('Carried items and gear')).toBeVisible()
+  const machineBox = (await module.boundingBox())!, inventoryBox = (await inventory.boundingBox())!
+  expect(inventoryBox.x - (machineBox.x + machineBox.width)).toBeGreaterThanOrEqual(16)
+  await expect(page.locator('dialog[open]')).toHaveCount(1)
+  await expect(dialog).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await page.mouse.move(0, 0)
+  await page.screenshot({ path: info.outputPath('fabricator-ingredient-and-output.png') })
+})
+
 for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) test(`FAB-UI-2 states, negatives and fixed-tolerance repeat captures ${width}`, async ({ page }, info) => {
   await page.setViewportSize({ width, height }); await seed(page, fixture('empty')); await boot(page, '', origin)
   const results: any[] = [], cssNegatives: any[] = [], captures: Record<string, Buffer> = {}
   const capture = async (name: string) => {
     const dialog = panel(page); await dialog.focus(); await page.mouse.move(0, 0); await dialog.evaluate(el => { el.scrollTop = 0 })
-    const original = await dialog.screenshot({ animations: 'disabled', path: info.outputPath(`${name}.png`) })
-    const repeat = await dialog.screenshot({ animations: 'disabled', path: info.outputPath(`${name}-repeat.png`) })
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      await Promise.all([...document.querySelectorAll('svg image')].map(async element => {
+        const image = new Image()
+        image.src = element.getAttribute('href')!
+        await image.decode()
+      }))
+    })
+    const original = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${name}.png`) })
+    const repeat = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${name}-repeat.png`) })
     const result = compareImages(original, repeat); expect(result.pass).toBe(true); captures[name] = original
     await info.attach(`${name}-diff.png`, { body: result.diff, contentType: 'image/png' })
     if (await dialog.evaluate(el => el.scrollHeight > el.clientHeight)) {
-      await dialog.evaluate(el => { el.scrollTop = el.scrollHeight }); await dialog.screenshot({ path: info.outputPath(`${name}-controls.png`) })
+      await dialog.evaluate(el => { el.scrollTop = el.scrollHeight }); await page.screenshot({ path: info.outputPath(`${name}-controls.png`) })
     }
     results.push({ name, changedPixels: result.changedPixels, state: await saved(page) })
   }
   for (const state of ['empty', 'ready', 'powered', 'paused', 'complete', 'full'] as const) {
-    if (state !== 'empty') { await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: RESOURCE_SAVE_KEY, raw: fixture(state) }); await page.reload(); await page.clock.runFor(100) }
+    if (state !== 'empty') { await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: RESOURCE_SAVE_KEY, raw: fixture(state) }); await reloadFabricatorWorld(page) }
     await page.keyboard.press('e'); await expect(panel(page)).toBeFocused()
     const dialog = panel(page)
     await expect(page.getByRole('status', { name: 'Fabricator operating status' })).toContainText({ empty: 'Blocked', ready: 'Ready', powered: 'Powered', paused: 'Paused', complete: 'Complete', full: 'Complete' }[state])
@@ -37,7 +131,7 @@ for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) test(`FAB
     if (state === 'paused') {
       await dialog.evaluate(el => { el.scrollTop = 0 })
       const defect = await page.addStyleTag({ content: '.resource-container .ui-button { background: #ff00ff !important; }' })
-      const broken = await dialog.screenshot({ path: info.outputPath('negative-css.png'), animations: 'disabled' })
+      const broken = await page.screenshot({ path: info.outputPath('negative-css.png'), animations: 'disabled' })
       const comparison = compareImages(captures.paused!, broken)
       expect(comparison.pass).toBe(false)
       cssNegatives.push({ pass: comparison.pass, changedPixels: comparison.changedPixels })

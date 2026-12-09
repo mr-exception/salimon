@@ -1,0 +1,31 @@
+.fabricator-console .fabricator-readout {
+  border: 1px solid var(--ui-surface);
+  background: var(--ui-void);
+  padding: 8px 10px;
+  margin-top: 8px;
+}
+.fabricator-console :is(h3, .fabricator-readout p) { margin-block: 4px 6px; }
+.fabricator-console small { color: var(--ui-muted); }
+.fabricator-console .fabricator-readout progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin-block: 4px;
+  accent-color: var(--ui-mechanical);
+}
+.fabricator-console .fabricator-materials { list-style: none; padding: 0; margin-block: 4px 8px; }
+.fabricator-console .fabricator-materials li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--ui-surface);
+}
+.fabricator-console .fabricator-claim,
+.fabricator-console .fabricator-directions > div { display: grid; align-content: start; gap: 5px; }
+.fabricator-console .fabricator-directions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fabricator-console .fabricator-transfer { margin-top: 12px; }
+.fabricator-console :is(.fabricator-transfer, .fabricator-claim) button { min-height: 44px; }
+@media (max-width: 440px) {
+  .fabricator-console .fabricator-directions { grid-template-columns: minmax(0, 1fr); }
+}

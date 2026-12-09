@@ -50,6 +50,7 @@ export function FabricatorPanel({ session, operations, onClose }: { session: Res
         <p data-fabricator-job>Job #{job.id} · {job.remainingTicks} ticks remaining ({(job.remainingTicks / 60).toFixed(2)} s) · {reserved} g reserved</p></>
         : <p>Queue: 0 / 1 active</p>}
       <small data-fabricator-power>Core reserve: {core.reserveJ60 / 60} J · job draw: {session.corePowerTick === null ? '— W · awaiting simulation tick' : `${session.corePower.drawnJ60} W · last committed tick`}</small>
+      {start}
     </section>
     <section className="fabricator-readout" aria-label="Ingredient reserve">
       <h3>Ingredient reserve</h3>
@@ -80,7 +81,7 @@ export function FabricatorPanel({ session, operations, onClose }: { session: Res
 
   const tone = interaction.failed || session.error ? 'error' : interaction.pending ? 'pending' : interaction.message ? 'confirmation' : 'neutral'
   return <div className="expedition-ui resource-container fabricator-console">
-    <EquipmentTransferDialog {...props} moduleContent={<>{start}{card}</>} inventoryContent={<FabricatorInventory session={session} />}
+    <EquipmentTransferDialog {...props} moduleContent={card} inventoryContent={<FabricatorInventory session={session} />}
       feedback={<StatusMessage label="Container feedback" priority={tone === 'neutral' ? 'status' : tone}>{session.error || interaction.message}</StatusMessage>}>
       <IngredientTransfer operations={operations} />
     </EquipmentTransferDialog>
@@ -113,6 +114,8 @@ function IngredientTransfer({ operations: { interaction, onCue, onChange } }: { 
   const [grams, setGrams] = useState('1000')
   const hint = useId()
   const confirm = useRef<HTMLButtonElement>(null)
+  const deposit = useRef<HTMLButtonElement>(null)
+  const withdrawal = useRef<HTMLButtonElement>(null)
   const { session, pending } = interaction
   const blocked = session.error ? 'Saving is blocked. Reload after resolving storage access.' : undefined
   useEffect(() => { if (pending) confirm.current?.focus() }, [pending])
@@ -121,12 +124,16 @@ function IngredientTransfer({ operations: { interaction, onCue, onChange } }: { 
     onCue(interaction.review(direction, resource, grams) ? 'uiConfirm' : 'uiReject')
     onChange()
   }
+  function finish(commit: boolean) {
+    if (!pending) return
+    if (commit) onCue(interaction.confirm() ? pending.direction === 'deposit' ? 'uiDeposit' : 'uiWithdraw' : 'uiReject')
+    else interaction.discard()
+    onChange()
+    requestAnimationFrame(() => (pending.direction === 'deposit' ? deposit : withdrawal).current?.focus())
+  }
   return <form className="fabricator-transfer" onSubmit={event => {
     event.preventDefault()
-    if (pending && !blocked) {
-      onCue(interaction.confirm() ? pending.direction === 'deposit' ? 'uiDeposit' : 'uiWithdraw' : 'uiReject')
-      onChange()
-    }
+    if (pending && !blocked) finish(true)
   }}>
     <h3>Transfer ingredients</h3>
     <div className="container-fields">
@@ -143,11 +150,11 @@ function IngredientTransfer({ operations: { interaction, onCue, onChange } }: { 
       <small>Nothing has moved yet.</small>
       <div className="container-actions">
         <Button ref={confirm} type="submit" disabledReason={blocked}>Confirm {pending.direction}</Button>
-        <Button variant="secondary" onClick={() => { interaction.discard(); onChange() }}>Cancel transfer</Button>
+        <Button variant="secondary" onClick={() => finish(false)}>Cancel transfer</Button>
       </div>
     </div> : <div className="fabricator-directions">
-      <div><strong>{directionLabel('deposit')}</strong><Button disabledReason={blocked} onClick={() => review('deposit')}>Review deposit</Button></div>
-      <div><strong>{directionLabel('withdraw')}</strong><Button disabledReason={blocked} onClick={() => review('withdraw')}>Review withdrawal</Button></div>
+      <div><strong>{directionLabel('deposit')}</strong><Button ref={deposit} disabledReason={blocked} onClick={() => review('deposit')}>Review deposit</Button></div>
+      <div><strong>{directionLabel('withdraw')}</strong><Button ref={withdrawal} disabledReason={blocked} onClick={() => review('withdraw')}>Review withdrawal</Button></div>
     </div>}
   </form>
 }

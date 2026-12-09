@@ -1211,9 +1211,11 @@ console is delivered in #878. See [the E05 contract](../docs/browser-core-fabric
 
 ### Reachable Fabricator console (#878)
 
-Walk into the aft cargo room beside the port Fabricator and press **E**, or click
-**Use Fabricator**. The shared industrial dialog shows the selected trusted field
-marker recipe: **1,000 g mineral → one 1,000 g kit**, one slot, **20 simulated
+Right-click the Fabricator in the aft cargo room and choose **Inspect** to see
+its recipe, ingredient reserve, job, and output tray. Within reach, press **E**
+or choose **Use Fabricator** to transfer ingredients and collect output with a
+separately framed **Your Inventory** companion. Both surfaces share one modal
+and use named tabs on narrow screens. The field marker recipe remains **1,000 g mineral → one 1,000 g kit**, one slot, **20 simulated
 seconds at 5,000 W / 100,000 J**. The kit can be deployed as described below.
 
 Choose raw material and whole grams, **Review deposit/withdrawal**, then confirm.

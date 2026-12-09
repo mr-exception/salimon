@@ -18,6 +18,14 @@ export function withdrawalCapacityError(inventory: ResourceInventory, used: { gr
   if (!inventory.quantities[resourceId] && used.slots >= inventory.capacitySlots) return `Player slots full: ${used.slots} / ${inventory.capacitySlots}. Free a slot first.`
   return ''
 }
+export function fabricatorClaimCapacityError(session: ResourceSession): string | undefined {
+  const inventory = session.snapshot.inventory
+  const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)
+  const item = session.itemCatalog[MARKER_KIT_ID]!
+  if (used.grams + item.gramsPerItem > inventory.capacityGrams) return `Player overweight: only ${inventory.capacityGrams - used.grams} g free. Output kept in tray.`
+  if (used.slots + 1 > inventory.capacitySlots) return `Player slots full: ${used.slots} / ${inventory.capacitySlots}. Output kept in tray.`
+  return undefined
+}
 /** UI draft/confirmation state only. ResourceSession remains the sole save authority. */
 export class ResourceContainerInteraction {
   readonly session: ResourceSession
@@ -58,14 +66,6 @@ export class ResourceContainerInteraction {
     return this.machineBlocked || (fabricator.job ? 'One job is already active.' : fabricator.tray ? 'Claim the output tray before starting another job.' :
       (stores[FABRICATOR_INPUT_ID]?.quantities.mineral ?? 0) < FABRICATOR_GRAMS ? 'Requires 1,000 g of unreserved mineral in the input buffer.' : undefined)
   }
-  private claimCapacityError(): string | undefined {
-    const inventory = this.session.snapshot.inventory
-    const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, this.session.itemCatalog)
-    const item = this.session.itemCatalog[MARKER_KIT_ID]!
-    if (used.grams + item.gramsPerItem > inventory.capacityGrams) return `Player overweight: only ${inventory.capacityGrams - used.grams} g free. Output kept in tray.`
-    if (used.slots + 1 > inventory.capacitySlots) return `Player slots full: ${used.slots} / ${inventory.capacitySlots}. Output kept in tray.`
-    return undefined
-  }
   private machineAction(kind: 'start' | 'claim'): boolean {
     this.synchronize(this.session.world)
     if (!this.opened || this.equipment !== 'fabricator') return false
@@ -75,7 +75,7 @@ export class ResourceContainerInteraction {
       : this.session.claimFabricator(tray?.jobId ?? -1, this.session.snapshot.revision)
     this.failed = !ok
     this.message = ok ? kind === 'start' ? 'Saved: job started. Inputs reserved once.' : 'Saved: output claimed to carried inventory.'
-      : this.machineBlocked || (kind === 'claim' && tray ? this.claimCapacityError() : undefined) || this.session.feedback
+      : this.machineBlocked || (kind === 'claim' && tray ? fabricatorClaimCapacityError(this.session) : undefined) || this.session.feedback
     return ok
   }
   startBench(recipeId:string):boolean {

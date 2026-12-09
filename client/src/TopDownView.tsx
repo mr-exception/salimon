@@ -35,6 +35,7 @@ import { resourceInventoryUsage } from './resourceInventory.ts'
 import { ResourceContainerInteraction } from './resourceContainerInteraction.ts'
 import { ScoutStoragePanel } from './ScoutStoragePanel.tsx'
 import { EnergyCorePanel } from './EnergyCorePanel.tsx'
+import { FabricatorPanel } from './FabricatorPanel.tsx'
 import { ResourceContainerPanel } from './ResourceContainerPanel.tsx'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { Button, Dialog, Progress } from './ui/primitives.tsx'
@@ -70,11 +71,11 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   const gearNotices=useRef(new GearNoticeTracker()).current
   const [gearOpen,setGearOpen]=useState(false)
   const container = useRef<ResourceContainerInteraction | null>(null)
-  const [equipmentInspect, setEquipmentInspect] = useState<'storage' | 'core' | null>(null)
+  const [equipmentInspect, setEquipmentInspect] = useState<'storage' | 'core' | 'fabricator' | null>(null)
   const openEquipment = (world: TopDownState) => {
     if (!session.current || ![SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(world.selectedId ?? '')) return false
-    if ((world.selectedId === SCOUT_RESOURCE_CONTAINER_ID || world.selectedId === 'scout:core') && world.objectCommand?.actionId === 'inspect' && world.objectCommand.status === 'executing') {
-      setEquipmentInspect(world.selectedId === 'scout:core' ? 'core' : 'storage')
+    if ((world.selectedId === SCOUT_RESOURCE_CONTAINER_ID || world.selectedId === 'scout:core' || world.selectedId === 'scout:fabricator') && world.objectCommand?.actionId === 'inspect' && world.objectCommand.status === 'executing') {
+      setEquipmentInspect(world.selectedId === 'scout:fabricator' ? 'fabricator' : world.selectedId === 'scout:core' ? 'core' : 'storage')
       return true
     }
     if(world.selectedId===SCOUT_RESOURCE_CONTAINER_ID&&world.objectCommand?.actionId==='equipment'){
@@ -353,11 +354,15 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     {gearOpen && resourceSession && <EquipmentPanel viewKey={JSON.stringify([resourceSession.snapshot.inventory,state.entities.find(e=>e.id===PLAYER_ID)?.anchor,state.player.mode,state.cockpit.view,state.scoutLocation.ship.mode,resourceSession.survival.health===0,resourceSession.error],(_,value)=>typeof value==='bigint'?String(value):value)} session={resourceSession} onCue={audio.playInterface} onClose={()=>setGearOpen(false)} onChange={()=>setState({...current.current})} />}
     {equipmentInspect && resourceSession && (equipmentInspect === 'core'
       ? <EnergyCorePanel session={resourceSession} onClose={closeEquipmentInspect} />
+      : equipmentInspect === 'fabricator'
+      ? <FabricatorPanel session={resourceSession} onClose={closeEquipmentInspect} />
       : <ScoutStoragePanel session={resourceSession} onClose={closeEquipmentInspect} />)}
     {container.current?.opened && (container.current.equipment === 'container'
       ? <ScoutStoragePanel session={container.current.session} transfer={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
       : container.current.equipment === 'core'
       ? <EnergyCorePanel session={container.current.session} transfer={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
+      : container.current.equipment === 'fabricator'
+      ? <FabricatorPanel session={container.current.session} operations={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
       : <ResourceContainerPanel interaction={container.current} onCue={audio.playInterface} onClose={closeContainer} onChange={() => setState({ ...current.current })} />)}
     {objectMenu && menuActions.length > 0 && <ObjectContextMenu key={objectMenu.targetId} selection={objectMenu}
       label={state.entities.find(e => e.id === objectMenu.targetId)!.interaction!.label}

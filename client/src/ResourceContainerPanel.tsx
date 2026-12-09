@@ -4,7 +4,6 @@ import { GEAR_RECIPES, BENCH_WATTS } from './gearBench.ts'
 import { useState } from 'react'
 import { RESOURCE_CATALOG } from './resourceSession.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
-import { FABRICATOR_GRAMS, FABRICATOR_TICKS, FABRICATOR_WATTS, FABRICATOR_ITEMS, MARKER_KIT_ID } from './scoutFabricator.ts'
 import type { ResourceContainerInteraction } from './resourceContainerInteraction.ts'
 import { Button, EquipmentDialog, Progress } from './ui/primitives.tsx'
 import type { InterfaceCue } from './audio/interfaceAudio.ts'
@@ -15,7 +14,7 @@ export function ResourceContainerPanel({ interaction, onClose, onChange, onCue }
   const [resourceId, setResourceId] = useState('mineral'), [amount, setAmount] = useState('1000')
   const { session, pending } = interaction, inventory = session.snapshot.inventory
   const bench = interaction.equipment === 'bench'
-  const fabricator = interaction.equipment === 'fabricator', title = interaction.title
+  const title = interaction.title
   const store = session.snapshot.stores[interaction.storeId]!
   const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, interaction.session.itemCatalog), stored = interaction.bufferGrams
   const report = (accepted: boolean, cue: InterfaceCue = 'uiConfirm') => { onCue(accepted ? cue : 'uiReject'); onChange() }
@@ -23,17 +22,16 @@ export function ResourceContainerPanel({ interaction, onClose, onChange, onCue }
   const blockedReason = session.error ? 'Saving is blocked. Close and reload to inspect the saved expedition.' : undefined
   const tone = interaction.failed || session.error ? 'error' : pending ? 'pending' : interaction.message ? 'confirmation' : 'neutral'
   return <div className="expedition-ui resource-container">
-    <EquipmentDialog open title={title} eyebrow={fabricator || bench ? "Scout / Engineering" : "Scout / Cargo bay"} onDismiss={onClose}
-      status={<p className={`container-state container-state--${tone}`}>{tone === 'error' ? session.error ? 'Saving blocked · nothing moved' : fabricator || bench ? 'Action rejected · nothing moved' : 'Transfer rejected · nothing moved' : pending ? 'Pending review · not committed' : tone === 'confirmation' ? fabricator || bench ? 'Action committed' : 'Transfer committed' : fabricator || bench ? 'Input transfer · ready' : 'Raw storage · ready'}</p>}
+    <EquipmentDialog open title={title} eyebrow={bench ? "Scout / Engineering" : "Scout / Cargo bay"} onDismiss={onClose}
+      status={<p className={`container-state container-state--${tone}`}>{tone === 'error' ? session.error ? 'Saving blocked · nothing moved' : bench ? 'Action rejected · nothing moved' : 'Transfer rejected · nothing moved' : pending ? 'Pending review · not committed' : tone === 'confirmation' ? bench ? 'Action committed' : 'Transfer committed' : bench ? 'Input transfer · ready' : 'Raw storage · ready'}</p>}
       feedback={<StatusMessage label="Container feedback" priority={tone === 'error' ? 'error' : pending ? 'pending' : tone === 'confirmation' ? 'confirmation' : 'status'}>{session.error || interaction.message || 'Choose a raw resource and amount. Committed transfers save immediately.'}</StatusMessage>}>
     {bench && <BenchTelemetry interaction={interaction} report={report} />}
-    {fabricator && <FabricatorTelemetry interaction={interaction} report={report} />}
     <div className="container-capacities">
       <div><strong>Carried</strong><p data-carried-capacity>{used.grams / 1000} / {inventory.capacityGrams / 1000} kg</p><Progress label="Carried weight" value={used.grams} max={inventory.capacityGrams} unit="g" /><small>{used.slots} / {inventory.capacitySlots} slots · {(inventory.capacityGrams - used.grams) / 1000} kg free</small></div>
-      <div><strong>{fabricator || bench ? 'Input buffer · includes reserved' : 'Container'}</strong><p data-container-capacity>{stored / 1000} / {store.capacityGrams / 1000} kg</p><Progress label="Container weight" max={store.capacityGrams} value={stored} unit="g" /><small>{(store.capacityGrams - stored) / 1000} kg free</small></div>
+      <div><strong>{bench ? 'Input buffer · includes reserved' : 'Container'}</strong><p data-container-capacity>{stored / 1000} / {store.capacityGrams / 1000} kg</p><Progress label="Container weight" max={store.capacityGrams} value={stored} unit="g" /><small>{(store.capacityGrams - stored) / 1000} kg free</small></div>
     </div>
-    <table><caption className="container-sr-only">Available raw resources</caption><thead><tr><th>Raw resource</th><th>Carried · kg</th><th>{fabricator || bench ? 'Unreserved · g / kg' : 'Container · kg'}</th></tr></thead><tbody>{Object.entries(RESOURCE_CATALOG).map(([id, entry]) => <tr key={id}><th scope="row">{entry.name}</th><td data-carried-raw={id}>{(inventory.quantities[id] ?? 0) / 1000}</td><td data-container-raw={id}>{fabricator || bench ? `${store.quantities[id] ?? 0} g / ${(store.quantities[id] ?? 0) / 1000} kg` : (store.quantities[id] ?? 0) / 1000}</td></tr>)}</tbody></table>
-    {(fabricator || bench) && <p className="container-note">Only unreserved ingredients can be withdrawn. Started jobs cannot be cancelled. Closing the console keeps the world and powered job running; closed tabs make no progress.</p>}
+    <table><caption className="container-sr-only">Available raw resources</caption><thead><tr><th>Raw resource</th><th>Carried · kg</th><th>{bench ? 'Unreserved · g / kg' : 'Container · kg'}</th></tr></thead><tbody>{Object.entries(RESOURCE_CATALOG).map(([id, entry]) => <tr key={id}><th scope="row">{entry.name}</th><td data-carried-raw={id}>{(inventory.quantities[id] ?? 0) / 1000}</td><td data-container-raw={id}>{bench ? `${store.quantities[id] ?? 0} g / ${(store.quantities[id] ?? 0) / 1000} kg` : (store.quantities[id] ?? 0) / 1000}</td></tr>)}</tbody></table>
+    {(bench) && <p className="container-note">Only unreserved ingredients can be withdrawn. Started jobs cannot be cancelled. Closing the console keeps the world and powered job running; closed tabs make no progress.</p>}
     <form onSubmit={event => { event.preventDefault(); if (pending && !session.error) report(interaction.confirm(), pending.direction === 'deposit' ? 'uiDeposit' : 'uiWithdraw') }}>
       <div className="container-fields"><label>Raw resource<select value={resourceId} onChange={event => { setResourceId(event.target.value); interaction.discard(); onChange() }}>{Object.entries(RESOURCE_CATALOG).map(([id, entry]) => <option key={id} value={id}>{entry.name}</option>)}</select></label>
       <label>Amount in grams<input autoFocus inputMode="numeric" value={amount} onChange={event => { setAmount(event.target.value); interaction.discard(); onChange() }} aria-describedby="container-amount-help" /></label></div>
@@ -43,24 +41,6 @@ export function ResourceContainerPanel({ interaction, onClose, onChange, onCue }
     </form>
     </EquipmentDialog>
   </div>
-}
-
-/** One trusted recipe; job and tray are read directly from the saved domain. */
-function FabricatorTelemetry({ interaction, report }: { interaction: ResourceContainerInteraction; report: (accepted: boolean) => void }) {
-  const { session } = interaction, { fabricator: f, core } = session.snapshot
-  const job = f.job
-  const status = session.error ? 'Saving blocked · processing stopped' : f.tray ? 'Complete · output ready to claim' : job ? job.powerPaused ? 'Paused · insufficient Core power' : 'Powered · fabricating' : interaction.startBlocked ? 'Blocked · missing ingredients' : 'Ready · one job available'
-  return <section aria-label="Fabricator job and output">
-    <StatusMessage label="Fabricator operating status" priority={session.error || job?.powerPaused ? 'error' : 'status'}>{status}</StatusMessage>
-    <p>Selected recipe: <strong>{FABRICATOR_ITEMS[MARKER_KIT_ID].name}</strong></p>
-    <p className="container-note">{FABRICATOR_GRAMS.toLocaleString('en-US')} g mineral → 1 kit · 1,000 g · 1 slot. Deploy outdoors from Field inventory.</p>
-    <p className="container-note">{FABRICATOR_TICKS / 60} s at {FABRICATOR_WATTS.toLocaleString('en-US')} W · 100,000 J. Queue: {job ? '1 / 1 active' : '0 / 1 active'}.</p>
-    {job && <><Progress label="Fabrication progress" value={FABRICATOR_TICKS - job.remainingTicks} max={FABRICATOR_TICKS} unit="ticks" /><p data-fabricator-job>Job #{job.id} · {job.remainingTicks} ticks remaining ({(job.remainingTicks / 60).toFixed(2)} s) · {job.reservedGrams} g reserved</p></>}
-    <p data-fabricator-power>Core reserve: {core.reserveJ60 / 60} J · job draw: {session.corePowerTick === null ? '— W · awaiting simulation tick' : `${session.corePower.drawnJ60} W · last committed tick`}</p>
-    <div className="container-actions"><Button disabledReason={interaction.startBlocked} onClick={() => report(interaction.start())}>Start fabrication</Button></div>
-    <p data-fabricator-tray>Output tray: {f.tray ? `1 Field marker kit · 1,000 g · job #${f.tray.jobId}` : 'Empty · 0 / 1'}</p>
-    {f.tray && <div className="container-actions"><Button disabledReason={interaction.machineBlocked} onClick={() => report(interaction.claim())}>Claim output</Button></div>}
-  </section>
 }
 
 function BenchTelemetry({interaction,report}:{interaction:ResourceContainerInteraction;report:(accepted:boolean)=>void}) {

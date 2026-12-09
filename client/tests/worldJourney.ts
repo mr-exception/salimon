@@ -18,6 +18,20 @@ export async function boot(page: Page, view = '', origin = 'http://127.0.0.1:517
 }
 
 
+/** Wait for asynchronously rasterized world art without advancing gameplay. */
+export async function waitForWorldCapture(page: Page) {
+  await expect(scene(page)).toHaveAttribute('data-render-ready', 'true')
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await Promise.all([...document.querySelectorAll('.top-down-scene image')].map(async element => {
+      const image = new Image()
+      image.src = element.getAttribute('href')!
+      await image.decode()
+    }))
+  })
+}
+
+
 export async function walk(page: Page, keys: string[], ms: number) {
   for (const key of keys) await page.keyboard.down(key)
   await page.clock.runFor(ms)

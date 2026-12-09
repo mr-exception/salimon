@@ -1,10 +1,10 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=cache,id=salimon-core-npm,target=/root/.npm,sharing=locked npm ci --prefer-offline --no-audit --no-fund
 COPY tsconfig.json ./
 COPY src ./src
-RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+RUN npm run build && npm prune --omit=dev --offline --no-audit --no-fund
 
 FROM node:22-alpine
 WORKDIR /app

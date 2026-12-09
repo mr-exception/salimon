@@ -7,6 +7,16 @@ import { origin, panel, saved, seed, transfer, fixture } from './fabricatorFixtu
 
 test.use({ trace: { mode: 'on', snapshots: false, screenshots: true, sources: true } })
 
+async function reloadFabricatorWorld(page: import('@playwright/test').Page) {
+  await page.reload()
+  await expect.poll(async () => {
+    await page.clock.runFor(50)
+    return page.locator('[data-render-ready]').getAttribute('data-render-ready')
+  }).toBe('true')
+  await page.evaluate(() => document.fonts.ready)
+  await page.clock.runFor(32)
+}
+
 test.describe('Fabricator narrow touch', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
@@ -59,14 +69,14 @@ test.describe('Fabricator narrow touch', () => {
     expect(claimed.inventory.items[MARKER_KIT_ID]).toBe(1)
     expect(claimed.fabricator.tray).toBeNull()
     expect(await dialog.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(false)
-    await page.reload()
+    await reloadFabricatorWorld(page)
     await expect(page.getByRole('button', { name: 'Use Fabricator', exact: true })).toBeVisible()
     expect((await saved(page)).inventory).toEqual(claimed.inventory)
   })
 })
 
 test('FAB-UI-1047 desktop transfer and output tray use two separately framed surfaces', async ({ page }, info) => {
-  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.setViewportSize({ width: 1440, height: 1150 })
   await seed(page, fixture('complete'))
   await boot(page, '', origin)
   await page.keyboard.press('e')
@@ -88,6 +98,14 @@ for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) test(`FAB
   const results: any[] = [], cssNegatives: any[] = [], captures: Record<string, Buffer> = {}
   const capture = async (name: string) => {
     const dialog = panel(page); await dialog.focus(); await page.mouse.move(0, 0); await dialog.evaluate(el => { el.scrollTop = 0 })
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      await Promise.all([...document.querySelectorAll('svg image')].map(async element => {
+        const image = new Image()
+        image.src = element.getAttribute('href')!
+        await image.decode()
+      }))
+    })
     const original = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${name}.png`) })
     const repeat = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${name}-repeat.png`) })
     const result = compareImages(original, repeat); expect(result.pass).toBe(true); captures[name] = original
@@ -98,7 +116,7 @@ for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) test(`FAB
     results.push({ name, changedPixels: result.changedPixels, state: await saved(page) })
   }
   for (const state of ['empty', 'ready', 'powered', 'paused', 'complete', 'full'] as const) {
-    if (state !== 'empty') { await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: RESOURCE_SAVE_KEY, raw: fixture(state) }); await page.reload(); await page.clock.runFor(100) }
+    if (state !== 'empty') { await page.evaluate(({ key, raw }) => localStorage.setItem(key, raw), { key: RESOURCE_SAVE_KEY, raw: fixture(state) }); await reloadFabricatorWorld(page) }
     await page.keyboard.press('e'); await expect(panel(page)).toBeFocused()
     const dialog = panel(page)
     await expect(page.getByRole('status', { name: 'Fabricator operating status' })).toContainText({ empty: 'Blocked', ready: 'Ready', powered: 'Powered', paused: 'Paused', complete: 'Complete', full: 'Complete' }[state])

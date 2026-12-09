@@ -4,7 +4,7 @@ import { createTopDownState, PLAYER_ID } from '../src/topDownRuntime.ts'
 import { point2 } from '../src/topDownFrames.ts'
 import { SCOUT_CORE_FUEL_ID as fuelId, CORE_CAPACITY_J } from '../src/scoutEnergyCore.ts'
 import { compareImages, POLICY } from '../scripts/visual-comparison.ts'
-import { boot, position, walkTicks, walkTo } from './worldJourney'
+import { boot, position, waitForWorldCapture, walkTicks, walkTo } from './worldJourney'
 
 const saved = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), RESOURCE_SAVE_KEY)
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Energy Core', exact: true })
@@ -168,13 +168,15 @@ for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) {
     const capture = async (name: string) => {
       const dialog = panel(page); await dialog.focus(); await page.mouse.move(0, 0)
       await dialog.evaluate(el => { el.scrollTop = 0 })
+      await waitForWorldCapture(page)
       // Retain the whole viewport so the two frames and the backdrop between them
       // are compared at the same raster origin.
       const original = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${name}.png`) })
       const repeat = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${name}-repeat.png`) })
       const result = compareImages(original, repeat)
-      expect(result.pass).toBe(true); captures[name] = original
       await info.attach(`${name}-diff.png`, { body: result.diff, contentType: 'image/png' })
+      expect(result.pass, `${name}: ${result.changedPixels} changed pixels`).toBe(true)
+      captures[name] = original
       if (await dialog.evaluate(el => el.scrollHeight > el.clientHeight)) {
         await dialog.evaluate(el => { el.scrollTop = el.scrollHeight })
         await page.screenshot({ path: info.outputPath(`${name}-controls.png`) })

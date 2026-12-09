@@ -1,0 +1,28 @@
+name: Core full E2E
+
+on:
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-full-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  core-e2e:
+    name: Core container lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise packaged Core and MongoDB lifecycle
+        run: bash scripts/test-compose.sh

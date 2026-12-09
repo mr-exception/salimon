@@ -1,0 +1,46 @@
+# Disposable local stack. Published ports bind only to the local host.
+services:
+  mongo:
+    image: mongo:8.0
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "127.0.0.1:${CORE_MONGO_PORT:-27017}:27017"
+    volumes:
+      - core-mongo:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - >-
+          const hello = db.adminCommand({hello:1});
+          if (!hello.setName) {
+            try { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}); } catch (e) {
+              if (e.codeName !== 'AlreadyInitialized') throw e;
+            }
+            quit(1);
+          }
+          quit(hello.isWritablePrimary ? 0 : 1);
+      interval: 2s
+      timeout: 5s
+      retries: 35
+  core:
+    build: .
+    ports:
+      - "127.0.0.1:${CORE_HTTP_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      MONGODB_DATABASE: salimon_local
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+volumes:
+  core-mongo:

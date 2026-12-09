@@ -1,17 +1,14 @@
 name: Navigation client
 
 on:
+  # The required build check must be emitted even for a Core-only PR.
   pull_request:
-    paths:
-      - 'client/**'
-      - 'automation/propr/**'
-      - '.github/workflows/navigation-client.yml'
-      - '.github/workflows/navigation-client-full.yml'
-      - '.github/scripts/**'
   push:
     branches: [main]
     paths:
       - 'client/**'
+      - 'core/**'
+      - '.github/workflows/core-full.yml'
       - '.github/workflows/navigation-client.yml'
       - '.github/workflows/navigation-client-full.yml'
       - '.github/scripts/**'
@@ -24,9 +21,29 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  scope:
     runs-on: ubuntu-24.04
-    # Keep the established build check name; exhaustive regression is scheduled.
+    timeout-minutes: 5
+    outputs:
+      client: ${{ steps.paths.outputs.client }}
+      core: ${{ steps.paths.outputs.core }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: paths
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node .github/scripts/build-scope.cjs scope "$BEFORE" "$GITHUB_SHA"
+      - name: Validate CI automation contracts
+        run: node --test .github/scripts/navigation-ci.test.cjs .github/scripts/build-scope.test.cjs
+
+  client:
+    name: Client build and smoke
+    needs: scope
+    if: needs.scope.outputs.client == 'true'
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -40,8 +57,6 @@ jobs:
       - name: Install locked dependencies
         working-directory: client
         run: npm ci --no-audit --no-fund
-      - name: Validate CI automation contracts
-        run: node .github/scripts/navigation-ci.test.cjs
       - name: Domain and integration tests
         working-directory: client
         run: npm test
@@ -60,3 +75,50 @@ jobs:
           name: navigation-evidence-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: client/test-results/
           retention-days: 14
+
+  core:
+    name: Core build, unit and API
+    needs: scope
+    if: needs.scope.outputs.core == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: core/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - name: Start isolated MongoDB replica set
+        run: docker compose -p salimon-core-pr up -d --wait --wait-timeout 90 mongo
+      - run: npm run test:api
+      - name: Stop isolated MongoDB
+        if: always()
+        run: docker compose -p salimon-core-pr down -v
+
+  build:
+    # Exact GitHub Actions context required by main's repository ruleset.
+    name: build
+    needs: [scope, client, core]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          SCOPE: ${{ needs.scope.result }}
+          CLIENT_SELECTED: ${{ needs.scope.outputs.client }}
+          CORE_SELECTED: ${{ needs.scope.outputs.core }}
+          CLIENT_RESULT: ${{ needs.client.result }}
+          CORE_RESULT: ${{ needs.core.result }}
+        run: node .github/scripts/build-scope.cjs gate "$SCOPE" "$CLIENT_SELECTED" "$CORE_SELECTED" "$CLIENT_RESULT" "$CORE_RESULT"

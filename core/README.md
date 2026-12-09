@@ -66,3 +66,30 @@ Core-only changes the Core build, unit and API job runs independently. Client
 changes still trigger the existing build, tests and browser smoke. Shared CI
 changes validate both. The scheduled Navigation client full suite remains
 independent of Core.
+
+## Account persistence
+
+After starting the local replica set and building Core, apply the initial
+account indexes explicitly:
+
+```sh
+node --env-file=.env dist/accounts/migrate.js
+```
+
+With configuration already supplied in the environment, use
+`npm run migrate:accounts`. Run this before using the account repository.
+The additive v1 migration can be rerun and never drops indexes. Core startup
+does not perform schema changes.
+
+`openAccountRepository` exposes the Mongoose models and an explicit replica-set
+transaction boundary. Pass the transaction session to each write in a
+multi-document operation. Keep callbacks free of external side effects because
+MongoDB can retry them. Account insertion writes the permanent username
+reservation and account together. Provider identity creation can join that
+transaction. The reservation only stores the normalized username and survives
+account removal.
+
+The UTC clock is injectable. Session and token lookups check expiry explicitly.
+The lifecycle helper distinguishes account access from gameplay admission
+after the verification deadline. These foundations have no public account
+endpoints, issue no credentials, and create no gameplay entities.

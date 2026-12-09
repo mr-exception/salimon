@@ -1,0 +1,125 @@
+import { randomUUID } from 'node:crypto'
+import { createConnection, Schema, type Connection, type ClientSession } from 'mongoose'
+import type { CoreConfig } from '../config'
+import { normalizeEmail, normalizeUsername, utcClock, verificationDeadline, type Clock } from './lifecycle'
+
+const id = { type: String, required: true, default: randomUUID } as const
+const ref = { type: String, required: true } as const
+const date = { type: Date, required: true } as const
+const options = { autoIndex: false, autoCreate: false, strict: 'throw' } as const
+
+function repositories(connection: Connection) {
+  const accounts = new Schema({
+    _id: id, username: { ...ref, immutable: true }, usernameKey: { ...ref, immutable: true },
+    emailKey: ref, createdAt: { ...date, immutable: true }, verificationDeadline: { ...date, immutable: true },
+    emailVerifiedAt: Date, deletionDeadline: Date, termsVersion: ref, privacyVersion: ref,
+    status: { type: String, enum: ['active', 'suspended', 'deleted'] as const, required: true },
+  }, options)
+  accounts.index({ usernameKey: 1 }, { name: 'v1_username_unique', unique: true })
+  accounts.index({ emailKey: 1 }, { name: 'v1_email_unique', unique: true })
+  accounts.index({ status: 1, deletionDeadline: 1 }, { name: 'v1_deletion_due' })
+
+  const identities = new Schema({ _id: id, accountId: ref, issuer: ref, subject: ref, createdAt: date }, options)
+  identities.index({ issuer: 1, subject: 1 }, { name: 'v1_provider_subject_unique', unique: true })
+  identities.index({ accountId: 1 }, { name: 'v1_account' })
+
+  const sessions = new Schema({
+    _id: id, accountId: ref, familyId: ref, refreshHash: ref, expiresAt: date, createdAt: date, revokedAt: Date,
+  }, options)
+  sessions.index({ refreshHash: 1 }, { name: 'v1_refresh_hash_unique', unique: true })
+  sessions.index({ accountId: 1 }, { name: 'v1_account' })
+  sessions.index({ expiresAt: 1 }, { name: 'v1_expiry_cleanup', expireAfterSeconds: 0 })
+
+  const tokens = new Schema({
+    _id: id, accountId: String, sessionId: String, addressKey: String, purpose: ref, tokenHash: ref,
+    createdAt: date, expiresAt: date, consumedAt: Date,
+  }, options)
+  tokens.index({ tokenHash: 1 }, { name: 'v1_token_hash_unique', unique: true })
+  tokens.index({ accountId: 1, purpose: 1 }, { name: 'v1_account_purpose' })
+  tokens.index({ expiresAt: 1 }, { name: 'v1_expiry_cleanup', expireAfterSeconds: 0 })
+
+  const events = new Schema({ _id: id, accountId: String, kind: ref, createdAt: date }, options)
+  events.index({ accountId: 1, createdAt: -1 }, { name: 'v1_account_time' })
+  events.index({ createdAt: 1 }, { name: 'v1_audit_cleanup', expireAfterSeconds: 90 * 24 * 60 * 60 })
+
+  const limits = new Schema({ _id: id, key: ref, count: { type: Number, required: true }, expiresAt: date }, options)
+  limits.index({ key: 1 }, { name: 'v1_limit_key_unique', unique: true })
+  limits.index({ expiresAt: 1 }, { name: 'v1_expiry_cleanup', expireAfterSeconds: 0 })
+
+  const outbox = new Schema({
+    _id: id, accountId: ref, kind: ref, createdAt: date, nextAttemptAt: date, leaseUntil: Date,
+    attempts: { type: Number, required: true, default: 0 },
+    status: { type: String, enum: ['pending', 'sent', 'failed'] as const, required: true },
+  }, options)
+  outbox.index({ status: 1, nextAttemptAt: 1, leaseUntil: 1 }, { name: 'v1_delivery_due' })
+
+  const reservations = new Schema({ _id: { type: String, required: true } }, options)
+  return {
+    accounts: connection.model('Account', accounts, 'accounts'),
+    identities: connection.model('Identity', identities, 'auth_identities'),
+    sessions: connection.model('Session', sessions, 'sessions'),
+    tokens: connection.model('Token', tokens, 'auth_tokens'),
+    events: connection.model('AuthEvent', events, 'auth_events'),
+    limits: connection.model('RateLimit', limits, 'rate_limits'),
+    outbox: connection.model('MailOutbox', outbox, 'mail_outbox'),
+    reservations: connection.model('UsernameReservation', reservations, 'username_reservations'),
+  }
+}
+
+export async function openAccountRepository(
+  config: Pick<CoreConfig, 'mongodbUri' | 'mongodbDatabase'>,
+  clock: Clock = utcClock,
+) {
+  const connection = createConnection()
+  try {
+    await connection.openUri(config.mongodbUri, {
+      dbName: config.mongodbDatabase, autoIndex: false, autoCreate: false, serverSelectionTimeoutMS: 3000,
+    })
+  } catch (error) {
+    await connection.close()
+    throw error
+  }
+
+  const models = repositories(connection)
+  return {
+    models,
+    close: () => connection.close(),
+    // Additive and idempotent. Existing indexes are never dropped implicitly.
+    async applyIndexes() {
+      for (const model of Object.values(models)) {
+        await model.createCollection()
+        await model.createIndexes()
+      }
+    },
+    transaction<T>(work: (session: ClientSession) => Promise<T>) {
+      return connection.transaction(work, {
+        readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' },
+      })
+    },
+    findUnexpiredSession(id: string) {
+      return models.sessions.findOne({ _id: id, revokedAt: null, expiresAt: { $gt: clock.now() } }).lean().exec()
+    },
+    findUnexpiredToken(tokenHash: string, purpose: string) {
+      return models.tokens.findOne({
+        tokenHash, purpose, consumedAt: null, expiresAt: { $gt: clock.now() },
+      }).lean().exec()
+    },
+    async insertAccount(input: {
+      username: string
+      email: string
+      termsVersion: string
+      privacyVersion: string
+    }, session: ClientSession) {
+      if (!session.inTransaction()) throw new Error('Account insert requires a transaction')
+      const usernameKey = normalizeUsername(input.username)
+      const emailKey = normalizeEmail(input.email)
+      const createdAt = clock.now()
+      await models.reservations.create([{ _id: usernameKey }], { session })
+      const [account] = await models.accounts.create([{
+        username: input.username, usernameKey, emailKey, createdAt, verificationDeadline: verificationDeadline(createdAt),
+        termsVersion: input.termsVersion, privacyVersion: input.privacyVersion, status: 'active',
+      }], { session })
+      return account
+    },
+  }
+}

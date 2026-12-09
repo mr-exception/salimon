@@ -2,13 +2,16 @@
   "name": "salimon-core",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "start:local": "node --env-file=.env dist/main.js",
-    "test": "node --test test/config.test.cjs",
-    "test:api": "node --test test/api.test.cjs"
+    "test": "node --test test/config.test.cjs test/lifecycle.test.cjs",
+    "test:api": "node --test test/api.test.cjs test/accounts.test.cjs",
+    "migrate:accounts": "node dist/accounts/migrate.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.0",
@@ -16,6 +19,7 @@
     "@nestjs/platform-express": "^11.1.0",
     "@nestjs/swagger": "^11.0.0",
     "mongodb": "^6.0.0",
+    "mongoose": "^8.24.13",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
   },

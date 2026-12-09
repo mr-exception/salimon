@@ -49,9 +49,18 @@ function repositories(connection: Connection) {
   const outbox = new Schema({
     _id: id, accountId: ref, kind: ref, createdAt: date, nextAttemptAt: date, leaseUntil: Date,
     attempts: { type: Number, required: true, default: 0 },
+    payload: String, payloadExpiresAt: Date, leaseId: String, recipientKey: String,
+    providerMessageId: String, outcome: String,
     status: { type: String, enum: ['pending', 'sent', 'failed'] as const, required: true },
   }, options)
   outbox.index({ status: 1, nextAttemptAt: 1, leaseUntil: 1 }, { name: 'v1_delivery_due' })
+
+  outbox.index({ payloadExpiresAt: 1 }, { name: 'v2_payload_cleanup', expireAfterSeconds: 0 })
+  outbox.index({ recipientKey: 1, status: 1 }, { name: 'v2_recipient_status' })
+  const suppression = new Schema({
+    _id: { type: String, required: true }, createdAt: date,
+    reason: { type: String, enum: ['bounce', 'complaint'] as const, required: true },
+  }, options)
 
   const reservations = new Schema({ _id: { type: String, required: true } }, options)
   return {
@@ -62,6 +71,7 @@ function repositories(connection: Connection) {
     events: connection.model('AuthEvent', events, 'auth_events'),
     limits: connection.model('RateLimit', limits, 'rate_limits'),
     outbox: connection.model('MailOutbox', outbox, 'mail_outbox'),
+    suppression: connection.model('MailSuppression', suppression, 'mail_suppression'),
     reservations: connection.model('UsernameReservation', reservations, 'username_reservations'),
   }
 }

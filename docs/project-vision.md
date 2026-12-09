@@ -1,21 +1,11 @@
 # Project Vision
 
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**; the orthographic radar is an isolated engineering fixture at `/?scene=radar`. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Reuse conceptual design only after explicit browser implementation and checks; previous native code, commands and completion notes do not certify any current 2D feature. See the [migration register](2d-migration-register.md) for readiness and ownership.
-
-
-> **Latest direction (2026-11-04):** [Strict overhead illustrated 2D](top-down-art-direction.md) for planet/ship gameplay, separate simplified [3D radar](radar-navigation-prototype.md), and [10 kg / 10 L resource inventory](resource-inventory-and-gathering.md). Earlier 3D native, first-person and physical-fragment references below are historical.
-
-> Migrated from the Salimon project documents on 2026-09-29. For current task status and dependencies, use [GitHub issues](https://github.com/mr-exception/salimon/issues).
+> **Current design (2026-12-08):** [Navigation and orbital flight](navigation-design.md) governs future 3D world-view and programmed flight. Current browser capabilities are described in [implementation status](current-client-status.md). Historical native evidence is in the [archive](2d-migration-register.md).
 
 > **Salimon** is a persistent space exploration and survival game set in a persistent shared universe. The player lives physically inside an evolving spaceship, travels across real and fictional space, gathers and processes resources, survives harsh environments, meets autonomous AI-driven NPCs and other players, and works toward the distant mystery of **Absenat**.
 ## Current delivery status
 
-The shared universe and survival pillars below describe the long-term vision.
-Today the playable application is a native, client-only Rust + `winit` + `wgpu`
-prototype with navigation, walking/EVA, mining, carrying and fragment physics.
-Native builds target macOS, Windows and Debian-based Linux; macOS remains the
-reference playable/performance target. Web/WASM portability, backend persistence
-and networking are future capabilities. See [Project Phases](project-phases.md).
+The active game is a browser-based React/TypeScript overhead 2D exploration and survival prototype. See [current browser status](current-client-status.md). The target is a shared online universe with an interactive 3D celestial chart and physically funded automatic flight programs. The server-authoritative backend remains future work; no native Rust build is the active game.
 
 ## Approved future opening and narrative direction (2026-10-21)
 

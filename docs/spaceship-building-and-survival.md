@@ -1,5 +1,7 @@
 # Spaceship, Building & Survival
 
+> **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) and [flight physics/power](flight-physics-and-power.md) supersede earlier future ship-camera and flight-control assumptions. Preserve compatible construction, ship systems, art and discovery requirements. Historical tuning is not a promise of balanced orbital flight.
+
 ## Current 2D implementation boundary
 
 Today's **playable** Scout contains an open cargo doorway, local cockpit chair and radar transition, inspection-only machinery, sample mining and a persistent player inventory. Stacked issue #783 adds a raw-resource ledger **domain**, but that does not provide a functioning Resource Container interface or Core/Fabricator processing. Upcoming work is separately owned by #784–#788; do not treat old Rust implementations of power, repair, crafting, survival or ship construction as browser-delivered.
@@ -7,7 +9,7 @@ Today's **playable** Scout contains an open cargo doorway, local cockpit chair a
 For new 2D mechanics, use **10 kg and 12 shared slots** for the starting player inventory, **integer grams** for raw materials, **no volume**, and **50 kg raw-only Resource Container** as a future ship-store capacity. Tierless modular suits and the **200 HP** hazard model are approved but not present in the browser. Current 2D damage is **whole-ship only** (damaged intact or destroyed entirely); room and individual module breakage described in historical construction sections is deferred. A decorative sprite is not a running machine, protected locker, craftable item, or backed server process.
 
 
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**; the orthographic radar is an isolated engineering fixture at `/?scene=radar`. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Keep historical mechanics and balance evidence as input; reimplement in the browser with integer-gram inventory and its own versioned saves. The approved 2D hazard health maximum is 200 HP, not a migrated legacy health implementation. See the [migration register](2d-migration-register.md) for readiness and ownership.
+> Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 
 
 > **Cockpit, Stasis Pod and ship-wide damage update (2026-11-06):** Default gameplay is 2D; owner enters 3D radar via cockpit. Disconnect removes avatar/releases interactions. For **future multiplayer**, reconnect uses assigned [Stasis Pod](stasis-pod-and-transfer.md), not last planet/ship position; safe pod logout keeps carried items, unsafe departure drops ordinary gear and suit as loot. **Combat damage remains ship-wide** for the current 2D scope; deliberate component-by-component salvage is separate future modular construction. See [cockpit/reconnect](cockpit-navigation-and-reconnect.md).
@@ -16,7 +18,6 @@ For new 2D mechanics, use **10 kg and 12 shared slots** for the starting player 
 
 > **Approved future Scout/construction contract (2026-10-22):** [Scout art direction and modular construction](scout-and-modular-construction.md). Older entries below describe the **currently implemented** authored Scout where noted; they do not override the new target. This page is not evidence that modular building or the new cargo bay has shipped.
 
-> Migrated from the Salimon project documents on 2026-09-29. For current task status and dependencies, use [GitHub issues](https://github.com/mr-exception/salimon/issues).
 
 ## Direction
 The spaceship is the player's **primary home, vehicle, survival system, workshop, and progression platform**. Each player owns exactly one ship and develops it over a long period rather than collecting fleets.
@@ -267,7 +268,7 @@ These numbered references reconcile the 15-round, 84-decision review with the
 owning gameplay rules above. They supersede the original direct-speed/no-energy
 Phase 0 baseline; historical evidence remains evidence of its original revision.
 The [ship architecture](https://github.com/mr-exception/salimon/blob/8f112bb6e6be9f813174efb47d706a8601930d04/client/ship/architecture.md) owns numerical contracts,
-and [technical architecture](technical-architecture.md#flight-update-and-validation-decisions-197)
+and [technical architecture](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/technical-architecture.md#flight-update-and-validation-decisions-197)
 owns timing, validation and implementation boundaries.
 
 - **1–8:** Velocity persists independently of orientation, with no speed cap.
@@ -347,7 +348,7 @@ safe speed/range or reduce reserved cost. Future physical modules may add energy
 loads. Full cabin acceleration/inertial forces, gravity/orbits, manual per-system
 power management, damage, fuel reaction mass and survival consequences are not
 implemented by this wave. Existing configuration seams alone do not constitute progression. The later
-instant Core capacity system is implemented by #548 under its [separate paid-material contract](core-upgrades.md). Owner-only multiplayer navigation is a future rule;
+instant Core capacity system is implemented by #548 under its [separate paid-material contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/core-upgrades.md). Owner-only multiplayer navigation is a future rule;
 current client-only authority means the powered occupied cockpit.
 
 ## Historical native spherical mining (2026-10-15; superseded for raw 2D resources)
@@ -560,4 +561,4 @@ auto-pause or timer immunity. See the [runtime contract](https://github.com/mr-e
 
 ## Instant direct-material Core upgrades (#548)
 
-The owner-authorized capacity tiers, exact receipt accounting, separate fuel/material controls and schema-14 save behavior are implemented in [Core upgrades](core-upgrades.md). Ordinary construction/commissioning and blackout throttle rules remain separate. No free charge or upgrade power/timer is introduced.
+The owner-authorized capacity tiers, exact receipt accounting, separate fuel/material controls and schema-14 save behavior are implemented in [Core upgrades](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/core-upgrades.md). Ordinary construction/commissioning and blackout throttle rules remain separate. No free charge or upgrade power/timer is introduced.

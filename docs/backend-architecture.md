@@ -1,5 +1,7 @@
 # Backend architecture: authoritative simulation and networking
 
+> **Navigation integration:** [orbital navigation design](navigation-design.md) and [flight physics/power](flight-physics-and-power.md) govern future ShipModule flight programs. Do not treat offline propulsion exemptions, scheduling, or new API signatures as decided until refined. Shared 1× server authority and existing persistence rules remain unchanged.
+
 **Status:** Approved design baseline, **not implemented** (2026-11-05). This is a future server specification for the active browser-first 2D Salimon. It does not claim that a NestJS service, online authentication, MongoDB state, client prediction, or multiplayer gameplay is already running. Production 3D panoramic observation remains cockpit-only; the orthographic radar is an isolated engineering fixture.
 
 **Decisions recorded:** NestJS + TypeScript + MongoDB; a modular monolith running simulation **inside the single NestJS Node.js process initially**; **fully server-authoritative** gameplay with client-side input prediction; one canonical persistent universe; and checkpoint-based crash recovery with strict staleness suspension. The companion [persistence/recovery contract](backend-persistence-recovery.md) owns durability, write ordering, failure modes, and restart behavior.

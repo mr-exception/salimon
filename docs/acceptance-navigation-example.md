@@ -1,5 +1,7 @@
 # Navigation acceptance example
 
+> Worked historical example only; do not treat these legacy vector-guide acceptance rows as the new navigation contract. See [current navigation design](navigation-design.md).
+
 This is a worked planning/review example for [the acceptance policy](acceptance-policy.md),
 not a new QA certification of historical issues. It exercises the development
 issue and PR templates against [#744](https://github.com/mr-exception/salimon/issues/744)
@@ -48,7 +50,7 @@ UNVERIFIED until inspected. A build pass alone leaves NAV-1–4 unverified and t
 review BLOCKED, not ACCEPT. The documentation-impact section names the client
 and radar contract guides as well as the report.
 
-The historical [#742 report](../reports/issue-742/README.md) provides a concrete
+The historical [#742 report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-742/README.md) provides a concrete
 counterexample to build-only or still-image acceptance: on its recorded parent,
 keyboard panning had **3 missing meshes and 3 missing body-pixel observations in
 65 sampled frames** (143 in-view body observations). A final still image or the

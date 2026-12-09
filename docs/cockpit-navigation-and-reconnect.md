@@ -1,5 +1,7 @@
 # Cockpit navigation, multiplayer presence and reconnect
 
+> **Navigation redesign (2026-12-08):** This guide records the existing browser implementation or retained integration contract. The future 3D celestial world view and physically funded takeoff-to-orbit, orbital insertion, landing and programmed maneuver target are in [navigation design](navigation-design.md). Current scripted assists, manual controls and infinite-energy flight are predecessor behavior, not approved future flight mechanics. No implementation status is changed by the redesign.
+
 **Status:** Approved gameplay design, 2026-11-04. #766 implements the local
 2D/cockpit/radar transition, single-chair reservation, owner-control gate and
 explicit development power fixture in `client/`. The default entry is the 2D
@@ -18,7 +20,7 @@ multiplayer/reconnect/death rules below are future contracts.
 
 **Future reconnect precedence (2026-11-06):** [Stasis Pod, logout, transfer and death](stasis-pod-and-transfer.md) supersedes exact-last-location reconnect and blanket offline-passenger death below. The browser's existing site-bound local save remains unaffected until a backend feature is implemented.
 
-Companion contracts: [2D art direction](top-down-art-direction.md), [navigation-only radar prototype](radar-navigation-prototype.md), [multiplayer](multiplayer-and-npc-interaction.md), [spaceship and survival](spaceship-building-and-survival.md), and [legacy save contract](save-contract.md).
+Companion contracts: [2D art direction](top-down-art-direction.md), [navigation-only radar prototype](radar-navigation-prototype.md), [multiplayer](multiplayer-and-npc-interaction.md), [spaceship and survival](spaceship-building-and-survival.md), and [legacy save contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/save-contract.md).
 
 ## Player view, chair and navigation authority
 

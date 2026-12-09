@@ -1,9 +1,11 @@
 # Scout art direction and modular ship construction — approved design (2026-10-22)
 
+> **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) and [flight physics/power](flight-physics-and-power.md) supersede earlier future ship-camera and flight-control assumptions. Preserve compatible construction, ship systems, art and discovery requirements. Historical tuning is not a promise of balanced orbital flight.
+
 **Owner clarification (2026-11-26):** the Scout is the single starting spaceship, not a purchasable or replaceable ship class. Players expand the same vessel; complete ship purchase/craft packages are outside current scope. [Modular artwork](equipment-art-direction.md) prepares reusable components, not new construction mechanics. This clarification supersedes conflicting ship-class/package wording.
 
 
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**; the orthographic radar is an isolated engineering fixture at `/?scene=radar`. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Keep approved ship layout and state invariants, but render with an exposed top-down Scout cutaway and ship-local footprints. Native physical fragments, first-person cameras and localized hull damage do not describe shipped 2D gameplay; current damage scope is ship-wide. See the [migration register](2d-migration-register.md) for readiness and ownership.
+> Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 
 
 > **Scope supersession (2026-11-06):** For strict-top-down 2D gameplay, **combat damage/destruction stays ship-wide** while localized hit/detachment mechanics remain deferred. **Deliberate modular dismantling is future approved one-part-at-a-time gameplay**, not automatic whole-ship deletion. Offline pod-bound death depends on destruction/dismantling of the character's assigned [Stasis Pod](stasis-pod-and-transfer.md), superseding the old offline-passenger-location trigger. This is **not** a claim these mechanics run in the browser.
@@ -99,7 +101,7 @@ The starting ship comes fully playable with:
 - When all required inputs are provided, the player may apply the upgrade **instantly**; no separate construction placeholder, worksite, build timer, stages, charged portable battery, external construction feed, Core shutdown or upgrade energy cost.
 - Validate required materials and blueprint atomically; successful upgrade consumes exact accepted input material once and updates approved parameters, while failed application changes nothing. Upgrade can work with an empty Core battery. Pending contributed materials must be accounted for and retrievable before application.
 - Preserve existing Core charge and valid reservations; increasing charge capacity **does not fill** the new capacity or grant joules. Keep Core identity and ship mass/power ledgers consistent.
-- Original decision: Core upgrade tiers, recipe quantities and improved effects were undecided. On 2026-10-24 the owner explicitly authorized balanced choices; implemented data-driven capacity tiers/costs and rationale are in [Core upgrades](core-upgrades.md). This does not approve unrelated construction estimates.
+- Original decision: Core upgrade tiers, recipe quantities and improved effects were undecided. On 2026-10-24 the owner explicitly authorized balanced choices; implemented data-driven capacity tiers/costs and rationale are in [Core upgrades](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/core-upgrades.md). This does not approve unrelated construction estimates.
 - Earlier proposals for independently powered multi-stage **Core upgrades**, emergency construction-power reserves and time-consuming Core commissioning are **superseded and not requirements**. Do not change ordinary blackout throttle behavior incidentally.
 
 ## Damage, destruction and recovery
@@ -159,34 +161,34 @@ The internal manual door has independent opposed leaves, safe swept closure and
 saved motion; open bins expose hollow shell contacts/pickup sight rather than
 virtual inventory. The central corridor remains the loading route. See
 [character geometry](https://github.com/mr-exception/salimon/blob/8f112bb6e6be9f813174efb47d706a8601930d04/client/character/architecture.md#physical-cargo-door-and-open-bins-539)
-and [schema 9](save-contract.md#cargo-door-schema-9-539).
+and [schema 9](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/save-contract.md#cargo-door-schema-9-539).
 
 
 ## Expanded cabin mechanisms (#577)
 
-The optional schema-12 cabin source, manual reversible fixtures, supported postures, visible restraints and native controls are implemented in [the maintained cabin contract](cabin-mechanisms.md). Historical schema-10 habitation remains the migration baseline; lighting preferences (#580), sound (#583), human comfort (#561) and hardware budgets (#563) retain their separate owners.
+The optional schema-12 cabin source, manual reversible fixtures, supported postures, visible restraints and native controls are implemented in [the maintained cabin contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/cabin-mechanisms.md). Historical schema-10 habitation remains the migration baseline; lighting preferences (#580), sound (#583), human comfort (#561) and hardware budgets (#563) retain their separate owners.
 
 
 ## Persistent cosmetic groups (#579)
 
-Five room groups and exact furniture overrides now use the [bounded finish contract](room-finishes.md). Schema 13 preserves histories independently of divider topology; physical material replacement, future constructed room geometry (#545) and actual damage (#549) retain their owners. Shared instance tint factors are now bounded to [0,4] and cosmetic RGB is clamped before lighting; warning/functional surfaces retain authored values.
+Five room groups and exact furniture overrides now use the [bounded finish contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/room-finishes.md). Schema 13 preserves histories independently of divider topology; physical material replacement, future constructed room geometry (#545) and actual damage (#549) retain their owners. Shared instance tint factors are now bounded to [0,4] and cosmetic RGB is clamped before lighting; warning/functional surfaces retain authored values.
 
 
 ## Construction material ownership (#543)
 
-See [construction material transactions](construction-materials.md) for exact original receipts, atomic physical refunds, schema 15, mass and the owner-approved construction economy. Timed work and completed geometry remain #544/#545.
+See [construction material transactions](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/construction-materials.md) for exact original receipts, atomic physical refunds, schema 15, mass and the owner-approved construction economy. Timed work and completed geometry remain #544/#545.
 
 
 ## Automatic construction (#544)
 
-See [automatic construction contract](construction-progress.md) for active Core-funded timers, safety/pause admission, simple interior completion, schema 17, exact save/refund behavior, production evidence and remaining #545/#547 installation adapters.
+See [automatic construction contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/construction-progress.md) for active Core-funded timers, safety/pause admission, simple interior completion, schema 17, exact save/refund behavior, production evidence and remaining #545/#547 installation adapters.
 
 
 ## Construction flight readiness (#546)
 
-See [construction flight safety](construction-flight-safety.md) for schema-19 Stop/Resume, actual hull and attachment admission, cockpit warnings and airborne stop latches. Source: runtime `session/construction/flight.rs`, ship `structure/construction.rs`; regressions: runtime `session/construction/flight/tests.rs`. Run workspace and construction checks plus the production `construction-interlocks.json` evidence scenario.
+See [construction flight safety](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/construction-flight-safety.md) for schema-19 Stop/Resume, actual hull and attachment admission, cockpit warnings and airborne stop latches. Source: runtime `session/construction/flight.rs`, ship `structure/construction.rs`; regressions: runtime `session/construction/flight/tests.rs`. Run workspace and construction checks plus the production `construction-interlocks.json` evidence scenario.
 
 
 ## Optional module commissioning (#547)
 
-See [non-Core module contract](non-core-modules.md) for the Archive processor, G/E/T/RMB maintenance, immediate activation downtime, real commissioning faults, paid restoration, schema 20, source/test mapping and deferred Jump Drive follow-up #633.
+See [non-Core module contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/non-core-modules.md) for the Archive processor, G/E/T/RMB maintenance, immediate activation downtime, real commissioning faults, paid restoration, schema 20, source/test mapping and deferred Jump Drive follow-up #633.

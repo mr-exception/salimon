@@ -1,5 +1,7 @@
 # Ship-centered 360° panoramic navigation — design and browser flight implementation
 
+> **Predecessor implementation:** The 2026-12-08 [navigation redesign](navigation-design.md) replaces the forward manual-flight and ship-centered camera direction with interactive 3D celestial cartography and physical programs. This document describes the existing browser/fixture, not the new approved target.
+
 **Decision date:** 2026-11-06  
 **Status:** Production cockpit, takeoff, manual flight and assisted landing delivered through #844; final cross-phase QA results remain revision-specific.
 **Scope:** The 3D cockpit observation/navigation presentation in `client/`; the playable planetary surface and Scout interior remain strict-overhead illustrated 2D.
@@ -133,7 +135,7 @@ viewport bounds and numerical contrast checks. `HUD-BRIGHT` adds an actual
 bright-star render at all three sizes, checks a bright background pixel and
 verifies navigation/survival warning summaries remain visible inside focused help. Existing `HUD`, `LOOK`, sensor,
 `COCKPIT-1` and PANO-VIS coverage still owns functional/camera/scanner/lifecycle
-acceptance. See [issue #828 evidence](../reports/issue-828/README.md). Changed
+acceptance. See [issue #828 evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-828/README.md). Changed
 reference images retain their originals/diffs for review. The owner reviews
 appearance in the deployed version and files follow-up issues; no separate human
 baseline-approval CI job is required (PR #834).

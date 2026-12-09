@@ -1,5 +1,7 @@
 # Salimon visual style
 
+> **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) and [flight physics/power](flight-physics-and-power.md) supersede earlier future ship-camera and flight-control assumptions. Preserve compatible construction, ship systems, art and discovery requirements. Historical tuning is not a promise of balanced orbital flight.
+
 **Active forward browser art authority (2026-11-26):** [Browser art direction](browser-art-direction.md) and its companion contracts supersede conflicting historical presentation and native authoring requirements. Existing gameplay contracts remain authoritative; delivery status is separate.
 
 
@@ -12,7 +14,7 @@ Render characters, tools, cargo fixtures and planetary features as **illustrated
 World-facing sprites and collision footprints must agree in 2D; important doors/tools/sources require prompts and cues legible without a tilted camera. The production 3D exception is **panoramic cockpit observation**, with independent inertial camera, physical optical sky and scanner-gated contacts. The orthographic holographic radar and its vector lines remain an [isolated engineering fixture](radar-navigation-prototype.md). Never retrofit a mandatory decorative 3D mesh into the planetary or interior view to satisfy an archived art acceptance row.
 
 
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**; the orthographic radar is an isolated engineering fixture at `/?scene=radar`. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Reuse conceptual design only after explicit browser implementation and checks; previous native code, commands and completion notes do not certify any current 2D feature. See the [migration register](2d-migration-register.md) for readiness and ownership.
+> Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 
 
 > **Updated art direction (2026-11-04):** [Strict top-down illustrated 2D](top-down-art-direction.md) is authoritative for Scout interiors and planetary exploration. Existing low-poly 3D renderer/material/camera prescriptions below are historical; compatible palette and mood remain useful. Production 3D navigation uses [panoramic cockpit observation](current-client-status.md); the [holographic radar](radar-navigation-prototype.md) is isolated.
@@ -171,11 +173,11 @@ does not add rocky silhouette geometry or change walking/landing contact.
 
 Preserve the existing stable patch keys, shared-edge samples and 2:1 fans,
 4,096–6,144 m outer morph, 0.25 s activation blend, conservative sphere envelope,
-and upload/memory limits in [terrain validation](terrain-validation.md). No
+and upload/memory limits in [terrain validation](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/terrain-validation.md). No
 randomness is generated per frame and no LOD triangle is moved for art direction.
 The [GPU comparison recipe and report](https://github.com/mr-exception/salimon/blob/d003bd58d506e04e3df97744f29f68449b6e2b3e/reports/issue-278/README.md) describes
 matched near/far/orbit scenes, fade-boundary continuity, unchanged coverage and
 costs. Native M1 gameplay/visual approval remains #279/#229.
 
 Scout light zoning and reproducible native/offline cameras (#463) are defined in
-[Scout presentation](scout-presentation.md); CPU/Blender results do not grant native visual signoff.
+[Scout presentation](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/scout-presentation.md); CPU/Blender results do not grant native visual signoff.

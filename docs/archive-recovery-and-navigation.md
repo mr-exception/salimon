@@ -1,6 +1,8 @@
 # Scout Archive, data recovery and discovered navigation
 
-> **Corpus migration status (#791): Approved design; current browser implementation varies.** The active playable world is the [strict overhead React 2D client](current-client-status.md); its production 3D display is **panoramic cockpit observation**; `/?scene=radar` remains an isolated engineering fixture. References below to native Rust modules, first-person scenes, 3D asset pipelines, or prior issue completion describe the [archived pre-2D revision](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04), not current `client/` capabilities. Preserve the gameplay contract and historical numerical evidence, but reimplement through the active browser session and versioned integer-gram inventory where applicable. Current 2D health design uses 200 HP; old native saves, UI, physical fragments and source code do not carry over automatically. See the [per-document migration register](2d-migration-register.md) for active owners and deferred work.
+> **Navigation target updated 2026-12-08:** [interactive world view and orbital programs](navigation-design.md) supersede prior forward camera/manual-flight assumptions; preserve the approved art, interface, discovery and narrative constraints that do not conflict. Existing browser flight remains the predecessor until migration.
+
+> Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 
 
 > **Future planetary field observations (2026-10-24):** [Planetary environmental art direction](planetary-environment-art-direction.md) adds proposed lightweight suit location/bearing marks with assisted, uncertain positioning, and review/editing through a physical Scout planetary chart. These extend **player-known observation** rather than canonical catalog, star-chart discovery or the existing automatic five-second scanner. No perfect planet GPS, automatic landmark POI reveal, new scan mode or autopilot is approved.
@@ -48,15 +50,15 @@ The quantum-themed transition is **loading**, not proof of travel through the un
 The separate Scout wall terminal now exposes five intact ordinary voyage/routine
 records and two damaged packets with unknown contents. Source and unknown time
 are explicit; a name or historical departure never grants a destination. Durable
-versioned identities/read selection round-trip through schema 6. Recovery states and Core-funded work are delivered by #468. Destination leads and player charting follow the [implemented investigation contract](opening-and-investigations.md). Native appearance/input signoff remains separate. See the
+versioned identities/read selection round-trip through schema 6. Recovery states and Core-funded work are delivered by #468. Destination leads and player charting follow the [implemented investigation contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/opening-and-investigations.md). Native appearance/input signoff remains separate. See the
 [implementation boundary](https://github.com/mr-exception/salimon/blob/8f112bb6e6be9f813174efb47d706a8601930d04/client/runtime/architecture.md#scout-archive-467).
 
 ## Local Recovery implementation (#468)
 
-[Canonical module contract](data-recovery-module.md) records configurable recipe/
+[Canonical module contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/data-recovery-module.md) records configurable recipe/
 energy defaults, one-component installation into the Archive, emergency reserve,
 low-priority funded work, R controls and schema-7 migration. Recovered local
-fragments and completed location-bearing payloads stay unverified; the [#470 investigation contract](opening-and-investigations.md) owns their physical destinations.
+fragments and completed location-bearing payloads stay unverified; the [#470 investigation contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/opening-and-investigations.md) owns their physical destinations.
 Native physical/visual/budget and provisional tuning review remains #515.
 
 ## Implemented chart boundary (#469)
@@ -71,4 +73,4 @@ Transmission production/recovery now supplies the two versioned #470 source payl
 implied by chart routing.
 
 
-The [opening/investigation contract](opening-and-investigations.md) owns packet text, physical site clues, uncertainty-preserving routes and schema-31 inspections.
+The [opening/investigation contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/opening-and-investigations.md) owns packet text, physical site clues, uncertainty-preserving routes and schema-31 inspections.

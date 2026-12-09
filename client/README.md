@@ -1,5 +1,7 @@
 # Salimon browser prototypes
 
+> This guide describes the existing browser prototype. The approved future [navigation design](../docs/navigation-design.md) replaces manual steering and scripted assists with an interactive 3D world view and physically funded orbital programs; it is not implemented by this documentation change.
+
 ## Backend rollout boundary
 
 The browser game remains standalone through backend phases B1–B7. Running or
@@ -419,7 +421,7 @@ narrow viewport. `STORE-UI-3` verifies the production shell at 960×600,
 1280×720 and 1920×1080: focus wrapping/isolation, accessible names/descriptions,
 text contrast, reduced motion, panel-local overflow, repeat originals and a wrong
 checkpoint negative. Captures/measurements are retained in
-[the #829 report](../reports/issue-829/README.md). It is part of the existing cockpit project and full browser CI.
+[the #829 report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-829/README.md). It is part of the existing cockpit project and full browser CI.
 The player-slot feedback helper is tested with validated synthetic usage; the
 current two-resource/empty-item catalog cannot fill all 12 slots in browser play.
 
@@ -475,7 +477,7 @@ expands the SVG view without distorting world proportions. The cockpit-project
 repeat/negative screenshots, DPR 2, inventory/help/focus and partial-work safety,
 resize and the standalone dev fixture. See the
 [layout contract](../docs/playable-2d-foundation.md#viewport-and-hud-803) and
-[#827 evidence](../reports/issue-827/README.md).
+[#827 evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-827/README.md).
 
 The 2D camera universally keeps the active ship vertical with its bow screen-up.
 All scene positions/facings and selection cues share that basis; W/A/S/D is
@@ -591,7 +593,7 @@ The production cockpit composes this sky through #815; this is not a
 compact HUD (#814). The existing 32-body optical catalog budget still applies.
 Run `npm test`, `npm run build`, and
 `CHROMIUM_PATH=/usr/bin/chromium npm run test:browser -- --project=perspective`.
-Original evidence and limitations: [issue report](../reports/issue-812/README.md).
+Original evidence and limitations: [issue report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-812/README.md).
 
 
 ## One-time contact observation (#813)
@@ -727,7 +729,7 @@ checks modal focus, blocked activation, units, reduced motion and deterministic
 reference captures at 960/1280/1920 desktop widths. Set `CHROMIUM_PATH` if reusing a
 system browser. Gallery captures require human visual review; they are not
 automatically approved baselines. See [contract](../docs/hud-ui-style-guide.md#shared-foundation-implementation-826)
-and [evidence](../reports/issue-826/README.md). Existing screens are not restyled.
+and [evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-826/README.md). Existing screens are not restyled.
 
 
 ### Shared panoramic styling (#828)
@@ -740,7 +742,7 @@ contacts, focused help, contrast and edge-to-edge geometry at 960×600, 1280×72
 and 1920×1080. `HUD-BRIGHT` checks actual bright-star pixels and visible warning
 summaries in focused help at the same sizes. Use `npm run test:browser -- --project=panoramic` for focused checks;
 `LOOK`, `COCKPIT-1` and PANO-VIS retain command/lifecycle and visual coverage.
-See [the delivery evidence](../reports/issue-828/README.md); new image candidates
+See [the delivery evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-828/README.md); new image candidates
 remain reviewable evidence; there is no human baseline-approval CI gate.
 
 ## Cross-view Expedition Interface visual regression (#831)
@@ -1125,7 +1127,7 @@ depletion/partial work, legacy authored IDs, ship/player frames and inventory in
 one snapshot. Loading/rendering neighboring regions never creates visits or
 source records. Unknown publications, corruption, stale writers and write failure
 preserve the last durable save and pause writes. See the
-[save contract](../docs/save-contract.md#browser-expedition-journal-853) for bounds,
+[save contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/save-contract.md#browser-expedition-journal-853) for bounds,
 migration and validation. Focused domain checks:
 `node --experimental-strip-types --test src/expeditionJournal.test.ts src/planetDeposits.test.ts`.
 Built persistence checks use `npm run test:browser -- --project=cockpit tests/deposits.spec.ts tests/exploration.spec.ts`
@@ -1586,7 +1588,7 @@ artifacts; owner review of changed visual references remains required.
 
 ## Persistent equipment (#914)
 
-Fresh and legacy-migrated expeditions own an equipped 3 kg basic suit with temperature T1. No gear controls or environmental damage sources ship in this step. `npm test` covers schema/identity/capacity/rollback and `npx playwright test --project=cockpit tests/equipment.spec.ts` runs the built actual-gather/reload/migration smoke. `equipment.ts` owns definitions and the single location graph; `resourceInventoryUsage` includes carried gear, while `ResourceSession.payload` includes aboard equipped/stored gear once. See [save migration](../docs/save-contract.md#persistent-equipment-schema-v18-914).
+Fresh and legacy-migrated expeditions own an equipped 3 kg basic suit with temperature T1. No gear controls or environmental damage sources ship in this step. `npm test` covers schema/identity/capacity/rollback and `npx playwright test --project=cockpit tests/equipment.spec.ts` runs the built actual-gather/reload/migration smoke. `equipment.ts` owns definitions and the single location graph; `resourceInventoryUsage` includes carried gear, while `ResourceSession.payload` includes aboard equipped/stored gear once. See [save migration](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/save-contract.md#persistent-equipment-schema-v18-914).
 
 ## Ship equipment transaction adapter (#915)
 

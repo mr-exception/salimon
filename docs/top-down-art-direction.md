@@ -1,5 +1,7 @@
 # Strict top-down illustrated 2D direction
 
+> **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) and [flight physics/power](flight-physics-and-power.md) supersede earlier future ship-camera and flight-control assumptions. Preserve compatible construction, ship systems, art and discovery requirements. Historical tuning is not a promise of balanced orbital flight.
+
 **Approved refinement (2026-11-26):** [Browser art direction](browser-art-direction.md) defines semi-realistic illustration, character layers, scale, detail hierarchy, contextual highlights and the previously unresolved low-wall/adaptive occlusion convention. [Production](art-production-guide.md) owns asset specifications; [renderer evaluation](browser-rendering-architecture.md) is conditional, not a migration claim.
 
 

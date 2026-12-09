@@ -1,19 +1,14 @@
 # World & Realism
 
+> **Current design (2026-12-08):** [Navigation and orbital flight](navigation-design.md) governs future 3D world-view and programmed flight. Current browser capabilities are described in [implementation status](current-client-status.md). Historical native evidence is in the [archive](2d-migration-register.md).
+
 ## 2D presentation versus physical reality
 
-**Top-down 2D is a presentation and interaction choice, not a two-dimensional universe.** Preserve compatible approved astronomical coordinates, deterministic celestial data, physical mass, time and world identity. The player walks and inspects the **planet surface and Scout interior in overhead illustrated 2D**, while the cockpit opens a distinct 3D navigation radar. Planet-fixed and ship-local anchors remain authoritative across travel; future planetary renderer layers and collision must refer to the same published world definitions.
+**Top-down 2D is a presentation and interaction choice, not a two-dimensional universe.** Preserve compatible approved astronomical coordinates, deterministic celestial data, physical mass, time and world identity. The player walks and inspects the **planet surface and Scout interior in overhead illustrated 2D**, while the cockpit opens the future interactive 3D celestial world view. Planet-fixed and ship-local anchors remain authoritative across travel; future planetary renderer layers and collision must refer to the same published world definitions.
 
-The current browser still contains an authored static landing site and a sample radar catalog. It has not migrated the native full universe, orbit/terrain streaming, atmospheric entry, canonical weather or authoritative multiplayer physics. Any such assertion in the old sections below is a historical native claim until current `client/` owners and browser verification exist.
-
-
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**; the orthographic radar is an isolated engineering fixture at `/?scene=radar`. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Reuse conceptual design only after explicit browser implementation and checks; previous native code, commands and completion notes do not certify any current 2D feature. See the [migration register](2d-migration-register.md) for readiness and ownership.
-
+The current browser uses sample celestial data and local surface/ship persistence; consult [current status](current-client-status.md) for actual capabilities. Canonical full-universe physics and authoritative multiplayer remain future work.
 
 > **Environmental scope refinement (2026-10-24):** [Planetary environmental art direction](planetary-environment-art-direction.md) defines future coherent geological provinces, atmosphere/weather, rare generated biospheres, harvesting, natural landmarks and physical exploration; it does **not** approve oceans/river mechanics, habitat simulations, planetary player bases or unrestricted terrain deformation. Existing canonical physical surface and the one-object carrying rules remain authoritative.
-
-
-> Migrated from the Salimon project documents on 2026-09-29. For current task status and dependencies, use [GitHub issues](https://github.com/mr-exception/salimon/issues).
 
 ## Direction
 Salimon's long-term world is intended to model the **known universe**, not only one galaxy; the approved initial playable/catalog package covers the **Milky Way only**. Real astronomical bodies should be represented as faithfully as practical, while fictional planets, systems, anomalies, wrecks, stations, and other points of interest may be added to make the universe playable and interesting. Fixed planet identity and multi-domain seeds are specified in [canonical planetary generation](canonical-planet-generation.md).
@@ -55,12 +50,12 @@ Planets, moons, and biomes can expose ships and players to hazards such as:
 - Darkness and visibility conditions
 Ship equipment and player equipment must determine whether a location can be entered safely. Hazards can damage hulls and modules when appropriate protection is missing.
 ## Persistent simulation
-The universe continues evolving even when players are offline or no player is nearby. There is **one shared 1:1 real-time clock** for offline and online players, with **no velocity-dependent time dilation**. Ships coast while offline with their engines off; no automatic offline jumps. A future Jump Drive relocation has an atomic shared-world timestamp and preserves the ship's inertial velocity; it never fast-forwards elapsed universe time. See [shared time and quantum transition contract](jump-drive-and-interstellar-travel.md).
+The universe continues evolving even when players are offline or no player is nearby. There is **one shared 1:1 real-time clock** for offline and online players, with **no velocity-dependent time dilation**. The established offline rule is engines-off coasting; whether an authorized active/scheduled flight program continues propulsion after disconnect is an explicit open decision in [navigation design](navigation-design.md). No automatic offline jumps. A future Jump Drive relocation has an atomic shared-world timestamp and preserves the ship's inertial velocity; it never fast-forwards elapsed universe time. See [shared time and quantum transition contract](jump-drive-and-interstellar-travel.md).
 A sector/snapshot model should be used:
 1. The backend stores persistent snapshots for spatial sectors with timestamps.
 2. The backend periodically advances or refreshes authoritative state.
 3. A client requests only the sectors relevant to the player.
-4. If a snapshot is old, deterministic simulation fast-forwards from its timestamp to the current time before real-time simulation begins.
+4. If a snapshot is old, deterministic simulation reconstructs elapsed real time from its timestamp to the current time (no accelerated gameplay) before real-time simulation begins.
 5. The backend remains authoritative for state that players must not control, including large astronomical bodies and other protected world state.
 Not every object must be simulated at full tick frequency globally. Analytical motion, scheduled events, deterministic catch-up, lower-frequency simulation, and aggregation should be preferred for distant/offline sectors.
 ## Resource persistence

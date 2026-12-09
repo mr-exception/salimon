@@ -10,7 +10,7 @@ The default 2D world renders the Scout **continuously exposed** alongside the ex
 The player can enter the existing open aft doorway and reach the cockpit today. The proposed closable doors, movable fixtures, sleeping poses, shutters, room finishing, construction grid and ambient machines remain **future**—the art specification alone does not make them interactable. Keep the character visible behind tall furniture using the approved cutaway/occlusion treatment. Reuse the approved well-maintained, lived-in palette, but **do not require GLB models, first-person eye-height camera views, Blender exports or visible raw fragment stacks** in the 2D path. Deposited resources are integer-gram counts in storage interfaces, not free physical ore objects.
 
 
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**; the orthographic radar is an isolated engineering fixture at `/?scene=radar`. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Keep approved ship layout and state invariants, but render with an exposed top-down Scout cutaway and ship-local footprints. Native physical fragments, first-person cameras and localized hull damage do not describe shipped 2D gameplay; current damage scope is ship-wide. See the [migration register](2d-migration-register.md) for readiness and ownership.
+> Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 
 
 > **Cockpit viewpoint and multiplayer (2026-11-04):** [Cockpit and reconnect](cockpit-navigation-and-reconnect.md) is authoritative for the new strict-top-down character/cockpit flow: navigation desk opens local 3D radar, others see a seated pilot, normal exit stands the pilot up, blackout returns them to seated 2D, and disconnect clears the chair and interaction. Preserve the Scout's approved aesthetic and furniture intent while adapting seating to illustrated overhead poses.
@@ -19,7 +19,7 @@ The player can enter the existing open aft doorway and reach the cockpit today. 
 
 **Status: owner-approved future art/experience target, 2026-10-23.** This is a design and future implementation contract, **not** a claim that these furnishings, customization, lighting, acoustics, aging or damage rendering currently ship. No source geometry, physics, power, survival or verified performance contract changes merely because this document exists.
 
-Companion contracts: [approved starter Scout and modular construction](scout-and-modular-construction.md), [grounded cinematic experience direction](experience-direction.md), [low-poly visual style](visual-style.md), and [present Scout renderer/audio foundation](scout-presentation.md). Where a feature overlaps these, retain their existing authoritative mechanics, geometry and verification rules. This document refines the *art direction, tactile habitation and interior presentation*. Explicit decisions in this document supersede prior brainstorming alternatives (notably clean repairs vs visible repair patches).
+Companion contracts: [approved starter Scout and modular construction](scout-and-modular-construction.md), [grounded cinematic experience direction](experience-direction.md), [low-poly visual style](visual-style.md), and [present Scout renderer/audio foundation](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/scout-presentation.md). Where a feature overlaps these, retain their existing authoritative mechanics, geometry and verification rules. This document refines the *art direction, tactile habitation and interior presentation*. Explicit decisions in this document supersede prior brainstorming alternatives (notably clean repairs vs visible repair patches).
 
 ## Artistic goal and starting identity
 
@@ -168,22 +168,22 @@ Human signoff remains required when a reviewer is asked to approve actual art or
 
 ## Expanded cabin mechanisms (#577)
 
-The optional schema-12 cabin source, manual reversible fixtures, supported postures, visible restraints and native controls are implemented in [the maintained cabin contract](cabin-mechanisms.md). Historical schema-10 habitation remains the migration baseline; lighting preferences (#580), sound (#583), human comfort (#561) and hardware budgets (#563) retain their separate owners.
+The optional schema-12 cabin source, manual reversible fixtures, supported postures, visible restraints and native controls are implemented in [the maintained cabin contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/cabin-mechanisms.md). Historical schema-10 habitation remains the migration baseline; lighting preferences (#580), sound (#583), human comfort (#561) and hardware budgets (#563) retain their separate owners.
 
 
 ## Persistent cosmetic groups (#579)
 
-Five room groups and exact furniture overrides now use the [bounded finish contract](room-finishes.md). Schema 13 preserves histories independently of divider topology; physical material replacement, future constructed room geometry (#545) and actual damage (#549) retain their owners. Shared instance tint factors are now bounded to [0,4] and cosmetic RGB is clamped before lighting; warning/functional surfaces retain authored values.
+Five room groups and exact furniture overrides now use the [bounded finish contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/room-finishes.md). Schema 13 preserves histories independently of divider topology; physical material replacement, future constructed room geometry (#545) and actual damage (#549) retain their owners. Shared instance tint factors are now bounded to [0,4] and cosmetic RGB is clamped before lighting; warning/functional surfaces retain authored values.
 
 
 ## Room and fixture lighting (#580)
 
-The [maintained lighting contract](room-lighting.md) describes implemented presets, independent overrides, effective bus/condition gates, shutter/Sun contribution and schema 16. Actual future damage/room creation remain #549/#545; human approval #561 and hardware budgets #563.
+The [maintained lighting contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/room-lighting.md) describes implemented presets, independent overrides, effective bus/condition gates, shutter/Sun contribution and schema 16. Actual future damage/room creation remain #549/#545; human approval #561 and hardware budgets #563.
 
 
 ## Tactile audio and physical partitions (#583)
 
-The [maintained acoustics contract](scout-acoustics.md) describes actual mechanism/attachment events, finite cargo/privacy separation, differentiated floor contact and bounded continuous CPAL filtering. E2E mapping stays silent; actual output captures and human listening remain separately identified.
+The [maintained acoustics contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/scout-acoustics.md) describes actual mechanism/attachment events, finite cargo/privacy separation, differentiated floor contact and bounded continuous CPAL filtering. E2E mapping stays silent; actual output captures and human listening remain separately identified.
 
 
 ## Illustrated browser cutaway (#763)

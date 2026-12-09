@@ -1,5 +1,7 @@
 # Current browser implementation and contract routing
 
+> **Navigation redesign (2026-12-08):** This guide records the existing browser implementation or retained integration contract. The future 3D celestial world view and physically funded takeoff-to-orbit, orbital insertion, landing and programmed maneuver target are in [navigation design](navigation-design.md). Current scripted assists, manual controls and infinite-energy flight are predecessor behavior, not approved future flight mechanics. No implementation status is changed by the redesign.
+
 Celestial art (#906) adds deterministic triangular surface facets and distinct
 planet, moon, asteroid and stellar palettes to the existing panoramic optical
 sky. `bodyPalette.ts` shares the illustrated terrain pigments. Physical spherical
@@ -23,7 +25,7 @@ a full planetary chart and multiplayer remain deferred.
 See the [active browser launch/landing contract](browser-launch-landing.md) for the delivered
 production loop, supported sample sites, safety/save boundaries and QA coverage.
 
-> **Shared UI foundation (#826), compact 2D HUD (#827) and panoramic styling (#828):** the [Expedition Interface HUD/equipment style guide](hud-ui-style-guide.md) specifies the shared industrial/projected visual system. Scoped tokens and typed primitives now have a development-only light/dark gallery (`client/src/ui`, `tests/ui.html`); the production 2D HUD now consumes its tokens, meters, progress, inventory utility and help dialog. Production panoramic instruments now consume the shared control, utility-panel and dialog skins, with opaque readouts and warning summaries inside help; compact survival/help/pause remain available in the cockpit. The storage dialog uses the shared industrial shell (#829), and cross-view focus/feedback uses shared priority and Escape owners (#830). The deterministic gallery and cross-view screenshot matrix (#831) extend existing Playwright coverage; see the [verification guide](../client/README.md#cross-view-expedition-interface-visual-regression-831). See [#828 evidence](../reports/issue-828/README.md). No new gameplay mechanics follow from the style approval.
+> **Shared UI foundation (#826), compact 2D HUD (#827) and panoramic styling (#828):** the [Expedition Interface HUD/equipment style guide](hud-ui-style-guide.md) specifies the shared industrial/projected visual system. Scoped tokens and typed primitives now have a development-only light/dark gallery (`client/src/ui`, `tests/ui.html`); the production 2D HUD now consumes its tokens, meters, progress, inventory utility and help dialog. Production panoramic instruments now consume the shared control, utility-panel and dialog skins, with opaque readouts and warning summaries inside help; compact survival/help/pause remain available in the cockpit. The storage dialog uses the shared industrial shell (#829), and cross-view focus/feedback uses shared priority and Escape owners (#830). The deterministic gallery and cross-view screenshot matrix (#831) extend existing Playwright coverage; see the [verification guide](../client/README.md#cross-view-expedition-interface-visual-regression-831). See [#828 evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-828/README.md). No new gameplay mechanics follow from the style approval.
 
 > **Panoramic cockpit (#815):** Default `/` opens shared panoramic observation at the Scout desk, with authorized takeoff, manual flight and assisted landing. The isolated `/?scene=radar` keeps the orthographic free-flight engineering fixture. See [the delivered integration](../client/README.md#cockpit-gameplay-766).
 
@@ -77,8 +79,8 @@ The [pinned historical tree](https://github.com/mr-exception/salimon/tree/8f112b
 retains them. [Maintenance map](maintenance-map.md) routes active browser owners
 first and labels the old crate map; the historical sections of the
 [root README](../README.md#historical-native-reference),
-[architecture](technical-architecture.md#historical-native-architecture) and
-[phases](project-phases.md#historical-native-post-baseline-prototype) remain accessible.
+[architecture](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/technical-architecture.md#historical-native-architecture) and
+[phases](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/project-phases.md#historical-native-post-baseline-prototype) remain accessible.
 Historical mechanics, numbers and reports are preserved as revision-specific records.
 Current weight-only inventory, ship-wide damage and 200 HP hazard design take
 precedence over incompatible native/earlier designs. No approved number changes here.
@@ -120,7 +122,7 @@ stable near-surface ray geometry. The development-only optical fixture exercises
 including real globe/horizon occlusion. No discovery names or actions are emitted.
 Production now composes this sky with #812 scanner overlays and #815 cockpit lifecycle. See the
 [client optical guide](../client/README.md#physical-optical-sky-foundation-811)
-and [local evidence](../reports/issue-811/README.md).
+and [local evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-811/README.md).
 
 ### Perspective sensor overlay foundation (#812)
 
@@ -130,7 +132,7 @@ browser. Physical line-of-sight tests suppress occluded/behind-camera/off-screen
 marker hit targets; those scanned IDs stay in the browser. Live guards remove
 stale selection actions on range loss. Production composes this overlay through #815; the standalone orthographic fixture remains isolated.
 See the [overlay API](../client/README.md#perspective-sensor-overlay-foundation-812)
-and [local evidence](../reports/issue-812/README.md); remote acceptance is pending.
+and [local evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-812/README.md); remote acceptance is pending.
 
 
 ### One-time perspective contact observation (#813)
@@ -144,7 +146,7 @@ commands without a selectable ghost; foreground optical geometry remains opaque.
 The development-only `/tests/look-at.html` verifies flying and shared grounded
 composition; #815 also integrates this into the default grounded cockpit.
 See [API/help](../client/README.md#one-time-contact-observation-813) and
-[local evidence](../reports/issue-813/README.md); CI awaits the user's report.
+[local evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-813/README.md); CI awaits the user's report.
 
 ### Illustrated geological terrain (#850)
 

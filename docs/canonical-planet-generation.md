@@ -1,12 +1,14 @@
 # Canonical planetary generation and multi-seed world identity
 
+> **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) supersede earlier future ship-camera and flight-control assumptions. Retain the approved planetary identity, discovery, art, interaction and experience rules that do not conflict.
+
 The browser now implements the [versioned flat sample surface adapter](browser-planet-surface.md)
 (#847): packaged Vesper/moon/Caligo identities, independent domain records,
 body-fixed region/tangent queries and shared physical collision/landing sampling.
 Full canonical procedural generation and the native systems below remain future
 or historical work.
 
-> **Corpus migration status (#791): Approved future 2D design.** The current [React overhead 2D world](current-client-status.md) uses **cockpit-only panoramic observation**; the orthographic radar is an isolated engineering fixture at `/?scene=radar`. Any older Rust, wgpu, 3D assets, first-person view or issue-delivery statements below concern the [archived native tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04) rather than shipped browser features. Reuse conceptual design only after explicit browser implementation and checks; previous native code, commands and completion notes do not certify any current 2D feature. See the [migration register](2d-migration-register.md) for readiness and ownership.
+> Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 
 
 > **Planned geology, weather, biology and discoveries (2026-10-24):** [Planetary environmental art direction](planetary-environment-art-direction.md) establishes owner-approved future environmental identity, stable interactive organism/landmark placement, weather-versus-baseline ownership, biological harvesting and field observation/planetary chart behavior. Domain seeds and climate/biome entries below remain architectural extension points, **not implemented climate or vegetation**. Hydrology is separate/unapproved.
@@ -102,7 +104,7 @@ These policies change **future design requirements only**; current terrain-v1 co
 
 ## U10 generation recipe boundary (#411)
 
-The [offline fictional builder](universe-fiction-builder.md) now selects fixed
+The [offline fictional builder](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-fiction-builder.md) now selects fixed
 region/system/body inputs and independent terrain/resources/visual seed lanes,
 retaining actual input bytes through typed recipes and SHA-256 references. These
 are generation recipes, not complete physical terrain/geology definitions or
@@ -115,7 +117,7 @@ No existing terrain-v1/resource/save identity changes are introduced.
 
 ## U11 permanent selected-world publication (#412)
 
-[Nacre Reach / Vesper](universe-starting-system.md) now has a frozen full manifest
+[Nacre Reach / Vesper](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-starting-system.md) now has a frozen full manifest
 with retained source-recipe digest, complete physical/surface/resource/visual
 parameters, independent named seeds, subsystem/full-world hashes, stable authored
 outcrop IDs and ship-clearing arrival/walk paths. Its portable single height
@@ -129,7 +131,7 @@ evolving states, native checks and explicit revision migration remain required.
 
 ## Implemented geology boundary (#612)
 
-[Terrain-bound geology](planetary-geology.md) now supplies versioned deterministic
+[Terrain-bound geology](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/planetary-geology.md) now supplies versioned deterministic
 province, history, substrate and layer observations without changing published
 terrain or resources. This additive implementation does not implement weather,
 active sites, biospheres or new terrain migrations. Surface presentation is #613.

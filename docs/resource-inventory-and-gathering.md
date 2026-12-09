@@ -187,7 +187,7 @@ states explain failure in the live feedback region. Keyboard focus wraps within
 the native modal, buttons include disabled reasons, and small desktop windows
 scroll within the panel. Reduced motion removes the entry fade. Domain/save,
 source depletion, interruption and all-or-nothing rules above are unchanged.
-See [verification and original captures](../reports/issue-829/README.md).
+See [verification and original captures](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-829/README.md).
 
 ## Generic count-item integration (#786)
 

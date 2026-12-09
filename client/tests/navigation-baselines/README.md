@@ -3,8 +3,8 @@
 These eight original #751 images are retained visual references.
 The initial proposal exposed a hidden native-select host-font dependency. The
 current proposal pins Fontconfig to the licensed vendored DejaVu files; the only
-image changes are the selected-value glyphs. See the [upgrade measurements](../../../reports/issue-751/candidate-upgrade.json)
-and [original candidates](../../../reports/issue-751/initial-candidates/manifest.json).
+image changes are the selected-value glyphs. See the [upgrade measurements](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-751/candidate-upgrade.json)
+and [original candidates](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-751/initial-candidates/manifest.json).
 Pixel equality is separate from subjective acceptance. At the owner's request in
 PR #834, CI no longer requires a human approval comment or manifest digest approval.
 The owner reviews the deployed version and files separate issues for visual
@@ -130,7 +130,7 @@ stationary/rear/overlap compass and small warning/terminal. The 14 optical/senso
 panoramic and eight orthographic originals remain byte-identical. No environment
 or comparison policy changes. These five replacements are covered by automated
 comparisons; the owner reviews their appearance in the deployed version.
-See [originals, diffs, measurements and exact digest](../../../reports/issue-828/README.md).
+See [originals, diffs, measurements and exact digest](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-828/README.md).
 
 ## Cross-view feedback reference proposal (#830)
 

@@ -1,4 +1,6 @@
 # Salimon — approved browser art direction
+
+> **Navigation target updated 2026-12-08:** [interactive world view and orbital programs](navigation-design.md) supersede prior forward camera/manual-flight assumptions; preserve the approved art, interface, discovery and narrative constraints that do not conflict. Existing browser flight remains the predecessor until migration.
 Owner-approved 2026-11-26: six phases and implementation strategy, 151 decisions. This is the active forward art contract, not a claim of delivery. Existing domain specifications govern mechanics, identity, physics, save, permissions and knowledge. For presentation this and linked new contracts supersede incompatible historical native/3D authoring requirements; retain historical material as reference. [Current status](current-client-status.md) governs delivered behavior; [acceptance](acceptance-policy.md) governs QA. Strict overhead 2D main world, cockpit-only 360° panoramic physical 3D; isolated orthographic radar is not production.
 
 ## Phase 1 core visual identity

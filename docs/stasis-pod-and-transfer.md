@@ -1,5 +1,7 @@
 # Stasis Pod, logout, transfer and permanent-death contract — future 2D multiplayer design
 
+> Ship motion and shared time remain independent of character presence. Whether an authorized automated propulsion program continues after disconnect is an open decision in [navigation design](navigation-design.md); this does not change Stasis Pod rules.
+
 **Status (2026-11-06):** Owner-approved gameplay direction, **not implemented** in the local browser prototype or a multiplayer backend. This is the authoritative future contract for pod-based reconnect, relocation, and pod-loss death. It **supersedes** exact-last-position reconnect and the blanket rule that the destruction of any ship containing an offline passenger causes death. Keep cockpit presentation, physical boarding, frame-safe simulation, and server-authoritative rules from [cockpit/reconnect](cockpit-navigation-and-reconnect.md), [backend architecture](backend-architecture.md), and [backend persistence](backend-persistence-recovery.md). This does **not** introduce a rescue-only session, rescue deadline, or offline reassignment of an already dead character.
 
 ## 1. Purpose and identities

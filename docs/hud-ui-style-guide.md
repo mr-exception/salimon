@@ -1,5 +1,7 @@
 # Salimon Expedition Interface — HUD and equipment UI art direction
 
+> **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) supersede earlier future ship-camera and flight-control assumptions. Retain all compatible design and art requirements.
+
 **Approved experience supplement (2026-11-26):** [Player experience](player-experience.md) and [atmosphere](audio-and-atmosphere.md) extend responsive layouts, help, errors, notifications, motion and audio. Existing semantic tokens, adaptive units, interaction and gameplay contracts retain authority.
 
 
@@ -171,7 +173,7 @@ contexts. `tests/ui.spec.ts` verifies keyboard/blocked actions, readable names a
 units, reduced motion, viewport bounds and byte-identical repeated originals.
 Run `cd client && npm test && npm run build && npm run test:browser`; focused
 iteration uses `npx playwright test --project=ui`. Captures are **candidates for
-human review**, not approved visual baselines. See the [#826 report](../reports/issue-826/README.md).
+human review**, not approved visual baselines. See the [#826 report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-826/README.md).
 
 ## Resource Container equipment implementation (#829)
 
@@ -182,7 +184,7 @@ are created. `ResourceContainerPanel.tsx` uses shared Button/Progress and tokens
 retaining exact kg/g, slot/free capacity and review → confirm authority.
 `tests/storage.spec.ts` covers live transactions plus keyboard, contrast, local
 scroll, motion and repeat captures at all three desktop sizes. The
-[#829 report](../reports/issue-829/README.md) records actual evidence; deployed
+[#829 report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-829/README.md) records actual evidence; deployed
 visual review remains with the owner under the current repository policy.
 
 ## 10. Explicit non-goals and delivery state
@@ -201,7 +203,7 @@ from celestial brightness; warning/terminal text uses mechanical/danger inks and
 the compass consumes heading/velocity inks, with a scoped amber heading after #908. Seated survival remains available
 in its own bounded column above the compass, with expanded telemetry beside it.
 See the [panoramic contract](panoramic-navigation-design.md#shared-projected-instrumentation-828)
-and [original captures/results](../reports/issue-828/README.md). Styling acceptance
+and [original captures/results](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-828/README.md). Styling acceptance
 in the deployed version remains separate from functional passes; no separate
 human reference-approval CI job is required.
 

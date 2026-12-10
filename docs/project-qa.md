@@ -4,9 +4,9 @@
 
 This page routes unresolved decisions. Do not retain completed task history here; record answers in owning contracts. Follow [issue completion](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/coding-conventions.md#issue-completion-and-follow-up) and the existing GitHub dependency queue.
 
-## Active navigation discussion
+## Approved navigation — implementation and validation remaining
 
-See [navigation decisions and open topics](navigation-design.md) for N1–N4. Do not reopen already approved propulsion, gravity, shared time, planetary identities or backend fundamentals. Energy balancing, rotation, programming, planetary operation details and offline exceptions remain open.
+See [navigation decisions and open topics](navigation-design.md) for N1–N4. Do not reopen already approved propulsion, gravity, shared time, planetary identities or backend fundamentals. N1–N4 were approved on 2026-12-10. Numerical balancing, rotation coefficients, orbital tolerances and implementation validation remain; do not reopen approved design. Jump Drive detailed design remains deferred.
 
 ## Other domains
 

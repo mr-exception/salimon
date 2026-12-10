@@ -9,8 +9,8 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "start:local": "node --env-file=.env dist/main.js",
-    "test": "node --test test/config.test.cjs test/lifecycle.test.cjs test/mail.test.cjs",
-    "test:api": "node --test test/api.test.cjs test/accounts.test.cjs test/outbox.test.cjs",
+    "test": "node --test test/config.test.cjs test/lifecycle.test.cjs test/mail.test.cjs test/auth.test.cjs",
+    "test:api": "node --test test/api.test.cjs test/accounts.test.cjs test/outbox.test.cjs test/auth-persistence.test.cjs",
     "migrate:accounts": "node dist/accounts/migrate.js",
     "mail:worker": "node dist/mail/main.js worker",
     "mail:sns": "node dist/mail/main.js sns"
@@ -21,6 +21,8 @@
     "@nestjs/core": "^11.1.0",
     "@nestjs/platform-express": "^11.1.0",
     "@nestjs/swagger": "^11.0.0",
+    "@node-rs/argon2": "^2.2.2",
+    "jsonwebtoken": "^9.0.3",
     "mongodb": "^6.0.0",
     "mongoose": "^8.24.13",
     "nodemailer": "^10.6.5",
@@ -28,6 +30,7 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.0.0",
     "@types/nodemailer": "^8.0.2",
     "typescript": "~5.9.3"

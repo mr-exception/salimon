@@ -89,6 +89,7 @@ test('real local replica set is ready, CORS is exact, and OpenAPI is opt-in', { 
   assert.equal(spec.status, 200);
   assert.deepEqual(Object.keys((await spec.json()).paths).sort(), ['/api/v1/health/live', '/api/v1/health/ready']);
   assert.equal((await core.get('/api/v1/docs-yaml')).status, 404);
+  assert.equal((await core.get('/api/v1/auth/register', { method: 'POST' })).status, 404);
 });
 
 test('valid production startup serves no Swagger UI, JSON, or YAML', { timeout: 10000 }, async t => {

@@ -26,7 +26,7 @@ function repositories(connection: Connection) {
   identities.index({ accountId: 1 }, { name: 'v1_account' })
 
   const sessions = new Schema({
-    _id: id, accountId: ref, familyId: ref, refreshHash: ref, expiresAt: date, createdAt: date, revokedAt: Date, lastRefreshedAt: Date,
+    _id: id, accountId: ref, familyId: ref, refreshHash: ref, expiresAt: date, createdAt: date, revokedAt: Date, lastRefreshedAt: Date, identityId: String, identityRevision: Number,
   }, options)
   sessions.index({ refreshHash: 1 }, { name: 'v1_refresh_hash_unique', unique: true })
   sessions.index({ accountId: 1 }, { name: 'v1_account' })
@@ -37,6 +37,13 @@ function repositories(connection: Connection) {
     requestHash: ref, consumedAt: date, expiresAt: date,
   }, options)
   refreshReceipts.index({ expiresAt: 1 }, { name: 'v5_refresh_receipt_expiry', expireAfterSeconds: 0 })
+
+  const oidcFlows = new Schema({
+    _id: { type: String, required: true }, secretHash: ref, browserHash: ref, kind: ref, expiresAt: date,
+    accountId: String, sessionId: String, subject: String, email: String, emailVerified: Boolean,
+  }, options)
+  oidcFlows.index({ secretHash: 1 }, { name: 'v6_oidc_secret', unique: true })
+  oidcFlows.index({ expiresAt: 1 }, { name: 'v6_oidc_expiry', expireAfterSeconds: 0 })
 
   const tokens = new Schema({
     _id: id, accountId: String, sessionId: String, addressKey: String, slot: String, purpose: ref, tokenHash: ref,
@@ -77,6 +84,7 @@ function repositories(connection: Connection) {
     identities: connection.model('Identity', identities, 'auth_identities'),
     sessions: connection.model('Session', sessions, 'sessions'),
     refreshReceipts: connection.model('RefreshReceipt', refreshReceipts, 'refresh_receipts'),
+    oidcFlows: connection.model('OidcFlow', oidcFlows, 'oidc_flows'),
     tokens: connection.model('Token', tokens, 'auth_tokens'),
     events: connection.model('AuthEvent', events, 'auth_events'),
     limits: connection.model('RateLimit', limits, 'rate_limits'),

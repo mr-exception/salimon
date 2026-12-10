@@ -228,3 +228,29 @@ winning response is lost, sign in again. Reuse of a spent, unexpired
 credential outside that duplicate rule revokes its family. Receipts expire
 with their original credential. Expired credentials are rejected independently
 of TTL cleanup. No plaintext refresh credential is stored.
+
+## Local Google OIDC composition
+
+The local OIDC routes require the loopback session composition and its account
+repository. Regular Core startup registers no OIDC routes. Configure a
+callback equal to the configured API public origin plus
+`/api/v1/auth/google/callback`. The local preview uses POST for authorization
+initiation and returns the provider authorization URL. The provider redirects
+to the GET callback. The preview returns a generic outcome without forwarding
+the code or provider credentials.
+
+Apply the additive v6 migration before composing OIDC. A hashed, single-use
+state binds the authorization code to a short-lived browser cookie. A
+deployment-specific secret derives the nonce and S256 PKCE verifier. Only
+short-lived completion data and provider subject bindings are persisted.
+Registration requires an explicit username and current policy versions.
+Trusted verified claims can mark the email verified. Other claims require
+Salimon verification mail. Existing identities resolve by issuer and
+subject. A matching email never links accounts or changes a saved address.
+
+Link initiation and completion require the exact Origin, session CSRF and an
+authentication less than ten minutes old. A refresh does not renew that
+timestamp. Unlink preserves a usable sign-in method and revokes sessions
+issued by the removed identity. To run the synthetic local flow, build Core
+and run `node --test test/oidc.test.cjs` against the isolated replica set.
+Google configuration and real browser redirects remain staging work.

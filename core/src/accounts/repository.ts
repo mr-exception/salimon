@@ -13,6 +13,7 @@ function repositories(connection: Connection) {
     _id: id, username: { ...ref, immutable: true }, usernameKey: { ...ref, immutable: true },
     emailKey: ref, createdAt: { ...date, immutable: true }, verificationDeadline: { ...date, immutable: true },
     emailVerifiedAt: Date, passwordHash: { type: String, select: false }, nextVerificationReminderAt: Date, verificationMailRequestedAt: Date, deletionDeadline: Date, termsVersion: ref, privacyVersion: ref,
+    sessionRevision: Number,
     status: { type: String, enum: ['active', 'suspended', 'deleted'] as const, required: true },
   }, options)
   accounts.index({ usernameKey: 1 }, { name: 'v1_username_unique', unique: true })
@@ -25,11 +26,17 @@ function repositories(connection: Connection) {
   identities.index({ accountId: 1 }, { name: 'v1_account' })
 
   const sessions = new Schema({
-    _id: id, accountId: ref, familyId: ref, refreshHash: ref, expiresAt: date, createdAt: date, revokedAt: Date,
+    _id: id, accountId: ref, familyId: ref, refreshHash: ref, expiresAt: date, createdAt: date, revokedAt: Date, lastRefreshedAt: Date,
   }, options)
   sessions.index({ refreshHash: 1 }, { name: 'v1_refresh_hash_unique', unique: true })
   sessions.index({ accountId: 1 }, { name: 'v1_account' })
   sessions.index({ expiresAt: 1 }, { name: 'v1_expiry_cleanup', expireAfterSeconds: 0 })
+
+  const refreshReceipts = new Schema({
+    _id: { type: String, required: true }, accountId: ref, sessionId: ref, familyId: ref,
+    requestHash: ref, consumedAt: date, expiresAt: date,
+  }, options)
+  refreshReceipts.index({ expiresAt: 1 }, { name: 'v5_refresh_receipt_expiry', expireAfterSeconds: 0 })
 
   const tokens = new Schema({
     _id: id, accountId: String, sessionId: String, addressKey: String, slot: String, purpose: ref, tokenHash: ref,
@@ -69,6 +76,7 @@ function repositories(connection: Connection) {
     accounts: connection.model('Account', accounts, 'accounts'),
     identities: connection.model('Identity', identities, 'auth_identities'),
     sessions: connection.model('Session', sessions, 'sessions'),
+    refreshReceipts: connection.model('RefreshReceipt', refreshReceipts, 'refresh_receipts'),
     tokens: connection.model('Token', tokens, 'auth_tokens'),
     events: connection.model('AuthEvent', events, 'auth_events'),
     limits: connection.model('RateLimit', limits, 'rate_limits'),

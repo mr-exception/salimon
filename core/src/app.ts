@@ -7,6 +7,8 @@ import { manualRegistration, type RegistrationOptions } from './registration/ser
 import { ApiOkResponse, ApiServiceUnavailableResponse, DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { MongoClient } from 'mongodb'
 import type { CoreConfig } from './config'
+import { ACCOUNT_SESSIONS, SESSION_ORIGINS, SessionController } from './sessions/controller'
+import { accountSessions, type SessionOptions } from './sessions/service'
 
 const DATABASE = Symbol('Core database')
 const prefix = 'api/v1'
@@ -57,7 +59,12 @@ class HealthController {
 @Module({})
 class CoreModule {}
 
-export async function createApp(config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>) {
+export async function createApp(
+  config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions,
+) {
+  if (sessions && (config.mode === 'production' || config.host !== '127.0.0.1')) {
+    throw new Error('Session composition requires a local Core process')
+  }
   if (registration && (config.mode === 'production' || config.host !== '127.0.0.1')) {
     throw new Error('Registration composition requires a local Core process')
   }
@@ -72,13 +79,20 @@ export async function createApp(config: CoreConfig, registration?: Omit<Registra
       provide: REGISTRATION, useFactory: () => manualRegistration({ ...registration, apiOrigin: config.apiPublicUrl }),
     })
   }
+  if (sessions) {
+    module.controllers!.push(SessionController)
+    module.providers!.push(
+      { provide: ACCOUNT_SESSIONS, useFactory: () => accountSessions(sessions) },
+      { provide: SESSION_ORIGINS, useValue: config.corsOrigins },
+    )
+  }
   // Only the entry point emits fixed structured events. Exception/logger
   // messages, connection strings and HTTP headers never enter that stream.
   const app = await NestFactory.create<NestExpressApplication>(module, { logger: false, abortOnError: false, bodyParser: false })
   app.getHttpAdapter().getInstance().disable('x-powered-by')
-  if (registration) app.useBodyParser('json', { limit: '8kb' })
+  if (registration || sessions) app.useBodyParser('json', { limit: '8kb' })
   app.setGlobalPrefix(prefix)
-  app.enableCors({ origin: config.corsOrigins })
+  app.enableCors({ origin: config.corsOrigins, ...(sessions ? { credentials: true } : {}) })
   if (config.openApi) {
     const description = new DocumentBuilder().setTitle('Salimon Core').setVersion('1').build()
     SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, description), {

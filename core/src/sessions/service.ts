@@ -1,0 +1,176 @@
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { hash } from '@node-rs/argon2'
+import { accountEligibility, normalizeEmail, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
+import type { openAccountRepository } from '../accounts/repository'
+import { authAbuse } from '../auth/abuse'
+import { accessTokens } from '../auth/access-token'
+import { passwordHashOptions, verifyPassword } from '../auth/password'
+import { hashToken, randomToken } from '../auth/tokens'
+
+type Repository = Awaited<ReturnType<typeof openAccountRepository>>
+export interface SessionOptions {
+  repository: Repository
+  keyring: Parameters<typeof accessTokens>[0]
+  abuseKey: Buffer
+  csrfKey: Buffer
+  validateCaptcha: (token: string, action: string, ip: string) => Promise<boolean>
+  clock?: Clock
+}
+
+export const accessLifetime = 6 * 60 * 60 * 1000
+export const refreshLifetime = 7 * 24 * 60 * 60 * 1000
+const duplicateGrace = 5000
+export const sessionIdFormat = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
+const refreshFormat = /^[A-Za-z0-9_-]{43}$/
+
+export async function accountSessions(options: SessionOptions) {
+  const { repository, keyring, abuseKey, csrfKey, validateCaptcha, clock = utcClock } = options
+  if (csrfKey.length !== 32 || csrfKey.equals(abuseKey)) throw new Error('Invalid session keys')
+  const { accounts, sessions, refreshReceipts } = repository.models
+  const jwt = accessTokens(keyring, clock)
+  const abuse = authAbuse(repository.models, abuseKey, clock)
+  const dummy = await hash(randomUUID(), passwordHashOptions)
+  const csrfFor = (id: string) => createHmac('sha256', csrfKey).update(id).digest('base64url')
+  function validCsrf(id: string, csrf: string) {
+    return refreshFormat.test(csrf) && timingSafeEqual(Buffer.from(csrfFor(id)), Buffer.from(csrf))
+  }
+  const liveSession = (now: Date) => ({ revokedAt: null, expiresAt: { $gt: now } })
+  const activeAccount = (id: string) => ({ _id: id, status: 'active' as const })
+  const credentials = (accountId: string, sessionId: string, refresh: string) => ({
+    access: jwt.sign(accountId, sessionId), refresh, csrf: csrfFor(sessionId),
+  })
+
+  async function context(access: string) {
+    const claims = jwt.verify(access)
+    if (!claims) return null
+    const now = clock.now()
+    const session = await sessions.exists({ _id: claims.sessionId, accountId: claims.accountId, ...liveSession(now) })
+    if (!session) return null
+    const account = await accounts.findOne(activeAccount(claims.accountId)).lean()
+    if (!account) return null
+    const { verificationDeadline, emailVerifiedAt, username } = account
+    return {
+      ...claims, csrf: csrfFor(claims.sessionId), username, verificationDeadline, emailVerified: !!emailVerifiedAt,
+      ...accountEligibility({ verificationDeadline, emailVerifiedAt, status: 'active' }, now),
+    }
+  }
+
+  return {
+    context,
+    validCsrf,
+
+    async login(identifier: string, password: string, captcha: string, ip: string) {
+      let filter: { emailKey: string } | { usernameKey: string }
+      try {
+        filter = identifier.includes('@') ? { emailKey: normalizeEmail(identifier) } : { usernameKey: normalizeUsername(identifier) }
+      } catch { return null }
+      const normalized = 'emailKey' in filter ? filter.emailKey : filter.usernameKey
+      if (!(await abuse.take('login', 'ip', ip, [60, 60_000])).allowed ||
+          !(await abuse.take('login', 'identifier', normalized, [20, 15 * 60_000])).allowed) return null
+      const account = await accounts.findOne(filter).select('+passwordHash').lean()
+      const eligible = account && account.status === 'active' && !!account.passwordHash
+      const gate = eligible ? await abuse.take('login', 'account', account._id) : null
+      const allowed = gate?.allowed && (!gate.challenge || await validateCaptcha(captcha, 'login', ip))
+      const valid = await verifyPassword(allowed ? account?.passwordHash ?? dummy : dummy, password)
+      if (!allowed || !valid || !account?.passwordHash) {
+        await abuse.audit('login_failed', eligible ? account._id : undefined)
+        return null
+      }
+      const secret = randomToken()
+      const sessionId = randomUUID()
+      const issued = await repository.transaction(async session => {
+        const locked = await accounts.updateOne({
+          ...activeAccount(account._id), ...filter, passwordHash: account.passwordHash,
+        }, { $inc: { sessionRevision: 1 } }, { session })
+        if (!locked.matchedCount) return false
+        const now = clock.now()
+        await sessions.create([{
+          _id: sessionId, accountId: account._id, familyId: sessionId, refreshHash: hashToken(secret),
+          createdAt: now, expiresAt: new Date(+now + refreshLifetime),
+        }], { session })
+        return true
+      })
+      if (!issued) return null
+      await abuse.clearLoginFailures(account._id)
+      return credentials(account._id, sessionId, secret)
+    },
+
+    async csrf(secret: string, ip: string) {
+      if (!refreshFormat.test(secret) || !(await abuse.take('refresh', 'ip', ip, [120, 60_000])).allowed) return null
+      const current = await sessions.findOne({ refreshHash: hashToken(secret), ...liveSession(clock.now()) })
+        .select('_id accountId').lean()
+      return current && await accounts.exists(activeAccount(current.accountId)) ? csrfFor(current._id) : null
+    },
+
+    async refresh(secret: string, requestId: string, csrf: string, ip: string) {
+      if (!refreshFormat.test(secret) || !sessionIdFormat.test(requestId) ||
+          !(await abuse.take('refresh', 'ip', ip, [120, 60_000])).allowed) return { kind: 'denied' } as const
+      const oldHash = hashToken(secret)
+      const requestHash = hashToken(requestId)
+      const current = await sessions.findOne({ refreshHash: oldHash, ...liveSession(clock.now()) }).lean()
+      if (current && (!validCsrf(current._id, csrf) ||
+        !(await abuse.take('refresh', 'session', current._id)).allowed)) return { kind: 'denied' } as const
+
+      const outcome = await repository.transaction(async session => {
+        const now = clock.now()
+        const existing = await sessions.findOne({ refreshHash: oldHash, ...liveSession(now) }).session(session).lean()
+        if (current && existing && validCsrf(existing._id, csrf) &&
+            await accounts.exists(activeAccount(existing.accountId)).session(session)) {
+          const next = randomToken()
+          await sessions.updateOne({ _id: existing._id, refreshHash: oldHash }, {
+            $set: { refreshHash: hashToken(next), expiresAt: new Date(+now + refreshLifetime), lastRefreshedAt: now },
+          }, { session })
+          await refreshReceipts.create([{
+            _id: oldHash, accountId: existing.accountId, sessionId: existing._id, familyId: existing.familyId,
+            requestHash, consumedAt: now, expiresAt: existing.expiresAt,
+          }], { session })
+          return { kind: 'rotated', ...credentials(existing.accountId, existing._id, next) } as const
+        }
+        const receipt = await refreshReceipts.findOne({ _id: oldHash, expiresAt: { $gt: now } }).session(session).lean()
+        if (!receipt || !validCsrf(receipt.sessionId, csrf) ||
+            !await sessions.exists({ _id: receipt.sessionId, accountId: receipt.accountId, ...liveSession(now) }).session(session)) return { kind: 'denied' } as const
+        if (receipt.requestHash === requestHash && +now - +receipt.consumedAt < duplicateGrace) {
+          return { kind: 'conflict' } as const
+        }
+        const revoked = await sessions.updateMany({
+          accountId: receipt.accountId, familyId: receipt.familyId, revokedAt: null,
+        }, { $set: { revokedAt: now } }, { session })
+        return { kind: 'denied', replay: revoked.modifiedCount > 0, accountId: receipt.accountId } as const
+      })
+      if (outcome.kind === 'denied' && 'replay' in outcome && outcome.replay) await abuse.audit('token_rejected', outcome.accountId)
+      return outcome
+    },
+
+    async list(accountId: string, sessionId: string) {
+      const rows = await sessions.find({ accountId, ...liveSession(clock.now()) })
+        .select('_id createdAt lastRefreshedAt expiresAt').sort({ createdAt: -1, _id: 1 }).lean()
+      return rows.map(row => ({
+        id: row._id, current: row._id === sessionId, createdAt: row.createdAt,
+        lastRefreshedAt: row.lastRefreshedAt, expiresAt: row.expiresAt,
+      }))
+    },
+
+    async revoke(accountId: string, sessionId: string) {
+      await sessions.updateOne({ _id: sessionId, accountId, revokedAt: null }, { $set: { revokedAt: clock.now() } })
+    },
+
+    async revokeAll(accountId: string) {
+      await repository.transaction(async session => {
+        const locked = await accounts.updateOne(activeAccount(accountId), { $inc: { sessionRevision: 1 } }, { session })
+        if (locked.matchedCount) await sessions.updateMany({ accountId, revokedAt: null }, { $set: { revokedAt: clock.now() } }, { session })
+      })
+    },
+  }
+}
+
+// Internal administrative capability. The local HTTP composition does not expose it.
+export function suspendAccount(repository: Repository, accountId: string, clock: Clock = utcClock) {
+  return repository.transaction(async session => {
+    const changed = await repository.models.accounts.updateOne({ _id: accountId, status: 'active' }, {
+      $set: { status: 'suspended' },
+    }, { session })
+    if (!changed.matchedCount) return false
+    await repository.models.sessions.updateMany({ accountId, revokedAt: null }, { $set: { revokedAt: clock.now() } }, { session })
+    return true
+  })
+}

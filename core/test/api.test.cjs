@@ -5,6 +5,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const { createServer } = require('node:net');
 const { test } = require('node:test');
+const { setTimeout: delay } = require('node:timers/promises');
 
 async function availablePort() {
   const server = createServer();
@@ -40,6 +41,13 @@ async function start(t, env = {}) {
     get: (path, options) => fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(4000), ...options }),
     output: () => output,
     errors: () => errors,
+    waitForDiagnostic: async () => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (errors.includes('core.database_readiness_failed')) return;
+        await delay(30);
+      }
+      assert.fail('Core did not log a database readiness diagnostic');
+    },
   };
 }
 
@@ -140,20 +148,22 @@ test('compiled production startup reports a bind error safely', { timeout: 10000
   });
 });
 
-test('missing CA has a redacted diagnosis on the first production readiness probe', { timeout: 10000 }, async t => {
+test('production logs a redacted missing CA diagnosis at startup without a readiness request', { timeout: 10000 }, async t => {
   const path = '/missing-core-ca-fixture/private-file-sentinel.pem';
   const core = await start(t, { ...production,
     MONGODB_URI: 'mongodb://fixture:sentinel-secret@localhost/?tls=true&tlsCAFile=' + encodeURIComponent(path),
   });
   assert.equal((await core.get('/api/v1/health/live')).status, 200);
-  assert.equal(core.errors(), '');
+  await core.waitForDiagnostic();
+  const startupDiagnostic = JSON.parse(core.errors());
+  assert.deepEqual(startupDiagnostic, {
+    level: 'warn', event: 'core.database_readiness_failed', category: 'tls_ca_file_missing',
+  });
   const ready = await core.get('/api/v1/health/ready?sentinel-query=1', { headers: { authorization: 'sentinel-header' } });
   assert.equal(ready.status, 503);
   assert.deepEqual(await ready.json(), { status: 'not_ready', database: 'unavailable' });
   assert.equal((await core.get('/api/v1/health/ready')).status, 503);
-  assert.deepEqual(JSON.parse(core.errors()), {
-    level: 'warn', event: 'core.database_readiness_failed', category: 'tls_ca_file_missing',
-  });
+  assert.deepEqual(JSON.parse(core.errors()), startupDiagnostic);
   assert.doesNotMatch(core.output() + core.errors(), /sentinel|localhost/);
 });
 

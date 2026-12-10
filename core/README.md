@@ -262,11 +262,13 @@ Google configuration and real browser redirects remain staging work.
 
 ## Runtime diagnostics
 
-`core.listening` means Core can serve HTTP. The first request to
-`/api/v1/health/ready` probes MongoDB and logs an actionable category if it
-fails. An unavailable database leaves liveness at HTTP 200 and readiness at
-HTTP 503. Identical readiness failures log at most once per minute until the
-category changes or a successful probe logs recovery.
+`core.listening` means Core can serve HTTP. After listening, Core starts one
+asynchronous MongoDB probe using the same driver timeouts and diagnostics as
+`/api/v1/health/ready`. An overlapping readiness request shares the probe.
+Core logs a failure category even when a deployment only calls the liveness
+endpoint. An unavailable database leaves liveness at HTTP 200 and readiness
+at HTTP 503. Identical readiness failures log at most once per minute until
+the category changes or a successful probe logs recovery.
 
 Example records:
 

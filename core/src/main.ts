@@ -1,4 +1,4 @@
-import { createApp } from './app'
+import { createApp, probeDatabaseAtStartup } from './app'
 import { ConfigError, loadConfig } from './config'
 
 import { errorCategory } from './diagnostics'
@@ -18,6 +18,7 @@ async function main() {
       throw error
     }
     process.stdout.write(JSON.stringify({ level: 'info', event: 'core.listening', port: config.port }) + '\n')
+    probeDatabaseAtStartup(app)
   } catch (error) {
     const event = error instanceof ConfigError
       ? { level: 'error', event: 'core.invalid_configuration', phase, variable: error.variable }

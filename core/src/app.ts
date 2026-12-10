@@ -20,12 +20,23 @@ const prefix = 'api/v1'
 
 class Database implements OnApplicationShutdown {
   private readonly client: MongoClient
+  private pendingProbe?: Promise<boolean>
+  private shuttingDown = false
   private failure?: { category: string, loggedAt: number }
   constructor(private readonly config: CoreConfig) {
     this.client = new MongoClient(config.mongodbUri, { serverSelectionTimeoutMS: 1000, connectTimeoutMS: 1000 })
   }
 
-  async ready() {
+  ready(): Promise<boolean> {
+    if (this.shuttingDown) return Promise.resolve(false)
+    return this.pendingProbe ??= this.checkReadiness().finally(async () => {
+      this.pendingProbe = undefined
+      // Initial TLS file reads or SRV resolution can finish after the first close.
+      if (this.shuttingDown) await this.client.close()
+    })
+  }
+
+  private async checkReadiness() {
     let category: string | undefined
     try {
       const reply = await this.client.db(this.config.mongodbDatabase).command(
@@ -36,6 +47,7 @@ class Database implements OnApplicationShutdown {
       const { tlsCAFile, ca } = this.client.options
       category = databaseErrorCategory(error, tlsCAFile, ca)
     }
+    if (this.shuttingDown) return false
     const previous = this.failure
     if (!category) {
       if (previous) {
@@ -53,6 +65,7 @@ class Database implements OnApplicationShutdown {
   }
 
   async onApplicationShutdown() {
+    this.shuttingDown = true
     await this.client.close()
   }
 }
@@ -133,4 +146,13 @@ export async function createApp(
     })
   }
   return app
+}
+
+export function probeDatabaseAtStartup(app: NestExpressApplication): void {
+  const database = app.get<Database>(DATABASE)
+  void database.ready().catch(() => {
+    process.stderr.write(JSON.stringify({
+      level: 'warn', event: 'core.database_readiness_failed', category: 'unexpected_error',
+    }) + '\n')
+  })
 }

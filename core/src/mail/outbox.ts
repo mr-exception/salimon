@@ -12,6 +12,12 @@ const sendTimeout = 15_000
 const maxAttempts = 5
 const unsetPayload = { payload: 1, payloadExpiresAt: 1, leaseId: 1, leaseUntil: 1, recipientKey: 1 } as const
 
+export function normalizeMailRecipient(email: string) {
+  const to = normalizeEmail(email)
+  if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+$/.test(to)) throw new Error('Invalid mail recipient')
+  return to
+}
+
 export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer, clock: Clock = utcClock) {
   if (key.length !== 32 || suppressionKey.length !== 32 || key.equals(suppressionKey)) {
     throw new Error('Invalid mail keys')
@@ -35,8 +41,7 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
     async enqueue(input: Payload & { accountId: string; kind: MailKind; expiresAt: Date }, session?: ClientSession) {
       const now = clock.now()
       if (!(input.expiresAt > now) || !input.tokenHash || input.url.length > 4096) throw new Error('Invalid mail expiry or payload')
-      const to = normalizeEmail(input.to)
-      if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+$/.test(to)) throw new Error('Invalid mail recipient')
+      const to = normalizeMailRecipient(input.to)
       renderMail(input.kind, input.url)
       const id = randomUUID()
       await models.outbox.create([{

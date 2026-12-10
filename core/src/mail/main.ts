@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { openAccountRepository } from '../accounts/repository'
 import { loadConfig } from '../config'
+import { verificationMail } from '../registration/verification-mail'
 import { createOutbox } from './outbox'
 import { mailpitProvider, MockMailProvider, sesProvider } from './provider'
 import { createMailNotificationHandler, isMailTopic } from './sns'
@@ -43,10 +44,19 @@ async function run() {
     }
     const provider = mode === 'ses' ? sesProvider(configurationSet) :
       mode === 'mailpit' ? mailpitProvider(port) : new MockMailProvider()
+    const verification = verificationMail(repository, outbox, config.apiPublicUrl)
+    let nextReminderSweep = 0
     let stop = false
     process.once('SIGTERM', () => { stop = true })
     process.once('SIGINT', () => { stop = true })
     while (!stop) {
+      if (Date.now() >= nextReminderSweep) {
+        // Bound the batch so reminders cannot starve existing deliveries.
+        for (let count = 0; count < 20 && !stop; count++) {
+          if (!await verification.queueDueReminder()) break
+        }
+        nextReminderSweep = Date.now() + 60_000
+      }
       if (!await outbox.deliverNext(provider) && !stop) await delay(1000)
     }
   } finally {

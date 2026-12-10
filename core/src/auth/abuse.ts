@@ -10,7 +10,7 @@ const hour = 60 * minute
 
 export const authLimits = {
   registration: [5, hour], login: [5, 15 * minute], resendCooldown: [1, minute],
-  resend: [5, hour], reset: [3, hour], recovery: [3, hour],
+  resend: [5, hour], verification: [30, hour], reset: [3, hour], recovery: [3, hour],
   emailChange: [3, 24 * hour], refresh: [30, minute],
 } as const
 

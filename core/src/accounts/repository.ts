@@ -12,11 +12,12 @@ function repositories(connection: Connection) {
   const accounts = new Schema({
     _id: id, username: { ...ref, immutable: true }, usernameKey: { ...ref, immutable: true },
     emailKey: ref, createdAt: { ...date, immutable: true }, verificationDeadline: { ...date, immutable: true },
-    emailVerifiedAt: Date, deletionDeadline: Date, termsVersion: ref, privacyVersion: ref,
+    emailVerifiedAt: Date, passwordHash: { type: String, select: false }, nextVerificationReminderAt: Date, verificationMailRequestedAt: Date, deletionDeadline: Date, termsVersion: ref, privacyVersion: ref,
     status: { type: String, enum: ['active', 'suspended', 'deleted'] as const, required: true },
   }, options)
   accounts.index({ usernameKey: 1 }, { name: 'v1_username_unique', unique: true })
   accounts.index({ emailKey: 1 }, { name: 'v1_email_unique', unique: true })
+  accounts.index({ nextVerificationReminderAt: 1 }, { name: 'v4_verification_reminder_due', sparse: true })
   accounts.index({ status: 1, deletionDeadline: 1 }, { name: 'v1_deletion_due' })
 
   const identities = new Schema({ _id: id, accountId: ref, issuer: ref, subject: ref, createdAt: date }, options)

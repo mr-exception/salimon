@@ -5,6 +5,10 @@ export const passwordHashOptions = {
   algorithm: Algorithm.Argon2id, memoryCost: 19_456, timeCost: 2, parallelism: 1, outputLen: 32,
 }
 
+export class PasswordPolicyError extends Error {
+  constructor() { super('Password does not meet policy') }
+}
+
 export type PasswordRange = (prefix: string) => Promise<string>
 
 export function pwnedPasswordsRange(request: typeof fetch = fetch): PasswordRange {
@@ -25,7 +29,7 @@ function validPassword(password: string) {
 }
 
 export async function hashNewPassword(password: string, range: PasswordRange) {
-  if (!validPassword(password)) throw new Error('Password does not meet policy')
+  if (!validPassword(password)) throw new PasswordPolicyError()
   const digest = createHash('sha1').update(password).digest('hex').toUpperCase()
   let lines: string[]
   try {
@@ -35,7 +39,7 @@ export async function hashNewPassword(password: string, range: PasswordRange) {
     throw new Error('Password screening unavailable')
   }
   if (lines.some(line => line.slice(0, 35) === digest.slice(5) && Number(line.slice(36)) > 0)) {
-    throw new Error('Password does not meet policy')
+    throw new PasswordPolicyError()
   }
   return hash(password, passwordHashOptions)
 }

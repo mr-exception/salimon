@@ -132,3 +132,36 @@ regional AWS HTTPS endpoint, and suppresses permanent bounces and complaints.
 Replay is safe because suppression is idempotent. Configure SNS signature
 version 2 and confirm the subscription separately during staging. This
 command does not start a public HTTP listener or follow confirmation URLs.
+
+## Authentication foundations
+
+Apply the existing account index migration before composing these helpers.
+The v3 sparse token-slot index allows existing records without a slot. New
+issues atomically replace the token for their account and purpose, or their
+pre-account flow session. Consumers must supply the intended binding,
+including the canonical email where applicable. Pass a MongoDB session to
+combine token issue or consumption with a related state change.
+
+New passwords are screened with a padded hash-prefix query and stored as
+salted Argon2id hashes (19 MiB, two iterations, parallelism one). A screening
+outage rejects new password creation. Provider adapters accept injected
+transports for offline tests. Access JWTs use RS256 and a six-hour lifetime.
+Supply the current private key and a public verification keyring. Keep retired
+verification keys through the lifetime of their last tokens. Future protected
+handlers must check account and session revocation after verifying a JWT.
+
+Rate-limit callers supply canonical identifiers or trusted client IPs and may
+layer action, account and IP limits. Use the account-scoped login counter for failed attempts. After its threshold,
+it reserves the next attempt atomically and returns the remaining delay on
+blocked calls. Blocked calls do not extend the delay. Backoff starts at one
+second, doubles for each subsequent counted attempt, and ends at the earlier
+of 60 seconds or the current window boundary. Other login scopes and actions
+use hard caps. Keep decisions internal and use generic public responses. Audit accepts fixed event names and
+optional account IDs, with the existing 90-day TTL. CAPTCHA validation
+requires Siteverify success, the expected hostname and action, a fresh
+timestamp, and an atomic claim. Keep the rate-limit digest key stable across
+instances.
+
+These are internal primitives. Core's current HTTP entry point exposes no
+registration or login route. Provider credentials, proxy configuration and
+route integration belong to later work.

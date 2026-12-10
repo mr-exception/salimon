@@ -3,7 +3,7 @@ import { createConnection, Schema, type Connection, type ClientSession } from 'm
 import type { CoreConfig } from '../config'
 import { normalizeEmail, normalizeUsername, utcClock, verificationDeadline, type Clock } from './lifecycle'
 
-const id = { type: String, required: true, default: randomUUID } as const
+const id = { type: String, required: true, default: () => randomUUID() } as const
 const ref = { type: String, required: true } as const
 const date = { type: Date, required: true } as const
 const options = { autoIndex: false, autoCreate: false, strict: 'throw' } as const
@@ -31,10 +31,11 @@ function repositories(connection: Connection) {
   sessions.index({ expiresAt: 1 }, { name: 'v1_expiry_cleanup', expireAfterSeconds: 0 })
 
   const tokens = new Schema({
-    _id: id, accountId: String, sessionId: String, addressKey: String, purpose: ref, tokenHash: ref,
+    _id: id, accountId: String, sessionId: String, addressKey: String, slot: String, purpose: ref, tokenHash: ref,
     createdAt: date, expiresAt: date, consumedAt: Date,
   }, options)
   tokens.index({ tokenHash: 1 }, { name: 'v1_token_hash_unique', unique: true })
+  tokens.index({ slot: 1 }, { name: 'v3_token_slot', unique: true, sparse: true })
   tokens.index({ accountId: 1, purpose: 1 }, { name: 'v1_account_purpose' })
   tokens.index({ expiresAt: 1 }, { name: 'v1_expiry_cleanup', expireAfterSeconds: 0 })
 
@@ -42,7 +43,7 @@ function repositories(connection: Connection) {
   events.index({ accountId: 1, createdAt: -1 }, { name: 'v1_account_time' })
   events.index({ createdAt: 1 }, { name: 'v1_audit_cleanup', expireAfterSeconds: 90 * 24 * 60 * 60 })
 
-  const limits = new Schema({ _id: id, key: ref, count: { type: Number, required: true }, expiresAt: date }, options)
+  const limits = new Schema({ _id: id, key: ref, count: { type: Number, required: true }, expiresAt: date, nextEligibleAt: Date }, options)
   limits.index({ key: 1 }, { name: 'v1_limit_key_unique', unique: true })
   limits.index({ expiresAt: 1 }, { name: 'v1_expiry_cleanup', expireAfterSeconds: 0 })
 

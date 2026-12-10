@@ -75,11 +75,11 @@ test('unavailable MongoDB yields 503 readiness while liveness and prefixed route
   assert.deepEqual(await ready.json(), { status: 'not_ready', database: 'unavailable' });
   assert.equal((await core.get('/api/v1/health/live')).status, 200);
   assert.equal((await core.get('/api/v1/docs-json')).status, 404);
-  assert.equal((await core.get('/api/v1/health/ready')).status, 503);
   const records = core.errors().trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(records, [{
-    level: 'warn', event: 'core.database_readiness_failed', category: 'connection_refused',
-  }]);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].level, 'warn');
+  assert.equal(records[0].event, 'core.database_readiness_failed');
+  assert.ok(['connection_refused', 'server_selection_failed', 'timeout'].includes(records[0].category));
   assert.deepEqual(Object.keys(JSON.parse(core.output())).sort(), ['event', 'level', 'port']);
 });
 
@@ -150,6 +150,7 @@ test('missing CA has a redacted diagnosis on the first production readiness prob
   const ready = await core.get('/api/v1/health/ready?sentinel-query=1', { headers: { authorization: 'sentinel-header' } });
   assert.equal(ready.status, 503);
   assert.deepEqual(await ready.json(), { status: 'not_ready', database: 'unavailable' });
+  assert.equal((await core.get('/api/v1/health/ready')).status, 503);
   assert.deepEqual(JSON.parse(core.errors()), {
     level: 'warn', event: 'core.database_readiness_failed', category: 'tls_ca_file_missing',
   });

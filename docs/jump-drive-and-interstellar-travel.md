@@ -1,6 +1,6 @@
 # Spatial Jump Drive, sub-light travel and shared-time propulsion
 
-> **Scope boundary (2026-12-08):** The previously approved Jump Drive remains the extraordinary-distance mechanism; further design is deferred. [Navigation redesign](navigation-design.md) retains funded-joule propulsion and the shared real-time clock. Programmed offline thrust exceptions to the established engines-off rule are not yet approved.
+> **Scope boundary (2026-12-08):** The previously approved Jump Drive remains the extraordinary-distance mechanism; further design is deferred. [Navigation redesign](navigation-design.md) retains funded-joule propulsion and the shared real-time clock. Authorized ordinary flight programs may continue offline under the approved N2–N4 design; Jump Drive-specific offline behavior remains deferred.
 
 > Historical native evidence is available in the [archive](2d-migration-register.md); current delivery is tracked in [browser status](current-client-status.md).
 

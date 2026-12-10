@@ -193,3 +193,38 @@ reminder index is additive. The mail worker queues reminders on day three and
 six for eligible accounts and skips expired reminder windows. Reminder
 claiming and mail queueing occur in one transaction. Resend and correction
 replace outstanding verification tokens without moving the grace deadline.
+
+## Local account sessions
+
+The optional session composition is loopback-only and rejects production mode.
+Run the local API fixture with `npm run build` and
+`node --test test/sessions.test.cjs` against the isolated replica set.
+The existing startup command has no session routes. Apply the additive v5
+index migration before using the session composition.
+
+Login accepts a username or email and a password. The account counter uses
+progressive delays and requires a login CAPTCHA on eligible attempts after the
+threshold. Successful login clears that account's failure counter. The
+identifier and IP windows continue to bound requests. Account and gameplay
+eligibility are separate in `GET /api/v1/auth/me`. Session activity and account
+status are checked in addition to JWT validity. Suspension is an internal
+administrative operation and has no HTTP route.
+
+Successful login and refresh issue host-only, Secure, HttpOnly, SameSite=Strict
+cookies. Access JWTs expire after six hours. Refresh expiry advances seven days
+on each rotation. Credential-bearing responses use no-store. Every mutation
+requires an exact allowed Origin. Login establishes the session and returns a
+session-bound CSRF value. Subsequent mutations require it in `X-CSRF-Token`.
+`GET /api/v1/auth/csrf` can restore that value using the current refresh cookie
+after a reload. Use credentialed requests from the configured origin. TLS and
+browser cookie behavior in a deployed environment are staging checks.
+
+Use single-flight refresh, including across tabs sharing a cookie. Supply one
+random UUID in `X-Refresh-Request` per flight, reused only for a duplicate of
+that flight. The transaction writes the new refresh hash and the old-hash
+receipt together. One call sets cookies. A duplicate with the same UUID within
+five seconds gets 409 and no cookies. Await the winning response. If the
+winning response is lost, sign in again. Reuse of a spent, unexpired
+credential outside that duplicate rule revokes its family. Receipts expire
+with their original credential. Expired credentials are rejected independently
+of TTL cleanup. No plaintext refresh credential is stored.

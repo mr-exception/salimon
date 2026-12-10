@@ -60,15 +60,19 @@ export function authAbuse(models: Models, keySecret: Buffer, clock: Clock = utcC
         if ((error as { code?: number })?.code !== 11000) throw error
         return update(false).orFail()
       })
-      if (!previous || previous.expiresAt <= now) return { allowed: true, expiresAt: newExpiry, delayMs: 0 }
+      if (!previous || previous.expiresAt <= now) return { allowed: true, expiresAt: newExpiry, delayMs: 0, challenge: false }
       const delayMs = progressive && previous.nextEligibleAt
         ? Math.max(0, +previous.nextEligibleAt - +now)
         : 0
       return {
         allowed: progressive ? delayMs === 0 : previous.count < limit,
         expiresAt: previous.expiresAt,
-        delayMs,
+        delayMs, challenge: progressive && previous.count >= limit,
       }
+    },
+
+    async clearLoginFailures(accountId: string) {
+      await models.limits.deleteOne({ _id: key('login', 'account', accountId) })
     },
 
     async claimCaptcha(token: string, expiresAt: Date) {

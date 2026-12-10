@@ -203,7 +203,7 @@ test('local registration HTTP flow on isolated MongoDB', { timeout: 20000 }, asy
   const collections = await client.db(mongodbDatabase).listCollections({}, { nameOnly: true }).toArray()
   assert.deepEqual(collections.map(row => row.name).sort(), [
     'accounts', 'auth_events', 'auth_identities', 'auth_tokens', 'mail_outbox', 'mail_suppression',
-    'rate_limits', 'sessions', 'username_reservations',
+    'rate_limits', 'refresh_receipts', 'sessions', 'username_reservations',
   ])
   assert.equal(await repository.models.sessions.countDocuments(), 0)
 })

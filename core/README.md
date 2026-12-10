@@ -39,25 +39,23 @@ the stack, or `docker compose down -v` to erase the disposable local database.
 The container image defaults to production mode. An independent production
 process binds to `0.0.0.0` by default. Supply the public HTTPS API and client
 origins, the exact comma-separated CORS origin allowlist, the logical MongoDB
-database name, and an authenticated MongoDB URI with TLS verification. Inject
+database name, and an authenticated MongoDB URI. Inject
 deployment credentials as environment variables. The service exits before
 listening on invalid configuration and reports only the invalid variable name
 in a JSON event. Startup failures omit runtime error payloads and HTTP request
 contents. Avoid embedding credentials in command arguments or version control.
 
-For a temporary personal Coolify deployment before real-user data, an
-operator can set `MONGODB_ALLOW_PRIVATE_NO_TLS=true` in the Core service's
-runtime environment. Use a restricted MongoDB username and password and
-connect to the replica set over a trusted private Docker network. Keep
-MongoDB off published ports and public proxy routes. The flag is an operator
-opt-in and does not verify network isolation. Without TLS, traffic lacks
-transport encryption and server identity verification.
+For the temporary personal Coolify deployment, keep `NODE_ENV=production`.
+Core accepts an authenticated MongoDB URI without TLS or extra environment
+values. Use a restricted database username and password on a replica set whose
+members are reachable only on a trusted private Docker network. Keep all
+MongoDB ports unpublished, exclude MongoDB from public proxy routes, and keep
+real-user data out of this deployment. Without TLS, database traffic has no
+transport encryption or server identity verification.
 
-Before onboarding real users, configure MongoDB with verified TLS, update
-`MONGODB_URI` to use it, and unset the flag or set it to `false`. The default
-is `false`, and only the exact values `true` and `false` are accepted. TLS
-certificate and hostname validation still apply to TLS connections when
-the flag is enabled.
+Core rejects options that disable certificate or hostname verification.
+Before onboarding real users, configure MongoDB and the Core connection URI
+for verified TLS, then restore mandatory TLS in Core's production validation.
 
 ## Checks
 

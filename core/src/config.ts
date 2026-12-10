@@ -47,10 +47,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): CoreConfig {
     origin(value.trim(), 'CORS_ALLOWED_ORIGINS', production)))]
   if (!corsOrigins.includes(clientPublicUrl)) throw new ConfigError('CORS_ALLOWED_ORIGINS')
 
-  const allowPrivateNoTls = env.MONGODB_ALLOW_PRIVATE_NO_TLS ?? 'false'
-  if (allowPrivateNoTls !== 'true' && allowPrivateNoTls !== 'false') {
-    throw new ConfigError('MONGODB_ALLOW_PRIVATE_NO_TLS')
-  }
   const mongodbUri = read('MONGODB_URI', 'mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true')
   try {
     // Parsing constructs a client without opening a connection.
@@ -59,9 +55,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): CoreConfig {
       if (!options.credentials || options.rejectUnauthorized === false || options.checkServerIdentity) {
         throw new ConfigError('MONGODB_URI')
       }
-      // This is an operator assertion about network isolation. URI parsing
-      // cannot establish whether every replica-set member is private.
-      if (!options.tls && (allowPrivateNoTls !== 'true' || !options.credentials.username || !options.credentials.password)) {
+      // Restore mandatory verified TLS before the real-user rollout.
+      if (!options.tls && (!options.credentials.username || !options.credentials.password)) {
         throw new ConfigError('MONGODB_URI')
       }
     }

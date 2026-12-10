@@ -9,7 +9,7 @@ const production = {
   API_PUBLIC_URL: 'https://api.example.invalid',
   CLIENT_PUBLIC_URL: 'https://client.example.invalid',
   CORS_ALLOWED_ORIGINS: 'https://client.example.invalid',
-  MONGODB_URI: 'mongodb://test-user:placeholder@db.example.invalid/?replicaSet=fixture&tls=true',
+  MONGODB_URI: 'mongodb://test-user:placeholder@mongo/?replicaSet=fixture&tls=true',
   MONGODB_DATABASE: 'salimon_test',
 };
 
@@ -46,7 +46,6 @@ test('production rejects missing or unsafe inputs and omits their values from va
     ['CORS_ALLOWED_ORIGINS', 'https://unrelated.example.invalid'],
     ['MONGODB_URI', 'sentinel'],
     ['MONGODB_URI', 'mongodb://db.example.invalid/?tls=true'],
-    ['MONGODB_URI', production.MONGODB_URI.replace('tls=true', 'tls=false')],
     ['MONGODB_URI', production.MONGODB_URI + '&tlsAllowInvalidCertificates=true'],
     ['MONGODB_URI', production.MONGODB_URI + '&tlsAllowInvalidHostnames=true'],
     ['MONGODB_URI', production.MONGODB_URI + '&tlsInsecure=true'],
@@ -57,36 +56,27 @@ test('production rejects missing or unsafe inputs and omits their values from va
   assert.throws(() => loadConfig({ HOST: '0.0.0.0', OPENAPI_ENABLED: 'true' }), { variable: 'OPENAPI_ENABLED' });
 });
 
-test('production requires explicit private opt-in for authenticated MongoDB without TLS', () => {
+test('production accepts authenticated private MongoDB without TLS or extra configuration', () => {
   for (const uri of [
-    'mongodb://test-user:placeholder@db.example.invalid/?replicaSet=fixture',
-    'mongodb://test-user:placeholder@db.example.invalid/?replicaSet=fixture&tls=false',
+    'mongodb://test-user:placeholder@mongo/?replicaSet=fixture',
+    'mongodb://test-user:placeholder@mongo/?replicaSet=fixture&tls=false',
   ]) {
-    assert.throws(() => loadConfig({ ...production, MONGODB_URI: uri }), { variable: 'MONGODB_URI' });
-    assert.throws(() => loadConfig({
-      ...production, MONGODB_URI: uri, MONGODB_ALLOW_PRIVATE_NO_TLS: 'false',
-    }), { variable: 'MONGODB_URI' });
-    const config = loadConfig({ ...production, MONGODB_URI: uri, MONGODB_ALLOW_PRIVATE_NO_TLS: 'true' });
+    const config = loadConfig({ ...production, MONGODB_URI: uri });
     assert.equal(config.mode, 'production');
     assert.equal(config.mongodbUri, uri);
   }
-  assert.equal(loadConfig({ ...production, MONGODB_ALLOW_PRIVATE_NO_TLS: 'true' }).mongodbUri, production.MONGODB_URI);
-  for (const flag of ['', 'TRUE', '1', ' true', 'false ']) {
-    assert.throws(() => loadConfig({ ...production, MONGODB_ALLOW_PRIVATE_NO_TLS: flag }),
-      { variable: 'MONGODB_ALLOW_PRIVATE_NO_TLS' });
-  }
 });
 
-test('private opt-in still rejects missing credentials, invalid URIs and TLS verification bypass', () => {
+test('production still rejects missing credentials, invalid URIs and TLS verification bypass', () => {
   for (const uri of [
-    'mongodb://db.example.invalid/?replicaSet=fixture&authSource=admin',
-    'mongodb://test-user@db.example.invalid/?replicaSet=fixture',
+    'mongodb://mongo/?replicaSet=fixture&authSource=admin',
+    'mongodb://test-user@mongo/?replicaSet=fixture',
     'not-a-mongo-uri',
     ...['tls=true', 'tls=false'].flatMap(tls =>
       ['tlsAllowInvalidCertificates', 'tlsAllowInvalidHostnames', 'tlsInsecure'].map(option =>
-        `mongodb://test-user:placeholder@db.example.invalid/?replicaSet=fixture&${tls}&${option}=true`)),
+        `mongodb://test-user:placeholder@mongo/?replicaSet=fixture&${tls}&${option}=true`)),
   ]) {
-    assert.throws(() => loadConfig({ ...production, MONGODB_URI: uri, MONGODB_ALLOW_PRIVATE_NO_TLS: 'true' }),
+    assert.throws(() => loadConfig({ ...production, MONGODB_URI: uri }),
       error => error instanceof ConfigError && error.variable === 'MONGODB_URI' && !error.message.includes(uri));
   }
 });

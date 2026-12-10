@@ -42,7 +42,7 @@ Every phase should:
 
 ## Navigation redesign (planning)
 
-N1 interactive world view and cartography; N2 flight programming; N3 takeoff, orbital insertion and landing; N4 physical-model migration, energy reconciliation and server integration. These are discussion areas, not newly approved implementation tickets. See [navigation decisions](navigation-design.md).
+N1 interactive world view and cartography; N2 flight programming; N3 takeoff, orbital insertion and landing; N4 physical-model migration, energy reconciliation and server integration. N1–N4 design approved 2026-12-10; implementation and numerical validation remain. See [navigation decisions](navigation-design.md).
 
 ## Backend delivery and authentication
 

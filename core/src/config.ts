@@ -51,14 +51,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): CoreConfig {
   try {
     // Parsing constructs a client without opening a connection.
     const { options } = new MongoClient(mongodbUri)
-    if (production) {
-      if (!options.credentials || options.rejectUnauthorized === false || options.checkServerIdentity) {
-        throw new ConfigError('MONGODB_URI')
-      }
-      // Restore mandatory verified TLS before the real-user rollout.
-      if (!options.tls && (!options.credentials.username || !options.credentials.password)) {
-        throw new ConfigError('MONGODB_URI')
-      }
+    if (production && (!options.credentials || !options.tls || options.rejectUnauthorized === false || options.checkServerIdentity)) {
+      throw new ConfigError('MONGODB_URI')
     }
   } catch { throw new ConfigError('MONGODB_URI') }
   const mongodbDatabase = read('MONGODB_DATABASE', 'salimon_local')

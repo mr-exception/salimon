@@ -27,6 +27,8 @@ async function start(t, env = {}) {
     await exited;
   });
   let output = '';
+  let errors = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { errors += chunk; });
   await Promise.race([
     new Promise(resolve => child.stdout.on('data', chunk => {
       output += chunk;
@@ -37,6 +39,7 @@ async function start(t, env = {}) {
   return {
     get: (path, options) => fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(4000), ...options }),
     output: () => output,
+    errors: () => errors,
   };
 }
 
@@ -55,7 +58,7 @@ test('production entry point fails closed without revealing malformed credential
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
   assert.deepEqual(JSON.parse(result.stderr), {
-    level: 'error', event: 'core.invalid_configuration', variable: 'MONGODB_URI',
+    level: 'error', event: 'core.invalid_configuration', phase: 'configuration', variable: 'MONGODB_URI',
   });
 });
 
@@ -72,6 +75,11 @@ test('unavailable MongoDB yields 503 readiness while liveness and prefixed route
   assert.deepEqual(await ready.json(), { status: 'not_ready', database: 'unavailable' });
   assert.equal((await core.get('/api/v1/health/live')).status, 200);
   assert.equal((await core.get('/api/v1/docs-json')).status, 404);
+  assert.equal((await core.get('/api/v1/health/ready')).status, 503);
+  const records = core.errors().trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(records, [{
+    level: 'warn', event: 'core.database_readiness_failed', category: 'connection_refused',
+  }]);
   assert.deepEqual(Object.keys(JSON.parse(core.output())).sort(), ['event', 'level', 'port']);
 });
 
@@ -107,4 +115,77 @@ test('valid production startup serves no Swagger UI, JSON, or YAML', { timeout: 
   for (const path of ['docs', 'docs/', 'docs-json', 'docs-yaml', 'docs/swagger-ui.css']) {
     assert.equal((await core.get('/api/v1/' + path)).status, 404);
   }
+});
+
+const production = {
+  NODE_ENV: 'production', HOST: '127.0.0.1',
+  API_PUBLIC_URL: 'https://api.example.invalid',
+  CLIENT_PUBLIC_URL: 'https://client.example.invalid',
+  CORS_ALLOWED_ORIGINS: 'https://client.example.invalid',
+  MONGODB_DATABASE: 'salimon_api_test',
+};
+
+test('compiled production startup reports a bind error safely', { timeout: 10000 }, async t => {
+  const occupied = createServer().listen(0, '127.0.0.1');
+  await once(occupied, 'listening');
+  t.after(() => occupied.close());
+  const result = spawnSync(process.execPath, ['dist/main.js'], {
+    env: { ...production, PORT: String(occupied.address().port),
+      MONGODB_URI: 'mongodb://fixture:sentinel-secret@localhost/?tls=true' },
+    encoding: 'utf8', timeout: 5000,
+  });
+  assert.equal(result.status, 1);
+  assert.deepEqual(JSON.parse(result.stderr), {
+    level: 'error', event: 'core.startup_failed', phase: 'listen', category: 'bind_address_in_use',
+  });
+});
+
+test('missing CA has a redacted diagnosis on the first production readiness probe', { timeout: 10000 }, async t => {
+  const path = '/missing-core-ca-fixture/private-file-sentinel.pem';
+  const core = await start(t, { ...production,
+    MONGODB_URI: 'mongodb://fixture:sentinel-secret@localhost/?tls=true&tlsCAFile=' + encodeURIComponent(path),
+  });
+  assert.equal((await core.get('/api/v1/health/live')).status, 200);
+  assert.equal(core.errors(), '');
+  const ready = await core.get('/api/v1/health/ready?sentinel-query=1', { headers: { authorization: 'sentinel-header' } });
+  assert.equal(ready.status, 503);
+  assert.deepEqual(await ready.json(), { status: 'not_ready', database: 'unavailable' });
+  assert.deepEqual(JSON.parse(core.errors()), {
+    level: 'warn', event: 'core.database_readiness_failed', category: 'tls_ca_file_missing',
+  });
+  assert.doesNotMatch(core.output() + core.errors(), /sentinel|localhost/);
+});
+
+test('Nest preserves unexpected and expected HTTP responses while logging only safe server-failure data', async t => {
+  const { Controller, Get, Module, BadRequestException } = require('@nestjs/common');
+  const { NestFactory } = require('@nestjs/core');
+  const { RequestDiagnostics } = require('../dist/request-diagnostics');
+  class Fixture {
+    broken() { throw new Error('sentinel-exception mongodb://user:secret@host'); }
+    rejected() { throw new BadRequestException('fixture rejection'); }
+  }
+  Controller('fixture')(Fixture);
+  Get('broken/:id')(Fixture.prototype, 'broken', Object.getOwnPropertyDescriptor(Fixture.prototype, 'broken'));
+  Get('rejected')(Fixture.prototype, 'rejected', Object.getOwnPropertyDescriptor(Fixture.prototype, 'rejected'));
+  class FixtureModule {}
+  Module({ controllers: [Fixture] })(FixtureModule);
+  const app = await NestFactory.create(FixtureModule, { logger: false });
+  app.useGlobalFilters(new RequestDiagnostics(app.getHttpAdapter()));
+  t.after(() => app.close());
+  await app.listen(0, '127.0.0.1');
+  const capture = t.mock.method(process.stderr, 'write', () => true);
+  const origin = await app.getUrl();
+  const broken = await fetch(origin + '/fixture/broken/sentinel-param?sentinel-query=1', {
+    headers: { authorization: 'sentinel-header', 'x-request-id': 'sentinel-client-id' },
+  });
+  assert.equal(broken.status, 500);
+  assert.deepEqual(await broken.json(), { statusCode: 500, message: 'Internal server error' });
+  const rejected = await fetch(origin + '/fixture/rejected');
+  assert.equal(rejected.status, 400);
+  assert.equal((await rejected.json()).message, 'fixture rejection');
+  assert.equal(capture.mock.calls.length, 1);
+  const { requestId, ...record } = JSON.parse(capture.mock.calls[0].arguments[0]);
+  assert.match(requestId, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(record, { level: 'error', event: 'core.request_failed', method: 'GET',
+    route: '/fixture/broken/:id', status: 500, category: 'unexpected_error' });
 });

@@ -1,5 +1,5 @@
 import 'reflect-metadata'
-import { Controller, DynamicModule, Get, Inject, Module, OnApplicationShutdown, ServiceUnavailableException } from '@nestjs/common'
+import { Controller, DynamicModule, Get, Inject, Module, OnApplicationShutdown } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import { REGISTRATION, RegistrationController } from './registration/controller'
@@ -12,27 +12,60 @@ import { accountSessions, type SessionOptions } from './sessions/service'
 import { OIDC, OidcController } from './oidc/controller'
 import { localOidc, type OidcOptions } from './oidc/service'
 
+import { databaseErrorCategory, readinessCategory } from './diagnostics'
+import { ReadinessUnavailable, RequestDiagnostics } from './request-diagnostics'
+
 const DATABASE = Symbol('Core database')
 const prefix = 'api/v1'
 
 class Database implements OnApplicationShutdown {
   private readonly client: MongoClient
+  private pendingProbe?: Promise<boolean>
+  private shuttingDown = false
+  private failure?: { category: string, loggedAt: number }
   constructor(private readonly config: CoreConfig) {
     this.client = new MongoClient(config.mongodbUri, { serverSelectionTimeoutMS: 1000, connectTimeoutMS: 1000 })
   }
 
-  async ready() {
+  ready(): Promise<boolean> {
+    if (this.shuttingDown) return Promise.resolve(false)
+    return this.pendingProbe ??= this.checkReadiness().finally(async () => {
+      this.pendingProbe = undefined
+      // Initial TLS file reads or SRV resolution can finish after the first close.
+      if (this.shuttingDown) await this.client.close()
+    })
+  }
+
+  private async checkReadiness() {
+    let category: string | undefined
     try {
       const reply = await this.client.db(this.config.mongodbDatabase).command(
         { hello: 1 }, { readPreference: 'primary', timeoutMS: 1000 },
       )
-      return reply.ok === 1 && reply.isWritablePrimary === true && typeof reply.setName === 'string' && !!reply.setName
-    } catch {
-      return false
+      category = readinessCategory(reply)
+    } catch (error) {
+      const { tlsCAFile, ca } = this.client.options
+      category = databaseErrorCategory(error, tlsCAFile, ca)
     }
+    if (this.shuttingDown) return false
+    const previous = this.failure
+    if (!category) {
+      if (previous) {
+        this.failure = undefined
+        process.stdout.write(JSON.stringify({ level: 'info', event: 'core.database_readiness_recovered' }) + '\n')
+      }
+      return true
+    }
+    const now = performance.now()
+    if (previous?.category !== category || now - previous.loggedAt >= 60_000) {
+      this.failure = { category, loggedAt: now }
+      process.stderr.write(JSON.stringify({ level: 'warn', event: 'core.database_readiness_failed', category }) + '\n')
+    }
+    return false
   }
 
   async onApplicationShutdown() {
+    this.shuttingDown = true
     await this.client.close()
   }
 }
@@ -52,7 +85,7 @@ class HealthController {
   @ApiServiceUnavailableResponse({ description: 'The database is unavailable or has no writable replica-set primary.' })
   async ready() {
     if (!await this.database.ready()) {
-      throw new ServiceUnavailableException({ status: 'not_ready', database: 'unavailable' })
+      throw new ReadinessUnavailable({ status: 'not_ready', database: 'unavailable' })
     }
     return { status: 'ready', database: 'ready' }
   }
@@ -99,9 +132,9 @@ export async function createApp(
         localOidc(oidc, auth, config.apiPublicUrl, sessions.abuseKey, sessions.validateCaptcha),
     })
   }
-  // Only the entry point emits fixed structured events. Exception/logger
-  // messages, connection strings and HTTP headers never enter that stream.
+  // Keep the default Nest logger disabled. The filter logs safe fields and delegates responses to Nest.
   const app = await NestFactory.create<NestExpressApplication>(module, { logger: false, abortOnError: false, bodyParser: false })
+  app.useGlobalFilters(new RequestDiagnostics(app.getHttpAdapter()))
   app.getHttpAdapter().getInstance().disable('x-powered-by')
   if (registration || sessions) app.useBodyParser('json', { limit: '8kb' })
   app.setGlobalPrefix(prefix)
@@ -113,4 +146,13 @@ export async function createApp(
     })
   }
   return app
+}
+
+export function probeDatabaseAtStartup(app: NestExpressApplication): void {
+  const database = app.get<Database>(DATABASE)
+  void database.ready().catch(() => {
+    process.stderr.write(JSON.stringify({
+      level: 'warn', event: 'core.database_readiness_failed', category: 'unexpected_error',
+    }) + '\n')
+  })
 }

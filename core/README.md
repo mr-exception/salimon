@@ -259,3 +259,37 @@ issuer and revokes sessions
 issued by the removed identity. To run the synthetic local flow, build Core
 and run `node --test test/oidc.test.cjs` against the isolated replica set.
 Google configuration and real browser redirects remain staging work.
+
+## Runtime diagnostics
+
+`core.listening` means Core can serve HTTP. After listening, Core starts one
+asynchronous MongoDB probe using the same driver timeouts and diagnostics as
+`/api/v1/health/ready`. An overlapping readiness request shares the probe.
+Core logs a failure category even when a deployment only calls the liveness
+endpoint. An unavailable database leaves liveness at HTTP 200 and readiness
+at HTTP 503. Identical readiness failures log at most once per minute until
+the category changes or a successful probe logs recovery.
+
+Example records:
+
+```json
+{"level":"error","event":"core.startup_failed","phase":"listen","category":"bind_address_in_use"}
+{"level":"warn","event":"core.database_readiness_failed","category":"tls_ca_file_missing"}
+{"level":"error","event":"core.request_failed","status":500,"method":"GET","route":"/api/v1/health/live","requestId":"33b6aa89-c9ff-4484-9092-827d4dc4adb3","category":"unexpected_error"}
+```
+
+For CA file categories, check the mount, file permissions and certificate
+contents inside the Core container. For certificate trust or hostname errors,
+check the issuer chain and the DNS names in MongoDB's certificate. For DNS,
+connection and timeout errors, check connectivity within the deployment
+network. Authentication and permission categories indicate MongoDB explicitly
+rejected the credentials or operation. `database_not_replica_set` and
+`no_writable_primary` indicate evidence about MongoDB topology.
+`server_selection_failed` means the driver could not select a usable server
+and did not expose a more specific cause. `multiple_failure_signals` means
+the driver reported more than one distinct failure category.
+
+Unexpected HTTP server failures include an internally generated log ID and
+the registered route template when available. Expected client failures and
+readiness responses do not create duplicate request error logs. Request
+payloads, credentials, connection details and exception text stay out of logs.

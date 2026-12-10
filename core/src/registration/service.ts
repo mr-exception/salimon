@@ -83,9 +83,10 @@ export async function manualRegistration(options: RegistrationOptions) {
       if (!(await rate.take('resend', 'ip', ip, [30, 60 * 60_000])).allowed ||
           !(await rate.take('resendCooldown', 'identifier', email)).allowed ||
           !(await rate.take('resend', 'identifier', email)).allowed) return
+      const account = await accounts.findOne({ emailKey: email, ...activeUnverified }).select('_id').lean()
+      if (!account || !(await rate.take('resendCooldown', 'account', account._id)).allowed ||
+          !(await rate.take('resend', 'account', account._id)).allowed) return
       await repository.transaction(async session => {
-        const account = await accounts.findOne({ emailKey: email, ...activeUnverified }).session(session).lean()
-        if (!account) return
         // Take the account write lock shared by verification, correction and reminders.
         const result = await accounts.updateOne({ _id: account._id, emailKey: email, ...activeUnverified }, {
           $set: { verificationMailRequestedAt: clock.now() },
@@ -102,6 +103,8 @@ export async function manualRegistration(options: RegistrationOptions) {
       const account = await accounts.findOne({ emailKey: email, ...activeUnverified }).select('+passwordHash').lean()
       const valid = await verifyPassword(account?.passwordHash ?? dummyHash, password)
       if (!valid || !account?.passwordHash || email === nextEmail) return
+      // Anonymous requests spend only the IP and identifier budgets above.
+      if (!(await rate.take('emailChange', 'account', account._id)).allowed) return
       try {
         await repository.transaction(async session => {
           const result = await accounts.updateOne({

@@ -9,6 +9,8 @@ import { MongoClient } from 'mongodb'
 import type { CoreConfig } from './config'
 import { ACCOUNT_SESSIONS, SESSION_ORIGINS, SessionController } from './sessions/controller'
 import { accountSessions, type SessionOptions } from './sessions/service'
+import { OIDC, OidcController } from './oidc/controller'
+import { localOidc, type OidcOptions } from './oidc/service'
 
 const DATABASE = Symbol('Core database')
 const prefix = 'api/v1'
@@ -60,8 +62,11 @@ class HealthController {
 class CoreModule {}
 
 export async function createApp(
-  config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions,
+  config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions,
 ) {
+  if (oidc && (!sessions || sessions.repository !== oidc.repository)) {
+    throw new Error('OIDC requires the local session repository')
+  }
   if (sessions && (config.mode === 'production' || config.host !== '127.0.0.1')) {
     throw new Error('Session composition requires a local Core process')
   }
@@ -85,6 +90,14 @@ export async function createApp(
       { provide: ACCOUNT_SESSIONS, useFactory: () => accountSessions(sessions) },
       { provide: SESSION_ORIGINS, useValue: config.corsOrigins },
     )
+  }
+  if (oidc && sessions) {
+    module.controllers!.push(OidcController)
+    module.providers!.push({
+      provide: OIDC, inject: [ACCOUNT_SESSIONS],
+      useFactory: (auth: Awaited<ReturnType<typeof accountSessions>>) =>
+        localOidc(oidc, auth, config.apiPublicUrl, sessions.abuseKey, sessions.validateCaptcha),
+    })
   }
   // Only the entry point emits fixed structured events. Exception/logger
   // messages, connection strings and HTTP headers never enter that stream.

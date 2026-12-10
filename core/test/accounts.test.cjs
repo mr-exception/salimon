@@ -79,6 +79,6 @@ test('account persistence on a real replica set', async t => {
 
   const collections = await client.db(mongodbDatabase).listCollections({}, { nameOnly: true }).toArray()
   assert.deepEqual(collections.map(collection => collection.name).sort(), [
-    'accounts', 'auth_events', 'auth_identities', 'auth_tokens', 'mail_outbox', 'mail_suppression', 'rate_limits', 'refresh_receipts', 'sessions', 'username_reservations',
+    'accounts', 'auth_events', 'auth_identities', 'auth_tokens', 'mail_outbox', 'mail_suppression', 'oidc_flows', 'rate_limits', 'refresh_receipts', 'sessions', 'username_reservations',
   ])
 })

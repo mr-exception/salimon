@@ -1,3 +1,4 @@
+import type { ClientSession } from 'mongoose'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { hash } from '@node-rs/argon2'
 import { accountEligibility, normalizeEmail, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
@@ -44,19 +45,39 @@ export async function accountSessions(options: SessionOptions) {
     const claims = jwt.verify(access)
     if (!claims) return null
     const now = clock.now()
-    const session = await sessions.exists({ _id: claims.sessionId, accountId: claims.accountId, ...liveSession(now) })
+    const session = await sessions.findOne({ _id: claims.sessionId, accountId: claims.accountId, ...liveSession(now) })
+      .select('createdAt').lean()
     if (!session) return null
     const account = await accounts.findOne(activeAccount(claims.accountId)).lean()
     if (!account) return null
     const { verificationDeadline, emailVerifiedAt, username } = account
     return {
-      ...claims, csrf: csrfFor(claims.sessionId), username, verificationDeadline, emailVerified: !!emailVerifiedAt,
+      ...claims, authenticatedAt: session.createdAt, csrf: csrfFor(claims.sessionId), username, verificationDeadline, emailVerified: !!emailVerifiedAt,
       ...accountEligibility({ verificationDeadline, emailVerifiedAt, status: 'active' }, now),
     }
   }
 
+  async function createSession(accountId: string, session: ClientSession, identityId?: string) {
+    const secret = randomToken()
+    const sessionId = randomUUID()
+    const now = clock.now()
+    await sessions.create([{
+      _id: sessionId, accountId, familyId: sessionId, refreshHash: hashToken(secret),
+      createdAt: now, expiresAt: new Date(+now + refreshLifetime), identityId,
+    }], { session })
+    return credentials(accountId, sessionId, secret)
+  }
+
   return {
     context,
+    async issueFederated(accountId: string, identityId: string) {
+      return repository.transaction(async session => {
+        const locked = await accounts.updateOne(activeAccount(accountId), { $inc: { sessionRevision: 1 } }, { session })
+        if (!locked.matchedCount ||
+            !await repository.models.identities.exists({ _id: identityId, accountId }).session(session)) return null
+        return createSession(accountId, session, identityId)
+      })
+    },
     validCsrf,
 
     async login(identifier: string, password: string, captcha: string, ip: string) {
@@ -76,23 +97,15 @@ export async function accountSessions(options: SessionOptions) {
         await abuse.audit('login_failed', eligible ? account._id : undefined)
         return null
       }
-      const secret = randomToken()
-      const sessionId = randomUUID()
       const issued = await repository.transaction(async session => {
         const locked = await accounts.updateOne({
           ...activeAccount(account._id), ...filter, passwordHash: account.passwordHash,
         }, { $inc: { sessionRevision: 1 } }, { session })
-        if (!locked.matchedCount) return false
-        const now = clock.now()
-        await sessions.create([{
-          _id: sessionId, accountId: account._id, familyId: sessionId, refreshHash: hashToken(secret),
-          createdAt: now, expiresAt: new Date(+now + refreshLifetime),
-        }], { session })
-        return true
+        if (!locked.matchedCount) return null
+        return createSession(account._id, session)
       })
-      if (!issued) return null
-      await abuse.clearLoginFailures(account._id)
-      return credentials(account._id, sessionId, secret)
+      if (issued) await abuse.clearLoginFailures(account._id)
+      return issued
     },
 
     async csrf(secret: string, ip: string) {

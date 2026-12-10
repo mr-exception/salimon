@@ -1,0 +1,125 @@
+import {
+  BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, HttpCode,
+  Inject, Post, Query, Req, Res,
+} from '@nestjs/common'
+import { genericAuthFailure } from '../auth/abuse'
+import {
+  ACCOUNT_SESSIONS, SESSION_ORIGINS, accessCookie, cookie, header, writeCookies, type Request, type Response,
+} from '../sessions/controller'
+import type { accountSessions } from '../sessions/service'
+import type { localOidc } from './service'
+
+export const OIDC = Symbol('Local OIDC')
+const browserCookie = '__Host-salimon-oidc-browser'
+const ticketCookie = '__Host-salimon-oidc-ticket'
+const shortCookie = 'Path=/; Secure; HttpOnly; SameSite=Lax'
+type Sessions = Awaited<ReturnType<typeof accountSessions>>
+
+function field(body: unknown, name: string) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.hasOwn(body, name)) return ''
+  const value = (body as Record<string, unknown>)[name]
+  return typeof value === 'string' ? value : ''
+}
+
+@Controller('auth')
+export class OidcController {
+  constructor(
+    @Inject(OIDC) private readonly oidc: ReturnType<typeof localOidc>,
+    @Inject(ACCOUNT_SESSIONS) private readonly sessions: Sessions,
+    @Inject(SESSION_ORIGINS) private readonly origins: readonly string[],
+  ) {}
+
+  private origin(req: Request) {
+    if (!this.origins.includes(header(req, 'origin'))) throw new ForbiddenException(genericAuthFailure)
+  }
+
+  private async current(req: Request) {
+    const context = await this.safe(() => this.sessions.context(cookie(req, accessCookie)))
+    if (!context || !this.sessions.validCsrf(context.sessionId, header(req, 'x-csrf-token'))) {
+      throw new ForbiddenException(genericAuthFailure)
+    }
+    return { accountId: context.accountId, sessionId: context.sessionId }
+  }
+
+  private async safe<T>(run: () => Promise<T>) {
+    try { return await run() } catch { throw new BadRequestException(genericAuthFailure) }
+  }
+
+  private async begin(mode: 'login' | 'link', body: unknown, req: Request, res: Response) {
+    this.origin(req)
+    const context = mode === 'link' ? await this.current(req) : undefined
+    const pending = await this.safe(() => this.oidc.begin(mode, cookie(req, browserCookie), field(body, 'captcha'), req.ip, context))
+    if (!pending) throw new BadRequestException(genericAuthFailure)
+    res.setHeader('Set-Cookie', [`${browserCookie}=${pending.browser}; ${shortCookie}; Max-Age=1800`])
+    return { authorizationUrl: pending.url }
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  @Post('google')
+  @HttpCode(200)
+  beginLogin(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.begin('login', body, req, res)
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  @Post('google/link')
+  @HttpCode(200)
+  beginLink(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.begin('link', body, req, res)
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  @Get('google/callback')
+  async callback(@Query() query: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const result = await this.safe(() => this.oidc.callback(
+      field(query, 'state'), field(query, 'code'), cookie(req, browserCookie), req.ip,
+    ))
+    if (!result) throw new BadRequestException(genericAuthFailure)
+    if (result.kind === 'signed-in') {
+      writeCookies(res, result.credentials.access, result.credentials.refresh)
+      return { outcome: result.kind }
+    }
+    res.setHeader('Set-Cookie', [`${ticketCookie}=${result.ticket}; ${shortCookie}; Max-Age=900`])
+    return { outcome: result.kind }
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  @Post('complete-registration')
+  @HttpCode(201)
+  async register(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    this.origin(req)
+    const ok = await this.safe(() => this.oidc.register(cookie(req, ticketCookie), cookie(req, browserCookie), {
+      username: field(body, 'username'), termsVersion: field(body, 'termsVersion'), privacyVersion: field(body, 'privacyVersion'),
+    }, req.ip))
+    if (!ok) throw new BadRequestException(genericAuthFailure)
+    res.setHeader('Set-Cookie', [`${ticketCookie}=; ${shortCookie}; Max-Age=0`])
+    return { outcome: 'registered' }
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  @Post('google/link/complete')
+  @HttpCode(204)
+  async completeLink(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    this.origin(req)
+    const context = await this.current(req)
+    if (!await this.safe(() => this.oidc.link(cookie(req, ticketCookie), cookie(req, browserCookie), context))) {
+      throw new BadRequestException(genericAuthFailure)
+    }
+    res.setHeader('Set-Cookie', [`${ticketCookie}=; ${shortCookie}; Max-Age=0`])
+  }
+
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  @Delete('google/link')
+  @HttpCode(204)
+  async unlink(@Req() req: Request) {
+    this.origin(req)
+    const context = await this.current(req)
+    if (!await this.safe(() => this.oidc.unlink(context))) throw new BadRequestException(genericAuthFailure)
+  }
+}

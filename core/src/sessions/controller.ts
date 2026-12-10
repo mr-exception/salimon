@@ -7,24 +7,24 @@ import { accessLifetime, refreshLifetime, sessionIdFormat, type accountSessions 
 
 export const ACCOUNT_SESSIONS = Symbol('Account sessions')
 export const SESSION_ORIGINS = Symbol('Session origins')
-const accessCookie = '__Host-salimon-access'
+export const accessCookie = '__Host-salimon-access'
 const refreshCookie = '__Host-salimon-refresh'
 type Sessions = Awaited<ReturnType<typeof accountSessions>>
-type Request = { headers: Record<string, string | string[] | undefined>; ip: string }
-type Response = { setHeader(name: string, value: string[]): void }
+export type Request = { headers: Record<string, string | string[] | undefined>; ip: string }
+export type Response = { setHeader(name: string, value: string[]): void }
 
-function header(request: Request, name: string) {
+export function header(request: Request, name: string) {
   const value = request.headers[name]
   return typeof value === 'string' ? value : ''
 }
 
-function cookie(request: Request, name: string) {
+export function cookie(request: Request, name: string) {
   const values = header(request, 'cookie').split(';').map(field => field.trim())
     .filter(field => field.startsWith(name + '='))
   return values.length === 1 ? values[0]!.slice(name.length + 1) : ''
 }
 
-function writeCookies(response: Response, access = '', refresh = '') {
+export function writeCookies(response: Response, access = '', refresh = '') {
   const directive = 'Path=/; HttpOnly; Secure; SameSite=Strict'
   response.setHeader('Set-Cookie', [
     `${accessCookie}=${access}; ${directive}; Max-Age=${access ? accessLifetime / 1000 : 0}`,

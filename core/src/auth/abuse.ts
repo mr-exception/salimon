@@ -33,13 +33,17 @@ export function authAbuse(models: Models, keySecret: Buffer, clock: Clock = utcC
       const now = clock.now()
       const digest = key(action, scope, value)
       const reset = { $lte: [{ $ifNull: ['$expiresAt', now] }, now] }
-      const result = await models.limits.findOneAndUpdate({ key: digest }, [{
+      const update = (upsert: boolean) => models.limits.findOneAndUpdate({ _id: digest }, [{
         $set: {
-          _id: { $ifNull: ['$_id', digest] },
+          key: digest,
           count: { $cond: [reset, 1, { $min: [limit + 9, { $add: ['$count', 1] }] }] },
           expiresAt: { $cond: [reset, new Date(+now + window), '$expiresAt'] },
         },
-      }], { upsert: true, new: true }).lean().orFail()
+      }], { upsert, new: true, setDefaultsOnInsert: false }).lean().orFail()
+      const result = await update(true).catch(error => {
+        if ((error as { code?: number })?.code !== 11000) throw error
+        return update(false)
+      })
       const delayMs = action === 'login' && result.count >= limit ?
         Math.min(60_000, 1000 * 2 ** Math.max(0, result.count - limit)) : 0
       return { allowed: result.count <= limit, expiresAt: result.expiresAt, delayMs }

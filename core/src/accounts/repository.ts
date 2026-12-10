@@ -3,7 +3,7 @@ import { createConnection, Schema, type Connection, type ClientSession } from 'm
 import type { CoreConfig } from '../config'
 import { normalizeEmail, normalizeUsername, utcClock, verificationDeadline, type Clock } from './lifecycle'
 
-const id = { type: String, required: true, default: randomUUID } as const
+const id = { type: String, required: true, default: () => randomUUID() } as const
 const ref = { type: String, required: true } as const
 const date = { type: Date, required: true } as const
 const options = { autoIndex: false, autoCreate: false, strict: 'throw' } as const

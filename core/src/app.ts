@@ -1,6 +1,9 @@
 import 'reflect-metadata'
 import { Controller, DynamicModule, Get, Inject, Module, OnApplicationShutdown, ServiceUnavailableException } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
+import type { NestExpressApplication } from '@nestjs/platform-express'
+import { REGISTRATION, RegistrationController } from './registration/controller'
+import { manualRegistration, type RegistrationOptions } from './registration/service'
 import { ApiOkResponse, ApiServiceUnavailableResponse, DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { MongoClient } from 'mongodb'
 import type { CoreConfig } from './config'
@@ -54,16 +57,26 @@ class HealthController {
 @Module({})
 class CoreModule {}
 
-export async function createApp(config: CoreConfig) {
+export async function createApp(config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>) {
+  if (registration && (config.mode === 'production' || config.host !== '127.0.0.1')) {
+    throw new Error('Registration composition requires a local Core process')
+  }
   const module: DynamicModule = {
     module: CoreModule,
     controllers: [HealthController],
     providers: [{ provide: DATABASE, useFactory: () => new Database(config) }],
   }
+  if (registration) {
+    module.controllers!.push(RegistrationController)
+    module.providers!.push({
+      provide: REGISTRATION, useFactory: () => manualRegistration({ ...registration, apiOrigin: config.apiPublicUrl }),
+    })
+  }
   // Only the entry point emits fixed structured events. Exception/logger
   // messages, connection strings and HTTP headers never enter that stream.
-  const app = await NestFactory.create(module, { logger: false, abortOnError: false, bodyParser: false })
+  const app = await NestFactory.create<NestExpressApplication>(module, { logger: false, abortOnError: false, bodyParser: false })
   app.getHttpAdapter().getInstance().disable('x-powered-by')
+  if (registration) app.useBodyParser('json', { limit: '8kb' })
   app.setGlobalPrefix(prefix)
   app.enableCors({ origin: config.corsOrigins })
   if (config.openApi) {

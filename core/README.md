@@ -165,3 +165,31 @@ instances.
 These are internal primitives. Core's current HTTP entry point exposes no
 registration or login route. Provider credentials, proxy configuration and
 route integration belong to later work.
+
+## Manual registration preview
+
+Manual registration is available through the local Core app composition. The
+regular startup command registers health routes only. The composition requires
+loopback and a non-production mode, with explicit password screening, CAPTCHA,
+rate-limit key, outbox, and current policy versions. Run the synthetic HTTP
+flow against the local replica set after building Core:
+
+```sh
+npm run build
+node --test test/registration.test.cjs
+```
+
+The local API accepts registration, verification resend, and correction of an
+unverified address after password proof. Registration requires the current
+terms and privacy versions and queues an initial verification message in the
+account transaction. Duplicate submissions, resend and correction use generic
+acknowledgements. Verification links use the configured API origin and carry
+the token in the fragment. The confirmation page submits it only after the
+user activates the button. Unverified accounts retain account access after day
+seven and recover gameplay eligibility on successful verification.
+
+Apply the account index migration before using the composition. The v4
+reminder index is additive. The mail worker queues reminders on day three and
+six for eligible accounts and skips expired reminder windows. Reminder
+claiming and mail queueing occur in one transaction. Resend and correction
+replace outstanding verification tokens without moving the grace deadline.

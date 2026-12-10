@@ -45,6 +45,20 @@ listening on invalid configuration and reports only the invalid variable name
 in a JSON event. Startup failures omit runtime error payloads and HTTP request
 contents. Avoid embedding credentials in command arguments or version control.
 
+For a temporary personal Coolify deployment before real-user data, an
+operator can set `MONGODB_ALLOW_PRIVATE_NO_TLS=true` in the Core service's
+runtime environment. Use a restricted MongoDB username and password and
+connect to the replica set over a trusted private Docker network. Keep
+MongoDB off published ports and public proxy routes. The flag is an operator
+opt-in and does not verify network isolation. Without TLS, traffic lacks
+transport encryption and server identity verification.
+
+Before onboarding real users, configure MongoDB with verified TLS, update
+`MONGODB_URI` to use it, and unset the flag or set it to `false`. The default
+is `false`, and only the exact values `true` and `false` are accepted. TLS
+certificate and hostname validation still apply to TLS connections when
+the flag is enabled.
+
 ## Checks
 
 ```sh

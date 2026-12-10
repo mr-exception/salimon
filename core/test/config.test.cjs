@@ -56,3 +56,37 @@ test('production rejects missing or unsafe inputs and omits their values from va
     error instanceof ConfigError && error.variable === key && !error.message.includes(value));
   assert.throws(() => loadConfig({ HOST: '0.0.0.0', OPENAPI_ENABLED: 'true' }), { variable: 'OPENAPI_ENABLED' });
 });
+
+test('production requires explicit private opt-in for authenticated MongoDB without TLS', () => {
+  for (const uri of [
+    'mongodb://test-user:placeholder@db.example.invalid/?replicaSet=fixture',
+    'mongodb://test-user:placeholder@db.example.invalid/?replicaSet=fixture&tls=false',
+  ]) {
+    assert.throws(() => loadConfig({ ...production, MONGODB_URI: uri }), { variable: 'MONGODB_URI' });
+    assert.throws(() => loadConfig({
+      ...production, MONGODB_URI: uri, MONGODB_ALLOW_PRIVATE_NO_TLS: 'false',
+    }), { variable: 'MONGODB_URI' });
+    const config = loadConfig({ ...production, MONGODB_URI: uri, MONGODB_ALLOW_PRIVATE_NO_TLS: 'true' });
+    assert.equal(config.mode, 'production');
+    assert.equal(config.mongodbUri, uri);
+  }
+  assert.equal(loadConfig({ ...production, MONGODB_ALLOW_PRIVATE_NO_TLS: 'true' }).mongodbUri, production.MONGODB_URI);
+  for (const flag of ['', 'TRUE', '1', ' true', 'false ']) {
+    assert.throws(() => loadConfig({ ...production, MONGODB_ALLOW_PRIVATE_NO_TLS: flag }),
+      { variable: 'MONGODB_ALLOW_PRIVATE_NO_TLS' });
+  }
+});
+
+test('private opt-in still rejects missing credentials, invalid URIs and TLS verification bypass', () => {
+  for (const uri of [
+    'mongodb://db.example.invalid/?replicaSet=fixture&authSource=admin',
+    'mongodb://test-user@db.example.invalid/?replicaSet=fixture',
+    'not-a-mongo-uri',
+    ...['tls=true', 'tls=false'].flatMap(tls =>
+      ['tlsAllowInvalidCertificates', 'tlsAllowInvalidHostnames', 'tlsInsecure'].map(option =>
+        `mongodb://test-user:placeholder@db.example.invalid/?replicaSet=fixture&${tls}&${option}=true`)),
+  ]) {
+    assert.throws(() => loadConfig({ ...production, MONGODB_URI: uri, MONGODB_ALLOW_PRIVATE_NO_TLS: 'true' }),
+      error => error instanceof ConfigError && error.variable === 'MONGODB_URI' && !error.message.includes(uri));
+  }
+});

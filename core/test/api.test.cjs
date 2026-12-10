@@ -108,3 +108,21 @@ test('valid production startup serves no Swagger UI, JSON, or YAML', { timeout: 
     assert.equal((await core.get('/api/v1/' + path)).status, 404);
   }
 });
+
+test('private MongoDB opt-in preserves production startup and unavailable database health', { timeout: 10000 }, async t => {
+  const port = await availablePort();
+  const core = await start(t, {
+    NODE_ENV: 'production', HOST: '127.0.0.1',
+    API_PUBLIC_URL: 'https://api.example.invalid',
+    CLIENT_PUBLIC_URL: 'https://client.example.invalid',
+    CORS_ALLOWED_ORIGINS: 'https://client.example.invalid',
+    MONGODB_URI: `mongodb://fixture-user:placeholder@127.0.0.1:${port}/?replicaSet=fixture&tls=false`,
+    MONGODB_ALLOW_PRIVATE_NO_TLS: 'true',
+    MONGODB_DATABASE: 'salimon_test',
+  });
+  assert.equal((await core.get('/api/v1/health/live')).status, 200);
+  const readiness = await core.get('/api/v1/health/ready');
+  assert.equal(readiness.status, 503);
+  assert.deepEqual(await readiness.json(), { status: 'not_ready', database: 'unavailable' });
+  assert.equal((await core.get('/api/v1/docs-json')).status, 404);
+});

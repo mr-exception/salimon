@@ -17,7 +17,7 @@ External credentials are not a prerequisite for implementing B1. Use isolated lo
 | SES events / SNS | Configuration set, SNS topic and subscription details for bounce/complaint events; validated HTTPS endpoint or equivalent authenticated consumer; confirmation of event delivery | Email reliability staging test |
 | Google OAuth | Google Cloud project, Web application OAuth client ID and secret; approved consent screen and test users if required; exact authorized callback URL for each environment | Real Google sign-in staging test |
 | Cloudflare Turnstile | Site key and secret key for each environment, permitted hostnames | Real anti-abuse staging test |
-| MongoDB | Connection URI, database name, restricted application credentials, replica-set configuration with TLS/authentication as appropriate, backup and restore plan | Backend staging deployment |
+| MongoDB | Connection URI, database name, restricted application credentials, replica set with authentication and verified TLS, backup and restore plan | Backend staging deployment |
 | Coolify | Independent core service, deployment environment, secret injection access, API hostname and HTTPS routing; client service remains independent | Deployment smoke tests |
 | Legal/public registration | Approved privacy policy, terms of service, policy version identifiers, minimum age policy and support contact | Public launch, not initial development |
 
@@ -34,6 +34,7 @@ Names below are proposed implementation defaults, not existing environment varia
 | CLIENT_PUBLIC_URL, CORS_ALLOWED_ORIGINS | No | Trusted client origins and safe redirect targets |
 | MONGODB_URI | Yes | MongoDB connection |
 | MONGODB_DATABASE | No | Logical database |
+| MONGODB_ALLOW_PRIVATE_NO_TLS | No | Temporary private, pre-real-user compatibility opt-in. Exact `true` or `false`. Defaults to `false`. |
 | AUTH_JWT_PRIVATE_KEY | Yes | Access-token signing key, generated securely per environment |
 | AUTH_JWT_PUBLIC_KEY, AUTH_JWT_KEY_ID | No | Verification and key rotation |
 | AUTH_TOKEN_HASH_KEY | Yes | Keyed token hashing, if used by implementation |
@@ -54,6 +55,22 @@ Names below are proposed implementation defaults, not existing environment varia
 | TERMS_VERSION, PRIVACY_POLICY_VERSION | No | Accepted policy versions |
 
 Signing keys and other application-generated secrets need not be supplied manually by the owner if an authorized deployment operator can generate and inject them securely. Validate configuration at startup; production must fail closed if required security configuration is absent. Mock providers must not silently activate in production. Keep staging and production credentials and databases separate.
+
+## Temporary private MongoDB compatibility in Coolify
+
+Verified TLS is Core's production default. For the personal pre-real-user
+deployment, set `MONGODB_ALLOW_PRIVATE_NO_TLS=true` in the Core service's
+runtime environment only after confirming MongoDB is reachable solely on a
+trusted private Docker network. Keep its port unpublished and exclude it from
+public proxy routes. Use an authenticated replica set and a restricted Core
+database user. The flag does not verify the network boundary. Without TLS,
+database traffic has no transport encryption or server identity verification.
+
+Before handling real-user data, enable verified TLS on MongoDB, configure the
+Core connection URI and trust chain, and unset the flag or set it to
+`false`. Verify readiness against the authenticated replica-set primary
+after the transition. The flag does not permit certificate or hostname
+verification bypasses for TLS connections.
 
 ## Validation before real-user rollout
 

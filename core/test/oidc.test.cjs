@@ -31,9 +31,11 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   const repository = await openAccountRepository({ mongodbUri, mongodbDatabase }, clock)
   const client = new MongoClient(mongodbUri)
   let app
+  const otherApps = []
   t.after(async () => {
     try {
       await app?.close()
+      await Promise.all(otherApps.map(instance => instance.close()))
       await repository.close()
       await client.db(mongodbDatabase).dropDatabase()
     } finally { await client.close() }
@@ -68,7 +70,7 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
     exchange: async ({ code, verifier, redirectUri }) => {
       const fixture = codes.get(code)
       assert.ok(fixture)
-      assert.equal(redirectUri, callbackUrl)
+      assert.equal(redirectUri, fixture.redirectUri)
       assert.equal(createHash('sha256').update(verifier).digest('base64url'), fixture.challenge)
       codes.delete(code)
       return fixture.token
@@ -90,8 +92,8 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   await app.listen(0, '127.0.0.1')
   const base = (await app.getUrl()) + '/api/v1/auth/'
   const cookies = response => response.headers.getSetCookie().map(line => line.split(';')[0]).join('; ')
-  function call(path, { method = 'GET', body, jar = '', csrf, from = origin } = {}) {
-    return fetch(base + path, { method, headers: {
+  function call(path, { method = 'GET', body, jar = '', csrf, from = origin, target = base } = {}) {
+    return fetch(target + path, { method, headers: {
       origin: from, cookie: jar, ...(body ? { 'content-type': 'application/json' } : {}),
       ...(csrf ? { 'x-csrf-token': csrf } : {}),
     }, body: body && JSON.stringify(body) })
@@ -101,14 +103,15 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   const localJar = cookies(local)
   const { csrf } = await local.json()
   const linked = { jar: localJar, csrf }
-  async function start(context) {
+  async function start(context, { target = base, browser = '', redirect = callbackUrl } = {}) {
     const response = await call(context ? 'google/link' : 'google', {
-      method: 'POST', body: { captcha: 'fixture-captcha', redirectUri: 'https://arbitrary.example.test' }, ...context,
+      method: 'POST', target, body: { captcha: 'fixture-captcha', redirectUri: 'https://arbitrary.example.test' },
+      ...context, jar: [context?.jar, browser].filter(Boolean).join('; '),
     })
     assert.equal(response.status, 200)
     const url = new URL((await response.json()).authorizationUrl)
     assert.equal(url.origin, 'https://mock-oidc.example.test')
-    assert.equal(url.searchParams.get('redirect_uri'), callbackUrl)
+    assert.equal(url.searchParams.get('redirect_uri'), redirect)
     assert.equal(url.searchParams.get('code_challenge_method'), 'S256')
     assert.equal(url.searchParams.get('scope'), 'openid email profile')
     return { params: url.searchParams, browser: cookies(response) }
@@ -120,14 +123,16 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
       iss: provider.issuer, aud: provider.clientId, sub: subject, email,
       email_verified: true, iat: issued, exp: issued + 60, nonce: flow.params.get('nonce'), ...extra,
     }, privateKey, { algorithm: 'RS256', keyid: 'fixture' })
-    codes.set(code, { challenge: flow.params.get('code_challenge'), token })
+    codes.set(code, {
+      challenge: flow.params.get('code_challenge'), redirectUri: flow.params.get('redirect_uri'), token,
+    })
     return code
   }
-  function finish(flow, code, jar = flow.browser, state = flow.params.get('state')) {
-    return call('google/callback?' + new URLSearchParams({ state, code }), { jar })
+  function finish(flow, code, jar = flow.browser, state = flow.params.get('state'), target = base) {
+    return call('google/callback?' + new URLSearchParams({ state, code }), { jar, target })
   }
-  const register = (flow, response, username, fields = {}) => call('complete-registration', {
-    method: 'POST', jar: flow.browser + '; ' + cookies(response),
+  const register = (flow, response, username, fields = {}, target = base) => call('complete-registration', {
+    method: 'POST', target, jar: flow.browser + '; ' + cookies(response),
     body: { username, termsVersion: 't1', privacyVersion: 'p1', ...fields },
   })
 
@@ -164,6 +169,10 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   const googleMe = await (await call('me', { jar: googleJar })).json()
   assert.equal(googleMe.accountId, federated.id)
   assert.equal((await accounts.findById(federated.id)).emailKey, 'new@verified.example.test')
+  // A stored identity for an issuer without an enabled adapter is inert.
+  await identities.create({
+    accountId: federated.id, issuer: 'https://inert.example.test', subject: 'inert-subject', createdAt: now,
+  })
   assert.equal((await call('google/link', { method: 'DELETE', jar: googleJar, csrf: googleMe.csrf })).status, 400)
 
   const duplicate = await start(linked)
@@ -204,6 +213,78 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   assert.equal((await call('me', { jar: linkedJar })).status, 401)
   assert.equal(await identities.countDocuments({ accountId: existing.id }), 0)
   assert.equal((await call('me', { jar: reauthJar })).status, 200)
+
+
+  now = new Date(+now + 60 * 60_000)
+  const alternateOrigin = 'http://127.0.0.1:35060'
+  const variants = [
+    { issuer: 'https://second-issuer.example.test' },
+    { clientId: 'second-client' },
+    { callbackOrigin: alternateOrigin },
+  ]
+  const isolated = await Promise.all(variants.map(async ({ callbackOrigin, ...providerOptions }) => {
+    const otherConfig = callbackOrigin ? { ...config, apiPublicUrl: callbackOrigin } : config
+    const redirect = otherConfig.apiPublicUrl + '/api/v1/auth/google/callback'
+    const alternateProvider = { ...provider, ...providerOptions }
+    const other = await createApp(otherConfig, undefined, sessionOptions, {
+      ...oidcOptions, callbackUrl: redirect, provider: alternateProvider,
+    })
+    otherApps.push(other)
+    await other.listen(0, '127.0.0.1')
+    return { target: (await other.getUrl()) + '/api/v1/auth/', redirect, provider: alternateProvider }
+  }))
+
+  const original = await start()
+  const originalCode = prepare(original, 'bound-registration', 'bound@verified.example.test')
+  const others = await Promise.all(isolated.map(async (instance, index) => {
+    const flow = await start(undefined, { ...instance, browser: original.browser })
+    assert.equal(flow.browser, original.browser)
+    const code = prepare(flow, 'variant-' + index, `variant${index}@verified.example.test`, {
+      iss: instance.provider.issuer, aud: instance.provider.clientId,
+    })
+    return { ...instance, flow, code }
+  }))
+  for (const other of others) {
+    assert.equal((await finish(original, originalCode, original.browser, original.params.get('state'), other.target)).status, 400)
+    assert.equal((await finish(other.flow, other.code)).status, 400)
+    assert.ok(codes.has(other.code))
+  }
+  const originalTicket = await finish(original, originalCode)
+  assert.equal(originalTicket.status, 200)
+  const otherTickets = await Promise.all(others.map(async other => {
+    const response = await finish(other.flow, other.code, other.flow.browser, other.flow.params.get('state'), other.target)
+    assert.equal(response.status, 200)
+    return response
+  }))
+  for (const other of others) {
+    assert.equal((await register(original, originalTicket, 'WrongProviderScout', {}, other.target)).status, 400)
+  }
+  assert.equal((await register(original, originalTicket, 'BoundScout')).status, 201)
+  assert.equal((await register(others[0].flow, otherTickets[0], 'VariantScout', {}, others[0].target)).status, 201)
+  assert.ok(await identities.exists({ issuer: provider.issuer, subject: 'bound-registration' }))
+  assert.ok(await identities.exists({ issuer: others[0].provider.issuer, subject: 'variant-0' }))
+
+  const proof = await call('login', { method: 'POST', body: { identifier: 'LocalScout', password } })
+  const proofJar = cookies(proof)
+  const proofCsrf = (await proof.json()).csrf
+  const boundLink = await start({ jar: proofJar, csrf: proofCsrf })
+  const boundLinkCallback = await finish(boundLink, prepare(boundLink, 'bound-link', 'link@verified.example.test'))
+  assert.equal(boundLinkCallback.status, 200)
+  const linkRequest = { method: 'POST', csrf: proofCsrf, jar: [proofJar, boundLink.browser, cookies(boundLinkCallback)].join('; ') }
+  for (const other of others) {
+    assert.equal((await call('google/link/complete', { ...linkRequest, target: other.target })).status, 400)
+  }
+  assert.equal((await call('google/link/complete', linkRequest)).status, 204)
+  assert.ok(await identities.exists({ accountId: existing.id, issuer: provider.issuer, subject: 'bound-link' }))
+
+  // Rows from before the provider-binding field must remain inert until TTL.
+  const legacy = await start()
+  const legacyState = legacy.params.get('state')
+  const legacyCode = prepare(legacy, 'legacy-subject', 'legacy@verified.example.test')
+  const legacyHash = createHash('sha256').update(legacyState).digest('hex')
+  await oidcFlows.collection.updateOne({ secretHash: legacyHash }, { $unset: { providerBinding: 1 } })
+  assert.equal((await finish(legacy, legacyCode)).status, 400)
+  assert.ok(codes.has(legacyCode))
 
   assert.ok(!(await oidcFlows.find().lean()).some(row => Object.keys(row).some(key => /token|verifier/i.test(key))))
   assert.ok(await sessions.exists({ accountId: federated.id }))

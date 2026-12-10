@@ -45,7 +45,10 @@ export function localOidc(
   const mail = verificationMail(repository, outbox, apiOrigin, clock)
   const key = (purpose: string, state: string) => createHmac('sha256', flowKey)
     .update(JSON.stringify([purpose, provider.issuer, provider.clientId, callback, state])).digest('base64url')
-  const slot = (kind: string, browserHash: string) => hashToken(JSON.stringify([provider.issuer, kind, browserHash]))
+  // Persist a non-secret fingerprint so stale or differently configured
+  // processes cannot consume one another's state or completion tickets.
+  const providerBinding = hashToken(JSON.stringify([provider.issuer, provider.clientId, callback]))
+  const slot = (kind: string, browserHash: string) => hashToken(JSON.stringify([providerBinding, kind, browserHash]))
   function recent(context: Context, now: Date) {
     return sessionRows.exists({
       _id: context.sessionId, accountId: context.accountId, revokedAt: null, expiresAt: { $gt: now },
@@ -71,7 +74,7 @@ export function localOidc(
     const secret = randomToken()
     const browserHash = hashToken(browser)
     await oidcFlows.replaceOne({ _id: slot(kind, browserHash) }, {
-      secretHash: hashToken(secret), browserHash, kind, expiresAt, ...data,
+      ...data, providerBinding, secretHash: hashToken(secret), browserHash, kind, expiresAt,
     }, { upsert: true })
     return secret
   }
@@ -96,7 +99,7 @@ export function localOidc(
       if (!opaque.test(state) || !opaque.test(browser) || !code || code.length > 2048 ||
           !(await limiter.take('oidc', 'ip', ip)).allowed) return null
       const flow = await oidcFlows.findOneAndDelete({
-        secretHash: hashToken(state), browserHash: hashToken(browser), kind: { $in: ['login', 'link'] },
+        providerBinding, secretHash: hashToken(state), browserHash: hashToken(browser), kind: { $in: ['login', 'link'] },
         expiresAt: { $gt: clock.now() },
       }).lean()
       if (!flow) return null
@@ -129,7 +132,7 @@ export function localOidc(
       try {
         return await repository.transaction(async session => {
           const flow = await oidcFlows.findOneAndDelete({
-            secretHash: hashToken(ticket), browserHash: hashToken(browser), kind: 'complete-registration',
+            providerBinding, secretHash: hashToken(ticket), browserHash: hashToken(browser), kind: 'complete-registration',
             expiresAt: { $gt: clock.now() },
           }, { session }).lean()
           if (!flow?.email || !flow.subject) return false
@@ -158,7 +161,7 @@ export function localOidc(
         return await repository.transaction(async session => {
           if (!await lock(context, session)) return false
           const flow = await oidcFlows.findOneAndDelete({
-            secretHash: hashToken(ticket), browserHash: hashToken(browser), kind: 'complete-link',
+            providerBinding, secretHash: hashToken(ticket), browserHash: hashToken(browser), kind: 'complete-link',
             accountId: context.accountId, sessionId: context.sessionId, expiresAt: { $gt: clock.now() },
           }, { session }).lean()
           if (!flow?.subject ||
@@ -179,8 +182,14 @@ export function localOidc(
         if (!await lock(context, session)) return false
         const account = await accounts.findById(context.accountId).select('+passwordHash').session(session).lean()
         const identity = await identities.findOne({ accountId: context.accountId, issuer: provider.issuer }).session(session).lean()
-        if (!account || !identity || (!account.passwordHash &&
-            !await identities.exists({ accountId: context.accountId, _id: { $ne: identity._id }, issuer: provider.issuer }).session(session))) return false
+        if (!account || !identity) return false
+        // This composition enables password login and its configured issuer.
+        // Other stored issuer rows cannot sign in through this composition.
+        const hasPassword = account.passwordHash?.startsWith('$argon2id$')
+        const hasAnotherEnabledIdentity = hasPassword || await identities.exists({
+          accountId: context.accountId, _id: { $ne: identity._id }, issuer: provider.issuer,
+        }).session(session)
+        if (!hasAnotherEnabledIdentity) return false
         await identities.deleteOne({ _id: identity._id, accountId: context.accountId }, { session })
         await sessionRows.updateMany({ accountId: context.accountId, identityId: identity._id, revokedAt: null }, {
           $set: { revokedAt: clock.now() },

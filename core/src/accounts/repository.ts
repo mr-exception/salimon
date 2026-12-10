@@ -39,7 +39,7 @@ function repositories(connection: Connection) {
   refreshReceipts.index({ expiresAt: 1 }, { name: 'v5_refresh_receipt_expiry', expireAfterSeconds: 0 })
 
   const oidcFlows = new Schema({
-    _id: { type: String, required: true }, secretHash: ref, browserHash: ref, kind: ref, expiresAt: date,
+    _id: { type: String, required: true }, secretHash: ref, browserHash: ref, providerBinding: ref, kind: ref, expiresAt: date,
     accountId: String, sessionId: String, subject: String, email: String, emailVerified: Boolean,
   }, options)
   oidcFlows.index({ secretHash: 1 }, { name: 'v6_oidc_secret', unique: true })

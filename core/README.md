@@ -240,7 +240,11 @@ to the GET callback. The preview returns a generic outcome without forwarding
 the code or provider credentials.
 
 Apply the additive v6 migration before composing OIDC. A hashed, single-use
-state binds the authorization code to a short-lived browser cookie. A
+state binds the authorization code to a short-lived browser cookie. State and
+completion tickets also bind to the exact issuer, client ID and callback.
+Configurations sharing storage have independent replacement slots. Present a
+fresh authorization flow if the configuration changes. Earlier rows lacking
+the binding remain unusable and expire under the existing TTL. A
 deployment-specific secret derives the nonce and S256 PKCE verifier. Only
 short-lived completion data and provider subject bindings are persisted.
 Registration requires an explicit username and current policy versions.
@@ -250,7 +254,8 @@ subject. A matching email never links accounts or changes a saved address.
 
 Link initiation and completion require the exact Origin, session CSRF and an
 authentication less than ten minutes old. A refresh does not renew that
-timestamp. Unlink preserves a usable sign-in method and revokes sessions
+timestamp. Unlink preserves a password or another identity accepted by the enabled
+issuer and revokes sessions
 issued by the removed identity. To run the synthetic local flow, build Core
 and run `node --test test/oidc.test.cjs` against the isolated replica set.
 Google configuration and real browser redirects remain staging work.

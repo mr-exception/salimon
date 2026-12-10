@@ -151,8 +151,12 @@ verification keys through the lifetime of their last tokens. Future protected
 handlers must check account and session revocation after verifying a JWT.
 
 Rate-limit callers supply canonical identifiers or trusted client IPs and may
-layer action, account and IP limits. The login decision carries a bounded
-progressive delay for callers to apply. Audit accepts fixed event names and
+layer action, account and IP limits. Use the account-scoped login counter for failed attempts. After its threshold,
+it reserves the next attempt atomically and returns the remaining delay on
+blocked calls. Blocked calls do not extend the delay. Backoff starts at one
+second, doubles for each subsequent counted attempt, and ends at the earlier
+of 60 seconds or the current window boundary. Other login scopes and actions
+use hard caps. Keep decisions internal and use generic public responses. Audit accepts fixed event names and
 optional account IDs, with the existing 90-day TTL. CAPTCHA validation
 requires Siteverify success, the expected hostname and action, a fresh
 timestamp, and an atomic claim. Keep the rate-limit digest key stable across

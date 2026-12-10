@@ -43,7 +43,7 @@ function repositories(connection: Connection) {
   events.index({ accountId: 1, createdAt: -1 }, { name: 'v1_account_time' })
   events.index({ createdAt: 1 }, { name: 'v1_audit_cleanup', expireAfterSeconds: 90 * 24 * 60 * 60 })
 
-  const limits = new Schema({ _id: id, key: ref, count: { type: Number, required: true }, expiresAt: date }, options)
+  const limits = new Schema({ _id: id, key: ref, count: { type: Number, required: true }, expiresAt: date, nextEligibleAt: Date }, options)
   limits.index({ key: 1 }, { name: 'v1_limit_key_unique', unique: true })
   limits.index({ expiresAt: 1 }, { name: 'v1_expiry_cleanup', expireAfterSeconds: 0 })
 

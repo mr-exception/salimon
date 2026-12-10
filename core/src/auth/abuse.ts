@@ -32,21 +32,43 @@ export function authAbuse(models: Models, keySecret: Buffer, clock: Clock = utcC
         !Number.isSafeInteger(window) || window < 1000 || window > 24 * hour) throw new Error('Invalid rate-limit policy')
       const now = clock.now()
       const digest = key(action, scope, value)
+      const progressive = action === 'login' && scope === 'account'
+      const newExpiry = new Date(+now + window)
       const reset = { $lte: [{ $ifNull: ['$expiresAt', now] }, now] }
+      const blocked = progressive
+        ? { $and: [{ $not: [reset] }, { $gt: [{ $ifNull: ['$nextEligibleAt', now] }, now] }] }
+        : false
+      const count = { $cond: [reset, 1, { $min: [limit + 9, { $add: ['$count', 1] }] }] }
+      const expiresAt = { $cond: [reset, newExpiry, '$expiresAt'] }
+      const backoff = { $min: [minute, { $multiply: [1000, { $pow: [2, { $subtract: [count, limit] }] }] }] }
+      const deadline = { $min: [expiresAt, { $add: [now, backoff] }] }
+      const nextEligibleAt = { $cond: [
+        blocked, '$nextEligibleAt', { $cond: [{ $gte: [count, limit] }, deadline, '$$REMOVE'] },
+      ] }
+
+      // Use the pre-update state to distinguish the winner from requests that
+      // observed the timer it just set, including at the exact deadline.
       const update = (upsert: boolean) => models.limits.findOneAndUpdate({ _id: digest }, [{
         $set: {
           key: digest,
-          count: { $cond: [reset, 1, { $min: [limit + 9, { $add: ['$count', 1] }] }] },
-          expiresAt: { $cond: [reset, new Date(+now + window), '$expiresAt'] },
+          count: { $cond: [blocked, '$count', count] },
+          expiresAt,
+          ...(progressive ? { nextEligibleAt } : {}),
         },
-      }], { upsert, new: true, setDefaultsOnInsert: false }).lean().orFail()
-      const result = await update(true).catch(error => {
+      }], { upsert, new: false, setDefaultsOnInsert: false }).lean()
+      const previous = await update(true).catch(error => {
         if ((error as { code?: number })?.code !== 11000) throw error
-        return update(false)
+        return update(false).orFail()
       })
-      const delayMs = action === 'login' && result.count >= limit ?
-        Math.min(60_000, 1000 * 2 ** Math.max(0, result.count - limit)) : 0
-      return { allowed: result.count <= limit, expiresAt: result.expiresAt, delayMs }
+      if (!previous || previous.expiresAt <= now) return { allowed: true, expiresAt: newExpiry, delayMs: 0 }
+      const delayMs = progressive && previous.nextEligibleAt
+        ? Math.max(0, +previous.nextEligibleAt - +now)
+        : 0
+      return {
+        allowed: progressive ? delayMs === 0 : previous.count < limit,
+        expiresAt: previous.expiresAt,
+        delayMs,
+      }
     },
 
     async claimCaptcha(token: string, expiresAt: Date) {

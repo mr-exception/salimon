@@ -2,8 +2,9 @@
 
 > **R1 approved future target:** [Unified item inventory](unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
 
-**Status (2026-11-05):** owner-approved weight-only revision superseding the prior dual 10 kg / 10 L design. The browser's current 2D mining and local saves use grams and one weight limit; generic count-item registration, atomic add/remove and the unified field-inventory UI are implemented, but gear item definitions, equipment UI and machine transfer panels are **not** playable. Scout Resource Container
-transfers are playable through #785. The older native physical-fragment system is historical, not current 2D gameplay. See [spacesuits, environmental hazards and gear storage](spacesuit-and-hazards.md).
+**Historical status (2026-11-05):** the owner-approved weight-only revision replaced the prior dual 10 kg / 10 L design. At that point the browser used grams and one weight limit, with generic count-item registration, atomic add/remove and unified field inventory. Equipment UI and machine transfer panels were still pending.
+
+**Shipped browser:** mining and local saves still use the gram-based predecessor. The [playable Scout Storage interface](#playable-container-interface-785) describes inspection and transfer, including the separate **Your Inventory** companion during transfer. The older native physical-fragment system is historical. See [spacesuits, environmental hazards and gear storage](spacesuit-and-hazards.md).
 
 ## Universal inventory quantities and limits
 

@@ -1,5 +1,7 @@
 # Module progression, energy economy and expeditions
 
+> **R1 approved future target:** [Unified item inventory](unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
+
 Owner-approved J1–J4, 2026-12-11. Future target, not shipped. Read with [navigation](navigation-design.md), [power](flight-physics-and-power.md), [Jump Drive](jump-drive-and-interstellar-travel.md), [construction](scout-and-modular-construction.md), and [Stasis Pod](stasis-pod-and-transfer.md).
 
 ## Module progression and wear

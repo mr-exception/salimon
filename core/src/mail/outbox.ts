@@ -3,7 +3,7 @@ import type { ClientSession } from 'mongoose'
 import type { openAccountRepository } from '../accounts/repository'
 import { normalizeEmail, utcClock, type Clock } from '../accounts/lifecycle'
 import { PermanentMailFailure, type MailProvider } from './provider'
-import { emailChangedMail, passwordUpdatedMail, renderMail, type ActionMailKind, type NoticeMailKind } from './templates'
+import { accountLifecycleMail, emailChangedMail, passwordUpdatedMail, renderMail, type ActionMailKind, type NoticeMailKind } from './templates'
 
 type Models = Awaited<ReturnType<typeof openAccountRepository>>['models']
 interface Payload { to: string; url?: string; tokenHash?: string }
@@ -101,11 +101,15 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
       const passwordNotice = job.kind === 'password-updated'
       // The previous address is intentionally no longer current for email-change notices.
       // These jobs only exist if the corresponding address change transaction committed.
-      const current = emailNotice || (passwordNotice
+      const lifecycleNotice = job.kind === 'account-deleted' || job.kind === 'account-reactivated' ? job.kind : null
+      const recoverable = job.kind !== 'reactivation' || await models.accounts.exists({
+        _id: job.accountId, emailKey: payload.to, status: 'deleted', deletionDeadline: { $gt: clock.now() },
+      })
+      const current = lifecycleNotice || emailNotice || (passwordNotice
         ? await models.accounts.exists({
           _id: job.accountId, emailKey: payload.to, status: 'active', emailVerifiedAt: { $type: 'date' },
         })
-        : payload.tokenHash && payload.url && await models.tokens.exists({
+        : recoverable && payload.tokenHash && payload.url && await models.tokens.exists({
           accountId: job.accountId, purpose: job.kind, addressKey: payload.to, tokenHash: payload.tokenHash,
           consumedAt: null, expiresAt: { $gt: clock.now() },
         }))
@@ -121,7 +125,8 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
 
       let messageId: string
       try {
-        const message = emailNotice ? emailChangedMail()
+        const message = lifecycleNotice ? accountLifecycleMail(lifecycleNotice)
+          : emailNotice ? emailChangedMail()
           : passwordNotice ? passwordUpdatedMail() : renderMail(job.kind as ActionMailKind, payload.url!)
         messageId = await provider.send({
           id: job._id, to: payload.to, ...message,

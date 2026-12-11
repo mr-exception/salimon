@@ -1,13 +1,13 @@
 const maximumOutstanding = 32
 
 // Local ingress only. Accepted addresses stay in memory until issuance commits.
-export function resetRequestQueue(process: (address: string) => Promise<void>, onFailure: () => void) {
-  const waiting: string[] = []
+export function resetRequestQueue<T = string>(process: (address: T) => Promise<void>, onFailure: () => void) {
+  const waiting: T[] = []
   let running: Promise<void> | undefined
   let closed = false
 
-  async function drain(first: string) {
-    let address: string | undefined = first
+  async function drain(first: T) {
+    let address: T | undefined = first
     try {
       while (!closed && address !== undefined) {
         try { await process(address) } catch { onFailure() }
@@ -19,7 +19,7 @@ export function resetRequestQueue(process: (address: string) => Promise<void>, o
   }
 
   return {
-    submit(address: string) {
+    submit(address: T) {
       if (closed || waiting.length + Number(!!running) >= maximumOutstanding) return false
       if (running) waiting.push(address)
       else running = Promise.resolve().then(() => drain(address))

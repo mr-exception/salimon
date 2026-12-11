@@ -6,7 +6,7 @@ const templates = {
 } as const
 
 export type ActionMailKind = keyof typeof templates
-export type NoticeMailKind = 'password-updated' | 'email-changed'
+export type NoticeMailKind = 'password-updated' | 'email-changed' | 'account-deleted' | 'account-reactivated'
 export type MailKind = ActionMailKind | NoticeMailKind
 
 export function passwordUpdatedMail() {
@@ -17,6 +17,13 @@ export function passwordUpdatedMail() {
 export function emailChangedMail() {
   const notice = 'The email address on your Salimon account was changed. If you did not make this change, contact support.'
   return { subject: 'Your Salimon email address was changed', text: notice, html: `<p>${notice}</p>` }
+}
+
+export function accountLifecycleMail(kind: 'account-deleted' | 'account-reactivated') {
+  const subject = kind === 'account-deleted' ? 'Your Salimon account was scheduled for deletion'
+    : 'Your Salimon account was reactivated'
+  const text = `${subject}. If you did not request this, contact support.`
+  return { subject, text, html: `<p>${text}</p>` }
 }
 
 export function renderMail(kind: ActionMailKind, url: string) {

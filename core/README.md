@@ -312,6 +312,44 @@ link-free security notice to the previous address. The original verification
 deadline is preserved. No new migration is required. Older email-change token
 rows lacking a session binding cannot be used and expire under the existing TTL.
 
+## Local deletion, reactivation and terminal cleanup
+
+The seventh optional `createApp` argument composes account lifecycle with
+local sessions, an outbox and a password screening adapter. The regular
+production entry point keeps the routes and the purge schedule off.
+
+- `POST /api/v1/auth/delete-account` requires exact client Origin, session CSRF,
+  authentication less than ten minutes old, and `{ "confirm": true }`. The
+  transaction sets a 28-day UTC deadline, revokes every session and queues a
+  deletion notice. Credentials and addresses stay reserved during that window.
+- `POST /api/v1/auth/request-reactivation` takes an identifier and returns
+  generic acceptance. Password login, valid registration and forgotten-password
+  requests can also offer recovery without exposing account state in their
+  response. Valid mock OIDC attempts for reserved identities or addresses can
+  offer recovery. The local queue is bounded and non-durable before token and
+  outbox commit. Delivery uses the existing encrypted outbox.
+- Confirm via `POST /api/v1/auth/reactivate-account` with the one-hour token
+  from the email fragment. Recovery keeps the original account ID and grace
+  deadline, queues a notice, and requires signing in again. At the deletion
+  deadline recovery closes even if purge has not run yet.
+- If the address was unverified at deletion, save the recovery proof returned
+  once to the deleting session. Recovery then requires both the mail token and
+  this proof, plus a new screened password. The previous password and provider
+  links are retired on success. Losing the proof leaves no automated recovery
+  route for that unverified account.
+- Local composition sweeps up to 20 due accounts per minute using the existing
+  status/deadline index. Purge removes account-scoped records atomically,
+  releases the email and provider identifiers, and retains only the permanent
+  username reservation. Independent short-lived abuse keys and provider
+  suppression records follow their existing policies. No new index migration
+  is required.
+
+Future gameplay integrations must consume authoritative account transitions.
+Deletion will take the character offline, and final purge will remove the
+character and release ship ownership under the gameplay contracts. Recovery
+must never resurrect a destroyed ship or character run. Core does not perform
+any of these gameplay mutations in B1.
+
 ## Runtime diagnostics
 
 `core.listening` means Core can serve HTTP. After listening, Core starts one

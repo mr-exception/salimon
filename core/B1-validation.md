@@ -1,0 +1,85 @@
+# B1 authentication contract and validation
+
+This describes the local Core composition. The production entry point exposes
+liveness and readiness. It does not compose auth routes, Swagger, or account
+cleanup. The client continues to build, serve and play independently of Core.
+See the [approved B1 design](../docs/backend-authentication.md) and the
+[provider handover](../docs/backend-b1-configuration.md) for rollout requirements.
+
+## HTTP contract
+
+All paths below are under `/api/v1/auth`. Authenticated mutations require a
+live session, the exact trusted Origin and session CSRF. Enable neither
+credentialed wildcard CORS nor a permissive proxy trust rule. Health is under
+`/api/v1/health`. Cookie-free link confirmation uses a hashed, single-use token
+with an explicit UTC deadline. Raw link tokens stay in URL fragments. Core's
+standalone link pages remove those fragments and use no third-party assets.
+
+| Flow | Entry points and effects |
+| --- | --- |
+| Manual registration | POST `register`, `resend-verification`, `correct-unverified-email`, and GET/POST `verify-email`. Registration requires Turnstile. The original seven-day gameplay grace deadline stays fixed. Verification links last 24 hours. Account access remains available after grace expires. |
+| Password and sessions | POST `login`, `refresh`, `logout`, `logout-all`, GET `csrf`, `me`, `sessions`, DELETE `sessions/:id`. Access JWTs last six hours and refresh secrets roll for seven days. Cookies are Secure, HttpOnly, SameSite=Strict and host-only. Refresh uses CSRF and `X-Refresh-Request`. A duplicate request ID during the grace period returns a conflict without issuing divergent cookies. A distinct replay revokes the affected family. |
+| Federated access | POST `google`, GET `google/callback`, POST `complete-registration`, POST `google/link`, POST `google/link/complete`, DELETE `google/link`. Signed OIDC claims, state, nonce and PKCE are checked. Explicit linking requires recent authentication and unlink preserves a usable login method. Matching email alone never links accounts. |
+| Password lifecycle | POST `set-password`, `change-password`, `forgot-password`, GET/POST `reset-password`. Set-first requires recent linked-provider authentication. Change preserves the current session and revokes others. Reset requires the current verified address and an existing password, consumes a 30-minute link and revokes all sessions. Anonymous requests give generic acceptance. |
+| Email change | POST `request-email-change`, GET/POST `confirm-email-change`. Request requires recent authentication. Confirmation requires the initiating session and a one-hour link. The original address stays authoritative until the unique-address transaction commits. Other sessions are revoked and a notice goes to the prior address. |
+| Deletion and recovery | POST `delete-account`, POST `request-reactivation`, GET/POST `reactivate-account`. Explicit deletion with recent authentication revokes all sessions. Recovery requires a one-hour token and must complete before the exact 28-day deadline. For an unverified address, the separate deletion-time proof and a new screened password are required. Recovery issues no session. Purge releases email/provider identifiers and preserves the username reservation. |
+
+Treat generic rejection and acceptance responses as status only. An acceptance
+does not establish identity, delivery, or account state. Recent authentication
+uses login time and does not renew on refresh. For gameplay, use the
+`accountAccess` and `gameplayAccess` decisions separately and reevaluate after
+verification expiry, revocation, suspension or deletion. Socket disconnect,
+character/ship ownership transitions and recovery semantics belong to later
+gameplay modules. Account registration creates no gameplay entities.
+
+## Operations and staging handoff (#1064)
+
+1. Use an isolated staging-only composition with explicit auth options and its
+   own account database, secrets, provider identities and allowed HTTPS
+   origins. The current loopback composition is only for local fixtures.
+   Design trusted proxy IP extraction and verify real cookie, origin and
+   callback behavior before staging sign-off.
+2. Apply `npm run migrate:accounts` explicitly against the intended replica
+   set before enabling an auth composition or mail worker. Verify the additive
+   indexes and backup/restore. Startup does not run the migrations.
+3. Run `npm run mail:worker` with restricted credentials and approved SES
+   configuration. Use the configured encrypted payload and suppression keys.
+   The outbox is durable after commit and deliberately at-least-once with
+   bounded retries. Monitor permanent failures and suppression. Pass the
+   original SNS envelope through an authenticated delivery path to
+   `npm run mail:sns` on stdin. Preserve topic, signing certificate and
+   signature checks. Complete subscription setup out of band.
+4. Forgot-password and reactivation admission currently use bounded local
+   memory before the token and outbox commit. A restart can lose an accepted
+   request before that point. Provide durable, account-independent ingress and
+   verify restart, overflow, throttling and recovery under staging load before
+   public activation. Keep retries and diagnostics free of addresses,
+   credentials and tokens.
+5. Install the new signing public key alongside the old verification key
+   before switching the signer. Share the active key ID and verification
+   ring consistently across the composition. After old access tokens can no
+   longer be valid, retire the old key. Keep private keys restricted and
+   verify logout/revocation still applies to tokens minted by either key.
+6. Validate real SES delivery and bounce/complaint ingestion, the approved
+   Google callback and claims, Turnstile and password-screening provider
+   behavior, proxy limits, legal/age/export/retention policies, and rollback.
+   Keep public auth off until those gates and the B1 gaps below are resolved.
+
+## Local acceptance matrix
+
+| Contract | Reproducible evidence |
+| --- | --- |
+| Composed account authority | `test/auth-integration.test.cjs` follows registration and mock Turnstile through SES SDK command capture, verification, email change, key rollover, concurrent refresh and password reset. Checks CSRF/Origin, generic login responses, encrypted payload cleanup and HMAC-scoped limits. |
+| OIDC | `test/oidc.test.cjs` exercises signed synthetic provider responses, browser binding, linking, last-method rule and reserved/deleted identities. |
+| Authentication primitives | `test/auth.test.cjs`, `test/auth-persistence.test.cjs` and `test/sessions.test.cjs` cover Argon2id and screening, key/claims policy, atomic token consumption/expiry, anti-abuse limits and challenge replay, concurrent rotation and revocation. |
+| Mail | `test/mail.test.cjs` and `test/outbox.test.cjs` cover authenticated mock SNS, lease fencing, retry and restart, bounce suppression, stale jobs and payload removal. |
+| Lifecycle | Registration, password, email-change and account-lifecycle API fixtures check grace deadlines, address/identity races, replay, rollback, other-session versus all-session revocation, reactivation and purge. |
+| Audit and minimization | The composed fixture verifies the 90-day audit TTL index and absence of raw identifier/IP data in audit and rate-limit rows. Lifecycle fixtures verify purge and minimal username retention. These checks validate the index contract and explicit cleanup without waiting for MongoDB TTL's background deletion. |
+| Isolation | `test/api.test.cjs` covers the compiled production entry point. Build and run a bounded client production smoke independently. Full E2E stays nightly. |
+
+Approved notification coverage is incomplete. Existing handlers audit failed
+logins and send credential, email, deletion and reactivation notices. A
+distinct suspicious-login notice and provider link/unlink security notices
+still need implementation and acceptance. A successful older nightly run
+does not prove full E2E at the integrated revision. Record revision-bound
+nightly and hosted PR evidence separately before closing #1063.

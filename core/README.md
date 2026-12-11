@@ -383,3 +383,7 @@ Unexpected HTTP server failures include an internally generated log ID and
 the registered route template when available. Expected client failures and
 readiness responses do not create duplicate request error logs. Request
 payloads, credentials, connection details and exception text stay out of logs.
+
+## B1 integrated validation
+
+See the [authentication contract, evidence matrix and staging handoff](B1-validation.md).

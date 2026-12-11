@@ -1,5 +1,7 @@
 # Module progression, energy economy and expeditions
 
+> **R1 approved future target:** [Unified item inventory](unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
+
 Owner-approved J1–J4, 2026-12-11. Future target, not shipped. Read with [navigation](navigation-design.md), [power](flight-physics-and-power.md), [Jump Drive](jump-drive-and-interstellar-travel.md), [construction](scout-and-modular-construction.md), and [Stasis Pod](stasis-pod-and-transfer.md).
 
 ## Module progression and wear
@@ -10,7 +12,7 @@ Thruster wear proportional to actual funded propulsion energy in either mode, Ju
 
 ## Energy economy
 
-Fixed resource yields per kg, permanent consumption, highest eligible yield first with stable existing tie rule, pause at full reserve. Generation upgrade changes rate not yield. Higher-density resources generally rarer/harder to extract, distributed by geology/chemistry/environment, finite deposits persistently depleted. Common resources stay useful. Preserve existing browser fuel/ledger contract until authoritative migration. Numerical resource densities, N reduction, levels, recipes and caps are illustrative until validated. Early survival, local exploration, early jumps, nearby systems, deep-space and galaxy-wide journeys are natural progression not locked stages. Advanced equipment reduces repetitive gathering; support large-scale energy generation/storage and repair supplies. Validate end-to-end progression toward existing six-to-twelve-month journey goal. No purchasable propulsion power, energy, durability or jump efficiency.
+Under [R1](unified-item-inventory.md#energy-core), eligible fuel items have a fixed yield in J/item. Choose the highest total yield among eligible waiting items, with stable ID/order tie-breaking. An active item is never preempted. Convert subject to available generation power and reserve headroom, preserve progress while paused at full reserve, and consume each item once. Exact active-item mass treatment remains an implementation gate. Generation upgrades change rate while yield stays fixed. Higher-density resources generally rarer/harder to extract, distributed by geology/chemistry/environment, finite deposits persistently depleted. Common resources stay useful. The shipped [browser fuel and energy ledger](browser-core-fabricator-vertical-slice.md#e03-deterministic-processing-and-power-api-875) still uses per-gram yields until authoritative migration. Numerical resource densities, N reduction, levels, recipes and caps are illustrative until validated. Early survival, local exploration, early jumps, nearby systems, deep-space and galaxy-wide journeys are natural progression not locked stages. Advanced equipment reduces repetitive gathering; support large-scale energy generation/storage and repair supplies. Validate end-to-end progression toward existing six-to-twelve-month journey goal. No purchasable propulsion power, energy, durability or jump efficiency.
 
 ## Expedition planning and protected reserve
 

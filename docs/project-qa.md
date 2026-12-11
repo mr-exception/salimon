@@ -16,3 +16,5 @@ See [navigation decisions and open topics](navigation-design.md) for N1–N4. Do
 
 
 Historical implementation notes, superseded examples and original wording: [pre-cleanup version](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/project-qa.md). They are not current implementation or new requirements.
+
+R1 unified item inventory approved 2026-12-11; [implementation and migration gates](unified-item-inventory.md) precede dependent economy and module progression work.

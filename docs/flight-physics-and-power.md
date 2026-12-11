@@ -1,5 +1,7 @@
 # Flight physics and ship power — retained contracts
 
+> **R1 approved future target:** [Unified item inventory](unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
+
 > Future target: [approved J1–J4 progression and expeditions](module-progression-and-expeditions.md) supersedes conflicting future wear, upgrades, protected reserve and authorized offline operation assumptions; existing browser/native implementation descriptions remain historical or delivered-scope evidence.
 
 Status: established design and historical reference, not a claim of a completed browser/backend port. [Navigation design](navigation-design.md) supersedes legacy cinematic/kinematic assists and manual-control target. Preserve approved domain rules; adapt native implementation details only with tests.

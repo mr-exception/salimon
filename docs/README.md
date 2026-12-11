@@ -27,3 +27,5 @@ The active game is a browser-based overhead 2D survival/exploration experience i
 [Archive register](2d-migration-register.md) indexes removed documents and their original immutable versions. [Browser flight](browser-launch-landing.md), [panoramic navigation](panoramic-navigation-design.md) and [radar fixture](radar-navigation-prototype.md) describe the delivered predecessor, not the new approved navigation target. [Historical reports](../reports/README.md) are linked to their original revision, not duplicated in the active checkout.
 
 [Module progression, energy economy and expeditions](module-progression-and-expeditions.md) — approved J1–J4 future target.
+
+[Unified item inventory (R1)](unified-item-inventory.md) — approved replacement for raw-gram resource quantities and separate machine buffers.

@@ -1,5 +1,7 @@
 # Spaceship, Building & Survival
 
+> Future target: [approved J1–J4 progression and expeditions](module-progression-and-expeditions.md) supersedes conflicting future wear, upgrades, protected reserve and authorized offline operation assumptions; existing browser/native implementation descriptions remain historical or delivered-scope evidence.
+
 > **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) and [flight physics/power](flight-physics-and-power.md) supersede earlier future ship-camera and flight-control assumptions. Preserve compatible construction, ship systems, art and discovery requirements. Historical tuning is not a promise of balanced orbital flight.
 
 ## Current 2D implementation boundary

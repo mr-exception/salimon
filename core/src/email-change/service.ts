@@ -41,7 +41,7 @@ export function accountEmailChanges(
         if (!locked.matchedCount) return
         // Use the same account write fence as login and other credential changes.
         await accounts.updateOne(activeAccount(context), { $inc: { sessionRevision: 1 } }, { session })
-        const issued = await actions.issue({ ...context, purpose: 'email-change', addressKey }, session)
+        const issued = await actions.issue({ accountId: context.accountId, sessionId: context.sessionId, purpose: 'email-change', addressKey }, session)
         const url = new URL('/api/v1/auth/confirm-email-change', apiOrigin)
         url.hash = new URLSearchParams({ token: issued.token }).toString()
         await outbox.enqueue({

@@ -5,9 +5,15 @@ const templates = {
   reactivation: ['Recover your Salimon account', 'Recover your account'],
 } as const
 
-export type MailKind = keyof typeof templates
+export type ActionMailKind = keyof typeof templates
+export type MailKind = ActionMailKind | 'password-updated'
 
-export function renderMail(kind: MailKind, url: string) {
+export function passwordUpdatedMail() {
+  const notice = 'Your Salimon password was updated. If you did not make this change, contact support.'
+  return { subject: 'Your Salimon password was updated', text: notice, html: `<p>${notice}</p>` }
+}
+
+export function renderMail(kind: ActionMailKind, url: string) {
   const parsed = new URL(url)
   if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) {
     throw new Error('Invalid mail action URL')

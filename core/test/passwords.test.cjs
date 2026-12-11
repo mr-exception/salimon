@@ -1,0 +1,177 @@
+const assert = require('node:assert/strict')
+const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
+const { test } = require('node:test')
+const { MongoClient } = require('mongodb')
+const { createApp } = require('../dist/app')
+const { loadConfig } = require('../dist/config')
+const { openAccountRepository } = require('../dist/accounts/repository')
+const { accountSessions } = require('../dist/sessions/service')
+const { hashNewPassword, verifyPassword } = require('../dist/auth/password')
+const { createOutbox } = require('../dist/mail/outbox')
+const { hashToken } = require('../dist/auth/tokens')
+
+test('local password API uses atomic credential, token, session and mail transitions', { timeout: 25000 }, async t => {
+  const mongodbUri = process.env.CORE_TEST_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'
+  const mongodbDatabase = 'salimon_password_test_' + randomUUID().replaceAll('-', '')
+  let now = new Date()
+  const clock = { now: () => now }
+  const advance = ms => { now = new Date(+now + ms) }
+  const repository = await openAccountRepository({ mongodbUri, mongodbDatabase }, clock)
+  const client = new MongoClient(mongodbUri)
+  let app
+  t.after(async () => {
+    try {
+      await app?.close()
+      await repository.close()
+      await client.db(mongodbDatabase).dropDatabase()
+    } finally { await client.close() }
+  })
+  await repository.applyIndexes()
+  const original = 'synthetic original password'
+  const changed = 'synthetic changed password'
+  const recovered = 'synthetic recovered password'
+  const screenPassword = async () => 'A'.repeat(35) + ':0'
+  const seed = (username, email, passwordHash, verified = true) => repository.transaction(async session => {
+    const account = await repository.insertAccount({ username, email, termsVersion: 'terms', privacyVersion: 'privacy' }, session)
+    const values = { ...(passwordHash ? { passwordHash } : {}), ...(verified ? { emailVerifiedAt: now } : {}) }
+    await repository.models.accounts.updateOne({ _id: account.id }, { $set: values }, { session })
+    return account
+  })
+  const email = 'provider@example.test'
+  const provider = await seed('ProviderScout', email)
+  const providerOnly = await seed('OtherScout', 'other@example.test')
+  await seed('UnverifiedScout', 'unverified@example.test', await hashNewPassword(original, screenPassword), false)
+  const identity = await repository.models.identities.create({ accountId: provider.id, issuer: 'https://provider.example.test',
+    subject: 'synthetic-provider-subject', createdAt: now })
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+  })
+  const options = {
+    repository, clock, abuseKey: randomBytes(32), csrfKey: randomBytes(32),
+    keyring: { issuer: 'https://core.example.test', audience: 'fixture', activeKeyId: 'key',
+      privateKey, publicKeys: new Map([['key', publicKey]]) },
+    validateCaptcha: async () => true,
+  }
+  const auth = await accountSessions(options)
+  const origin = 'http://localhost:5173'
+  const config = loadConfig({ NODE_ENV: 'test', CLIENT_PUBLIC_URL: origin })
+  const durable = createOutbox(repository.models, randomBytes(32), randomBytes(32), clock)
+  let failEnqueue = false
+  const outbox = { ...durable, enqueue: (...args) => {
+    if (failEnqueue) throw new Error('synthetic queue failure')
+    return durable.enqueue(...args)
+  }}
+  await assert.rejects(createApp({ ...config, mode: 'production' }, undefined, options, undefined,
+    { outbox, screenPassword }), /local Core/)
+  app = await createApp(config, undefined, options, undefined, { outbox, screenPassword })
+  await app.listen(0, '127.0.0.1')
+  const endpoint = (await app.getUrl()) + '/api/v1/auth/'
+  const federated = async () => {
+    const result = await auth.issueFederated(provider.id, identity._id)
+    return { cookie: '__Host-salimon-access=' + result.access, csrf: result.csrf }
+  }
+  const post = (path, body, jar, from = origin) => fetch(endpoint + path, { method: 'POST',
+    headers: { origin: from, 'content-type': 'application/json',
+      ...(jar && { cookie: jar.cookie, 'x-csrf-token': jar.csrf }) }, body: JSON.stringify(body),
+  })
+  const login = async password => {
+    const response = await post('login', { identifier: email, password })
+    assert.equal(response.status, 200)
+    const { csrf } = await response.json()
+    return { csrf, cookie: response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ') }
+  }
+  const me = jar => fetch(endpoint + 'me', { headers: { cookie: jar.cookie } })
+  const messages = []
+  const mockMail = { send: async message => { messages.push(message); return 'mock-id' } }
+  const drain = async () => { while (await outbox.deliverNext(mockMail)) {} }
+  const tokenFromLatest = () => new URLSearchParams(new URL(messages.findLast(message =>
+    message.subject === 'Reset your Salimon password').text.match(/http[^\s]+/)[0]).hash.slice(1)).get('token')
+  const forgotten = async address => {
+    const response = await post('forgot-password', { email: address })
+    assert.equal(response.status, 202)
+    return response.json()
+  }
+  const readHash = async () => (await repository.models.accounts.findById(provider.id).select('+passwordHash')).passwordHash
+
+  const unknown = await forgotten('missing@example.test')
+  assert.deepEqual(await forgotten('other@example.test'), unknown)
+  assert.deepEqual(await forgotten('unverified@example.test'), unknown)
+  assert.equal(await repository.models.tokens.countDocuments({ purpose: 'reset' }), 0)
+  assert.ok(providerOnly.id)
+
+  const stale = await federated()
+  advance(10 * 60_000)
+  assert.equal((await post('set-password', { password: original }, stale)).status, 400)
+  const owner = await federated()
+  assert.equal((await post('set-password', { password: original }, { ...owner, csrf: 'wrong' })).status, 403)
+  assert.equal((await post('set-password', { password: original }, owner, 'http://other.example')).status, 403)
+  assert.equal((await post('set-password', { password: 'short' }, owner)).status, 400)
+  const first = await Promise.all([post('set-password', { password: original }, owner),
+    post('set-password', { password: original }, owner)])
+  assert.deepEqual(first.map(response => response.status).sort(), [204, 400])
+  const current = await login(original)
+  const other = await login(original)
+  assert.equal((await post('change-password', { password: changed, oldPassword: 'synthetic wrong password' }, current)).status, 400)
+  failEnqueue = true
+  assert.equal((await post('change-password', { password: changed, oldPassword: original }, current)).status, 503)
+  assert.ok(await verifyPassword(await readHash(), original))
+  assert.equal((await me(other)).status, 200)
+  failEnqueue = false
+  const changes = await Promise.all([post('change-password', { password: changed, oldPassword: original }, current),
+    post('change-password', { password: changed, oldPassword: original }, current)])
+  assert.deepEqual(changes.map(response => response.status).sort(), [204, 400])
+  assert.equal((await me(current)).status, 200)
+  assert.equal((await me(other)).status, 401)
+  assert.equal((await me(owner)).status, 401)
+  const beforeReset = await login(changed)
+  await drain()
+  assert.equal(messages.filter(message => message.subject === 'Your Salimon password was updated').length, 2)
+
+  failEnqueue = true
+  assert.deepEqual(await forgotten(email), unknown)
+  assert.equal(await repository.models.tokens.countDocuments({ purpose: 'reset' }), 0)
+  failEnqueue = false
+  assert.deepEqual(await forgotten(email), unknown)
+  await outbox.deliverNext({ send: async () => { throw new Error('synthetic provider unavailable') } })
+  assert.equal(await repository.models.outbox.countDocuments({ kind: 'reset', outcome: 'retry' }), 1)
+  advance(30_001)
+  await drain()
+  const expired = tokenFromLatest()
+  const expiredRow = await repository.models.tokens.findOne({ tokenHash: hashToken(expired) })
+  assert.equal(+expiredRow.expiresAt - +expiredRow.createdAt, 30 * 60_000)
+  now = expiredRow.expiresAt
+  assert.equal((await post('reset-password', { token: expired, password: recovered })).status, 400)
+  assert.equal((await post('reset-password', { token: 'bad', password: recovered })).status, 400)
+
+  assert.deepEqual(await forgotten(email), unknown)
+  await drain()
+  const replaced = tokenFromLatest()
+  advance(60 * 60_000)
+  assert.deepEqual(await forgotten(email), unknown)
+  await drain()
+  const token = tokenFromLatest()
+  assert.notEqual(replaced, token)
+  assert.equal(await repository.models.tokens.countDocuments({ tokenHash: hashToken(replaced) }), 0)
+  assert.equal((await post('reset-password', { token: replaced, password: recovered })).status, 400)
+  const page = await fetch(endpoint + 'reset-password')
+  assert.equal(page.headers.get('referrer-policy'), 'no-referrer')
+  assert.match(await page.text(), /location\.hash/)
+  failEnqueue = true
+  assert.equal((await post('reset-password', { token, password: recovered })).status, 503)
+  assert.equal((await repository.models.tokens.findOne({ tokenHash: hashToken(token) })).consumedAt, null)
+  assert.equal((await me(beforeReset)).status, 200)
+  failEnqueue = false
+  const requests = await Promise.all([post('reset-password', { token, password: recovered }),
+    post('reset-password', { token, password: recovered })])
+  assert.deepEqual(requests.map(response => response.status).sort(), [204, 400])
+  assert.match(requests.find(response => response.status === 204).headers.getSetCookie()[0], /Max-Age=0/)
+  assert.equal((await post('reset-password', { token, password: recovered })).status, 400)
+  assert.equal((await me(current)).status, 401)
+  assert.equal((await me(beforeReset)).status, 401)
+  assert.equal(await repository.models.sessions.countDocuments({ accountId: provider.id, revokedAt: null }), 0)
+  await drain()
+  assert.equal(messages.filter(message => message.subject === 'Your Salimon password was updated').length, 3)
+  assert.ok(await verifyPassword(await readHash(), recovered))
+  await login(recovered)
+})

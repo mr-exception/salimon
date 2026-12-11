@@ -5,6 +5,7 @@ import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
 import { hashToken, randomToken } from '../auth/tokens'
 import { normalizeMailRecipient, type createOutbox } from '../mail/outbox'
+import { accountSecurityNotices } from '../mail/security-notices'
 import { day, verificationMail } from '../registration/verification-mail'
 import type { accountSessions } from '../sessions/service'
 import { verifyIdentity, type OidcProvider } from './provider'
@@ -44,6 +45,7 @@ export function localOidc(
   }
   const { oidcFlows, accounts, identities, sessions: sessionRows } = repository.models
   const limiter = authAbuse(repository.models, abuseKey, clock)
+  const security = accountSecurityNotices(repository.models, clock, outbox)
   const mail = verificationMail(repository, outbox, apiOrigin, clock)
   const key = (purpose: string, state: string) => createHmac('sha256', flowKey)
     .update(JSON.stringify([purpose, provider.issuer, provider.clientId, callback, state])).digest('base64url')
@@ -83,11 +85,13 @@ export function localOidc(
 
   return {
     async begin(mode: Mode, value: string, challenge: string, ip: string, context?: Context) {
-      if (!(await limiter.take('oidc', 'ip', ip)).allowed ||
-          (!(await limiter.take('oidcChallenge', 'ip', ip)).allowed && !await captcha(challenge, 'oidc', ip))) return null
+      if (!(await limiter.take('oidc', 'ip', ip)).allowed) return null
+      const challenged = !(await limiter.take('oidcChallenge', 'ip', ip)).allowed
+      if (challenged && !await captcha(challenge, 'oidc', ip)) return null
       if (mode === 'link' && (!context || !await recent(context, clock.now()))) return null
       const browser = opaque.test(value) ? value : randomToken()
-      const state = await saveFlow(browser, mode, new Date(+clock.now() + 10 * minute), context)
+      const state = await saveFlow(browser, mode, new Date(+clock.now() + 10 * minute),
+        { ...context, ...(mode === 'login' && challenged && { challengedLogin: true }) })
       const url = new URL(endpoint)
       url.search = new URLSearchParams({
         client_id: provider.clientId, redirect_uri: callback, scope: 'openid email profile', response_type: 'code',
@@ -116,7 +120,7 @@ export function localOidc(
       }
       const existing = await identities.findOne(identity).lean()
       if (existing) {
-        const credentials = await sessions.issueFederated(existing.accountId, existing._id)
+        const credentials = await sessions.issueFederated(existing.accountId, existing._id, flow.challengedLogin === true)
         if (!credentials) offerRecovery?.({ accountId: existing.accountId, ip })
         return credentials ? { kind: 'signed-in' as const, credentials } : null
       }
@@ -176,6 +180,7 @@ export function localOidc(
           await identities.create([{
             accountId: context.accountId, issuer: provider.issuer, subject: flow.subject, createdAt: clock.now(),
           }], { session })
+          await security.record('provider-linked', context.accountId, session)
           return true
         })
       } catch (error) {
@@ -201,6 +206,7 @@ export function localOidc(
         await sessionRows.updateMany({ accountId: context.accountId, identityId: identity._id, revokedAt: null }, {
           $set: { revokedAt: clock.now() },
         }, { session })
+        await security.record('provider-unlinked', context.accountId, session)
         return true
       })
     },

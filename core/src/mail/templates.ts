@@ -6,7 +6,22 @@ const templates = {
 } as const
 
 export type ActionMailKind = keyof typeof templates
-export type NoticeMailKind = 'password-updated' | 'email-changed' | 'account-deleted' | 'account-reactivated'
+const accountSecuritySubjects = {
+  'suspicious-login': 'A Salimon sign-in required an extra security check',
+  'provider-linked': 'A sign-in provider was linked to your Salimon account',
+  'provider-unlinked': 'A sign-in provider was removed from your Salimon account',
+} as const
+export type AccountSecurityMailKind = keyof typeof accountSecuritySubjects
+export const isAccountSecurityNotice = (kind: string): kind is AccountSecurityMailKind =>
+  Object.hasOwn(accountSecuritySubjects, kind)
+
+export function accountSecurityMail(kind: AccountSecurityMailKind) {
+  const subject = accountSecuritySubjects[kind]
+  const text = `${subject}. If you did not make this change, contact support.`
+  return { subject, text, html: `<p>${text}</p>` }
+}
+
+export type NoticeMailKind = AccountSecurityMailKind | 'password-updated' | 'email-changed' | 'account-deleted' | 'account-reactivated'
 export type MailKind = ActionMailKind | NoticeMailKind
 
 export function passwordUpdatedMail() {

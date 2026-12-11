@@ -38,9 +38,10 @@ export function mailpitProvider(port = 1025): MailProvider {
   }
 }
 
-export function sesProvider(configurationSet: string): MailProvider {
-  // Keep all retries visible in the durable outbox.
-  const client = new SESv2Client({ region: mailRegion, maxAttempts: 1 })
+// Keep all retries visible in the durable outbox.
+export function sesProvider(configurationSet: string,
+  client: Pick<SESv2Client, 'send'> = new SESv2Client({ region: mailRegion, maxAttempts: 1 }),
+): MailProvider {
   return {
     async send(message, signal) {
       try {

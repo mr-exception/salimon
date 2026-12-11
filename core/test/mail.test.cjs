@@ -1,7 +1,7 @@
 const { generateKeyPairSync, sign } = require('node:crypto')
 const assert = require('node:assert/strict')
 const test = require('node:test')
-const { accountLifecycleMail, emailChangedMail, passwordUpdatedMail, renderMail } = require('../dist/mail/templates')
+const { accountLifecycleMail, accountSecurityMail, emailChangedMail, passwordUpdatedMail, renderMail } = require('../dist/mail/templates')
 const { createMailNotificationHandler } = require('../dist/mail/sns')
 
 const topic = 'arn:aws:sns:eu-central-1:123456789012:fixture'
@@ -68,5 +68,14 @@ test('account lifecycle notices contain no recovery proof or link', () => {
   for (const mail of [deletion, reactivated]) {
     assert.match(mail.text, /contact support/)
     assert.doesNotMatch(mail.text + mail.html, /https?:|href=|token|proof/i)
+  }
+})
+
+test('security notices distinguish committed actions without exposing details', () => {
+  const notices = ['provider-linked', 'provider-unlinked', 'suspicious-login'].map(accountSecurityMail)
+  assert.equal(new Set(notices.map(notice => notice.subject)).size, 3)
+  for (const notice of notices) {
+    assert.match(notice.text, /contact support/)
+    assert.doesNotMatch(notice.text + notice.html, /https?:|href=|token|password|@/i)
   }
 })

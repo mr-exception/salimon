@@ -131,7 +131,10 @@ export async function createApp(
   if (sessions) {
     module.controllers!.push(SessionController)
     module.providers!.push(
-      { provide: ACCOUNT_SESSIONS, useFactory: () => accountSessions(sessions) },
+      { provide: ACCOUNT_SESSIONS, useFactory: () => accountSessions({
+        ...sessions, securityOutbox: sessions.securityOutbox ?? oidc?.outbox ?? registration?.outbox ??
+          passwords?.outbox ?? emailChange?.outbox ?? lifecycle?.outbox,
+      }) },
       { provide: SESSION_ORIGINS, useValue: config.corsOrigins },
     )
   }

@@ -3,7 +3,7 @@ import type { ClientSession } from 'mongoose'
 import type { openAccountRepository } from '../accounts/repository'
 import { normalizeEmail, utcClock, type Clock } from '../accounts/lifecycle'
 import { PermanentMailFailure, type MailProvider } from './provider'
-import { accountLifecycleMail, emailChangedMail, passwordUpdatedMail, renderMail, type ActionMailKind, type NoticeMailKind } from './templates'
+import { accountLifecycleMail, accountSecurityMail, isAccountSecurityNotice, emailChangedMail, passwordUpdatedMail, renderMail, type ActionMailKind, type NoticeMailKind } from './templates'
 
 type Models = Awaited<ReturnType<typeof openAccountRepository>>['models']
 interface Payload { to: string; url?: string; tokenHash?: string }
@@ -99,13 +99,14 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
       }
       const emailNotice = job.kind === 'email-changed'
       const passwordNotice = job.kind === 'password-updated'
+      const securityNotice = isAccountSecurityNotice(job.kind) ? job.kind : null
       // The previous address is intentionally no longer current for email-change notices.
       // These jobs only exist if the corresponding address change transaction committed.
       const lifecycleNotice = job.kind === 'account-deleted' || job.kind === 'account-reactivated' ? job.kind : null
       const recoverable = job.kind !== 'reactivation' || await models.accounts.exists({
         _id: job.accountId, emailKey: payload.to, status: 'deleted', deletionDeadline: { $gt: clock.now() },
       })
-      const current = lifecycleNotice || emailNotice || (passwordNotice
+      const current = lifecycleNotice || emailNotice || (passwordNotice || securityNotice
         ? await models.accounts.exists({
           _id: job.accountId, emailKey: payload.to, status: 'active', emailVerifiedAt: { $type: 'date' },
         })
@@ -127,6 +128,7 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
       try {
         const message = lifecycleNotice ? accountLifecycleMail(lifecycleNotice)
           : emailNotice ? emailChangedMail()
+          : securityNotice ? accountSecurityMail(securityNotice)
           : passwordNotice ? passwordUpdatedMail() : renderMail(job.kind as ActionMailKind, payload.url!)
         messageId = await provider.send({
           id: job._id, to: payload.to, ...message,

@@ -16,13 +16,31 @@ async function availablePort() {
   return port;
 }
 
+// Child output can contain arbitrary errors. Use only the known startup
+// envelope and fixed values when reporting a failed launch.
+function startupFailure(stderr) {
+  const phases = ['configuration', 'application_setup', 'listen'];
+  const categories = ['bind_address_in_use', 'bind_address_unavailable', 'permission_denied', 'unexpected_error'];
+  for (const line of stderr.split('\n')) {
+    try {
+      const event = JSON.parse(line);
+      if (event?.event === 'core.invalid_configuration') return 'invalid_configuration';
+      if (event?.event === 'core.startup_failed') {
+        return [phases.includes(event.phase) ? event.phase : 'unknown_phase',
+          categories.includes(event.category) ? event.category : 'other_error'].join('/');
+      }
+    } catch { /* Ignore non-JSON output. */ }
+  }
+  return 'no structured startup error';
+}
+
 async function start(t, env = {}) {
   const port = await availablePort();
   const child = spawn(process.execPath, ['dist/main.js'], {
     env: { NODE_ENV: 'test', PORT: String(port), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  const exited = once(child, 'exit');
+  const exited = once(child, 'close');
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill();
     await exited;
@@ -35,7 +53,10 @@ async function start(t, env = {}) {
       output += chunk;
       if (output.includes('core.listening')) resolve();
     })),
-    exited.then(() => { throw new Error('Core exited before listening'); }),
+    exited.then(([code, signal]) => {
+      const status = Number.isInteger(code) ? `exit ${code}` : signal ? 'terminated by signal' : 'unknown exit';
+      throw new Error(`Core exited before listening (${status}, ${startupFailure(errors)})`);
+    }),
   ]);
   return {
     get: (path, options) => fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(4000), ...options }),
@@ -67,6 +88,13 @@ test('production entry point fails closed without revealing malformed credential
   assert.equal(result.stdout, '');
   assert.deepEqual(JSON.parse(result.stderr), {
     level: 'error', event: 'core.invalid_configuration', phase: 'configuration', variable: 'MONGODB_URI',
+  });
+});
+
+test('compiled entry-point harness reports a sanitized startup category', { timeout: 10000 }, async t => {
+  await assert.rejects(start(t, { PORT: 'sentinel-invalid-port' }), error => {
+    assert.equal(error.message, 'Core exited before listening (exit 1, invalid_configuration)');
+    return true;
   });
 });
 

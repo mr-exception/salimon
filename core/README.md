@@ -260,6 +260,34 @@ issued by the removed identity. To run the synthetic local flow, build Core
 and run `node --test test/oidc.test.cjs` against the isolated replica set.
 Google configuration and real browser redirects remain staging work.
 
+## Local password lifecycle
+
+Pass the outbox and password screening adapter as the fifth argument to
+`createApp` alongside the local session configuration to enable these routes.
+Core's regular production entry point keeps the password endpoints closed.
+
+Setting a first password requires a live linked-provider session authenticated
+less than ten minutes ago. Refreshing the session does not renew that proof.
+Password change requires the current password and revokes other sessions.
+Both operations require the exact client Origin and a session CSRF token.
+
+Forgot-password applies anonymous IP and identifier limits before returning
+the same acceptance response for all well-formed requests. Account lookup,
+account limits and reset-token issuance run after the response. Local reset
+ingress holds at most 32 requests, including one in flight. It drops requests
+at capacity and clears waiting work on graceful shutdown while letting the
+active operation settle. A restart can lose requests before issuance commits.
+The token and encrypted outbox become durable together at commit. Before
+public activation, validate durable request admission, restart recovery and
+capacity under staging load. Only active accounts with a verified email and
+an existing password can reset it. Provider-only accounts set their first
+password after signing in with the provider. The existing reset mail contains
+a 30-minute link whose token is in the URL fragment. A successful reset consumes
+the token and revokes every session in the same transaction. It requires signing
+in again. Set, change and reset queue a link-free notice for the verified
+address in the same database transaction. Provider downtime is handled by the
+durable outbox. Queue write failure rolls back the associated mutation.
+
 ## Runtime diagnostics
 
 `core.listening` means Core can serve HTTP. After listening, Core starts one

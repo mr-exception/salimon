@@ -1,7 +1,7 @@
 const { generateKeyPairSync, sign } = require('node:crypto')
 const assert = require('node:assert/strict')
 const test = require('node:test')
-const { renderMail } = require('../dist/mail/templates')
+const { passwordUpdatedMail, renderMail } = require('../dist/mail/templates')
 const { createMailNotificationHandler } = require('../dist/mail/sns')
 
 const topic = 'arn:aws:sns:eu-central-1:123456789012:fixture'
@@ -43,4 +43,12 @@ test('SNS authenticates exact topic and signature before suppressing permanent b
   await handle(JSON.stringify(bounce('Permanent')))
   await handle(JSON.stringify(notification({ notificationType: 'Complaint', complaint: { complainedRecipients: targets } }, privateKey)))
   assert.deepEqual(suppressed, [['user@example.test', 'bounce'], ['user@example.test', 'complaint']])
+})
+
+test('password update notification has no action link or credential data', () => {
+  const mail = passwordUpdatedMail()
+  assert.equal(mail.subject, 'Your Salimon password was updated')
+  assert.match(mail.text, /contact support/)
+  assert.match(mail.html, /contact support/)
+  assert.doesNotMatch(mail.text + mail.html, /https?:|href=|token/i)
 })

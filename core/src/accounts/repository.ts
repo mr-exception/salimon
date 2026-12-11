@@ -26,7 +26,7 @@ function repositories(connection: Connection) {
   identities.index({ accountId: 1 }, { name: 'v1_account' })
 
   const sessions = new Schema({
-    _id: id, accountId: ref, familyId: ref, refreshHash: ref, expiresAt: date, createdAt: date, revokedAt: Date, lastRefreshedAt: Date, identityId: String, identityRevision: Number,
+    _id: id, accountId: ref, familyId: ref, refreshHash: ref, expiresAt: date, createdAt: date, revokedAt: Date, lastRefreshedAt: Date, identityId: String, identityRevision: Number, credentialRevision: Number,
   }, options)
   sessions.index({ refreshHash: 1 }, { name: 'v1_refresh_hash_unique', unique: true })
   sessions.index({ accountId: 1 }, { name: 'v1_account' })

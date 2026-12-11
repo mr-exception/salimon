@@ -288,6 +288,30 @@ in again. Set, change and reset queue a link-free notice for the verified
 address in the same database transaction. Provider downtime is handled by the
 durable outbox. Queue write failure rolls back the associated mutation.
 
+## Local verified email changes
+
+Pass `{ outbox }` as the sixth `createApp` argument alongside local account
+sessions to compose the email-change routes. The normal production entry point
+keeps them closed.
+
+Send `{ email }` to `POST /api/v1/auth/request-email-change` from the exact
+client origin with session CSRF and authentication less than ten minutes old.
+Refresh does not renew that timestamp. The generic response does not report
+whether an address belongs to another account. The original address remains
+authoritative, including for login and recovery. If delivery fails, submit a
+corrected address from a recently authenticated session. The same per-account
+limit applies and a new request supersedes the previous link when it commits.
+
+The confirmation link holds an opaque one-hour token in its fragment. Confirm
+through its page or send `{ token }` to `POST /api/v1/auth/confirm-email-change`
+from the exact API or client origin with the initiating session and its CSRF
+token. The unique email index arbitrates concurrent confirmations. A successful
+transaction consumes the token, changes and verifies the email, invalidates
+old verification and reset tokens, revokes other sessions, and queues a
+link-free security notice to the previous address. The original verification
+deadline is preserved. No new migration is required. Older email-change token
+rows lacking a session binding cannot be used and expire under the existing TTL.
+
 ## Runtime diagnostics
 
 `core.listening` means Core can serve HTTP. After listening, Core starts one

@@ -12,7 +12,8 @@ const lifetimes = {
 } as const
 
 type Binding =
-  | { purpose: 'verification' | 'email-change' | 'reactivation' | 'reset'; accountId: string; addressKey: string }
+  | { purpose: 'verification' | 'reactivation' | 'reset'; accountId: string; addressKey: string }
+  | { purpose: 'email-change'; accountId: string; addressKey: string; sessionId: string }
   | { purpose: 'provider-link' | 'recent-auth'; accountId: string; sessionId: string }
   | { purpose: 'google-registration'; addressKey: string; sessionId: string }
 
@@ -26,7 +27,7 @@ function scope(binding: Binding) {
   if (!Object.hasOwn(lifetimes, binding.purpose) ||
     (binding.purpose !== 'google-registration' && !accountId) ||
     (['verification', 'reset', 'email-change', 'reactivation', 'google-registration'].includes(binding.purpose) && !addressKey) ||
-    (['provider-link', 'recent-auth', 'google-registration'].includes(binding.purpose) && !sessionId)) {
+    (['email-change', 'provider-link', 'recent-auth', 'google-registration'].includes(binding.purpose) && !sessionId)) {
     throw new Error('Invalid action token binding')
   }
   const slot = hashToken(JSON.stringify([binding.purpose, accountId, accountId ? null : sessionId]))

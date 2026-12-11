@@ -110,7 +110,10 @@ export async function manualRegistration(options: RegistrationOptions) {
           const result = await accounts.updateOne({
             _id: account._id, emailKey: email, passwordHash: account.passwordHash, ...activeUnverified,
           }, { $set: { emailKey: nextEmail } }, { session })
-          if (result.matchedCount) await mail.queue(account._id, nextEmail, session)
+          if (result.matchedCount) {
+            await tokenRows.deleteMany({ accountId: account._id, purpose: 'email-change' }, { session })
+            await mail.queue(account._id, nextEmail, session)
+          }
         })
       } catch (error) {
         if (!duplicate(error)) throw error

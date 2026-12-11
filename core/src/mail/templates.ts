@@ -6,11 +6,17 @@ const templates = {
 } as const
 
 export type ActionMailKind = keyof typeof templates
-export type MailKind = ActionMailKind | 'password-updated'
+export type NoticeMailKind = 'password-updated' | 'email-changed'
+export type MailKind = ActionMailKind | NoticeMailKind
 
 export function passwordUpdatedMail() {
   const notice = 'Your Salimon password was updated. If you did not make this change, contact support.'
   return { subject: 'Your Salimon password was updated', text: notice, html: `<p>${notice}</p>` }
+}
+
+export function emailChangedMail() {
+  const notice = 'The email address on your Salimon account was changed. If you did not make this change, contact support.'
+  return { subject: 'Your Salimon email address was changed', text: notice, html: `<p>${notice}</p>` }
 }
 
 export function renderMail(kind: ActionMailKind, url: string) {

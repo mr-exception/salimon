@@ -11,7 +11,7 @@ const hour = 60 * minute
 export const authLimits = {
   oidc: [40, hour], oidcChallenge: [5, hour], registration: [5, hour], login: [5, 15 * minute], resendCooldown: [1, minute],
   resend: [5, hour], verification: [30, hour], reset: [3, hour], resetConfirm: [30, hour], passwordUpdate: [10, hour], recovery: [3, hour],
-  emailChange: [3, 24 * hour], refresh: [30, minute],
+  emailChange: [3, 24 * hour], emailChangeTarget: [5, 24 * hour], emailChangeConfirm: [30, hour], refresh: [30, minute],
 } as const
 
 export const genericAuthFailure = 'Unable to complete the request.'

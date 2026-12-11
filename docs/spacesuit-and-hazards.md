@@ -1,5 +1,7 @@
 # Spacesuits, gear storage and environmental hazards
 
+> **R1 approved future target:** [Unified item inventory](unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
+
 **Approved contract (#913), 2026-11-26; not an implementation claim.**
 The existing [hazard domain](browser-hazards.md) and
 [Core/Fabricator](browser-core-fabricator-vertical-slice.md) are foundations.

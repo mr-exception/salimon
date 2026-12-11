@@ -87,9 +87,37 @@ function evaluate(coefficients: readonly number[], u: number): number {
   return coefficients.reduceRight((value, coefficient) => value * u + coefficient, 0)
 }
 
-const rootResolution = 2 ** -48
-const roundoff = (coefficients: readonly number[]) =>
-  16 * Number.EPSILON * coefficients.reduce((sum, value) => sum + Math.abs(value), 0)
+const roundoff = 16 * Number.EPSILON
+
+function crossing(valueAt: (u: number) => number, low: number, high: number, lowValue: number): number {
+  const lowNegative = lowValue < 0
+  for (let iteration = 0; iteration < 128; iteration++) {
+    const mid = (low + high) / 2
+    if (mid === low || mid === high) break
+    const value = valueAt(mid)
+    if (value === 0) return mid
+    if ((value < 0) === lowNegative) low = mid
+    else high = mid
+  }
+  return (low + high) / 2
+}
+
+function signCrossings(valueAt: (u: number) => number, extrema: readonly number[]): number[] {
+  const cuts = [0, ...extrema.filter(u => u > 0 && u < 1), 1]
+  const hits: number[] = []
+  let low = 0, lowValue = valueAt(0)
+  for (const high of cuts.slice(1)) {
+    const highValue = valueAt(high)
+    if (lowValue === 0) hits.push(low)
+    if (lowValue !== 0 && highValue !== 0 && (lowValue < 0) !== (highValue < 0)) {
+      hits.push(crossing(valueAt, low, high, lowValue))
+    }
+    low = high
+    lowValue = highValue
+  }
+  if (lowValue === 0) hits.push(1)
+  return hits
+}
 
 function roots(coefficients: number[]): number[] {
   while (coefficients.length > 1 && coefficients.at(-1) === 0) coefficients.pop()
@@ -98,39 +126,62 @@ function roots(coefficients: number[]): number[] {
   if (!Number.isFinite(magnitude)) throw new RangeError('Nonfinite curved sweep')
   const polynomial = coefficients.map(value => value / magnitude)
   const extrema = roots(polynomial.slice(1).map((value, index) => value * (index + 1)))
-  const cuts = [0, ...extrema.filter(u => u > 0 && u < 1), 1]
-  const hits = cuts.filter(u => Math.abs(evaluate(polynomial, u)) <= roundoff(polynomial))
-  for (let index = 1; index < cuts.length; index++) {
-    let low = cuts[index - 1]!, high = cuts[index]!
-    const lowNegative = evaluate(polynomial, low) < 0
-    if (lowNegative === (evaluate(polynomial, high) < 0)) continue
-    while (high - low > rootResolution) {
-      const mid = (low + high) / 2
-      if ((evaluate(polynomial, mid) < 0) === lowNegative) low = mid
-      else high = mid
-    }
-    hits.push((low + high) / 2)
-  }
-  return hits.sort((a, b) => a - b)
+  return signCrossings(u => evaluate(polynomial, u), extrema)
+}
+
+function pathAt(start: Vec3, linear: Vec3, quadratic: Vec3, u: number): Vec3 {
+  return finiteVector(add(start, scale(add(linear, scale(quadratic, u)), u)))
 }
 
 export function curvedSphere(start: Vec3, linear: Vec3, quadratic: Vec3, radius: number): number | null {
-  if (length(start) <= radius) return 0
-  const extent = Math.max(radius, ...start.map(Math.abs), ...linear.map(Math.abs), ...quadratic.map(Math.abs))
+  const initialGap = length(start) - radius
+  if (initialGap <= 0) return 0
+  const extent = Math.max(...start.map(Math.abs), ...linear.map(Math.abs), ...quadratic.map(Math.abs))
   const unit = (vector: Vec3): Vec3 => [vector[0] / extent, vector[1] / extent, vector[2] / extent]
   const a = unit(start), b = unit(linear), c = unit(quadratic)
-  return roots([dot(a, a) - (radius / extent) ** 2, 2 * dot(a, b),
-    dot(b, b) + 2 * dot(a, c), 2 * dot(b, c), dot(c, c)])[0] ?? null
+  // Use the polynomial only for extrema. Evaluate clearance from the
+  // actual point so a long sweep cannot erase a positive initial gap.
+  const extrema = roots([dot(a, b), dot(b, b) + 2 * dot(a, c), 3 * dot(b, c), 2 * dot(c, c)])
+  const gap = (u: number) => length(pathAt(start, linear, quadratic, u)) - radius
+  let low = 0, lowGap = initialGap
+  for (const high of [...extrema.filter(u => u > 0 && u < 1), 1]) {
+    const highGap = gap(high)
+    if (Math.abs(highGap) <= roundoff * radius) return high
+    if (highGap < 0) return crossing(gap, low, high, lowGap)
+    low = high
+    lowGap = highGap
+  }
+  return null
 }
 
 export function curvedTerrain(start: Vec3, linear: Vec3, quadratic: Vec3, planes: readonly Plane[]): number | null {
-  const constraints = planes.map(({ normal, origin }) => {
-    const coefficients = [dot(normal, subtract(start, origin)), dot(normal, linear), dot(normal, quadratic)]
-    const magnitude = Math.max(...coefficients.map(Math.abs))
-    if (!Number.isFinite(magnitude)) throw new RangeError('Nonfinite curved sweep')
-    return magnitude === 0 ? coefficients : coefficients.map(value => value / magnitude)
+  const faces = planes.map(({ normal, origin }) => {
+    const offset = finiteVector(subtract(start, origin))
+    const velocity = dot(normal, linear), acceleration = dot(normal, quadratic)
+    if (![velocity, acceleration].every(Number.isFinite)) throw new RangeError('Nonfinite curved sweep')
+    const extremum = -0.5 * velocity / acceleration
+    const pointAt = (u: number) => pathAt(offset, linear, quadratic, u)
+    const distanceAt = (u: number) => {
+      const distance = dot(normal, pointAt(u))
+      if (!Number.isFinite(distance)) throw new RangeError('Nonfinite curved sweep')
+      return distance
+    }
+    const slackAt = (u: number) => {
+      // Bound rounding from the evaluated path terms, rather than the
+      // distance this plane would see at the end of the entire sweep.
+      const localScale = normal.reduce((sum, component, axis) => sum + Math.abs(component) *
+        (Math.abs(offset[axis]!) + Math.abs(linear[axis]! * u) + Math.abs(quadratic[axis]! * u * u)), 0)
+      if (!Number.isFinite(localScale)) throw new RangeError('Nonfinite curved sweep')
+      return roundoff * localScale
+    }
+    const extrema = extremum > 0 && extremum < 1 ? [extremum] : []
+    const candidates = signCrossings(distanceAt, extrema)
+    for (const u of [...extrema, 1]) {
+      if (Math.abs(distanceAt(u)) <= slackAt(u)) candidates.push(u)
+    }
+    return { candidates, distanceAt, slackAt }
   })
-  const candidates = [0, ...constraints.flatMap(coefficients => roots([...coefficients]))].sort((a, b) => a - b)
-  return candidates.find(u => constraints.every(coefficients =>
-    evaluate(coefficients, u) <= roundoff(coefficients) + rootResolution * (Math.abs(coefficients[1]!) + 2 * Math.abs(coefficients[2]!)))) ?? null
+  if (faces.every(face => face.distanceAt(0) <= 0)) return 0
+  const candidates = faces.flatMap(face => face.candidates).filter(u => u > 0).sort((a, b) => a - b)
+  return candidates.find(u => faces.every(face => face.distanceAt(u) <= face.slackAt(u))) ?? null
 }

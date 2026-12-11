@@ -37,13 +37,15 @@ saves or Core. The browser can build without using it at runtime. See
   same root. Sweeps check all translating spheres and optional terrain
   solids with sloped triangular roofs, including bodies outside the gravity
   subset. Contact stops the step without resolution or extra thrust.
-- Derivative roots isolate the first intersections of the quadratic path
-  with terrain half-spaces or the sphere's quartic distance equation.
-  Sign-changing intervals are bisected to a width of 2^-48 of a segment.
-  Near-tangent contacts are classified at floating-point precision using
-  a roundoff envelope on scaled polynomial coefficients. Near misses
-  inside that envelope may be treated as contact, and there is no
-  scale-independent time error bound for nearly multiple roots. The sweep
+- Derivative roots partition the sweep into intervals for signed sphere
+  clearance and terrain half-space distances. Candidate times are checked
+  against the evaluated geometry, and initial overlap uses the actual
+  point. Sign changes are bisected until no midpoint is representable
+  or 128 iterations are reached. At a nearly tangent candidate, the
+  floating-point envelope is proportional to the sphere radius or
+  the terrain terms evaluated at that time. Classification inside
+  the envelope can be conservative. Extreme cancellation and nearly
+  multiple roots have no scale-independent error guarantee. The sweep
   follows the integrator's path. Changing gravity between samples, rotating
   terrain, and ship hull extent require separate qualification.
 - Steps that would use a drift or endpoint velocity at or above light

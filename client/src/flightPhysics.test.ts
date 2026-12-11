@@ -188,6 +188,43 @@ test('powered hits from rest and across a funding cutoff use the same position a
   assert.equal(kernel.step({ ...reversal, positionM: [-3.0001, 0, 0] }, 1, reverse).kind, 'advanced')
 })
 
+test('large sweeps keep initial gaps and fast near misses distinct from first contact', () => {
+  const kernel = createFlightKernel({ ...contactFixture, bodies: [contactFixture.bodies[0]!] },
+    { ...contactReference, bodyIds: ['moving'] })
+  const speed = 2.5e8
+  const thrust = { direction: [1, 0, 0] as Vec3, powerW: 100, fundedJ: 100 }
+  const start: FlightState = { ...initial, positionM: [-10, 0, 0], velocityMps: [speed, 0, 0] }
+  const receding = kernel.step({ ...start, velocityMps: [-speed, 0, 0] }, 1,
+    { ...thrust, direction: [-1, 0, 0] })
+  assert.equal(receding.kind, 'advanced')
+  assert.equal(kernel.step({ ...start, positionM: [-10, 2.0001, 0] }, 1, thrust).kind, 'advanced')
+
+  const approaching = kernel.step(start, 1, thrust)
+  assert.equal(approaching.kind, 'contact')
+  assert.equal(approaching.contact?.bodyId, 'moving')
+  assert.ok(approaching.state.epochS > 0)
+  near(approaching.state.epochS, 8 / (speed - 4), 1e-20)
+  near(approaching.state.positionM[0] - 4 * approaching.state.epochS, -2, 1e-12)
+
+  const overlap = kernel.step({ ...start, positionM: [-1, 0, 0] }, 1, thrust)
+  assert.equal(overlap.kind, 'contact')
+  assert.equal(overlap.state.epochS, 0)
+  assert.equal(overlap.usedJ, 0)
+
+  // The ship follows the ramp's horizontal motion. Its initial gap
+  // is real even though it is tiny relative to the vertical sweep.
+  const ramp: FlightState = { ...start, positionM: [0, 0, 4.0000001], velocityMps: [4, 0, speed] }
+  const up = { ...thrust, direction: [0, 0, 1] as Vec3 }
+  assert.equal(kernel.step(ramp, 1, up).kind, 'advanced')
+  const roofHit = kernel.step({ ...ramp, velocityMps: [4, 0, -speed] }, 1,
+    { ...up, direction: [0, 0, -1] })
+  assert.equal(roofHit.kind, 'contact')
+  assert.equal(roofHit.contact?.terrainId, 'ramp')
+  assert.ok(roofHit.state.epochS > 0)
+  near(roofHit.state.epochS, (ramp.positionM[2] - 4) / speed, 1e-22)
+  near(roofHit.state.positionM[2], 4, 1e-14)
+})
+
 test('missing sources, malformed terrain, frame and epoch mismatch fail closed', () => {
   assert.throws(() => createFlightKernel({ ...contactFixture, bodies: [] }, contactReference), /source/)
   assert.throws(() => createFlightKernel({ ...contactFixture, revision: 2 }, contactReference), /source/)

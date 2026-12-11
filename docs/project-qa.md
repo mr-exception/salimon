@@ -6,7 +6,7 @@ This page routes unresolved decisions. Do not retain completed task history here
 
 ## Approved navigation — implementation and validation remaining
 
-See [navigation decisions and open topics](navigation-design.md) for N1–N4. Do not reopen already approved propulsion, gravity, shared time, planetary identities or backend fundamentals. N1–N4 were approved on 2026-12-10. Numerical balancing, rotation coefficients, orbital tolerances and implementation validation remain; do not reopen approved design. Jump Drive detailed design remains deferred.
+See [navigation decisions and open topics](navigation-design.md) for N1–N4. Do not reopen already approved propulsion, gravity, shared time, planetary identities or backend fundamentals. N1–N4 were approved on 2026-12-10. Numerical balancing, rotation coefficients, orbital tolerances and implementation validation remain; do not reopen approved design. J1–J4 product design is approved; numerical balancing and implementation remain. See [progression and expeditions](module-progression-and-expeditions.md).
 
 ## Other domains
 

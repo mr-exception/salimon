@@ -1,5 +1,7 @@
 # Scout art direction and modular ship construction — approved design (2026-10-22)
 
+> Future target: [approved J1–J4 progression and expeditions](module-progression-and-expeditions.md) supersedes conflicting future wear, upgrades, protected reserve and authorized offline operation assumptions; existing browser/native implementation descriptions remain historical or delivered-scope evidence.
+
 > **Navigation target updated:** [orbital navigation and interactive 3D world view](navigation-design.md) and [flight physics/power](flight-physics-and-power.md) supersede earlier future ship-camera and flight-control assumptions. Preserve compatible construction, ship systems, art and discovery requirements. Historical tuning is not a promise of balanced orbital flight.
 
 **Owner clarification (2026-11-26):** the Scout is the single starting spaceship, not a purchasable or replaceable ship class. Players expand the same vessel; complete ship purchase/craft packages are outside current scope. [Modular artwork](equipment-art-direction.md) prepares reusable components, not new construction mechanics. This clarification supersedes conflicting ship-class/package wording.

@@ -1,5 +1,7 @@
 ## Gear Bench and shared consumer order (#918)
 
+> Future target: [approved J1–J4 progression and expeditions](module-progression-and-expeditions.md) supersedes conflicting future wear, upgrades, protected reserve and authorized offline operation assumptions; existing browser/native implementation descriptions remain historical or delivered-scope evidence.
+
 The preinstalled `scout:gear-bench` at (2.2, −0.1 m) uses the existing shared
 industrial console and context-menu/auto-approach adapter. Its shallow wall-mounted
 footprint and matching art preserve the starboard crate-to-cockpit passage. Its independent

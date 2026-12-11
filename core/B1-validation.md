@@ -77,9 +77,24 @@ gameplay modules. Account registration creates no gameplay entities.
 | Audit and minimization | The composed fixture verifies the 90-day audit TTL index and absence of raw identifier/IP data in audit and rate-limit rows. Lifecycle fixtures verify purge and minimal username retention. These checks validate the index contract and explicit cleanup without waiting for MongoDB TTL's background deletion. |
 | Isolation | `test/api.test.cjs` covers the compiled production entry point. Build and run a bounded client production smoke independently. Full E2E stays nightly. |
 
-Approved notification coverage is incomplete. Existing handlers audit failed
-logins and send credential, email, deletion and reactivation notices. A
-distinct suspicious-login notice and provider link/unlink security notices
-still need implementation and acceptance. A successful older nightly run
-does not prove full E2E at the integrated revision. Record revision-bound
-nightly and hosted PR evidence separately before closing #1063.
+## Security notices
+
+Successful provider link and unlink each record a redacted audit event and
+queue a link-free notice to the verified account address in the same
+transaction. A successful sign-in is classified as suspicious for this
+notice only when it passed the existing password-login or OIDC abuse-policy
+challenge. Failed guesses, routine sign-ins, and challenged registrations
+do not generate login notices. Every successful challenged sign-in is
+audited, with at most one such mail queued per account during the existing
+15-minute login window.
+
+The worker checks that the account is active and the verified current
+address still matches the queued recipient. Normal suppression and retry
+rules apply. An enqueue write failure rolls back the associated transaction.
+For a standalone local session composition, supply `securityOutbox`;
+composed auth with a mail feature reuses its configured outbox. Before
+staging, verify the shared worker uses the matching mail keys.
+
+A successful older nightly run does not prove full E2E at the integrated
+revision. Record revision-bound nightly and hosted PR evidence separately
+before closing #1063.

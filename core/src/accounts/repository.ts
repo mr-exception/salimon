@@ -40,7 +40,7 @@ function repositories(connection: Connection) {
 
   const oidcFlows = new Schema({
     _id: { type: String, required: true }, secretHash: ref, browserHash: ref, providerBinding: ref, kind: ref, expiresAt: date,
-    accountId: String, sessionId: String, subject: String, email: String, emailVerified: Boolean,
+    accountId: String, sessionId: String, subject: String, email: String, emailVerified: Boolean, challengedLogin: Boolean,
   }, options)
   oidcFlows.index({ secretHash: 1 }, { name: 'v6_oidc_secret', unique: true })
   oidcFlows.index({ expiresAt: 1 }, { name: 'v6_oidc_expiry', expireAfterSeconds: 0 })

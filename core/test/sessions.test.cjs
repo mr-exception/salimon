@@ -6,6 +6,8 @@ const { createApp } = require('../dist/app')
 const { loadConfig } = require('../dist/config')
 const { openAccountRepository } = require('../dist/accounts/repository')
 const { hashNewPassword } = require('../dist/auth/password')
+const { authAbuse } = require('../dist/auth/abuse')
+const { createOutbox } = require('../dist/mail/outbox')
 const { hashToken } = require('../dist/auth/tokens')
 const { accessLifetime, refreshLifetime, suspendAccount } = require('../dist/sessions/service')
 
@@ -47,6 +49,12 @@ test('local account session API on a replica set', { timeout: 20000 }, async t =
       privateKey, publicKeys: new Map([['current', publicKey]]) },
     validateCaptcha: async (token, action) => token === 'fixture-captcha' && action === 'login',
   }
+  const durable = createOutbox(repository.models, randomBytes(32), randomBytes(32), clock)
+  let failNotice = false
+  options.securityOutbox = { ...durable, enqueue: async (mail, session) => {
+    if (failNotice) throw new Error('synthetic security notice queue failure')
+    return durable.enqueue(mail, session)
+  }}
   const config = loadConfig({ NODE_ENV: 'test', CLIENT_PUBLIC_URL: origin })
   await assert.rejects(createApp({ ...config, mode: 'production' }, undefined, options), /local Core/)
   await assert.rejects(createApp({ ...config, host: '0.0.0.0' }, undefined, options), /local Core/)
@@ -94,9 +102,35 @@ test('local account session API on a replica set', { timeout: 20000 }, async t =
   advance(1000)
   assert.equal((await login('FirstScout')).status, 401)
   advance(2000)
+  const { accounts, outbox: jobs, events } = repository.models
+  const signIn = { body: { identifier: 'FirstScout', password, captcha: 'fixture-captcha' } }
+  await accounts.updateOne({ _id: first.id }, { $set: { emailVerifiedAt: now } })
+  assert.equal(await jobs.countDocuments({ kind: 'suspicious-login' }), 0)
+  failNotice = true
+  assert.equal((await login('FirstScout', signIn)).status, 503)
+  assert.equal(await repository.models.sessions.countDocuments({ accountId: first.id }), 0)
+  assert.equal(await events.countDocuments({ kind: 'suspicious-login' }), 0)
+  failNotice = false
+  advance(60_000)
   const primary = await parseJar(await login('FirstScout', { body: { identifier: 'FirstScout', password, captcha: 'fixture-captcha' } }))
   const sibling = await parseJar(await login('FIRST@EXAMPLE.TEST'))
   const outsider = await parseJar(await login('SecondScout'))
+  assert.equal(await jobs.countDocuments({ kind: 'suspicious-login' }), 1)
+  // Synthetic existing policy state produces another successful challenged
+  // sign-in during the mail cooldown. It has an audit event but no second mail.
+  const abuse = authAbuse(repository.models, options.abuseKey, clock)
+  for (let attempt = 0; attempt < 5; attempt++) await abuse.take('login', 'account', first.id)
+  advance(1000)
+  const additional = await parseJar(await login('FirstScout', signIn))
+  assert.equal((await call('logout', { method: 'POST', jar: additional, csrf: additional.csrf })).status, 204)
+  assert.equal(await events.countDocuments({ kind: 'suspicious-login', accountId: first.id }), 2)
+  const notices = []
+  assert.equal(await durable.deliverNext({ send: async mail => { notices.push(mail); return 'mock-notice' } }), true)
+  assert.equal(await durable.deliverNext({ send: async () => assert.fail('Unexpected duplicate notice') }), false)
+  assert.equal(notices[0].to, 'first@example.test')
+  assert.match(notices[0].subject, /extra security check/)
+  assert.doesNotMatch(notices[0].text + notices[0].html, /https?:|href|fixture-captcha|synthetic password/i)
+  await accounts.updateOne({ _id: first.id }, { $unset: { emailVerifiedAt: 1 } })
 
   const me = await (await call('me', { jar: primary })).json()
   assert.equal(me.accountAccess, true)

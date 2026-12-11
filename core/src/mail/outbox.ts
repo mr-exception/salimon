@@ -3,12 +3,12 @@ import type { ClientSession } from 'mongoose'
 import type { openAccountRepository } from '../accounts/repository'
 import { normalizeEmail, utcClock, type Clock } from '../accounts/lifecycle'
 import { PermanentMailFailure, type MailProvider } from './provider'
-import { passwordUpdatedMail, renderMail, type ActionMailKind } from './templates'
+import { emailChangedMail, passwordUpdatedMail, renderMail, type ActionMailKind, type NoticeMailKind } from './templates'
 
 type Models = Awaited<ReturnType<typeof openAccountRepository>>['models']
 interface Payload { to: string; url?: string; tokenHash?: string }
 type MailRequest = { accountId: string; to: string; expiresAt: Date } & (
-  { kind: ActionMailKind; url: string; tokenHash: string } | { kind: 'password-updated' }
+  { kind: ActionMailKind; url: string; tokenHash: string } | { kind: NoticeMailKind }
 )
 const leaseTime = 60_000
 const sendTimeout = 15_000
@@ -46,7 +46,7 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
       if (!(input.expiresAt > now)) throw new Error('Invalid mail expiry or payload')
       const to = normalizeMailRecipient(input.to)
       const payload: Payload = { to }
-      if (input.kind !== 'password-updated') {
+      if ('url' in input) {
         if (!input.tokenHash || input.url.length > 4096) throw new Error('Invalid mail action')
         renderMail(input.kind, input.url)
         Object.assign(payload, { url: input.url, tokenHash: input.tokenHash })
@@ -97,15 +97,18 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
         await finish('failed', 'unreadable')
         return true
       }
-      const notification = job.kind === 'password-updated'
-      const current = notification
+      const emailNotice = job.kind === 'email-changed'
+      const passwordNotice = job.kind === 'password-updated'
+      // The previous address is intentionally no longer current for email-change notices.
+      // These jobs only exist if the corresponding address change transaction committed.
+      const current = emailNotice || (passwordNotice
         ? await models.accounts.exists({
           _id: job.accountId, emailKey: payload.to, status: 'active', emailVerifiedAt: { $type: 'date' },
         })
         : payload.tokenHash && payload.url && await models.tokens.exists({
           accountId: job.accountId, purpose: job.kind, addressKey: payload.to, tokenHash: payload.tokenHash,
           consumedAt: null, expiresAt: { $gt: clock.now() },
-        })
+        }))
       if (!current || !job.payloadExpiresAt || job.payloadExpiresAt <= clock.now()) {
         await finish('failed', 'stale')
         return true
@@ -118,8 +121,10 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
 
       let messageId: string
       try {
+        const message = emailNotice ? emailChangedMail()
+          : passwordNotice ? passwordUpdatedMail() : renderMail(job.kind as ActionMailKind, payload.url!)
         messageId = await provider.send({
-          id: job._id, to: payload.to, ...(notification ? passwordUpdatedMail() : renderMail(job.kind as ActionMailKind, payload.url!)),
+          id: job._id, to: payload.to, ...message,
         }, AbortSignal.timeout(sendTimeout))
       } catch (error) {
         if (error instanceof PermanentMailFailure || job.attempts >= maxAttempts) {

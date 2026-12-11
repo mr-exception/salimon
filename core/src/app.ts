@@ -11,6 +11,8 @@ import { ACCOUNT_SESSIONS, SESSION_ORIGINS, SessionController } from './sessions
 import { accountSessions, type SessionOptions } from './sessions/service'
 import { ACCOUNT_PASSWORDS, PASSWORD_API_ORIGIN, PasswordController } from './passwords/controller'
 import { accountPasswords, type PasswordOptions } from './passwords/service'
+import { ACCOUNT_EMAIL_CHANGES, EMAIL_CHANGE_API_ORIGIN, EmailChangeController } from './email-change/controller'
+import { accountEmailChanges, type EmailChangeOptions } from './email-change/service'
 import { OIDC, OidcController } from './oidc/controller'
 import { localOidc, type OidcOptions } from './oidc/service'
 
@@ -98,7 +100,9 @@ class CoreModule {}
 
 export async function createApp(
   config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions, passwords?: PasswordOptions,
+  emailChange?: EmailChangeOptions,
 ) {
+  if (emailChange && !sessions) throw new Error('Email change composition requires local account sessions')
   if (passwords && !sessions) throw new Error('Password composition requires local account sessions')
   if (oidc && (!sessions || sessions.repository !== oidc.repository)) {
     throw new Error('OIDC requires the local session repository')
@@ -133,6 +137,14 @@ export async function createApp(
       { provide: ACCOUNT_PASSWORDS, useFactory: () =>
         accountPasswords(sessions.repository, sessions.abuseKey, config.apiPublicUrl, passwords, sessions.clock) },
       { provide: PASSWORD_API_ORIGIN, useValue: config.apiPublicUrl },
+    )
+  }
+  if (emailChange && sessions) {
+    module.controllers!.push(EmailChangeController)
+    module.providers!.push(
+      { provide: ACCOUNT_EMAIL_CHANGES, useFactory: () =>
+        accountEmailChanges(sessions.repository, sessions.abuseKey, config.apiPublicUrl, emailChange, sessions.clock) },
+      { provide: EMAIL_CHANGE_API_ORIGIN, useValue: config.apiPublicUrl },
     )
   }
   if (oidc && sessions) {

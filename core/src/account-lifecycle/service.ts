@@ -115,8 +115,9 @@ export function accountLifecycle(
       if (!snapshot) return false
       let passwordHash: string | undefined
       if (!snapshot.emailVerifiedAt) {
-        if (!opaque.test(proof) || !snapshot.deletionProofHash ||
-            !timingSafeEqual(Buffer.from(snapshot.deletionProofHash, 'hex'), Buffer.from(hashToken(proof), 'hex'))) return false
+        const storedProof = snapshot.deletionProofHash
+        if (!opaque.test(proof) || !storedProof || !/^[a-f0-9]{64}$/.test(storedProof) ||
+            !timingSafeEqual(Buffer.from(storedProof, 'hex'), Buffer.from(hashToken(proof), 'hex'))) return false
         passwordHash = await hashNewPassword(password, screenPassword)
       }
       return repository.transaction(async session => {

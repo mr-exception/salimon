@@ -1,7 +1,7 @@
 const { generateKeyPairSync, sign } = require('node:crypto')
 const assert = require('node:assert/strict')
 const test = require('node:test')
-const { emailChangedMail, passwordUpdatedMail, renderMail } = require('../dist/mail/templates')
+const { accountLifecycleMail, emailChangedMail, passwordUpdatedMail, renderMail } = require('../dist/mail/templates')
 const { createMailNotificationHandler } = require('../dist/mail/sns')
 
 const topic = 'arn:aws:sns:eu-central-1:123456789012:fixture'
@@ -59,4 +59,14 @@ test('old-address security notice is distinct and contains no action or new addr
   assert.match(mail.text, /contact support/)
   assert.match(mail.html, /contact support/)
   assert.doesNotMatch(mail.text + mail.html, /https?:|href=|token/i)
+})
+
+test('account lifecycle notices contain no recovery proof or link', () => {
+  const deletion = accountLifecycleMail('account-deleted')
+  const reactivated = accountLifecycleMail('account-reactivated')
+  assert.notEqual(deletion.subject, reactivated.subject)
+  for (const mail of [deletion, reactivated]) {
+    assert.match(mail.text, /contact support/)
+    assert.doesNotMatch(mail.text + mail.html, /https?:|href=|token|proof/i)
+  }
 })

@@ -9,6 +9,7 @@ const { openAccountRepository } = require('../dist/accounts/repository')
 const { hashNewPassword } = require('../dist/auth/password')
 const { createOutbox } = require('../dist/mail/outbox')
 const { googleProvider } = require('../dist/oidc/provider')
+const { ACCOUNT_LIFECYCLE } = require('../dist/account-lifecycle/controller')
 
 test('Google adapter uses fixed endpoints and returns only the ID token', async () => {
   const provider = googleProvider('fixture-client', 'fixture-secret', async (url, options) => {
@@ -88,7 +89,9 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
     termsVersion: 't1', privacyVersion: 'p1',
   }
   await assert.rejects(createApp({ ...config, mode: 'production' }, undefined, sessionOptions, oidcOptions), /local Core/)
-  app = await createApp(config, undefined, sessionOptions, oidcOptions)
+  app = await createApp(config, undefined, sessionOptions, oidcOptions, undefined, undefined, {
+    outbox: oidcOptions.outbox, screenPassword: async () => 'A'.repeat(35) + ':0',
+  })
   await app.listen(0, '127.0.0.1')
   const base = (await app.getUrl()) + '/api/v1/auth/'
   const cookies = response => response.headers.getSetCookie().map(line => line.split(';')[0]).join('; ')
@@ -288,4 +291,30 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
 
   assert.ok(!(await oidcFlows.find().lean()).some(row => Object.keys(row).some(key => /token|verifier/i.test(key))))
   assert.ok(await sessions.exists({ accountId: federated.id }))
+
+  now = new Date(+now + 60 * 60_000)
+  const deletionLogin = await start()
+  const signedIn = await finish(deletionLogin, prepare(deletionLogin, 'federated-subject', 'changed@example.test'))
+  assert.equal(signedIn.status, 200)
+  const deletionJar = cookies(signedIn)
+  const deletionContext = await (await call('me', { jar: deletionJar })).json()
+  const deleted = await call('delete-account', {
+    method: 'POST', body: { confirm: true }, jar: deletionJar, csrf: deletionContext.csrf,
+  })
+  assert.equal(deleted.status, 200)
+  const matching = await start()
+  const denied = await finish(matching, prepare(matching, 'federated-subject', 'different@example.test'))
+  assert.equal(denied.status, 400)
+  assert.deepEqual(denied.headers.getSetCookie(), [])
+  await app.get(ACCOUNT_LIFECYCLE).waitForRecovery()
+  assert.ok(await repository.models.outbox.exists({ accountId: federated.id, kind: 'reactivation' }))
+  assert.ok(await identities.exists({ issuer: provider.issuer, subject: 'federated-subject', accountId: federated.id }))
+  assert.equal(await sessions.countDocuments({ accountId: federated.id, revokedAt: null }), 0)
+
+  const sameEmail = await start()
+  const newSubject = await finish(sameEmail, prepare(sameEmail, 'reserved-email-subject', 'new@verified.example.test'))
+  assert.equal((await register(sameEmail, newSubject, 'BlockedGoogleScout')).status, 400)
+  await app.get(ACCOUNT_LIFECYCLE).waitForRecovery()
+  assert.equal(await accounts.countDocuments({ emailKey: 'new@verified.example.test' }), 1)
+  assert.equal(await identities.countDocuments({ subject: 'reserved-email-subject' }), 0)
 })

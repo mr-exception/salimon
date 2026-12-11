@@ -260,6 +260,27 @@ issued by the removed identity. To run the synthetic local flow, build Core
 and run `node --test test/oidc.test.cjs` against the isolated replica set.
 Google configuration and real browser redirects remain staging work.
 
+## Local password lifecycle
+
+Pass the outbox and password screening adapter as the fifth argument to
+`createApp` alongside the local session configuration to enable these routes.
+Core's regular production entry point keeps the password endpoints closed.
+
+Setting a first password requires a live linked-provider session authenticated
+less than ten minutes ago. Refreshing the session does not renew that proof.
+Password change requires the current password and revokes other sessions.
+Both operations require the exact client Origin and a session CSRF token.
+
+Forgot-password returns the same acceptance response regardless of account
+eligibility or queue failure. Only active accounts with a verified email and
+an existing password can reset it. Provider-only accounts set their first
+password after signing in with the provider. The existing reset mail contains
+a 30-minute link whose token is in the URL fragment. A successful reset consumes
+the token and revokes every session in the same transaction. It requires signing
+in again. Set, change and reset queue a link-free notice for the verified
+address in the same database transaction. Provider downtime is handled by the
+durable outbox. Queue write failure rolls back the associated mutation.
+
 ## Runtime diagnostics
 
 `core.listening` means Core can serve HTTP. After listening, Core starts one

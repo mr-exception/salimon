@@ -39,7 +39,7 @@ test('local password API uses atomic credential, token, session and mail transit
   })
   const email = 'provider@example.test'
   const provider = await seed('ProviderScout', email)
-  const providerOnly = await seed('OtherScout', 'other@example.test')
+  await seed('OtherScout', 'other@example.test')
   await seed('UnverifiedScout', 'unverified@example.test', await hashNewPassword(original, screenPassword), false)
   const identity = await repository.models.identities.create({ accountId: provider.id, issuer: 'https://provider.example.test',
     subject: 'synthetic-provider-subject', createdAt: now })
@@ -98,7 +98,6 @@ test('local password API uses atomic credential, token, session and mail transit
   assert.deepEqual(await forgotten('other@example.test'), unknown)
   assert.deepEqual(await forgotten('unverified@example.test'), unknown)
   assert.equal(await repository.models.tokens.countDocuments({ purpose: 'reset' }), 0)
-  assert.ok(providerOnly.id)
 
   const stale = await federated()
   advance(10 * 60_000)
@@ -112,6 +111,7 @@ test('local password API uses atomic credential, token, session and mail transit
   assert.deepEqual(first.map(response => response.status).sort(), [204, 400])
   const current = await login(original)
   const other = await login(original)
+  assert.equal((await post('change-password', { password: changed, oldPassword: false }, current)).status, 400)
   assert.equal((await post('change-password', { password: changed, oldPassword: 'synthetic wrong password' }, current)).status, 400)
   failEnqueue = true
   assert.equal((await post('change-password', { password: changed, oldPassword: original }, current)).status, 503)
@@ -146,9 +146,15 @@ test('local password API uses atomic credential, token, session and mail transit
 
   assert.deepEqual(await forgotten(email), unknown)
   await drain()
-  const replaced = tokenFromLatest()
-  advance(60 * 60_000)
+  const limited = tokenFromLatest()
   assert.deepEqual(await forgotten(email), unknown)
+  await drain()
+  assert.equal(tokenFromLatest(), limited)
+  advance(60 * 60_000)
+  await forgotten(email)
+  await drain()
+  const replaced = tokenFromLatest()
+  await forgotten(email)
   await drain()
   const token = tokenFromLatest()
   assert.notEqual(replaced, token)

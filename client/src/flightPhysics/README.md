@@ -30,15 +30,22 @@ saves or Core. The browser can build without using it at runtime. See
   mint thrust or bill kinetic energy. A contact reports only propulsion
   through the hit. Receipts use floating-point SI, so a future exact ledger
   adapter must define rounding and settlement before runtime integration.
-- The sweep finds the earliest closed-solid hit along each linear relative
-  drift segment against all bodies, even those outside the gravity subset.
-  The fixture geometry is a sphere plus optional translating triangular
-  terrain solids with sloped roofs. A hit stops the step without clearance
-  correction, landing, restitution or further thrust. An initial overlap
-  reports contact at time zero with no consumption. This does not certify
-  clearance along the exact curved trajectory between integrator samples.
-  Rotating terrain, full canonical surface queries, ship hull extent,
-  contact resolution, and adaptive step selection remain future work.
+- The standalone sweep follows a line. A step instead sweeps the
+  quadratic position used by its velocity-Verlet drift, with the starting
+  gravity and funded acceleration held constant over each powered or
+  coast segment. Contact position, elapsed time, and spent energy use the
+  same root. Sweeps check all translating spheres and optional terrain
+  solids with sloped triangular roofs, including bodies outside the gravity
+  subset. Contact stops the step without resolution or extra thrust.
+- Derivative roots isolate the first intersections of the quadratic path
+  with terrain half-spaces or the sphere's quartic distance equation.
+  Sign-changing intervals are bisected to a width of 2^-48 of a segment.
+  Near-tangent contacts are classified at floating-point precision using
+  a roundoff envelope on scaled polynomial coefficients. Near misses
+  inside that envelope may be treated as contact, and there is no
+  scale-independent time error bound for nearly multiple roots. The sweep
+  follows the integrator's path. Changing gravity between samples, rotating
+  terrain, and ship hull extent require separate qualification.
 - Steps that would use a drift or endpoint velocity at or above light
   speed reject the entire step without a new state or energy receipt. No
   velocity clamp, free brake or relativistic conversion runs. This is a
@@ -57,7 +64,7 @@ targets or global error bounds.
 | 200 s eccentric orbit, independent RK4 at 1/64 s | 1, 0.5, 0.25 s | 0.250, 0.0625, 0.0156 m | 0.020 m at 0.25 s |
 | Fine terminal relative specific energy drift | 0.25 s | 1.58e-11 circular, 3.64e-5 eccentric | 1e-4 |
 | Translating sphere and sloped roof, analytic line intersection | 1 s | 0 s at fixture precision | 1e-14 s |
-| Radial fall, analytic arrival at body radius | 1/8, 1/16, 1/32, 1/64 s | 1.38e-3, 4.30e-4, 1.02e-4, 2.43e-5 s | 5e-5 s at 1/64 s |
+| Radial fall, analytic arrival at body radius | 1/8, 1/16, 1/32, 1/64 s | 1.96e-3, 5.97e-4, 1.65e-4, 4.46e-5 s | 5e-5 s at 1/64 s |
 
 Position convergence improves by at least 3.8× per halving in both orbit
 fixtures. These tests do not validate canonical Vesper/Scout ascent,

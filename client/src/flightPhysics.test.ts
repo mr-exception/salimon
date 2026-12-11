@@ -118,7 +118,7 @@ test('swept body and sloping terrain detect first contact within a step', t => {
 
   const driven = kernel.step(start, 1, { direction: [0, 0, -1], powerW: 100, fundedJ: 100 })
   assert.equal(driven.kind, 'contact')
-  near(driven.state.epochS, 5 / 10.5, 1e-14)
+  near(driven.state.epochS, 10 / (10 + Math.sqrt(110)), 1e-14)
   near(driven.usedJ, 100 * driven.state.epochS, 1e-12)
   near(driven.impulseNs[2], -driven.usedJ, 1e-12)
   near(driven.state.velocityMps[2], -10 - driven.usedJ / initial.massKg, 1e-14)
@@ -138,6 +138,54 @@ test('swept body and sloping terrain detect first contact within a step', t => {
     { direction: [0, 0, -1], powerW: 100, fundedJ: 50 })
   assert.equal(alreadyTouching.kind, 'contact')
   assert.equal(alreadyTouching.usedJ, 0)
+})
+
+test('powered hits from rest and across a funding cutoff use the same position and paid time', () => {
+  const kernel = createFlightKernel(contactFixture, contactReference)
+  // With x following the ramp horizontally, its roof is at z=4. From one
+  // metre above it with downward acceleration 100 m/s², t=√(2/100).
+  const start: FlightState = { ...initial, massKg: 1, positionM: [0, 0, 5], velocityMps: [4, 0, 0] }
+  const thrust = { direction: [0, 0, -1] as Vec3, powerW: 100, fundedJ: 100 }
+  const hit = kernel.step(start, 1, thrust)
+  assert.equal(hit.kind, 'contact')
+  assert.equal(hit.contact?.terrainId, 'ramp')
+  const time = Math.sqrt(2 / 100)
+  near(hit.state.epochS, time, 1e-14)
+  near(hit.state.positionM[2], 4, 1e-12)
+  near(hit.state.velocityMps[2], -100 * time, 1e-12)
+  near(hit.impulseNs[2], -100 * time, 1e-12)
+  near(hit.usedJ, 100 * time, 1e-12)
+  near(hit.unusedJ, 100 * (1 - time), 1e-12)
+
+  const cutoff = kernel.step(start, 1, { ...thrust, fundedJ: 10 })
+  assert.equal(cutoff.kind, 'contact')
+  assert.equal(cutoff.contact?.terrainId, 'ramp')
+  // A 0.1 s burn covers 0.5 m and leaves 10 m/s for the remaining 0.5 m.
+  near(cutoff.state.epochS, 0.15, 1e-14)
+  near(cutoff.state.positionM[2], 4, 1e-12)
+  near(cutoff.state.velocityMps[2], -10, 1e-12)
+  near(cutoff.impulseNs[2], -10, 1e-12)
+  assert.equal(cutoff.usedJ, 10)
+  assert.equal(cutoff.unusedJ, 0)
+
+  // The translating sphere is entered and exited even though both endpoints
+  // are outside it. Relative x is -10 + 50t² and entry occurs at x=-2.
+  const sphere = kernel.step({ ...start, positionM: [-10, 0, 0] }, 1,
+    { ...thrust, direction: [1, 0, 0] })
+  assert.equal(sphere.kind, 'contact')
+  assert.equal(sphere.contact?.bodyId, 'moving')
+  near(sphere.state.epochS, 0.4, 1e-14)
+  near(sphere.state.positionM[0], -0.4, 1e-12)
+  near(sphere.usedJ, 40, 1e-12)
+  near(sphere.unusedJ, 60, 1e-12)
+
+  // Relative x=-3+4t-4t² touches the sphere only at the reversal.
+  const reversal = { ...start, positionM: [-3, 0, 0] as Vec3, velocityMps: [8, 0, 0] as Vec3 }
+  const reverse = { direction: [-1, 0, 0] as Vec3, powerW: 8, fundedJ: 8 }
+  const tangent = kernel.step(reversal, 1, reverse)
+  assert.equal(tangent.kind, 'contact')
+  near(tangent.state.epochS, 0.5, 1e-14)
+  assert.equal(kernel.step({ ...reversal, positionM: [-3.0001, 0, 0] }, 1, reverse).kind, 'advanced')
 })
 
 test('missing sources, malformed terrain, frame and epoch mismatch fail closed', () => {

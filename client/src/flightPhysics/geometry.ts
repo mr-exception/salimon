@@ -78,3 +78,59 @@ export function clipSphere(start: Vec3, end: Vec3, radius: number): number | nul
   const entry = towards - radius * Math.sqrt((1 - ratio) * (1 + ratio))
   return entry <= distance ? Math.max(0, entry / distance) : null
 }
+
+// The path is start + linear*u + quadratic*u² for u in [0, 1].
+// Derivative roots partition each polynomial into monotone intervals, so
+// a hit between samples (including a reversal) cannot hide behind equal signs
+// at the ends of the whole step.
+function evaluate(coefficients: readonly number[], u: number): number {
+  return coefficients.reduceRight((value, coefficient) => value * u + coefficient, 0)
+}
+
+const rootResolution = 2 ** -48
+const roundoff = (coefficients: readonly number[]) =>
+  16 * Number.EPSILON * coefficients.reduce((sum, value) => sum + Math.abs(value), 0)
+
+function roots(coefficients: number[]): number[] {
+  while (coefficients.length > 1 && coefficients.at(-1) === 0) coefficients.pop()
+  if (coefficients.length === 1) return []
+  const magnitude = Math.max(...coefficients.map(Math.abs))
+  if (!Number.isFinite(magnitude)) throw new RangeError('Nonfinite curved sweep')
+  const polynomial = coefficients.map(value => value / magnitude)
+  const extrema = roots(polynomial.slice(1).map((value, index) => value * (index + 1)))
+  const cuts = [0, ...extrema.filter(u => u > 0 && u < 1), 1]
+  const hits = cuts.filter(u => Math.abs(evaluate(polynomial, u)) <= roundoff(polynomial))
+  for (let index = 1; index < cuts.length; index++) {
+    let low = cuts[index - 1]!, high = cuts[index]!
+    const lowNegative = evaluate(polynomial, low) < 0
+    if (lowNegative === (evaluate(polynomial, high) < 0)) continue
+    while (high - low > rootResolution) {
+      const mid = (low + high) / 2
+      if ((evaluate(polynomial, mid) < 0) === lowNegative) low = mid
+      else high = mid
+    }
+    hits.push((low + high) / 2)
+  }
+  return hits.sort((a, b) => a - b)
+}
+
+export function curvedSphere(start: Vec3, linear: Vec3, quadratic: Vec3, radius: number): number | null {
+  if (length(start) <= radius) return 0
+  const extent = Math.max(radius, ...start.map(Math.abs), ...linear.map(Math.abs), ...quadratic.map(Math.abs))
+  const unit = (vector: Vec3): Vec3 => [vector[0] / extent, vector[1] / extent, vector[2] / extent]
+  const a = unit(start), b = unit(linear), c = unit(quadratic)
+  return roots([dot(a, a) - (radius / extent) ** 2, 2 * dot(a, b),
+    dot(b, b) + 2 * dot(a, c), 2 * dot(b, c), dot(c, c)])[0] ?? null
+}
+
+export function curvedTerrain(start: Vec3, linear: Vec3, quadratic: Vec3, planes: readonly Plane[]): number | null {
+  const constraints = planes.map(({ normal, origin }) => {
+    const coefficients = [dot(normal, subtract(start, origin)), dot(normal, linear), dot(normal, quadratic)]
+    const magnitude = Math.max(...coefficients.map(Math.abs))
+    if (!Number.isFinite(magnitude)) throw new RangeError('Nonfinite curved sweep')
+    return magnitude === 0 ? coefficients : coefficients.map(value => value / magnitude)
+  })
+  const candidates = [0, ...constraints.flatMap(coefficients => roots([...coefficients]))].sort((a, b) => a - b)
+  return candidates.find(u => constraints.every(coefficients =>
+    evaluate(coefficients, u) <= roundoff(coefficients) + rootResolution * (Math.abs(coefficients[1]!) + 2 * Math.abs(coefficients[2]!)))) ?? null
+}

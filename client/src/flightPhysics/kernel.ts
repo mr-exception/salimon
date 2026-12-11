@@ -1,4 +1,4 @@
-import { add, clipSphere, clipTerrain, finiteVector, length, scale, subtract, terrainPlanes } from './geometry.ts'
+import { add, clipSphere, clipTerrain, curvedSphere, curvedTerrain, finiteVector, length, scale, subtract, terrainPlanes } from './geometry.ts'
 import type { TerrainPatch, Vec3 } from './geometry.ts'
 
 export const lightSpeedMps = 299_792_458
@@ -112,15 +112,22 @@ export function createFlightKernel(input: Source, expected: SourceRef, maxGravit
     checkEpoch(fromS)
     checkEpoch(toS)
     if (toS < fromS) throw new RangeError('Flight sweep reverses epoch')
+    return sweep(fromM, toM, fromS, toS)
+  }
+
+  function sweep(fromM: Vec3, toM: Vec3, fromS: number, toS: number, path?: { linear: Vec3; quadratic: Vec3 }): Contact | null {
     let first: Contact | null = null
     for (const body of bodies) {
       const start = relative(fromM, body, fromS), end = relative(toM, body, toS)
-      const sphere = clipSphere(start, end, body.radiusM)
+      const linear = path && finiteVector(subtract(path.linear, scale(body.velocityMps, toS - fromS)))
+      const sphere = path && linear ? curvedSphere(start, linear, path.quadratic, body.radiusM)
+        : clipSphere(start, end, body.radiusM)
       if (sphere !== null && (!first || sphere < first.fraction)) {
         first = { bodyId: body.id, terrainId: null, fraction: sphere }
       }
       for (const patch of body.terrain) {
-        const hit = clipTerrain(start, end, patch.planes)
+        const hit = path && linear ? curvedTerrain(start, linear, path.quadratic, patch.planes)
+          : clipTerrain(start, end, patch.planes)
         if (hit !== null && (!first || hit < first.fraction)) {
           first = { bodyId: body.id, terrainId: patch.id, fraction: hit }
         }
@@ -168,12 +175,16 @@ export function createFlightKernel(input: Source, expected: SourceRef, maxGravit
       const dv = scale(direction, jouleToImpulse * part.joules / state.massKg)
       const drift = finiteVector(add(state.velocityMps, scale(add(scale(a, part.seconds), dv), 0.5)))
       if (length(drift) >= lightSpeedMps) return rejected
-      const candidate = finiteVector(add(state.positionM, scale(drift, part.seconds)))
-      const contact = firstContact(state.positionM, candidate, state.epochS, endEpoch)
+      const linear = finiteVector(scale(state.velocityMps, part.seconds))
+      const quadratic = finiteVector(scale(add(scale(a, part.seconds), dv), 0.5 * part.seconds))
+      const positionAt = (fraction: number) =>
+        finiteVector(add(state.positionM, scale(add(linear, scale(quadratic, fraction)), fraction)))
+      const candidate = positionAt(1)
+      const contact = sweep(state.positionM, candidate, state.epochS, endEpoch, { linear, quadratic })
       const fraction = contact?.fraction ?? 1
       const elapsed = part.seconds * fraction
       const epochS = fraction === 1 ? endEpoch : state.epochS + elapsed
-      const positionM = contact ? add(state.positionM, scale(subtract(candidate, state.positionM), fraction)) : candidate
+      const positionM = contact ? positionAt(fraction) : candidate
       const b = gravity(positionM, epochS)
       const spent = part.joules * fraction
       const poweredDelta = contact ? scale(direction, jouleToImpulse * spent / state.massKg) : dv

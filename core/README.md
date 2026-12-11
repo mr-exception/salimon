@@ -271,8 +271,15 @@ less than ten minutes ago. Refreshing the session does not renew that proof.
 Password change requires the current password and revokes other sessions.
 Both operations require the exact client Origin and a session CSRF token.
 
-Forgot-password returns the same acceptance response regardless of account
-eligibility or queue failure. Only active accounts with a verified email and
+Forgot-password applies anonymous IP and identifier limits before returning
+the same acceptance response for all well-formed requests. Account lookup,
+account limits and reset-token issuance run after the response. Local reset
+ingress holds at most 32 requests, including one in flight. It drops requests
+at capacity and clears waiting work on graceful shutdown while letting the
+active operation settle. A restart can lose requests before issuance commits.
+The token and encrypted outbox become durable together at commit. Before
+public activation, validate durable request admission, restart recovery and
+capacity under staging load. Only active accounts with a verified email and
 an existing password can reset it. Provider-only accounts set their first
 password after signing in with the provider. The existing reset mail contains
 a 30-minute link whose token is in the URL fragment. A successful reset consumes

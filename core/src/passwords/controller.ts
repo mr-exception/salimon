@@ -8,7 +8,7 @@ import { PasswordPolicyError } from '../auth/password'
 import { ACCOUNT_SESSIONS, accessCookie, cookie, header, SESSION_ORIGINS, writeCookies,
   type Request, type Response } from '../sessions/controller'
 import type { accountSessions } from '../sessions/service'
-import type { accountPasswords } from './service'
+import { logResetRequestFailure, type accountPasswords } from './service'
 
 export const ACCOUNT_PASSWORDS = Symbol('Account passwords')
 export const PASSWORD_API_ORIGIN = Symbol('Password API origin')
@@ -111,13 +111,13 @@ export class PasswordController {
   @Post('forgot-password')
   @Header('Cache-Control', 'no-store')
   @HttpCode(202)
-  async forgot(@Body() body: unknown, @Req() req: Request) {
+  async forgot(@Body() body: unknown, @Req() req: Request,
+    @Res({ passthrough: true }) res: { once(event: 'finish', listener: () => void): void }) {
     this.origin(req, true)
     const { email } = fields(body, ['email'])
-    await this.passwords.forgot(email, req.ip).catch(() => {
-      // Keep issuance/queue failures indistinguishable from unknown addresses.
-      process.stderr.write(JSON.stringify({ level: 'warn', event: 'core.password_reset_request_failed' }) + '\n')
-    })
+    const address = await this.passwords.admitReset(email, req.ip).catch(logResetRequestFailure)
+    // The response depends only on anonymous admission, never account work.
+    if (address) res.once('finish', () => this.passwords.enqueueReset(address))
     return { message: genericAuthAccepted }
   }
 

@@ -6,6 +6,8 @@ import { hashNewPassword, verifyPassword, type PasswordRange } from '../auth/pas
 import { actionTokens, hashToken } from '../auth/tokens'
 import { normalizeMailRecipient, type createOutbox } from '../mail/outbox'
 
+import { resetRequestQueue } from './reset-queue'
+
 type Repository = Awaited<ReturnType<typeof openAccountRepository>>
 export type PasswordOptions = { outbox: ReturnType<typeof createOutbox>; screenPassword: PasswordRange }
 type Context = { accountId: string; sessionId: string }
@@ -13,6 +15,10 @@ const hour = 3_600_000
 const recentAuth = 10 * 60_000
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/
 const verifiedAccount = { status: 'active' as const, emailVerifiedAt: { $type: 'date' as const } }
+
+export function logResetRequestFailure() {
+  process.stderr.write(JSON.stringify({ level: 'warn', event: 'core.password_reset_request_failed' }) + '\n')
+}
 
 export function accountPasswords(
   repository: Repository, abuseKey: Buffer, apiOrigin: string, options: PasswordOptions, clock: Clock = utcClock,
@@ -28,6 +34,24 @@ export function accountPasswords(
       accountId: account._id, to: account.emailKey, kind: 'password-updated', expiresAt: new Date(+clock.now() + 24 * hour),
     }, session)
   }
+
+  const requests = resetRequestQueue(async emailKey => {
+    const eligible = { emailKey, ...verifiedAccount, passwordHash: { $exists: true } }
+    const account = await accounts.findOne(eligible).select('_id').lean()
+    if (!account || !(await abuse.take('reset', 'account', account._id)).allowed) return
+    await repository.transaction(async session => {
+      // Serialize issue/replacement with credential and address mutations.
+      const locked = await accounts.updateOne({ _id: account._id, ...eligible },
+        { $inc: { sessionRevision: 1 } }, { session })
+      if (!locked.matchedCount) return
+      const binding = { purpose: 'reset' as const, accountId: account._id, addressKey: emailKey }
+      const issued = await actions.issue(binding, session)
+      const url = new URL('/api/v1/auth/reset-password', apiOrigin)
+      url.hash = new URLSearchParams({ token: issued.token }).toString()
+      await outbox.enqueue({ accountId: account._id, to: emailKey, kind: 'reset', url: url.href,
+        tokenHash: issued.tokenHash, expiresAt: issued.expiresAt }, session)
+    })
+  }, logResetRequestFailure)
 
   return {
     async update(context: Context, password: string, oldPassword: string | undefined, ip: string) {
@@ -68,27 +92,15 @@ export function accountPasswords(
       })
     },
 
-    async forgot(address: string, ip: string) {
+    async admitReset(address: string, ip: string) {
       if (!(await abuse.take('reset', 'ip', ip, [30, hour])).allowed) return
       let emailKey: string
       try { emailKey = normalizeMailRecipient(address) } catch { return }
-      if (!(await abuse.take('reset', 'identifier', emailKey)).allowed) return
-      const eligible = { emailKey, ...verifiedAccount, passwordHash: { $exists: true } }
-      const account = await accounts.findOne(eligible).select('_id').lean()
-      if (!account || !(await abuse.take('reset', 'account', account._id)).allowed) return
-      await repository.transaction(async session => {
-        // Serialize issue/replacement with credential and address mutations.
-        const locked = await accounts.updateOne({ _id: account._id, ...eligible },
-          { $inc: { sessionRevision: 1 } }, { session })
-        if (!locked.matchedCount) return
-        const binding = { purpose: 'reset' as const, accountId: account._id, addressKey: emailKey }
-        const issued = await actions.issue(binding, session)
-        const url = new URL('/api/v1/auth/reset-password', apiOrigin)
-        url.hash = new URLSearchParams({ token: issued.token }).toString()
-        await outbox.enqueue({ accountId: account._id, to: emailKey, kind: 'reset', url: url.href,
-          tokenHash: issued.tokenHash, expiresAt: issued.expiresAt }, session)
-      })
+      if ((await abuse.take('reset', 'identifier', emailKey)).allowed) return emailKey
     },
+    enqueueReset(address: string) { requests.submit(address) },
+    waitForResetRequests: requests.idle,
+    beforeApplicationShutdown: requests.close,
 
     async reset(token: string, password: string, ip: string) {
       if (!(await abuse.take('resetConfirm', 'ip', ip)).allowed || !tokenFormat.test(token)) return false

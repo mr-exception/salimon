@@ -9,6 +9,7 @@ const { accountSessions } = require('../dist/sessions/service')
 const { hashNewPassword, verifyPassword } = require('../dist/auth/password')
 const { createOutbox } = require('../dist/mail/outbox')
 const { hashToken } = require('../dist/auth/tokens')
+const { ACCOUNT_PASSWORDS } = require('../dist/passwords/controller')
 
 test('local password API uses atomic credential, token, session and mail transitions', { timeout: 25000 }, async t => {
   const mongodbUri = process.env.CORE_TEST_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'
@@ -58,7 +59,9 @@ test('local password API uses atomic credential, token, session and mail transit
   const config = loadConfig({ NODE_ENV: 'test', CLIENT_PUBLIC_URL: origin })
   const durable = createOutbox(repository.models, randomBytes(32), randomBytes(32), clock)
   let failEnqueue = false
-  const outbox = { ...durable, enqueue: (...args) => {
+  let holdResetMail
+  const outbox = { ...durable, enqueue: async (...args) => {
+    if (args[0].kind === 'reset') await holdResetMail?.()
     if (failEnqueue) throw new Error('synthetic queue failure')
     return durable.enqueue(...args)
   }}
@@ -66,12 +69,13 @@ test('local password API uses atomic credential, token, session and mail transit
     { outbox, screenPassword }), /local Core/)
   app = await createApp(config, undefined, options, undefined, { outbox, screenPassword })
   await app.listen(0, '127.0.0.1')
+  const passwords = app.get(ACCOUNT_PASSWORDS)
   const endpoint = (await app.getUrl()) + '/api/v1/auth/'
   const federated = async () => {
     const result = await auth.issueFederated(provider.id, identity._id)
     return { cookie: '__Host-salimon-access=' + result.access, csrf: result.csrf }
   }
-  const post = (path, body, jar, from = origin) => fetch(endpoint + path, { method: 'POST',
+  const post = (path, body, jar, from = origin) => fetch(endpoint + path, { method: 'POST', signal: AbortSignal.timeout(4000),
     headers: { origin: from, 'content-type': 'application/json',
       ...(jar && { cookie: jar.cookie, 'x-csrf-token': jar.csrf }) }, body: JSON.stringify(body),
   })
@@ -87,10 +91,12 @@ test('local password API uses atomic credential, token, session and mail transit
   const drain = async () => { while (await outbox.deliverNext(mockMail)) {} }
   const tokenFromLatest = () => new URLSearchParams(new URL(messages.findLast(message =>
     message.subject === 'Reset your Salimon password').text.match(/http[^\s]+/)[0]).hash.slice(1)).get('token')
-  const forgotten = async address => {
+  const forgotten = async (address, settle = true) => {
     const response = await post('forgot-password', { email: address })
     assert.equal(response.status, 202)
-    return response.json()
+    const body = await response.json()
+    if (settle) await passwords.waitForResetRequests()
+    return body
   }
   const readHash = async () => (await repository.models.accounts.findById(provider.id).select('+passwordHash')).passwordHash
 
@@ -132,7 +138,26 @@ test('local password API uses atomic credential, token, session and mail transit
   assert.deepEqual(await forgotten(email), unknown)
   assert.equal(await repository.models.tokens.countDocuments({ purpose: 'reset' }), 0)
   failEnqueue = false
-  assert.deepEqual(await forgotten(email), unknown)
+  const blocked = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  holdResetMail = async () => {
+    blocked.resolve()
+    await release.promise
+  }
+  try {
+    const eligibleResponse = forgotten(email, false)
+    const deadline = setTimeout(() => blocked.reject(new Error('Reset transaction never reached enqueue')), 4000)
+    try { await Promise.all([blocked.promise, eligibleResponse]) } finally { clearTimeout(deadline) }
+    // Both HTTP responses finish while the eligible account's transaction
+    // is still held at enqueue. The unknown request sits behind it.
+    assert.deepEqual(await eligibleResponse, unknown)
+    assert.deepEqual(await forgotten('missing@example.test', false), unknown)
+    assert.equal(await repository.models.outbox.countDocuments({ kind: 'reset' }), 0)
+  } finally {
+    holdResetMail = undefined
+    release.resolve()
+  }
+  await passwords.waitForResetRequests()
   await outbox.deliverNext({ send: async () => { throw new Error('synthetic provider unavailable') } })
   assert.equal(await repository.models.outbox.countDocuments({ kind: 'reset', outcome: 'retry' }), 1)
   advance(30_001)

@@ -1,0 +1,194 @@
+import { add, clipSphere, clipTerrain, finiteVector, length, scale, subtract, terrainPlanes } from './geometry.ts'
+import type { TerrainPatch, Vec3 } from './geometry.ts'
+
+export const lightSpeedMps = 299_792_458
+export const maxStepSeconds = 1
+const jouleToImpulse = 1 // N·s/J, the approved fictional baseline.
+
+export interface Body {
+  readonly id: string
+  readonly muM3PerS2: number
+  readonly radiusM: number
+  readonly centerAtEpochM: Vec3
+  readonly velocityMps: Vec3
+  readonly terrain: readonly TerrainPatch[]
+}
+export interface Source {
+  readonly schemaVersion: 1
+  readonly id: string
+  readonly revision: number
+  readonly frameId: string
+  readonly originEpochS: number
+  readonly validFromS: number
+  readonly validThroughS: number
+  readonly bodies: readonly Body[]
+}
+export type SourceRef = Pick<Source, 'id' | 'revision' | 'frameId'> & { readonly bodyIds: readonly string[] }
+
+export interface FlightState {
+  readonly frameId: string
+  readonly epochS: number
+  readonly positionM: Vec3
+  readonly velocityMps: Vec3
+  readonly massKg: number
+}
+
+export interface PaidThrust {
+  readonly direction: Vec3
+  readonly powerW: number
+  /** Energy already allocated by the caller for this step. */
+  readonly fundedJ: number
+}
+
+interface Contact {
+  readonly bodyId: string
+  readonly terrainId: string | null
+  readonly fraction: number
+}
+export type StepResult =
+  | { readonly kind: 'rejected'; readonly reason: 'sublight-boundary' }
+  | { readonly kind: 'advanced' | 'contact'; readonly state: FlightState; readonly contact: Contact | null
+    readonly usedJ: number; readonly unusedJ: number; readonly impulseNs: Vec3 }
+
+const zero: Vec3 = [0, 0, 0]
+const idOrder = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+const positive = (n: number) => Number.isFinite(n) && n > 0
+const validId = (value: string) => typeof value === 'string' && /^[A-Za-z0-9_.:-]+$/.test(value)
+
+export function createFlightKernel(input: Source, expected: SourceRef, maxGravitySources = 4) {
+  if (!input || !expected || input.schemaVersion !== 1 || !validId(input.id) || !validId(input.frameId) ||
+      !Number.isSafeInteger(input.revision) || input.revision < 1 ||
+      input.id !== expected.id || input.revision !== expected.revision || input.frameId !== expected.frameId ||
+      ![input.originEpochS, input.validFromS, input.validThroughS].every(Number.isFinite) || input.validThroughS < input.validFromS ||
+      !Number.isSafeInteger(maxGravitySources) || maxGravitySources < 1 || !Array.isArray(input.bodies) ||
+      !Array.isArray(expected.bodyIds) || input.bodies.length !== expected.bodyIds.length) {
+    throw new RangeError('Invalid or mismatched flight source')
+  }
+  const source = structuredClone(input)
+  const ids = new Set(expected.bodyIds)
+  const bodies = [...source.bodies].sort((a, b) => idOrder(a.id, b.id)).map(body => {
+    if (!validId(body.id) || !ids.delete(body.id) || !positive(body.radiusM) || !positive(body.muM3PerS2) ||
+        !Array.isArray(body.terrain)) throw new RangeError('Invalid or missing flight body')
+    finiteVector(body.centerAtEpochM)
+    finiteVector(body.velocityMps)
+    if (length(body.velocityMps) >= lightSpeedMps) throw new RangeError('Invalid body ephemeris speed')
+    const patchIds = new Set<string>()
+    const terrain = [...body.terrain].sort((a, b) => idOrder(a.id, b.id)).map(patch => {
+      if (!validId(patch.id) || patchIds.has(patch.id)) throw new RangeError('Invalid flight terrain ID')
+      patchIds.add(patch.id)
+      return { id: patch.id, planes: terrainPlanes(patch) }
+    })
+    return { ...body, terrain }
+  })
+
+  function checkEpoch(epoch: number) {
+    if (!Number.isFinite(epoch) || epoch < source.validFromS || epoch > source.validThroughS) {
+      throw new RangeError('Flight source does not cover epoch')
+    }
+  }
+
+  const relative = (position: Vec3, body: Pick<Body, 'centerAtEpochM' | 'velocityMps'>, epoch: number) =>
+    finiteVector(subtract(position, add(body.centerAtEpochM, scale(body.velocityMps, epoch - source.originEpochS))))
+
+  function gravity(positionM: Vec3, epochS: number): Vec3 {
+    finiteVector(positionM)
+    checkEpoch(epochS)
+    const forces = bodies.map(body => {
+      const offset = relative(positionM, body, epochS)
+      const radius = length(offset)
+      if (!positive(radius)) throw new RangeError('Undefined gravity at body center or outside numeric range')
+      const acceleration = body.muM3PerS2 / radius / radius
+      if (!Number.isFinite(acceleration)) throw new RangeError('Nonfinite gravity')
+      return { acceleration, direction: scale(offset, -1 / radius), id: body.id }
+    })
+    forces.sort((a, b) => b.acceleration - a.acceleration || idOrder(a.id, b.id))
+    return finiteVector(forces.slice(0, maxGravitySources)
+      .reduce((sum, force) => add(sum, scale(force.direction, force.acceleration)), zero))
+  }
+
+  function firstContact(fromM: Vec3, toM: Vec3, fromS: number, toS: number): Contact | null {
+    finiteVector(fromM)
+    finiteVector(toM)
+    checkEpoch(fromS)
+    checkEpoch(toS)
+    if (toS < fromS) throw new RangeError('Flight sweep reverses epoch')
+    let first: Contact | null = null
+    for (const body of bodies) {
+      const start = relative(fromM, body, fromS), end = relative(toM, body, toS)
+      const sphere = clipSphere(start, end, body.radiusM)
+      if (sphere !== null && (!first || sphere < first.fraction)) {
+        first = { bodyId: body.id, terrainId: null, fraction: sphere }
+      }
+      for (const patch of body.terrain) {
+        const hit = clipTerrain(start, end, patch.planes)
+        if (hit !== null && (!first || hit < first.fraction)) {
+          first = { bodyId: body.id, terrainId: patch.id, fraction: hit }
+        }
+      }
+    }
+    return first
+  }
+
+  function step(initial: FlightState, seconds: number, thrust?: PaidThrust): StepResult {
+    if (initial.frameId !== source.frameId || !positive(initial.massKg) || !positive(seconds) || seconds > maxStepSeconds) {
+      throw new RangeError('Invalid flight state, frame or step duration')
+    }
+    finiteVector(initial.positionM)
+    finiteVector(initial.velocityMps)
+    const finalEpoch = initial.epochS + seconds
+    checkEpoch(initial.epochS)
+    checkEpoch(finalEpoch)
+    if (!(finalEpoch > initial.epochS)) throw new RangeError('Flight step below epoch resolution')
+    const funding = thrust?.fundedJ ?? 0
+    let direction = zero, poweredSeconds = 0
+    if (thrust) {
+      if (!Number.isFinite(thrust.powerW) || thrust.powerW < 0 || !Number.isFinite(funding) ||
+          funding < 0 || funding > thrust.powerW * seconds) throw new RangeError('Invalid flight funding')
+      const heading = length(finiteVector(thrust.direction))
+      if (!positive(heading)) throw new RangeError('Invalid flight thrust direction')
+      direction = [thrust.direction[0] / heading, thrust.direction[1] / heading, thrust.direction[2] / heading]
+      if (funding > 0) poweredSeconds = Math.min(seconds, funding / thrust.powerW)
+      if (funding > 0 && !(initial.epochS + poweredSeconds > initial.epochS)) {
+        throw new RangeError('Funded duration below epoch resolution')
+      }
+    }
+    const rejected = { kind: 'rejected', reason: 'sublight-boundary' } as const
+    if (length(initial.velocityMps) >= lightSpeedMps) return rejected
+
+    const initialContact = firstContact(initial.positionM, initial.positionM, initial.epochS, initial.epochS)
+    if (initialContact) return { kind: 'contact', state: initial, contact: initialContact, usedJ: 0, unusedJ: funding, impulseNs: [...zero] }
+    let state = initial, usedJ = 0, impulseNs: Vec3 = [...zero]
+    const segments = poweredSeconds > 0 && poweredSeconds < seconds
+      ? [{ seconds: poweredSeconds, joules: funding }, { seconds: seconds - poweredSeconds, joules: 0 }]
+      : [{ seconds, joules: funding }]
+    for (const [index, part] of segments.entries()) {
+      const endEpoch = index === segments.length - 1 ? finalEpoch : state.epochS + part.seconds
+      if (!(endEpoch > state.epochS)) throw new RangeError('Flight segment below epoch resolution')
+      const a = gravity(state.positionM, state.epochS)
+      const dv = scale(direction, jouleToImpulse * part.joules / state.massKg)
+      const drift = finiteVector(add(state.velocityMps, scale(add(scale(a, part.seconds), dv), 0.5)))
+      if (length(drift) >= lightSpeedMps) return rejected
+      const candidate = finiteVector(add(state.positionM, scale(drift, part.seconds)))
+      const contact = firstContact(state.positionM, candidate, state.epochS, endEpoch)
+      const fraction = contact?.fraction ?? 1
+      const elapsed = part.seconds * fraction
+      const epochS = fraction === 1 ? endEpoch : state.epochS + elapsed
+      const positionM = contact ? add(state.positionM, scale(subtract(candidate, state.positionM), fraction)) : candidate
+      const b = gravity(positionM, epochS)
+      const spent = part.joules * fraction
+      const poweredDelta = contact ? scale(direction, jouleToImpulse * spent / state.massKg) : dv
+      const velocityMps = finiteVector(add(add(state.velocityMps, scale(add(a, b), 0.5 * elapsed)), poweredDelta))
+      if (length(velocityMps) >= lightSpeedMps) return rejected
+      usedJ += spent
+      impulseNs = add(impulseNs, scale(direction, jouleToImpulse * spent))
+      state = { ...state, epochS, positionM, velocityMps }
+      if (contact) {
+        return { kind: 'contact', state, contact: { ...contact, fraction: (epochS - initial.epochS) / seconds },
+          usedJ, unusedJ: funding - usedJ, impulseNs }
+      }
+    }
+    return { kind: 'advanced', state, contact: null, usedJ, unusedJ: funding - usedJ, impulseNs }
+  }
+
+  return { gravity, firstContact, step }
+}

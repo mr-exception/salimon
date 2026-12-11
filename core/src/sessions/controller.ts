@@ -1,17 +1,19 @@
 import {
-  Body, ConflictException, Controller, Delete, ForbiddenException, Get, Header, HttpCode, Inject,
+  Body, ConflictException, Controller, Delete, ForbiddenException, Get, Header, HttpCode, Inject, Optional,
   Param, Post, Req, Res, ServiceUnavailableException, UnauthorizedException,
 } from '@nestjs/common'
+import type { RecoverySink } from '../account-lifecycle/service'
 import { genericAuthFailure } from '../auth/abuse'
 import { accessLifetime, refreshLifetime, sessionIdFormat, type accountSessions } from './service'
 
+export const RECOVERY_SINK = Symbol('Account recovery ingress')
 export const ACCOUNT_SESSIONS = Symbol('Account sessions')
 export const SESSION_ORIGINS = Symbol('Session origins')
 export const accessCookie = '__Host-salimon-access'
 const refreshCookie = '__Host-salimon-refresh'
 type Sessions = Awaited<ReturnType<typeof accountSessions>>
 export type Request = { headers: Record<string, string | string[] | undefined>; ip: string }
-export type Response = { setHeader(name: string, value: string[]): void }
+export type Response = { setHeader(name: string, value: string[]): void; once(event: 'finish', listener: () => void): void }
 
 export function header(request: Request, name: string) {
   const value = request.headers[name]
@@ -37,6 +39,7 @@ export class SessionController {
   constructor(
     @Inject(ACCOUNT_SESSIONS) private readonly sessions: Sessions,
     @Inject(SESSION_ORIGINS) private readonly origins: readonly string[],
+    @Optional() @Inject(RECOVERY_SINK) private readonly offerRecovery?: RecoverySink,
   ) {}
 
   private origin(request: Request, mutation: boolean) {
@@ -72,7 +75,10 @@ export class SessionController {
       throw new UnauthorizedException(genericAuthFailure)
     }
     const result = await this.run(() => this.sessions.login(identifier, password, captcha ?? '', req.ip))
-    if (!result) throw new UnauthorizedException(genericAuthFailure)
+    if (!result) {
+      res.once('finish', () => this.offerRecovery?.({ identifier, ip: req.ip }))
+      throw new UnauthorizedException(genericAuthFailure)
+    }
     writeCookies(res, result.access, result.refresh)
     return { csrf: result.csrf }
   }

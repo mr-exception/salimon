@@ -12,7 +12,7 @@ function repositories(connection: Connection) {
   const accounts = new Schema({
     _id: id, username: { ...ref, immutable: true }, usernameKey: { ...ref, immutable: true },
     emailKey: ref, createdAt: { ...date, immutable: true }, verificationDeadline: { ...date, immutable: true },
-    emailVerifiedAt: Date, passwordHash: { type: String, select: false }, nextVerificationReminderAt: Date, verificationMailRequestedAt: Date, deletionDeadline: Date, termsVersion: ref, privacyVersion: ref,
+    emailVerifiedAt: Date, passwordHash: { type: String, select: false }, nextVerificationReminderAt: Date, verificationMailRequestedAt: Date, deletionDeadline: Date, deletionProofHash: { type: String, select: false }, termsVersion: ref, privacyVersion: ref,
     sessionRevision: Number,
     status: { type: String, enum: ['active', 'suspended', 'deleted'] as const, required: true },
   }, options)
@@ -26,7 +26,7 @@ function repositories(connection: Connection) {
   identities.index({ accountId: 1 }, { name: 'v1_account' })
 
   const sessions = new Schema({
-    _id: id, accountId: ref, familyId: ref, refreshHash: ref, expiresAt: date, createdAt: date, revokedAt: Date, lastRefreshedAt: Date, identityId: String, identityRevision: Number,
+    _id: id, accountId: ref, familyId: ref, refreshHash: ref, expiresAt: date, createdAt: date, revokedAt: Date, lastRefreshedAt: Date, identityId: String, identityRevision: Number, credentialRevision: Number,
   }, options)
   sessions.index({ refreshHash: 1 }, { name: 'v1_refresh_hash_unique', unique: true })
   sessions.index({ accountId: 1 }, { name: 'v1_account' })
@@ -40,7 +40,7 @@ function repositories(connection: Connection) {
 
   const oidcFlows = new Schema({
     _id: { type: String, required: true }, secretHash: ref, browserHash: ref, providerBinding: ref, kind: ref, expiresAt: date,
-    accountId: String, sessionId: String, subject: String, email: String, emailVerified: Boolean,
+    accountId: String, sessionId: String, subject: String, email: String, emailVerified: Boolean, challengedLogin: Boolean,
   }, options)
   oidcFlows.index({ secretHash: 1 }, { name: 'v6_oidc_secret', unique: true })
   oidcFlows.index({ expiresAt: 1 }, { name: 'v6_oidc_expiry', expireAfterSeconds: 0 })

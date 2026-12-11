@@ -260,6 +260,96 @@ issued by the removed identity. To run the synthetic local flow, build Core
 and run `node --test test/oidc.test.cjs` against the isolated replica set.
 Google configuration and real browser redirects remain staging work.
 
+## Local password lifecycle
+
+Pass the outbox and password screening adapter as the fifth argument to
+`createApp` alongside the local session configuration to enable these routes.
+Core's regular production entry point keeps the password endpoints closed.
+
+Setting a first password requires a live linked-provider session authenticated
+less than ten minutes ago. Refreshing the session does not renew that proof.
+Password change requires the current password and revokes other sessions.
+Both operations require the exact client Origin and a session CSRF token.
+
+Forgot-password applies anonymous IP and identifier limits before returning
+the same acceptance response for all well-formed requests. Account lookup,
+account limits and reset-token issuance run after the response. Local reset
+ingress holds at most 32 requests, including one in flight. It drops requests
+at capacity and clears waiting work on graceful shutdown while letting the
+active operation settle. A restart can lose requests before issuance commits.
+The token and encrypted outbox become durable together at commit. Before
+public activation, validate durable request admission, restart recovery and
+capacity under staging load. Only active accounts with a verified email and
+an existing password can reset it. Provider-only accounts set their first
+password after signing in with the provider. The existing reset mail contains
+a 30-minute link whose token is in the URL fragment. A successful reset consumes
+the token and revokes every session in the same transaction. It requires signing
+in again. Set, change and reset queue a link-free notice for the verified
+address in the same database transaction. Provider downtime is handled by the
+durable outbox. Queue write failure rolls back the associated mutation.
+
+## Local verified email changes
+
+Pass `{ outbox }` as the sixth `createApp` argument alongside local account
+sessions to compose the email-change routes. The normal production entry point
+keeps them closed.
+
+Send `{ email }` to `POST /api/v1/auth/request-email-change` from the exact
+client origin with session CSRF and authentication less than ten minutes old.
+Refresh does not renew that timestamp. The generic response does not report
+whether an address belongs to another account. The original address remains
+authoritative, including for login and recovery. If delivery fails, submit a
+corrected address from a recently authenticated session. The same per-account
+limit applies and a new request supersedes the previous link when it commits.
+
+The confirmation link holds an opaque one-hour token in its fragment. Confirm
+through its page or send `{ token }` to `POST /api/v1/auth/confirm-email-change`
+from the exact API or client origin with the initiating session and its CSRF
+token. The unique email index arbitrates concurrent confirmations. A successful
+transaction consumes the token, changes and verifies the email, invalidates
+old verification and reset tokens, revokes other sessions, and queues a
+link-free security notice to the previous address. The original verification
+deadline is preserved. No new migration is required. Older email-change token
+rows lacking a session binding cannot be used and expire under the existing TTL.
+
+## Local deletion, reactivation and terminal cleanup
+
+The seventh optional `createApp` argument composes account lifecycle with
+local sessions, an outbox and a password screening adapter. The regular
+production entry point keeps the routes and the purge schedule off.
+
+- `POST /api/v1/auth/delete-account` requires exact client Origin, session CSRF,
+  authentication less than ten minutes old, and `{ "confirm": true }`. The
+  transaction sets a 28-day UTC deadline, revokes every session and queues a
+  deletion notice. Credentials and addresses stay reserved during that window.
+- `POST /api/v1/auth/request-reactivation` takes an identifier and returns
+  generic acceptance. Password login, valid registration and forgotten-password
+  requests can also offer recovery without exposing account state in their
+  response. Valid mock OIDC attempts for reserved identities or addresses can
+  offer recovery. The local queue is bounded and non-durable before token and
+  outbox commit. Delivery uses the existing encrypted outbox.
+- Confirm via `POST /api/v1/auth/reactivate-account` with the one-hour token
+  from the email fragment. Recovery keeps the original account ID and grace
+  deadline, queues a notice, and requires signing in again. At the deletion
+  deadline recovery closes even if purge has not run yet.
+- If the address was unverified at deletion, save the recovery proof returned
+  once to the deleting session. Recovery then requires both the mail token and
+  this proof, plus a new screened password. The previous password and provider
+  links are retired on success. Losing the proof leaves no automated recovery
+  route for that unverified account.
+- Local composition sweeps up to 20 due accounts per minute using the existing
+  status/deadline index. Purge removes account-scoped records atomically,
+  releases the email and provider identifiers, and retains only the permanent
+  username reservation. Independent short-lived abuse keys and provider
+  suppression records follow their existing policies. No new index migration
+  is required.
+
+Future gameplay integrations must consume authoritative account transitions.
+Deletion will take the character offline, and final purge will remove the
+character and release ship ownership under the gameplay contracts. Recovery
+must never resurrect a destroyed ship or character run. Core does not perform
+any of these gameplay mutations in B1.
+
 ## Runtime diagnostics
 
 `core.listening` means Core can serve HTTP. After listening, Core starts one
@@ -293,3 +383,7 @@ Unexpected HTTP server failures include an internally generated log ID and
 the registered route template when available. Expected client failures and
 readiness responses do not create duplicate request error logs. Request
 payloads, credentials, connection details and exception text stay out of logs.
+
+## B1 integrated validation
+
+See the [authentication contract, evidence matrix and staging handoff](B1-validation.md).

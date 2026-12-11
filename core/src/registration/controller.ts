@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto'
 import {
-  BadRequestException, Body, Controller, Get, Header, HttpCode, Inject, Post, Req, ServiceUnavailableException,
+  BadRequestException, Body, Controller, Get, Header, HttpCode, Inject, Optional, Post, Req, Res, ServiceUnavailableException,
 } from '@nestjs/common'
 import { genericAuthAccepted, genericAuthFailure } from '../auth/abuse'
 import { PasswordPolicyError } from '../auth/password'
 import { InvalidRegistration, type manualRegistration } from './service'
+
+import type { RecoverySink } from '../account-lifecycle/service'
+import { RECOVERY_SINK, type Response } from '../sessions/controller'
 
 export const REGISTRATION = Symbol('Local registration')
 type Registration = Awaited<ReturnType<typeof manualRegistration>>
@@ -45,7 +48,8 @@ const verificationScriptHash = createHash('sha256').update(verificationScript).d
 
 @Controller('auth')
 export class RegistrationController {
-  constructor(@Inject(REGISTRATION) private readonly registration: Registration) {}
+  constructor(@Inject(REGISTRATION) private readonly registration: Registration,
+    @Optional() @Inject(RECOVERY_SINK) private readonly offerRecovery?: RecoverySink) {}
 
   private async run<T>(operation: () => Promise<T>) {
     try { return await operation() } catch (error) {
@@ -58,9 +62,11 @@ export class RegistrationController {
 
   @Post('register')
   @HttpCode(202)
-  async register(@Body() body: unknown, @Req() req: { ip: string }) {
+  async register(@Body() body: unknown, @Req() req: { ip: string }, @Res({ passthrough: true }) res: Response) {
     const input = fields(body, ['username', 'email', 'password', 'captcha', 'termsVersion', 'privacyVersion'])
-    await this.run(() => this.registration.register(input, req.ip))
+    if (await this.run(() => this.registration.register(input, req.ip))) {
+      res.once('finish', () => this.offerRecovery?.({ identifier: input.email, ip: req.ip }))
+    }
     return { message: genericAuthAccepted }
   }
 

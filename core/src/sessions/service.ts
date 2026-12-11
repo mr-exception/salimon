@@ -8,6 +8,9 @@ import { accessTokens } from '../auth/access-token'
 import { passwordHashOptions, verifyPassword } from '../auth/password'
 import { hashToken, randomToken } from '../auth/tokens'
 
+import { accountSecurityNotices } from '../mail/security-notices'
+import type { createOutbox } from '../mail/outbox'
+
 type Repository = Awaited<ReturnType<typeof openAccountRepository>>
 export interface SessionOptions {
   repository: Repository
@@ -15,6 +18,7 @@ export interface SessionOptions {
   abuseKey: Buffer
   csrfKey: Buffer
   validateCaptcha: (token: string, action: string, ip: string) => Promise<boolean>
+  securityOutbox?: ReturnType<typeof createOutbox>
   clock?: Clock
 }
 
@@ -30,6 +34,7 @@ export async function accountSessions(options: SessionOptions) {
   const { accounts, sessions, refreshReceipts } = repository.models
   const jwt = accessTokens(keyring, clock)
   const abuse = authAbuse(repository.models, abuseKey, clock)
+  const security = accountSecurityNotices(repository.models, clock, options.securityOutbox)
   const dummy = await hash(randomUUID(), passwordHashOptions)
   const csrfFor = (id: string) => createHmac('sha256', csrfKey).update(id).digest('base64url')
   function validCsrf(id: string, csrf: string) {
@@ -70,12 +75,14 @@ export async function accountSessions(options: SessionOptions) {
 
   return {
     context,
-    async issueFederated(accountId: string, identityId: string) {
+    async issueFederated(accountId: string, identityId: string, challengedLogin = false) {
       return repository.transaction(async session => {
         const locked = await accounts.updateOne(activeAccount(accountId), { $inc: { sessionRevision: 1 } }, { session })
         if (!locked.matchedCount ||
             !await repository.models.identities.exists({ _id: identityId, accountId }).session(session)) return null
-        return createSession(accountId, session, identityId)
+        const issued = await createSession(accountId, session, identityId)
+        if (challengedLogin) await security.record('suspicious-login', accountId, session)
+        return issued
       })
     },
     validCsrf,
@@ -102,7 +109,9 @@ export async function accountSessions(options: SessionOptions) {
           ...activeAccount(account._id), ...filter, passwordHash: account.passwordHash,
         }, { $inc: { sessionRevision: 1 } }, { session })
         if (!locked.matchedCount) return null
-        return createSession(account._id, session)
+        const issued = await createSession(account._id, session)
+        if (gate.challenge) await security.record('suspicious-login', account._id, session)
+        return issued
       })
       if (issued) await abuse.clearLoginFailures(account._id)
       return issued

@@ -5,6 +5,7 @@ import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
 import { hashToken, randomToken } from '../auth/tokens'
 import { normalizeMailRecipient, type createOutbox } from '../mail/outbox'
+import { accountSecurityNotices } from '../mail/security-notices'
 import { day, verificationMail } from '../registration/verification-mail'
 import type { accountSessions } from '../sessions/service'
 import { verifyIdentity, type OidcProvider } from './provider'
@@ -13,6 +14,8 @@ type Sessions = Awaited<ReturnType<typeof accountSessions>>
 type Repository = Awaited<ReturnType<typeof openAccountRepository>>
 type Context = { accountId: string; sessionId: string }
 type Mode = 'login' | 'link'
+import type { RecoverySink } from '../account-lifecycle/service'
+
 export interface OidcOptions {
   repository: Repository
   provider: OidcProvider
@@ -30,7 +33,7 @@ const duplicate = (error: unknown) => (error as { code?: number })?.code === 110
 
 export function localOidc(
   options: OidcOptions, sessions: Sessions, apiOrigin: string, abuseKey: Buffer,
-  captcha: (value: string, action: string, ip: string) => Promise<boolean>,
+  captcha: (value: string, action: string, ip: string) => Promise<boolean>, offerRecovery?: RecoverySink,
 ) {
   const { repository, provider, callbackUrl, flowKey, outbox, termsVersion, privacyVersion, clock = utcClock } = options
   const callback = new URL('/api/v1/auth/google/callback', apiOrigin).href
@@ -42,6 +45,7 @@ export function localOidc(
   }
   const { oidcFlows, accounts, identities, sessions: sessionRows } = repository.models
   const limiter = authAbuse(repository.models, abuseKey, clock)
+  const security = accountSecurityNotices(repository.models, clock, outbox)
   const mail = verificationMail(repository, outbox, apiOrigin, clock)
   const key = (purpose: string, state: string) => createHmac('sha256', flowKey)
     .update(JSON.stringify([purpose, provider.issuer, provider.clientId, callback, state])).digest('base64url')
@@ -81,11 +85,13 @@ export function localOidc(
 
   return {
     async begin(mode: Mode, value: string, challenge: string, ip: string, context?: Context) {
-      if (!(await limiter.take('oidc', 'ip', ip)).allowed ||
-          (!(await limiter.take('oidcChallenge', 'ip', ip)).allowed && !await captcha(challenge, 'oidc', ip))) return null
+      if (!(await limiter.take('oidc', 'ip', ip)).allowed) return null
+      const challenged = !(await limiter.take('oidcChallenge', 'ip', ip)).allowed
+      if (challenged && !await captcha(challenge, 'oidc', ip)) return null
       if (mode === 'link' && (!context || !await recent(context, clock.now()))) return null
       const browser = opaque.test(value) ? value : randomToken()
-      const state = await saveFlow(browser, mode, new Date(+clock.now() + 10 * minute), context)
+      const state = await saveFlow(browser, mode, new Date(+clock.now() + 10 * minute),
+        { ...context, ...(mode === 'login' && challenged && { challengedLogin: true }) })
       const url = new URL(endpoint)
       url.search = new URLSearchParams({
         client_id: provider.clientId, redirect_uri: callback, scope: 'openid email profile', response_type: 'code',
@@ -114,7 +120,8 @@ export function localOidc(
       }
       const existing = await identities.findOne(identity).lean()
       if (existing) {
-        const credentials = await sessions.issueFederated(existing.accountId, existing._id)
+        const credentials = await sessions.issueFederated(existing.accountId, existing._id, flow.challengedLogin === true)
+        if (!credentials) offerRecovery?.({ accountId: existing.accountId, ip })
         return credentials ? { kind: 'signed-in' as const, credentials } : null
       }
       if (!claims.email) return null
@@ -129,6 +136,7 @@ export function localOidc(
       if (!opaque.test(ticket) || !opaque.test(browser) || input.termsVersion !== termsVersion ||
           input.privacyVersion !== privacyVersion || !(await limiter.take('registration', 'ip', ip)).allowed) return false
       normalizeUsername(input.username)
+      let address: string | undefined
       try {
         return await repository.transaction(async session => {
           const flow = await oidcFlows.findOneAndDelete({
@@ -136,6 +144,7 @@ export function localOidc(
             expiresAt: { $gt: clock.now() },
           }, { session }).lean()
           if (!flow?.email || !flow.subject) return false
+          address = flow.email
           const account = await repository.insertAccount({ username: input.username, email: flow.email, termsVersion, privacyVersion }, session)
           if (!account) throw new Error('Account insert failed')
           await identities.create([{ accountId: account._id, issuer: provider.issuer, subject: flow.subject, createdAt: clock.now() }], { session })
@@ -152,6 +161,8 @@ export function localOidc(
       } catch (error) {
         if (duplicate(error)) return false
         throw error
+      } finally {
+        if (address) offerRecovery?.({ identifier: address, ip })
       }
     },
 
@@ -169,6 +180,7 @@ export function localOidc(
           await identities.create([{
             accountId: context.accountId, issuer: provider.issuer, subject: flow.subject, createdAt: clock.now(),
           }], { session })
+          await security.record('provider-linked', context.accountId, session)
           return true
         })
       } catch (error) {
@@ -194,6 +206,7 @@ export function localOidc(
         await sessionRows.updateMany({ accountId: context.accountId, identityId: identity._id, revokedAt: null }, {
           $set: { revokedAt: clock.now() },
         }, { session })
+        await security.record('provider-unlinked', context.accountId, session)
         return true
       })
     },

@@ -9,6 +9,7 @@ const { openAccountRepository } = require('../dist/accounts/repository')
 const { hashNewPassword } = require('../dist/auth/password')
 const { createOutbox } = require('../dist/mail/outbox')
 const { googleProvider } = require('../dist/oidc/provider')
+const { ACCOUNT_LIFECYCLE } = require('../dist/account-lifecycle/controller')
 
 test('Google adapter uses fixed endpoints and returns only the ID token', async () => {
   const provider = googleProvider('fixture-client', 'fixture-secret', async (url, options) => {
@@ -48,7 +49,7 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
     const account = await repository.insertAccount({
       username: 'LocalScout', email: 'local@example.test', termsVersion: 't1', privacyVersion: 'p1',
     }, session)
-    await accounts.updateOne({ _id: account.id }, { $set: { passwordHash } }, { session })
+    await accounts.updateOne({ _id: account.id }, { $set: { passwordHash, emailVerifiedAt: now } }, { session })
     return account
   })
   const { publicKey, privateKey } = generateKeyPairSync('rsa', {
@@ -82,13 +83,20 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
       privateKey, publicKeys: new Map([['fixture', publicKey]]) },
     validateCaptcha: async (token, action) => token === 'fixture-captcha' && action === 'oidc',
   }
+  const durable = createOutbox(repository.models, randomBytes(32), randomBytes(32), clock)
+  let failKind
   const oidcOptions = {
     provider, repository, clock, callbackUrl, flowKey: randomBytes(32),
-    outbox: createOutbox(repository.models, randomBytes(32), randomBytes(32), clock),
+    outbox: { ...durable, enqueue: async (mail, session) => {
+      if (mail.kind === failKind) throw new Error('synthetic notice queue failure')
+      return durable.enqueue(mail, session)
+    }},
     termsVersion: 't1', privacyVersion: 'p1',
   }
   await assert.rejects(createApp({ ...config, mode: 'production' }, undefined, sessionOptions, oidcOptions), /local Core/)
-  app = await createApp(config, undefined, sessionOptions, oidcOptions)
+  app = await createApp(config, undefined, sessionOptions, oidcOptions, undefined, undefined, {
+    outbox: oidcOptions.outbox, screenPassword: async () => 'A'.repeat(35) + ':0',
+  })
   await app.listen(0, '127.0.0.1')
   const base = (await app.getUrl()) + '/api/v1/auth/'
   const cookies = response => response.headers.getSetCookie().map(line => line.split(';')[0]).join('; ')
@@ -192,7 +200,15 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   const otherJar = [cookies(otherSession), linkFlow.browser, cookies(linkResult)].join('; ')
   const otherCsrf = (await otherSession.json()).csrf
   assert.equal((await call('google/link/complete', { method: 'POST', jar: otherJar, csrf: otherCsrf })).status, 400)
+  failKind = 'provider-linked'
+  assert.equal((await call('google/link/complete', { method: 'POST', jar: linkJar, csrf })).status, 400)
+  assert.equal(await identities.countDocuments({ accountId: existing.id }), 0)
+  assert.equal(await repository.models.events.countDocuments({ kind: 'provider-linked', accountId: existing.id }), 0)
+  failKind = undefined
   assert.equal((await call('google/link/complete', { method: 'POST', jar: linkJar, csrf })).status, 204)
+  assert.equal((await call('google/link/complete', { method: 'POST', jar: linkJar, csrf })).status, 400)
+  assert.equal(await jobs.countDocuments({ kind: 'provider-linked', accountId: existing.id }), 1)
+
   assert.equal((await accounts.findById(existing.id)).emailKey, 'local@example.test')
   const linkedLogin = await start()
   const linkedSession = await finish(linkedLogin, prepare(linkedLogin, 'explicit-subject', 'different@example.test'))
@@ -203,13 +219,29 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   const unverifiedCallback = await finish(unverified, prepare(unverified, 'another-subject', 'unverified@example.test'))
   assert.equal((await register(unverified, unverifiedCallback, 'VerifyScout')).status, 201)
   assert.equal((await accounts.findOne({ usernameKey: 'verifyscout' })).emailVerifiedAt, undefined)
-  assert.equal(await jobs.countDocuments(), 1)
+  assert.equal(await jobs.countDocuments({ kind: 'verification' }), 1)
   now = new Date(+now + 10 * 60_000)
   assert.equal((await call('google/link', { method: 'DELETE', ...linked })).status, 400)
   const reauth = await call('login', { method: 'POST', body: { identifier: 'LocalScout', password } })
   const reauthJar = cookies(reauth)
   const reauthCsrf = (await reauth.json()).csrf
+  failKind = 'provider-unlinked'
+  assert.equal((await call('google/link', { method: 'DELETE', jar: reauthJar, csrf: reauthCsrf })).status, 400)
+  assert.equal(await identities.countDocuments({ accountId: existing.id }), 1)
+  assert.equal((await call('me', { jar: linkedJar })).status, 200)
+  assert.equal(await repository.models.events.countDocuments({ kind: 'provider-unlinked', accountId: existing.id }), 0)
+  failKind = undefined
   assert.equal((await call('google/link', { method: 'DELETE', jar: reauthJar, csrf: reauthCsrf })).status, 204)
+  assert.equal((await call('google/link', { method: 'DELETE', jar: reauthJar, csrf: reauthCsrf })).status, 400)
+  const notices = []
+  const mock = { send: async mail => { notices.push(mail); return 'mock-' + notices.length } }
+  while (await durable.deliverNext(mock)) {}
+  const forExisting = notices.filter(mail => mail.to === 'local@example.test')
+  assert.equal(forExisting.filter(mail => mail.subject.includes('was linked')).length, 1)
+  assert.equal(forExisting.filter(mail => mail.subject.includes('was removed')).length, 1)
+  assert.equal(forExisting.filter(mail => mail.subject.includes('extra security check')).length, 1)
+  for (const mail of forExisting) assert.doesNotMatch(mail.text + mail.html, /https?:|href|explicit-subject|different@example/i)
+
   assert.equal((await call('me', { jar: linkedJar })).status, 401)
   assert.equal(await identities.countDocuments({ accountId: existing.id }), 0)
   assert.equal((await call('me', { jar: reauthJar })).status, 200)
@@ -276,6 +308,15 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   }
   assert.equal((await call('google/link/complete', linkRequest)).status, 204)
   assert.ok(await identities.exists({ accountId: existing.id, issuer: provider.issuer, subject: 'bound-link' }))
+  const staleNotice = await jobs.findOne({ accountId: existing.id, kind: 'provider-linked', status: 'pending' })
+  assert.ok(staleNotice)
+  await accounts.updateOne({ _id: existing.id }, { $set: { emailKey: 'changed-local@example.test' } })
+  while (await durable.deliverNext(mock)) {}
+  const staleResult = await jobs.findById(staleNotice._id)
+  assert.equal(staleResult.outcome, 'stale')
+  assert.equal(staleResult.payload, undefined)
+  assert.equal(notices.filter(mail => mail.to === 'local@example.test' && mail.subject.includes('was linked')).length, 1)
+
 
   // Rows from before the provider-binding field must remain inert until TTL.
   const legacy = await start()
@@ -288,4 +329,30 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
 
   assert.ok(!(await oidcFlows.find().lean()).some(row => Object.keys(row).some(key => /token|verifier/i.test(key))))
   assert.ok(await sessions.exists({ accountId: federated.id }))
+
+  now = new Date(+now + 60 * 60_000)
+  const deletionLogin = await start()
+  const signedIn = await finish(deletionLogin, prepare(deletionLogin, 'federated-subject', 'changed@example.test'))
+  assert.equal(signedIn.status, 200)
+  const deletionJar = cookies(signedIn)
+  const deletionContext = await (await call('me', { jar: deletionJar })).json()
+  const deleted = await call('delete-account', {
+    method: 'POST', body: { confirm: true }, jar: deletionJar, csrf: deletionContext.csrf,
+  })
+  assert.equal(deleted.status, 200)
+  const matching = await start()
+  const denied = await finish(matching, prepare(matching, 'federated-subject', 'different@example.test'))
+  assert.equal(denied.status, 400)
+  assert.deepEqual(denied.headers.getSetCookie(), [])
+  await app.get(ACCOUNT_LIFECYCLE).waitForRecovery()
+  assert.ok(await repository.models.outbox.exists({ accountId: federated.id, kind: 'reactivation' }))
+  assert.ok(await identities.exists({ issuer: provider.issuer, subject: 'federated-subject', accountId: federated.id }))
+  assert.equal(await sessions.countDocuments({ accountId: federated.id, revokedAt: null }), 0)
+
+  const sameEmail = await start()
+  const newSubject = await finish(sameEmail, prepare(sameEmail, 'reserved-email-subject', 'new@verified.example.test'))
+  assert.equal((await register(sameEmail, newSubject, 'BlockedGoogleScout')).status, 400)
+  await app.get(ACCOUNT_LIFECYCLE).waitForRecovery()
+  assert.equal(await accounts.countDocuments({ emailKey: 'new@verified.example.test' }), 1)
+  assert.equal(await identities.countDocuments({ subject: 'reserved-email-subject' }), 0)
 })

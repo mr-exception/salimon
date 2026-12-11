@@ -13,7 +13,7 @@
 - Flybys follow ordinary gravity, momentum and any applicable drag/contact. A nearby planet does not automatically capture a ship. No cinematic substitution for motion or energy.
 - Energy-only fictional propulsion is retained: joules (J), watts (W = J/s), newtons (N), kilograms (kg); no reaction-mass tank. Actual funded energy E yields impulse kE, with baseline k = 1 N·s/J. F = kP for actual funded power P and velocity increment = impulse/current mass. No second kinetic-energy debit. Example: 100 J at 10 W lasts 10 seconds, producing 10 N and 100 N·s at baseline efficiency, absent other loads/generation. The conversion coefficient is fictional, not a physical equality between energy and force.
 - A single persistent multiplayer universe advances at 1× real time for everyone; no personal time acceleration, game-wide player pause, or relativistic clock divergence. Server authority owns state; presentation and player presence are independent of motion.
-- The previously designed physical Jump Drive is the extraordinary-distance travel mechanism; its further design and implementation are deferred. Do not compress distances or introduce a new warp system here. See [Jump Drive](jump-drive-and-interstellar-travel.md).
+- The physical Jump Drive is the extraordinary-distance travel mechanism. [Approved J1](jump-drive-and-interstellar-travel.md) defines its operating rules, including owner-scheduled execution offline after revalidation. Numerical balance, exact safety margins and implementation remain pending. Preserve astronomical distances and the shared clock.
 
 ## Reuse the existing contracts
 

@@ -12,7 +12,7 @@ function repositories(connection: Connection) {
   const accounts = new Schema({
     _id: id, username: { ...ref, immutable: true }, usernameKey: { ...ref, immutable: true },
     emailKey: ref, createdAt: { ...date, immutable: true }, verificationDeadline: { ...date, immutable: true },
-    emailVerifiedAt: Date, passwordHash: { type: String, select: false }, nextVerificationReminderAt: Date, verificationMailRequestedAt: Date, deletionDeadline: Date, termsVersion: ref, privacyVersion: ref,
+    emailVerifiedAt: Date, passwordHash: { type: String, select: false }, nextVerificationReminderAt: Date, verificationMailRequestedAt: Date, deletionDeadline: Date, deletionProofHash: { type: String, select: false }, termsVersion: ref, privacyVersion: ref,
     sessionRevision: Number,
     status: { type: String, enum: ['active', 'suspended', 'deleted'] as const, required: true },
   }, options)

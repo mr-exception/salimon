@@ -59,6 +59,7 @@ export async function manualRegistration(options: RegistrationOptions) {
       } catch (error) {
         if (!duplicate(error)) throw error
       }
+      return true
     },
 
     async verify(token: string, ip: string) {

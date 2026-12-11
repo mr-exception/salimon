@@ -13,6 +13,8 @@ type Sessions = Awaited<ReturnType<typeof accountSessions>>
 type Repository = Awaited<ReturnType<typeof openAccountRepository>>
 type Context = { accountId: string; sessionId: string }
 type Mode = 'login' | 'link'
+import type { RecoverySink } from '../account-lifecycle/service'
+
 export interface OidcOptions {
   repository: Repository
   provider: OidcProvider
@@ -30,7 +32,7 @@ const duplicate = (error: unknown) => (error as { code?: number })?.code === 110
 
 export function localOidc(
   options: OidcOptions, sessions: Sessions, apiOrigin: string, abuseKey: Buffer,
-  captcha: (value: string, action: string, ip: string) => Promise<boolean>,
+  captcha: (value: string, action: string, ip: string) => Promise<boolean>, offerRecovery?: RecoverySink,
 ) {
   const { repository, provider, callbackUrl, flowKey, outbox, termsVersion, privacyVersion, clock = utcClock } = options
   const callback = new URL('/api/v1/auth/google/callback', apiOrigin).href
@@ -115,6 +117,7 @@ export function localOidc(
       const existing = await identities.findOne(identity).lean()
       if (existing) {
         const credentials = await sessions.issueFederated(existing.accountId, existing._id)
+        if (!credentials) offerRecovery?.({ accountId: existing.accountId, ip })
         return credentials ? { kind: 'signed-in' as const, credentials } : null
       }
       if (!claims.email) return null
@@ -129,6 +132,7 @@ export function localOidc(
       if (!opaque.test(ticket) || !opaque.test(browser) || input.termsVersion !== termsVersion ||
           input.privacyVersion !== privacyVersion || !(await limiter.take('registration', 'ip', ip)).allowed) return false
       normalizeUsername(input.username)
+      let address: string | undefined
       try {
         return await repository.transaction(async session => {
           const flow = await oidcFlows.findOneAndDelete({
@@ -136,6 +140,7 @@ export function localOidc(
             expiresAt: { $gt: clock.now() },
           }, { session }).lean()
           if (!flow?.email || !flow.subject) return false
+          address = flow.email
           const account = await repository.insertAccount({ username: input.username, email: flow.email, termsVersion, privacyVersion }, session)
           if (!account) throw new Error('Account insert failed')
           await identities.create([{ accountId: account._id, issuer: provider.issuer, subject: flow.subject, createdAt: clock.now() }], { session })
@@ -152,6 +157,8 @@ export function localOidc(
       } catch (error) {
         if (duplicate(error)) return false
         throw error
+      } finally {
+        if (address) offerRecovery?.({ identifier: address, ip })
       }
     },
 

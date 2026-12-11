@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import {
-  BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Inject, Post,
+  BadRequestException, Body, Controller, ForbiddenException, Get, Header, HttpCode, Inject, Optional, Post,
   Req, Res, ServiceUnavailableException, UnauthorizedException,
 } from '@nestjs/common'
 import { genericAuthAccepted, genericAuthFailure } from '../auth/abuse'
 import { PasswordPolicyError } from '../auth/password'
-import { ACCOUNT_SESSIONS, accessCookie, cookie, header, SESSION_ORIGINS, writeCookies,
+import type { RecoverySink } from '../account-lifecycle/service'
+import { ACCOUNT_SESSIONS, RECOVERY_SINK, accessCookie, cookie, header, SESSION_ORIGINS, writeCookies,
   type Request, type Response } from '../sessions/controller'
 import type { accountSessions } from '../sessions/service'
 import { logResetRequestFailure, type accountPasswords } from './service'
@@ -60,6 +61,7 @@ export class PasswordController {
     @Inject(ACCOUNT_SESSIONS) private readonly sessions: Awaited<ReturnType<typeof accountSessions>>,
     @Inject(SESSION_ORIGINS) private readonly origins: readonly string[],
     @Inject(PASSWORD_API_ORIGIN) private readonly apiOrigin: string,
+    @Optional() @Inject(RECOVERY_SINK) private readonly offerRecovery?: RecoverySink,
   ) {}
 
   private origin(req: Request, allowApi = false) {
@@ -117,7 +119,10 @@ export class PasswordController {
     const { email } = fields(body, ['email'])
     const address = await this.passwords.admitReset(email, req.ip).catch(logResetRequestFailure)
     // The response depends only on anonymous admission, never account work.
-    if (address) res.once('finish', () => this.passwords.enqueueReset(address))
+    if (address) res.once('finish', () => {
+      this.passwords.enqueueReset(address)
+      this.offerRecovery?.({ identifier: address, ip: req.ip })
+    })
     return { message: genericAuthAccepted }
   }
 

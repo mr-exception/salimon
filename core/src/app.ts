@@ -7,7 +7,7 @@ import { manualRegistration, type RegistrationOptions } from './registration/ser
 import { ApiOkResponse, ApiServiceUnavailableResponse, DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { MongoClient } from 'mongodb'
 import type { CoreConfig } from './config'
-import { ACCOUNT_SESSIONS, SESSION_ORIGINS, SessionController } from './sessions/controller'
+import { ACCOUNT_SESSIONS, RECOVERY_SINK, SESSION_ORIGINS, SessionController } from './sessions/controller'
 import { accountSessions, type SessionOptions } from './sessions/service'
 import { ACCOUNT_PASSWORDS, PASSWORD_API_ORIGIN, PasswordController } from './passwords/controller'
 import { accountPasswords, type PasswordOptions } from './passwords/service'
@@ -18,6 +18,9 @@ import { localOidc, type OidcOptions } from './oidc/service'
 
 import { databaseErrorCategory, readinessCategory } from './diagnostics'
 import { ReadinessUnavailable, RequestDiagnostics } from './request-diagnostics'
+
+import { ACCOUNT_LIFECYCLE, LIFECYCLE_API_ORIGIN, AccountLifecycleController } from './account-lifecycle/controller'
+import { accountLifecycle, type LifecycleOptions } from './account-lifecycle/service'
 
 const DATABASE = Symbol('Core database')
 const prefix = 'api/v1'
@@ -100,8 +103,9 @@ class CoreModule {}
 
 export async function createApp(
   config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions, passwords?: PasswordOptions,
-  emailChange?: EmailChangeOptions,
+  emailChange?: EmailChangeOptions, lifecycle?: LifecycleOptions,
 ) {
+  if (lifecycle && !sessions) throw new Error('Account lifecycle composition requires local account sessions')
   if (emailChange && !sessions) throw new Error('Email change composition requires local account sessions')
   if (passwords && !sessions) throw new Error('Password composition requires local account sessions')
   if (oidc && (!sessions || sessions.repository !== oidc.repository)) {
@@ -147,12 +151,22 @@ export async function createApp(
       { provide: EMAIL_CHANGE_API_ORIGIN, useValue: config.apiPublicUrl },
     )
   }
+  const lifecycleService = lifecycle && sessions
+    ? accountLifecycle(sessions.repository, sessions.abuseKey, config.apiPublicUrl, lifecycle, sessions.clock) : undefined
+  if (lifecycleService) {
+    module.controllers!.push(AccountLifecycleController)
+    module.providers!.push(
+      { provide: ACCOUNT_LIFECYCLE, useValue: lifecycleService },
+      { provide: LIFECYCLE_API_ORIGIN, useValue: config.apiPublicUrl },
+      { provide: RECOVERY_SINK, useValue: lifecycleService.offerRecovery },
+    )
+  }
   if (oidc && sessions) {
     module.controllers!.push(OidcController)
     module.providers!.push({
       provide: OIDC, inject: [ACCOUNT_SESSIONS],
       useFactory: (auth: Awaited<ReturnType<typeof accountSessions>>) =>
-        localOidc(oidc, auth, config.apiPublicUrl, sessions.abuseKey, sessions.validateCaptcha),
+        localOidc(oidc, auth, config.apiPublicUrl, sessions.abuseKey, sessions.validateCaptcha, lifecycleService?.offerRecovery),
     })
   }
   // Keep the default Nest logger disabled. The filter logs safe fields and delegates responses to Nest.

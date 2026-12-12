@@ -94,10 +94,48 @@ test('two owners contend, and a delayed old candidate cannot publish after failo
     release()
     assert.deepEqual(await pending, { kind: 'suspended', reason: 'ownership' })
     assert.equal((await head()).head, published.head)
+    assert.equal((await checkpoints.findOne({ fence: 1, tick: '300' })).published, undefined)
     assert.deepEqual(await old.pulse(), { kind: 'suspended', reason: 'inactive' })
     clock.ms = 7_050
     assert.equal((await peer.pulse()).tick, '3')
   } finally { release() }
+})
+
+test('deleting or corrupting a verified candidate before publication preserves the old head and age', async t => {
+  const { clock, instance, head, checkpoints } = await fixture(t)
+  let fault
+  const { process: owner } = await instance(async () => {
+    if (!fault) return
+    const candidate = await checkpoints.findOne({ capturedMs: clock.ms, published: { $exists: false } })
+    assert.ok(candidate)
+    if (fault === 'delete') await checkpoints.deleteOne({ _id: candidate._id })
+    else await checkpoints.updateOne({ _id: candidate._id }, { $set: { offsetMm: '999' } })
+  })
+  assert.equal((await owner.recover()).publication, 'verified')
+  const original = await head()
+  for (let second = 1; second <= 15; second++) {
+    clock.ms = second * 1_000
+    fault = second === 5 ? 'delete' : second === 10 ? 'corrupt' : undefined
+    const result = await owner.pulse()
+    assert.equal(result.kind, 'active')
+    if (fault) {
+      assert.equal(result.publication, 'failed')
+      assert.equal(result.verifiedAtMs, 0)
+      const current = await head()
+      assert.deepEqual([current.head, current.headDigest, current.previous],
+        [original.head, original.headDigest, original.previous])
+    } else if (second < 15) {
+      assert.equal(result.publication, 'not-due')
+    }
+    if (second === 15) assert.equal(result.publication, 'verified')
+  }
+  assert.equal(await checkpoints.countDocuments({ capturedMs: 5_000 }), 0)
+  assert.equal((await checkpoints.findOne({ capturedMs: 10_000 })).published, undefined)
+  const current = await head()
+  const durable = await checkpoints.findOne({ _id: current.head })
+  assert.equal(durable.digest, current.headDigest)
+  assert.equal(durable.published, true)
+  assert.equal(durable.tick, '900')
 })
 
 test('cadence follows active ticks and checkpoint-only storage loss suspends at 30 seconds verified age', async t => {
@@ -168,7 +206,7 @@ test('lost connection, new instance, forward gap and backward clock do not inven
 })
 
 test('missing and malformed checkpoint records block recovery without resetting the region', async t => {
-  const { clock, instance, head, checkpoints } = await fixture(t)
+  const { admin, clock, instance, head, checkpoints } = await fixture(t)
   const { process: owner } = await instance()
   assert.equal((await owner.recover()).kind, 'active')
   const saved = (await head()).head
@@ -180,6 +218,10 @@ test('missing and malformed checkpoint records block recovery without resetting 
     assert.deepEqual(await owner.pulse(), { kind: 'suspended', reason: 'inactive' })
     await checkpoints.replaceOne({ _id: saved }, original)
   }
+  const heads = admin.collection('qualification_heads')
+  await heads.updateOne({ _id: region }, { $set: { headDigest: 'wrong' } })
+  assert.deepEqual(await owner.recover(), { kind: 'suspended', reason: 'checkpoint' })
+  await heads.updateOne({ _id: region }, { $set: { headDigest: original.digest } })
   await checkpoints.deleteOne({ _id: saved })
   clock.ms = 500
   assert.deepEqual(await owner.recover(), { kind: 'suspended', reason: 'checkpoint' })

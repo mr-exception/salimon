@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { Collection, Db } from 'mongodb'
+import type { Collection, Db, MongoClient } from 'mongodb'
 
 const tickHz = 60n
 const checkpointTicks = 5n * tickHz
@@ -21,6 +21,7 @@ interface Snapshot {
 interface Checkpoint extends Snapshot {
   readonly _id: string
   readonly digest: string
+  readonly published?: true
 }
 
 interface RegionHead {
@@ -29,6 +30,7 @@ interface RegionHead {
   readonly fence: number
   readonly leaseUntilMs: number
   readonly head: string
+  readonly headDigest: string
   readonly previous: string[]
 }
 
@@ -69,8 +71,10 @@ export async function seedQualificationRegion(db: Db, region: string, now: numbe
   if (!nonnegative(now)) throw new RangeError('Invalid qualification clock')
   const { heads, checkpoints } = collections(db)
   const genesis = snapshot(region, 0, now, 0n)
-  await checkpoints.insertOne(genesis)
-  await heads.insertOne({ _id: region, owner: null, fence: 0, leaseUntilMs: 0, head: genesis._id, previous: [] })
+  await checkpoints.insertOne({ ...genesis, published: true })
+  await heads.insertOne({
+    _id: region, owner: null, fence: 0, leaseUntilMs: 0, head: genesis._id, headDigest: genesis.digest, previous: [],
+  })
 }
 
 interface ActiveRegion {
@@ -88,8 +92,15 @@ export type RegionResult =
   | { readonly kind: 'active'; readonly tick: string; readonly offsetMm: string; readonly fence: number;
       readonly publication: 'verified' | 'failed' | 'not-due'; readonly verifiedAtMs: number }
 
+type Publication =
+  | { readonly kind: 'verified'; readonly checkpoint: Checkpoint }
+  | { readonly kind: 'invalid' | 'ownership' }
+
+class PublicationRejected extends Error {}
+
 export class QualificationRegion {
   private readonly owner = randomUUID()
+  private readonly client: MongoClient
   private readonly heads: Collection<RegionHead>
   private readonly checkpoints: Collection<Checkpoint>
   private active: ActiveRegion | undefined
@@ -98,6 +109,7 @@ export class QualificationRegion {
   constructor(db: Db, private readonly region: string, private readonly nowMs: () => number,
     private readonly beforeHeadSwap?: () => Promise<void>) {
     const { heads, checkpoints } = collections(db)
+    this.client = db.client
     this.heads = heads
     this.checkpoints = checkpoints
   }
@@ -112,18 +124,24 @@ export class QualificationRegion {
       }, { $inc: { fence: 1 }, $set: { owner: this.owner, leaseUntilMs: now + leaseMs } }, { returnDocument: 'after' })
       if (!acquired) return { kind: 'suspended', reason: 'ownership' }
       const saved = await this.checkpoints.findOne({ _id: acquired.head })
-      if (!verified(saved, this.region, acquired.fence - 1, now)) return { kind: 'suspended', reason: 'checkpoint' }
+      if (!verified(saved, this.region, acquired.fence - 1, now) ||
+          saved.published !== true || saved.digest !== acquired.headDigest) {
+        return { kind: 'suspended', reason: 'checkpoint' }
+      }
 
       const tick = BigInt(saved.tick)
-      const checkpoint = await this.publish(acquired.fence, saved._id, tick, now)
-      if (!checkpoint) return { kind: 'suspended', reason: 'ownership' }
+      const candidate = await this.writeCandidate(acquired.fence, tick, now)
+      const outcome = await this.swap(acquired.fence, saved, candidate)
+      if (outcome.kind !== 'verified') {
+        return { kind: 'suspended', reason: outcome.kind === 'invalid' ? 'checkpoint' : 'ownership' }
+      }
       const publishedAt = this.time()
       if (publishedAt < now) return { kind: 'suspended', reason: 'clock' }
       if (publishedAt - now >= leaseMs) return { kind: 'suspended', reason: 'ownership' }
       // No unseen ticks during downtime: this fixture only reanchors its
       // known synthetic state. It cannot qualify real offline catch-up.
       this.active = { fence: acquired.fence, anchorMs: now, anchorTick: tick,
-        lastMs: now, tick, attemptedTick: tick, checkpoint }
+        lastMs: now, tick, attemptedTick: tick, checkpoint: outcome.checkpoint }
       return this.result(this.active, 'verified')
     })
   }
@@ -138,7 +156,7 @@ export class QualificationRegion {
       if (now < before.lastMs) return { kind: 'suspended', reason: 'clock' }
       if (now - before.checkpoint.capturedMs >= freshnessMs) return { kind: 'suspended', reason: 'stale' }
       if (now - before.lastMs > maxPulseGapMs) return { kind: 'suspended', reason: 'clock' }
-      const guard = await this.heads.updateOne(this.owned(before.fence, now, before.checkpoint._id),
+      const guard = await this.heads.updateOne(this.owned(before.fence, now, before.checkpoint),
         { $max: { leaseUntilMs: now + leaseMs } })
       if (guard.matchedCount !== 1) return { kind: 'suspended', reason: 'ownership' }
       const guardedAt = this.time()
@@ -152,12 +170,15 @@ export class QualificationRegion {
       if (tick - before.attemptedTick >= checkpointTicks) {
         next = { ...next, attemptedTick: tick }
         const candidate = await this.writeCandidate(before.fence, tick, now).catch(() => null)
-        if (candidate) {
-          const checkpoint = await this.swap(before.fence, before.checkpoint._id, candidate,
-            before.checkpoint.capturedMs)
-          if (!checkpoint) return { kind: 'suspended',
+        const outcome = candidate
+          ? await this.swap(before.fence, before.checkpoint, candidate, before.checkpoint.capturedMs)
+          : { kind: 'invalid' } as const
+        if (outcome.kind === 'ownership') {
+          return { kind: 'suspended',
             reason: this.time() - before.checkpoint.capturedMs >= freshnessMs ? 'stale' : 'ownership' }
-          next = { ...next, checkpoint }
+        }
+        if (outcome.kind === 'verified') {
+          next = { ...next, checkpoint: outcome.checkpoint }
           publication = 'verified'
         } else {
           // The candidate failed before touching the head. Confirm the
@@ -165,7 +186,7 @@ export class QualificationRegion {
           const checkTime = this.time()
           if (checkTime < now) return { kind: 'suspended', reason: 'clock' }
           if (checkTime - before.checkpoint.capturedMs >= freshnessMs) return { kind: 'suspended', reason: 'stale' }
-          if (!await this.heads.findOne(this.owned(before.fence, checkTime, before.checkpoint._id))) {
+          if (!await this.heads.findOne(this.owned(before.fence, checkTime, before.checkpoint))) {
             return { kind: 'suspended', reason: 'ownership' }
           }
           publication = 'failed'
@@ -180,12 +201,9 @@ export class QualificationRegion {
     })
   }
 
-  private owned(fence: number, now: number, head: string) {
-    return { _id: this.region, owner: this.owner, fence, head, leaseUntilMs: { $gt: now } }
-  }
-
-  private async publish(fence: number, head: string, tick: bigint, now: number) {
-    return this.swap(fence, head, await this.writeCandidate(fence, tick, now))
+  private owned(fence: number, now: number, head: Checkpoint) {
+    return { _id: this.region, owner: this.owner, fence, head: head._id, headDigest: head.digest,
+      leaseUntilMs: { $gt: now } }
   }
 
   private async writeCandidate(fence: number, tick: bigint, now: number) {
@@ -198,15 +216,36 @@ export class QualificationRegion {
     return reread
   }
 
-  private async swap(fence: number, head: string, candidate: Checkpoint, priorVerifiedAt = candidate.capturedMs) {
+  private async swap(fence: number, head: Checkpoint, candidate: Checkpoint,
+    priorVerifiedAt = candidate.capturedMs): Promise<Publication> {
     await this.beforeHeadSwap?.()
-    const now = this.time()
-    if (now < candidate.capturedMs || now - priorVerifiedAt >= freshnessMs) return null
-    const result = await this.heads.updateOne(this.owned(fence, now, head), {
-      $set: { head: candidate._id },
-      $push: { previous: { $each: [head], $position: 0, $slice: 2 } },
-    })
-    return result.matchedCount === 1 ? candidate : null
+    try {
+      return await this.client.withSession(session => session.withTransaction(async (): Promise<Publication> => {
+        // A read alone would see a snapshot even if another write invalidated
+        // the candidate. Match the exact verified fields and write a marker
+        // so a concurrent mutation/deletion conflicts with this transaction.
+        const { _id, schemaVersion, region, fence: candidateFence, capturedMs, catalog, tick, offsetMm, digest } = candidate
+        const tagged = await this.checkpoints.updateOne({
+          _id, schemaVersion, region, fence: candidateFence, capturedMs, catalog, tick, offsetMm, digest,
+          published: { $exists: false },
+        }, { $set: { published: true } }, { session })
+        if (tagged.modifiedCount !== 1) return { kind: 'invalid' }
+
+        const now = this.time()
+        if (now < candidate.capturedMs || now - priorVerifiedAt >= freshnessMs) throw new PublicationRejected()
+        const result = await this.heads.updateOne(this.owned(fence, now, head), {
+          $set: { head: candidate._id, headDigest: candidate.digest },
+          $push: { previous: { $each: [head._id], $position: 0, $slice: 2 } },
+        }, { session })
+        if (result.matchedCount !== 1) throw new PublicationRejected()
+        return { kind: 'verified', checkpoint: { ...candidate, published: true } }
+      }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority', journal: true } }))
+    } catch (error) {
+      if (error instanceof PublicationRejected) return { kind: 'ownership' }
+      // The driver handles transient transaction errors and uncertain commit
+      // retries. An unresolved outcome reaches run(), suspending admission.
+      throw error
+    }
   }
 
   private time(): number {

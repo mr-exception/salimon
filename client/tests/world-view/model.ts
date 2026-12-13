@@ -1,4 +1,5 @@
 import { length, sub, type Vec3 } from '../../src/math.ts'
+import type { PublishedSurface, PublishedForecast } from './navigation.ts'
 
 export interface VisibleObject {
   readonly id: string
@@ -7,12 +8,14 @@ export interface VisibleObject {
   readonly positionM: Vec3
   readonly velocityMps: Vec3
   readonly radiusM: number
+  readonly surface?: PublishedSurface
 }
 
 export interface VisibleWorld {
   readonly epochS: number
   readonly ship: VisibleObject
   readonly contacts: readonly VisibleObject[]
+  readonly forecast?: PublishedForecast
 }
 
 export interface ViewState {

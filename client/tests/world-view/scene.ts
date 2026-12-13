@@ -1,4 +1,5 @@
 import * as Three from 'three'
+import { selectSite, siteBody, siteDirection, type SiteSelection, type Trajectory } from './navigation.ts'
 import { visibleObject, visibleObjects, type VisibleObject, type VisibleWorld, type ViewState } from './model.ts'
 
 const units = 1e6
@@ -52,6 +53,63 @@ export function createScene(canvas: HTMLCanvasElement) {
   const geometry = sphere()
   const meshes = new Map<string, Three.Mesh<Three.BufferGeometry, Three.Material>>()
   const ray = new Three.Raycaster()
+  const lines = new Three.Group()
+  scene.add(lines)
+  let previousTrails: readonly Trajectory[] | undefined
+  let currentWorld: VisibleWorld | undefined
+
+  const sphereHit = (direction: Three.Ray, object: VisibleObject) =>
+    direction.intersectSphere(new Three.Sphere(vector(object.positionM), object.radiusM / units), new Three.Vector3())
+
+  const nearest = (direction: Three.Ray, world: VisibleWorld) => {
+    let result: { object: VisibleObject; point: Three.Vector3; distance: number } | undefined
+    for (const object of visibleObjects(world)) {
+      const point = sphereHit(direction, object)
+      if (!point) continue
+      const distance = direction.origin.distanceTo(point)
+      if (!result || distance < result.distance) result = { object, point, distance }
+    }
+    return result
+  }
+
+  function setTrails(trails: readonly Trajectory[]) {
+    if (previousTrails === trails) return
+    previousTrails = trails
+    for (const item of [...lines.children] as Three.Line[]) {
+      lines.remove(item)
+      item.geometry.dispose()
+      const material = item.material as Three.Material
+      material.dispose()
+    }
+    for (const trail of trails) {
+      if (trail.positionsM.length < 2) continue
+      const path = new Three.BufferGeometry().setFromPoints(trail.positionsM.map(vector))
+      const material = new Three.LineBasicMaterial({ color: trail.kind === 'ship' ? '#78e9fa' : '#e8bc7e' })
+      lines.add(new Three.Line(path, material))
+    }
+  }
+
+  const project = (position: Three.Vector3) => {
+    const p = position.clone().project(camera)
+    if (p.z < -1 || p.z > 1 || Math.abs(p.x) >= .96 || Math.abs(p.y) >= .9) return undefined
+    return { left: (p.x + 1) * 50, top: (1 - p.y) * 50 }
+  }
+
+  const outwardRay = (heading: Three.Vector3) => new Three.Ray(camera.position, heading.clone().sub(camera.position).normalize())
+
+  function selectedPoint(direction: Three.Ray, bodyId: string): SiteSelection | undefined {
+    if (!currentWorld || !meshes.get(bodyId)?.visible) return undefined
+    const hit = nearest(direction, currentWorld)
+    if (hit?.object.id !== bodyId) return undefined
+    const normal = hit.point.sub(vector(hit.object.positionM)).normalize()
+    return selectSite(hit.object, normal.toArray())
+  }
+
+  const screenRay = (x: number, y: number) => {
+    const box = canvas.getBoundingClientRect()
+    ray.setFromCamera(new Three.Vector2((x - box.left) / box.width * 2 - 1, 1 - (y - box.top) / box.height * 2), camera)
+    return ray.ray
+  }
 
   // A deterministic decorative star field carries no catalog data.
   const stars: number[] = []
@@ -67,7 +125,9 @@ export function createScene(canvas: HTMLCanvasElement) {
   scene.add(new Three.Points(starsGeometry, starsMaterial))
 
   return {
-    draw(world: VisibleWorld, view: ViewState): Marker[] {
+    draw(world: VisibleWorld, view: ViewState, site: SiteSelection | undefined, trails: readonly Trajectory[]) {
+      currentWorld = world
+      setTrails(trails)
       const objects = visibleObjects(world)
       const focus = visibleObject(world, view.focusedId) ?? world.ship
       const focusCenter = vector(focus.positionM)
@@ -81,7 +141,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       const up = new Three.Vector3().setFromMatrixColumn(camera.matrixWorld, 1)
       camera.position.addScaledVector(right, view.pan[0] / units).addScaledVector(up, view.pan[1] / units)
       const { clientWidth: width, clientHeight: height } = canvas
-      if (!width || !height) return []
+      if (!width || !height) return { markers: [], site: undefined, physicalIds: [] }
       camera.aspect = width / height
       camera.near = Math.max(0.000001, cameraOffset.length() / 5000)
       camera.updateProjectionMatrix()
@@ -104,27 +164,44 @@ export function createScene(canvas: HTMLCanvasElement) {
         }
         mesh.position.copy(vector(object.positionM))
         mesh.scale.setScalar(object.radiusM / units)
+        const distance = camera.position.distanceTo(mesh.position)
+        mesh.visible = mesh.scale.x * height / (2 * Math.tan(Three.MathUtils.degToRad(camera.fov) / 2) * distance) >= 12
       }
       renderer.setSize(width, height, false)
       renderer.render(scene, camera)
-      return objects.flatMap(object => {
+      const markers = objects.flatMap((object): Marker[] => {
         const position = vector(object.positionM)
-        const projected = position.clone().project(camera)
-        if (projected.z < -1 || projected.z > 1 || Math.abs(projected.x) >= .96 || Math.abs(projected.y) >= .9) return []
-        const toward = position.clone().sub(camera.position).normalize()
-        ray.set(camera.position, toward)
-        const foreground = ray.intersectObjects([...meshes.values()])[0]
-        if (foreground && foreground.object.userData.id !== object.id) return []
-        return [{ id: object.id, label: object.label, left: (projected.x + 1) * 50, top: (1 - projected.y) * 50 }]
+        const projected = project(position)
+        if (!projected) return []
+        const foreground = nearest(outwardRay(position), world)
+        if (foreground && foreground.object.id !== object.id) return []
+        return [{ id: object.id, label: object.label, ...projected }]
       })
+      const body = siteBody(world, site)
+      let marker
+      if (body && site && meshes.get(body.id)?.visible) {
+        const center = vector(body.positionM)
+        const normal = new Three.Vector3(...siteDirection(body, site))
+        const position = center.clone().addScaledVector(normal, body.radiusM / units)
+        const towardCamera = camera.position.clone().sub(position)
+        const foreground = nearest(outwardRay(position), world)
+        if (normal.dot(towardCamera) > 0 && (!foreground || foreground.object.id === body.id)) marker = project(position)
+      }
+      return { markers, site: marker, physicalIds: objects.filter(object => meshes.get(object.id)?.visible).map(object => object.id) }
     },
     pick(clientX: number, clientY: number): string | undefined {
-      const box = canvas.getBoundingClientRect()
-      ray.setFromCamera(new Three.Vector2((clientX - box.left) / box.width * 2 - 1,
-        1 - (clientY - box.top) / box.height * 2), camera)
-      return ray.intersectObjects([...meshes.values()])[0]?.object.userData.id
+      const hit = currentWorld && nearest(screenRay(clientX, clientY), currentWorld)
+      return hit && meshes.get(hit.object.id)?.visible ? hit.object.id : undefined
+    },
+    pickSite(clientX: number, clientY: number, bodyId: string) {
+      return selectedPoint(screenRay(clientX, clientY), bodyId)
+    },
+    facingSite(bodyId: string) {
+      const body = currentWorld && visibleObject(currentWorld, bodyId)
+      return body && selectedPoint(outwardRay(vector(body.positionM)), bodyId)
     },
     dispose() {
+      setTrails([])
       for (const mesh of meshes.values()) mesh.material.dispose()
       geometry.dispose()
       starsGeometry.dispose()

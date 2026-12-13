@@ -1,6 +1,8 @@
 import { AUTHORED_SURFACE } from './authoredSurface.ts'
 import { add, cross, dot, normal, scale, sub, type Vec3 } from './math.ts'
 import { planetDefinition, type PlanetReference } from './planetDefinition.ts'
+import { isAuthoredInset, surfaceCell, surfaceCellId, SURFACE_SHELL_MARGIN_M } from './surfaceCell.ts'
+export { SURFACE_SHELL_MARGIN_M } from './surfaceCell.ts'
 
 /** Legacy #842 shell: body-fixed metres at ground radius + conservative 5 m
  * Scout bound. It is separate from split astronomical Position and local metres. */
@@ -10,7 +12,6 @@ export interface SurfaceRegion {
   readonly centre: Vec3; readonly east: Vec3; readonly north: Vec3; readonly up: Vec3
   readonly cell: { readonly axis: number; readonly sign: number; readonly i: number; readonly j: number; readonly steps: number }
 }
-export const SURFACE_SHELL_MARGIN_M = 5
 export function validateSurfaceLocation(location: SurfaceLocation, reference?: PlanetReference): number {
   const definition = planetDefinition(location?.bodyId, reference), radius = definition.radiusM + SURFACE_SHELL_MARGIN_M
   const radial = location.radialM
@@ -23,12 +24,12 @@ export function validateSurfaceLocation(location: SurfaceLocation, reference?: P
 function classifyRegion(location: SurfaceLocation, reference?: PlanetReference, authored = true): SurfaceRegion {
   const radius = validateSurfaceLocation(location, reference), definition = planetDefinition(location.bodyId, reference)
   const radial = location.radialM
-  const axis = [0, 1, 2].reduce((a, b) => Math.abs(radial[b]!) > Math.abs(radial[a]!) ? b : a)
-  const u = (axis + 1) % 3, v = (axis + 2) % 3, sign = radial[axis]! < 0 ? -1 : 1
-  const steps = Math.ceil(radius / 64), i = Math.round(radial[u]! / Math.abs(radial[axis]!) * steps), j = Math.round(radial[v]! / Math.abs(radial[axis]!) * steps)
-  const cell = { axis, sign, i: i || 0, j: j || 0, steps }
+  const coordinates = surfaceCell(radial, radius)
+  const { axis, sign, i, j, steps } = coordinates
+  const cell = { ...coordinates, i: i || 0, j: j || 0 }
+  const u = (axis + 1) % 3, v = (axis + 2) % 3
   let id: string, centre: Vec3, east: Vec3, north: Vec3
-  if (authored && location.bodyId === AUTHORED_SURFACE.bodyId && radial[1] > 0 && Math.abs(radial[0]) <= AUTHORED_SURFACE.bounds[0] && Math.abs(radial[2]) <= AUTHORED_SURFACE.bounds[1]) {
+  if (authored && location.bodyId === AUTHORED_SURFACE.bodyId && isAuthoredInset(radial, AUTHORED_SURFACE)) {
     id = AUTHORED_SURFACE.siteId; centre = [0, radius, 0]; east = [1, 0, 0]; north = [0, 0, 1]
   } else {
     const cube: [number, number, number] = [0, 0, 0]; cube[axis] = sign; cube[u] = i / steps; cube[v] = j / steps
@@ -37,7 +38,7 @@ function classifyRegion(location: SurfaceLocation, reference?: PlanetReference, 
     const referenceAxis: Vec3 = axis === 0 ? [0, 0, 1] : [1, 0, 0]
     east = normal(sub(referenceAxis, scale(up, dot(referenceAxis, up))))
     north = normal(cross(east, up))
-    id = `site:surface:v1:${location.bodyId}:${axis}:${sign}:${i}:${j}`
+    id = surfaceCellId(location.bodyId, cell)
   }
   return { id, bodyId: location.bodyId, definition: { bodyId: definition.bodyId, version: definition.version, digest: definition.digest }, centre, east, north, up: normal(centre), cell }
 }

@@ -28,5 +28,19 @@ Open `http://127.0.0.1:4375/tests/world-view.html`.
   receives those snapshots only. Camera state and focus survive viewport
   remount. The fixture snapshot selector feeds a later observation for
   follow tests and never dispatches a time or ship command.
-- This slice does not qualify orbital paths, surface-site selection,
-  canonical planetary textures, ship command wiring, or live authority.
+- Select a visible globe, then use **Globe pick** and click/tap its
+  unobstructed sphere, or orbit and use **Select facing site** (S).
+  Points store the published v1 planet reference, the canonical site cell ID
+  and the sampled body-fixed radial. The inverse spin rounds the unit
+  components at 10⁻¹² before normalization to stabilize canonical axis ties.
+  The point survives camera changes and remount; its marker hides on the
+  far side or when the globe is symbolic. Screen symbols never pick terrain.
+- **Ship forecast** and **Body paths** integrate the published visible inputs
+  through the shared coast kernel, with a 480 s fixture horizon and known
+  contact stopping the corresponding path. Sources and sphere radii are
+  independent of render LOD. Body paths are finite forecasts under the
+  fixture's linear source ephemerides, without a closed-orbit guarantee.
+  Missing, mismatched or incomplete publications yield one generic
+  unavailable state and no paths. No hidden source is serialized.
+- This fixture does not qualify landing, canonical terrain relief or
+  textures, ship command wiring or live authority.

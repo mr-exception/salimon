@@ -42,3 +42,38 @@ authoritative persistence of queues or receipts, offline or scheduled
 recovery, multi-region authority, collision settlement, canonical Scout
 torque and energy balance, or production command admission. The #1084
 clock sample is exercised synthetically, without starting MongoDB.
+
+## Ordinary offline and reconnect qualification (#1087)
+
+The local replica-set suite composes the real #1084 qualification clock,
+the command adapter above, and the shared power ledger. Run the Core build,
+then `node --experimental-strip-types --test test/flight-program/offline.test.mts`
+from `core/` using the existing loopback test replica set. The Core API
+test entry point also includes these cases.
+
+- The clock supplies consecutive 60 Hz samples. Presence cannot change
+  time. An offline-authorized queue remains active across disconnect.
+  Without offline authorization, motion is unpowered coast. This fixture
+  records the lost authorization and withholds further propulsion after
+  reconnect. Interactive reauthorization is outside the offline harness.
+- One transaction writes the verified clock owner/head guard and replaces
+  the synthetic ship state, energy totals and outcome IDs together.
+  Reconnect reads majority-committed state. On process restart, a clock
+  recovered behind the durable ship tick cannot replay that tick. A
+  forward gap, stale clock, changed canonical publication or unsafe
+  geometry blocks further advances. An unresolved commit is unacknowledged.
+- Core uses a maximum of five whole synthetic fuel units, ranks waiting
+  units by total yield, and keeps the active unit until its energy is used.
+  The shared ledger caps generation by headroom and rate after draw. A
+  pre-admitted job pauses without a full power grant and produces one tray
+  result. The fixture omits ingredient admission and keeps flight mass fixed
+  to isolate clock/energy equivalence. It does not settle R1 active-item mass.
+- The configured lethal sphere qualifies terminal contact during a coast.
+  Contact and its event are stored together. It does not qualify powered
+  contact settlement, refunds, death or pod admission. Terminal ship state
+  and outstanding balances are frozen for inspection.
+
+A local process exit after commit qualifies recovery with a lost reply.
+These small fixtures persist every acknowledged tick. They give no
+production rollback bound, distributed clock or election qualification,
+gameplay reconnect, unseen offline catch-up, or throughput claim.

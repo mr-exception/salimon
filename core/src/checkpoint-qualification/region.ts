@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { Collection, Db, MongoClient } from 'mongodb'
+import type { ClientSession, Collection, Db, MongoClient } from 'mongodb'
 
 const tickHz = 60n
 const checkpointTicks = 5n * tickHz
@@ -31,6 +31,7 @@ interface RegionHead {
   readonly leaseUntilMs: number
   readonly head: string
   readonly headDigest: string
+  readonly fixtureWrite?: string
   readonly previous: string[]
 }
 
@@ -199,6 +200,19 @@ export class QualificationRegion {
       this.active = next
       return this.result(next, publication)
     })
+  }
+
+  // A dependent qualification fixture can lock the same authority record
+  // in its transaction. A snapshot read alone would not fence a head swap.
+  async guardFixtureWrite(sample: Extract<RegionResult, { kind: 'active' }>, session: ClientSession): Promise<boolean> {
+    const active = this.active
+    if (!active || active.fence !== sample.fence || active.tick.toString() !== sample.tick ||
+        active.checkpoint.capturedMs !== sample.verifiedAtMs) return false
+    const now = this.time()
+    if (now < active.lastMs || now - sample.verifiedAtMs >= freshnessMs) return false
+    const result = await this.heads.updateOne(this.owned(active.fence, now, active.checkpoint),
+      { $set: { fixtureWrite: randomUUID() } }, { session })
+    return result.modifiedCount === 1
   }
 
   private owned(fence: number, now: number, head: Checkpoint) {

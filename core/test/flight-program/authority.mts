@@ -1,5 +1,5 @@
 import type { RegionResult } from '../../src/checkpoint-qualification/region.ts'
-import { allocatePowerTick, releaseFlight, reserveFlight, type PowerLedger } from '../../../client/src/flightPhysics/powerLedger.ts'
+import { allocatePowerTick, releaseFlight, reserveFlight, type Generation, type PowerLedger, type PowerRequest } from '../../../client/src/flightPhysics/powerLedger.ts'
 import { createFlightKernel, type FlightState } from '../../../client/src/flightPhysics/kernel.ts'
 import { add, dot, length, normal, scale, sub, type Vec3 } from '../../../client/src/math.ts'
 import { alignmentTolerance, applyRotation, brakeRotation, coastRotation, dt, rotateToward, turnAction,
@@ -66,8 +66,16 @@ export interface TickReceipt {
   readonly linearQ: number
   readonly angularQ: number
   readonly releasedQ: number
+  readonly generatedQ: number
+  readonly auxiliary: readonly { readonly consumerId: string; readonly fundedQ: number }[]
   readonly flight: FlightState
   readonly rotation: Rotation
+}
+
+interface TickInputs {
+  readonly allowProgram?: boolean
+  readonly auxiliary?: readonly PowerRequest[]
+  readonly generation?: Generation
 }
 
 const integer = (n: number) => Number.isSafeInteger(n) && n >= 0
@@ -106,7 +114,7 @@ export class FlightProgramAuthority {
     state: Pick<AuthorityState, 'tick' | 'flight' | 'power'>,
     targets: ReadonlyMap<string, Vec3> = new Map()) {
     if (!id(owner) || !integer(state.tick) || !(state.flight.massKg > 0) || !Number.isFinite(state.flight.massKg) ||
-        state.flight.epochS !== state.tick * dt || [...targets.values()].some(value => !vector(value))) {
+        !(Math.abs(state.flight.epochS - state.tick * dt) <= 1e-8) || [...targets.values()].some(value => !vector(value))) {
       throw new RangeError('Invalid authority fixture')
     }
     this.owner = owner
@@ -114,6 +122,14 @@ export class FlightProgramAuthority {
     this.state = { ...structuredClone(state), revision: 0, acceptedIds: [], queue: [],
       rotation: { heading: [1, 0, 0], up: [0, 1, 0], omega: zero } }
     this.targets = structuredClone(targets)
+  }
+
+  static resumeVerified(owner: string, kernel: ReturnType<typeof createFlightKernel>,
+    state: AuthorityState): FlightProgramAuthority {
+    // The composing harness verifies the durable envelope before supplying it.
+    const authority = new FlightProgramAuthority(owner, kernel, state)
+    authority.state = structuredClone(state)
+    return authority
   }
 
   snapshot(): AuthorityState {
@@ -159,9 +175,9 @@ export class FlightProgramAuthority {
     return { kind: 'accepted', revision: this.state.revision }
   }
 
-  advance(clock: ClockSample): TickReceipt | undefined {
+  advance(clock: ClockSample, inputs?: TickInputs): TickReceipt | undefined {
     if (clock.kind !== 'active' || clock.tick !== String(this.state.tick + 1)) return undefined
-    const next = this.step(this.state)
+    const next = this.step(this.state, inputs)
     if (!next) return undefined
     this.state = next.state
     return structuredClone(next.receipt)
@@ -180,17 +196,19 @@ export class FlightProgramAuthority {
     return structuredClone(result)
   }
 
-  private step(state: AuthorityState): { state: AuthorityState; receipt: TickReceipt } | undefined {
+  private step(state: AuthorityState, inputs: TickInputs = {}): { state: AuthorityState; receipt: TickReceipt } | undefined {
     const tick = state.tick + 1, revision = state.revision + 1
     if (!integer(tick) || !integer(revision)) return undefined
     const first = state.queue[0]
-    const active = first && tick >= first.startTick && !first.interrupted
+    const active = inputs.allowProgram !== false && first && tick >= first.startTick && !first.interrupted
     const action = active ? this.plan(first, state) : undefined
     const requestedW = (action?.linearW ?? 0) + (action?.angular?.watts ?? 0)
-    const allocation = allocatePowerTick(state.power, state.power.revision,
-      first && requestedW ? [{ consumerId: first.id, eligibility: 'flight', priority: 0,
-        watts: requestedW, shortage: 'pause' }] : [], noGeneration)
-    const interrupted = Boolean(action && requestedW > allocation.spentQ)
+    const requests = first && requestedW ? [...inputs.auxiliary ?? [], {
+      consumerId: first.id, eligibility: 'flight', priority: 0, watts: requestedW, shortage: 'pause',
+    } as const] : inputs.auxiliary ?? []
+    const allocation = allocatePowerTick(state.power, state.power.revision, requests, inputs.generation ?? noGeneration)
+    const flightGrant = first && requestedW ? allocation.grants.find(grant => grant.consumerId === first.id) : undefined
+    const interrupted = Boolean(action && requestedW > (flightGrant?.fundedQ ?? 0))
     const paid = interrupted ? undefined : action
     const linearQ = paid?.linearW ?? 0, angularQ = paid?.angular?.watts ?? 0
     const thrust = linearQ === 0 ? undefined : {
@@ -212,7 +230,8 @@ export class FlightProgramAuthority {
     const next = { ...state, revision, tick, rotation, flight: motion.state,
       power: release?.state ?? allocation.state, queue }
     return { state: next, receipt: { tick, status, programId: first?.id, mode: linearQ ? paid?.mode : undefined,
-      linearQ, angularQ, releasedQ: release?.kind === 'accepted' ? release.releasedQ : 0, rotation, flight: motion.state } }
+      linearQ, angularQ, generatedQ: allocation.generatedQ,
+      auxiliary: allocation.grants.filter(grant => grant !== flightGrant), releasedQ: release?.kind === 'accepted' ? release.releasedQ : 0, rotation, flight: motion.state } }
   }
 
   private plan(entry: Entry, state: AuthorityState): Action {

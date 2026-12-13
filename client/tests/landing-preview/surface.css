@@ -1,0 +1,21 @@
+.landing-layout { grid-template-columns:minmax(0, 1fr) 278px }
+.landing-panel { min-width:0 }
+.landing-panel h2 { font-size:18px }
+.landing-panel p { font-size:13px; color:var(--ui-muted) }
+.landing-identity { padding:12px; background:#172a31; border-left:2px solid var(--ui-active); font-size:14px }
+.landing-identity small { display:block; color:var(--ui-muted); font-family:var(--ui-mono); margin-top:3px }
+.landing-site-pin { position:absolute; transform:translate(-50%, -50%); min-height:40px; padding:5px 10px;
+  font:12px var(--ui-mono); color:var(--ui-text); background:#0b1d27ed; border:1px solid var(--ui-active); border-radius:5px }
+.landing-site-pin[aria-pressed=true] { color:#09141c; background:var(--ui-active) }
+.surface-frame { position:relative; align-self:start; overflow:hidden; border:1px solid #314e52; border-radius:var(--ui-radius) }
+.surface-frame canvas { display:block; width:100%; height:auto }
+.surface-pilot, .surface-label, .surface-site-label { position:absolute; font:12px var(--ui-mono) }
+.surface-pilot { transform:translate(-50%,-50%); color:#ffe09a; width:17px; height:17px; display:grid; place-items:center;
+  border:1px solid #fff1c4; border-radius:50%; background:#172c35 }
+.surface-label { transform:translateX(-50%); color:#edf4e5; background:#14252ae8; padding:3px 7px; border-radius:4px }
+.surface-site-label { left:16px; bottom:16px; color:#e8e1d1; background:#111f23d8; padding:8px 10px }
+.landing-panel .landing-status { margin-top:auto; color:var(--ui-active); font-family:var(--ui-mono) }
+@media (max-width: 700px) {
+  .landing-layout { grid-template-columns:minmax(0,1fr) }
+  .landing-globe { height:42svh }
+}

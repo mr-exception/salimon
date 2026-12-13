@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createFlightKernel } from './flightPhysics/kernel.ts'
+import { dot, length, normal } from './math.ts'
+import { LandingAuthority, startingFlight, startingPower, type SiteConditions } from '../tests/landing-preview/authority.ts'
+import { expected, pad, radius, source, spinRadPerS } from '../tests/landing-preview/publication.ts'
+
+const survey: SiteConditions = { slopeDegrees: 0, obstruction: false, liquid: false, widthM: 12, depthM: 10 }
+
+test('admission resolves the published site and rejects ineligible ground, charge or orbit without mutation', () => {
+  for (const [override, reason] of [
+    [{ slopeDegrees: 12 }, 'slope'], [{ obstruction: true }, 'obstruction'],
+    [{ liquid: true }, 'liquid'], [{ widthM: 4 }, 'footprint'],
+  ] as const) {
+    const authority = new LandingAuthority(startingFlight, startingPower, { ...survey, ...override })
+    const original = authority.snapshot()
+    assert.deepEqual(authority.approve(pad, true), { kind: 'refused', reason })
+    assert.deepEqual(authority.snapshot(), original)
+  }
+  const authority = new LandingAuthority()
+  const original = authority.snapshot()
+  assert.deepEqual(authority.approve(pad, false), { kind: 'refused', reason: 'approval' })
+  assert.deepEqual(authority.approve({ ...pad, radialM: [0, 105, 0] }, true), { kind: 'refused', reason: 'site' })
+  assert.deepEqual(authority.approve({ ...pad, reference: { ...pad.reference, version: 2 } }, true),
+    { kind: 'refused', reason: 'site' })
+  assert.deepEqual(authority.snapshot(), original)
+  const empty = new LandingAuthority(startingFlight, { ...startingPower, freeQ: 83_099 })
+  assert.deepEqual(empty.approve(pad, true), { kind: 'refused', reason: 'funding' })
+  const flyby = new LandingAuthority({ ...startingFlight, velocityMps: [30, 0, 0] })
+  assert.deepEqual(flyby.approve(pad, true), { kind: 'refused', reason: 'orbit' })
+  const wrongApproach = new LandingAuthority({ ...startingFlight,
+    positionM: [0, 120, 0], velocityMps: [Math.sqrt(40_000 / 120), 0, 0] })
+  assert.deepEqual(wrongApproach.approve(pad, true), { kind: 'refused', reason: 'approach' })
+})
+
+test('read-only forecast matches swept paid touchdown in the rotating canonical frame', t => {
+  const authority = new LandingAuthority()
+  const before = authority.snapshot()
+  const forecast = authority.forecast(pad)
+  assert.equal(forecast.kind, 'ready')
+  assert.deepEqual(authority.snapshot(), before)
+  assert.deepEqual(authority.approve(pad, true), forecast)
+  for (let i = 0; i < 60; i++) {
+    const waiting = authority.tick()
+    assert.equal(waiting.spentQ, 0)
+    assert.equal(waiting.handoff, undefined)
+    assert.ok(length(waiting.flight.positionM) > radius + 19)
+  }
+  let current = authority.snapshot()
+  let minPrecontact = Infinity
+  for (let i = 60; i < 1400 && current.phase === 'approach'; i++) {
+    minPrecontact = Math.min(minPrecontact, length(current.flight.positionM) - radius)
+    current = authority.tick()
+  }
+  assert.equal(current.phase, 'landed')
+  assert.ok(minPrecontact > 0)
+  assert.ok(Math.abs(length(current.flight.positionM) - radius) < 1e-12)
+  assert.equal(current.flight.epochS, forecast.durationS)
+  assert.equal(current.spentQ, 83_100)
+  assert.equal(forecast.reserveQ, current.spentQ + current.releasedQ)
+  assert.equal(current.power.freeQ, startingPower.freeQ - current.spentQ)
+  assert.equal(current.power.safetyQ, startingPower.safetyQ)
+  assert.deepEqual(current.power.reservations, [])
+  const handoff = current.handoff!
+  assert.deepEqual(handoff.site, pad)
+  assert.deepEqual(handoff.approach, forecast.touchdown)
+  const [x, , z] = current.flight.positionM
+  const [vx, vy, vz] = current.flight.velocityMps
+  const independentRelative = [vx - spinRadPerS * z, vy, vz + spinRadPerS * x] as const
+  assert.ok(Math.abs(length(independentRelative) - handoff.approach.relativeMps) < 1e-12)
+  assert.ok(Math.abs(dot(independentRelative, normal(current.flight.positionM)) - handoff.approach.verticalMps) < 1e-12)
+  assert.ok(length(current.flight.velocityMps) > 7 && handoff.approach.relativeMps < .75)
+  assert.ok(Math.abs(handoff.approach.localM[0]) < 0.001)
+  assert.equal(handoff.approach.frameId, pad.siteId + ':tangent:v1')
+  assert.ok(handoff.spawn.localM.every(m => Math.abs(m) < 3))
+  assert.ok(Math.abs(handoff.spawn.localM[0] - handoff.approach.localM[0]) >= 2.7 - 1e-12)
+  assert.deepEqual(authority.tick(), current)
+  assert.deepEqual(authority.approve(pad, true), { kind: 'refused', reason: 'orbit' })
+  assert.deepEqual(authority.snapshot().handoff, handoff)
+  t.diagnostic(`touchdown ${current.flight.epochS}s; energy ${current.spentQ} quanta; pre-contact clearance ${minPrecontact}m; relative speed ${handoff.approach.relativeMps}m/s`)
+})
+
+test('cancel and blackout keep committed state and a failed contact never creates a handoff', () => {
+  const cancelled = new LandingAuthority(), blackout = new LandingAuthority()
+  const kernel = createFlightKernel(source, expected)
+  for (const authority of [cancelled, blackout]) {
+    assert.equal(authority.approve(pad, true).kind, 'ready')
+    for (let i = 0; i < 63; i++) authority.tick()
+  }
+  const snapshot = cancelled.snapshot()
+  assert.equal(cancelled.cancel(), true)
+  assert.deepEqual(cancelled.snapshot().flight, snapshot.flight)
+  assert.equal(cancelled.snapshot().power.freeQ, startingPower.freeQ - snapshot.spentQ)
+  const passive = kernel.step(snapshot.flight, 1 / 60)
+  const interrupted = blackout.tick(false)
+  assert.equal(interrupted.phase, 'blackout')
+  assert.equal(interrupted.spentQ, snapshot.spentQ)
+  assert.ok(passive.kind !== 'rejected')
+  assert.deepEqual(interrupted.flight, passive.state)
+  let actual = interrupted
+  while (actual.phase === 'blackout') {
+    const from = actual.flight
+    actual = blackout.tick()
+    const step = kernel.step(from, 1 / 60)
+    assert.ok(step.kind !== 'rejected')
+    assert.deepEqual(actual.flight, step.state)
+  }
+  assert.equal(actual.phase, 'failed')
+  assert.equal(actual.failure, 'unsafe-contact')
+  assert.equal(actual.handoff, undefined)
+  assert.ok(Math.abs(length(actual.flight.positionM) - radius) < 1e-12)
+  assert.deepEqual(blackout.tick(), actual)
+})

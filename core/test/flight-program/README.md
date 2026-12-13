@@ -77,3 +77,31 @@ A local process exit after commit qualifies recovery with a lost reply.
 These small fixtures persist every acknowledged tick. They give no
 production rollback bound, distributed clock or election qualification,
 gameplay reconnect, unseen offline catch-up, or throughput claim.
+
+## Powered ascent and capture qualification (#1088)
+
+These server-side fixtures share the N2 command queue, swept flight kernel
+and exact power ledger. The source is a versioned stationary airless test
+sphere. Its tiny scale, clearance bounds, actuator plan and approach
+envelope are deliberately synthetic. They set no Scout, atmosphere or
+orbital tuning for the game.
+
+- Read-only preflight stages the actual commands, including paid alignment,
+  then simulates the same queue used by execution. Re-evaluation precedes
+  owner approval. Exterior door closure, occupants, structure, clearance,
+  thrust, safe orbital evidence and separate protected charge are required.
+  An ordinary flyby runs the coast kernel and cannot enter the program.
+- Ascent uses a finite outward burn, a paid turn, coast and tangential
+  insertion near the fixture's apogee. Capture uses paid Reverse from an
+  approved unbound approach. Verification requires 120 actual unpowered
+  ticks with negative specific energy, periapsis clear of the physical obstacle envelope, bounded apoapsis
+  and drift within the fixture limit. It does not move the ship.
+- Independent RK4 checks a full period from each verified state, with
+  direct position-error, clearance and energy-drift comparisons. Evidence
+  records exact quanta spent and released. Passage clearance is sampled;
+  the shared kernel also rejects swept contact between samples.
+- Cancellation releases only unspent planned reserves. Power loss leaves
+  accrued momentum and suppresses new thrust. Detected coast contact
+  stops the fixture and records its hazard without applying a fabricated
+  exit state. There is no powered-contact settlement, landing action,
+  production integration, autonomous launch or recovery in this harness.

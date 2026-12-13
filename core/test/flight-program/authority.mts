@@ -74,6 +74,7 @@ export interface TickReceipt {
 
 interface TickInputs {
   readonly allowProgram?: boolean
+  readonly actuatorFundingAvailable?: boolean
   readonly auxiliary?: readonly PowerRequest[]
   readonly generation?: Generation
 }
@@ -203,11 +204,12 @@ export class FlightProgramAuthority {
     const active = inputs.allowProgram !== false && first && tick >= first.startTick && !first.interrupted
     const action = active ? this.plan(first, state) : undefined
     const requestedW = (action?.linearW ?? 0) + (action?.angular?.watts ?? 0)
-    const requests = first && requestedW ? [...inputs.auxiliary ?? [], {
+    const flightRequested = first && requestedW > 0 && inputs.actuatorFundingAvailable !== false
+    const requests = flightRequested ? [...inputs.auxiliary ?? [], {
       consumerId: first.id, eligibility: 'flight', priority: 0, watts: requestedW, shortage: 'pause',
     } as const] : inputs.auxiliary ?? []
     const allocation = allocatePowerTick(state.power, state.power.revision, requests, inputs.generation ?? noGeneration)
-    const flightGrant = first && requestedW ? allocation.grants.find(grant => grant.consumerId === first.id) : undefined
+    const flightGrant = flightRequested ? allocation.grants.find(grant => grant.consumerId === first.id) : undefined
     const interrupted = Boolean(action && requestedW > (flightGrant?.fundedQ ?? 0))
     const paid = interrupted ? undefined : action
     const linearQ = paid?.linearW ?? 0, angularQ = paid?.angular?.watts ?? 0

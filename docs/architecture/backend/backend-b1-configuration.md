@@ -14,12 +14,14 @@ The owner confirmed that the backend will be initialized in `core/`, which is cu
 
 External credentials are not a prerequisite for implementing B1. Use isolated local MongoDB, mock mail and OIDC providers, and test-only CAPTCHA configuration. Request real values from the owner only when staging or deployment needs them. Never commit secrets, paste them into issues or PRs, or expose them to client bundles. The owner should provision secrets directly into restricted Coolify environment settings or an approved secret manager.
 
+The owner confirmed `https://core.salimon.net` as the production API origin. The staging hostname has not been selected. This records the handover only and does not enable public authentication or register any callback.
+
 ## Handover checklist
 
 | Service | Owner-provided configuration or confirmation | Needed by |
 | --- | --- | --- |
 | Amazon SES v2 | AWS account access via an authorized operator; Frankfurt (eu-central-1) domain identity for salimon.net verified; production sending access approved in that region; restricted sending credentials or short-lived role access; confirmed sender noreply@salimon.net | Real email staging test |
-| DNS | Ability to configure SES DKIM, SPF/custom MAIL FROM (mail.salimon.net), DMARC and api.salimon.net records in the authoritative DNS zone; confirm Route 53 if used | SES verification and deployment |
+| DNS | Ability to configure SES DKIM, SPF/custom MAIL FROM (mail.salimon.net), DMARC and core.salimon.net records in the authoritative DNS zone; confirm Route 53 if used | SES verification and deployment |
 | SES events / SNS | Configuration set, SNS topic and subscription details for bounce/complaint events; validated HTTPS endpoint or equivalent authenticated consumer; confirmation of event delivery | Email reliability staging test |
 | Google OAuth | Google Cloud project, Web application OAuth client ID and secret; approved consent screen and test users if required; exact authorized callback URL for each environment | Real Google sign-in staging test |
 | Cloudflare Turnstile | Site key and secret key for each environment, permitted hostnames | Real anti-abuse staging test |
@@ -54,7 +56,7 @@ Names below are proposed implementation defaults, not existing environment varia
 | SES_SNS_TOPIC_ARN | No | Allowlisted event topic |
 | GOOGLE_CLIENT_ID | No | OAuth application identifier |
 | GOOGLE_CLIENT_SECRET | Yes | OAuth confidential client credential |
-| GOOGLE_REDIRECT_URI | No | Exact callback, proposed https://api.salimon.net/api/v1/auth/google/callback |
+| GOOGLE_REDIRECT_URI | No | Exact callback per environment. The production API origin is https://core.salimon.net. The staging origin and callback are still to be selected. |
 | TURNSTILE_SITE_KEY | No | Future frontend site key |
 | TURNSTILE_SECRET_KEY | Yes | Backend CAPTCHA verification |
 | TERMS_VERSION, PRIVACY_POLICY_VERSION | No | Accepted policy versions |

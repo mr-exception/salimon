@@ -3,8 +3,8 @@
 This describes the local Core composition. The production entry point exposes
 liveness and readiness. It does not compose auth routes, Swagger, or account
 cleanup. The client continues to build, serve and play independently of Core.
-See the [approved B1 design](../docs/backend-authentication.md) and the
-[provider handover](../docs/backend-b1-configuration.md) for rollout requirements.
+See the [approved B1 design](../docs/architecture/backend/backend-authentication.md) and the
+[provider handover](../docs/architecture/backend/backend-b1-configuration.md) for rollout requirements.
 
 ## HTTP contract
 
@@ -64,6 +64,22 @@ gameplay modules. Account registration creates no gameplay entities.
    Google callback and claims, Turnstile and password-screening provider
    behavior, proxy limits, legal/age/export/retention policies, and rollback.
    Keep public auth off until those gates and the B1 gaps below are resolved.
+
+## Repeatable local auth qualification
+
+Start a disposable loopback MongoDB replica set, then run `npm run build`
+and `npm run test:auth:local` in `core/`. The tests create and remove random
+fixture databases. They accept an unauthenticated literal loopback
+`CORE_TEST_MONGODB_URI` with `replicaSet` and `directConnection=true` only,
+defaulting to the local `rs0` test replica set on port 27017. Do not point
+the command at a shared database service or supply credentials.
+
+The tests use ephemeral loopback HTTP listeners in test mode, generated
+keys, synthetic accounts and stubbed providers. The verification response
+is also checked for its browser document and privacy headers. The command
+exits and closes the listeners when it finishes. It is a test runner with
+no standalone auth server, no Docker startup change, and no staging or
+production activation. Real HTTPS, provider and rollback gates above apply.
 
 ## Local acceptance matrix
 

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { createHash, createPublicKey, generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
 const jwt = require('jsonwebtoken')
 const { MongoClient } = require('mongodb')
+const { localAuthMongoUri, requireLocalReplicaPrimary } = require('./local-auth-mongo.cjs')
 const { createApp } = require('../dist/app')
 const { loadConfig } = require('../dist/config')
 const { openAccountRepository } = require('../dist/accounts/repository')
@@ -25,22 +26,26 @@ test('Google adapter uses fixed endpoints and returns only the ID token', async 
 })
 
 test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB', { timeout: 20000 }, async t => {
-  const mongodbUri = process.env.CORE_TEST_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'
+  const mongodbUri = localAuthMongoUri()
   const mongodbDatabase = 'salimon_oidc_' + randomUUID().replaceAll('-', '')
   let now = new Date()
   const clock = { now: () => now }
-  const repository = await openAccountRepository({ mongodbUri, mongodbDatabase }, clock)
-  const client = new MongoClient(mongodbUri)
+  const client = new MongoClient(mongodbUri, { serverSelectionTimeoutMS: 1000 })
+  let repository
   let app
   const otherApps = []
   t.after(async () => {
     try {
       await app?.close()
       await Promise.all(otherApps.map(instance => instance.close()))
-      await repository.close()
-      await client.db(mongodbDatabase).dropDatabase()
+      if (repository) {
+        await repository.close()
+        await client.db(mongodbDatabase).dropDatabase()
+      }
     } finally { await client.close() }
   })
+  await requireLocalReplicaPrimary(client)
+  repository = await openAccountRepository({ mongodbUri, mongodbDatabase }, clock)
   await repository.applyIndexes()
   const password = 'synthetic password fixture'
   const { accounts, identities, oidcFlows, sessions, outbox: jobs } = repository.models
@@ -57,7 +62,10 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
   })
   const origin = 'http://localhost:5173'
-  const config = loadConfig({ NODE_ENV: 'test', CLIENT_PUBLIC_URL: origin, API_PUBLIC_URL: 'http://127.0.0.1:35059' })
+  const config = loadConfig({
+    NODE_ENV: 'test', CLIENT_PUBLIC_URL: origin, API_PUBLIC_URL: 'http://127.0.0.1:35059',
+    MONGODB_URI: mongodbUri, MONGODB_DATABASE: mongodbDatabase,
+  })
   const callbackUrl = config.apiPublicUrl + '/api/v1/auth/google/callback'
   const codes = new Map()
   const provider = {
@@ -99,6 +107,9 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   })
   await app.listen(0, '127.0.0.1')
   const base = (await app.getUrl()) + '/api/v1/auth/'
+  const ready = await fetch(base.replace('/auth/', '/health/ready'), { signal: AbortSignal.timeout(4000) })
+  assert.equal(ready.status, 200)
+  assert.deepEqual(await ready.json(), { status: 'ready', database: 'ready' })
   const cookies = response => response.headers.getSetCookie().map(line => line.split(';')[0]).join('; ')
   function call(path, { method = 'GET', body, jar = '', csrf, from = origin, target = base } = {}) {
     return fetch(target + path, { method, headers: {

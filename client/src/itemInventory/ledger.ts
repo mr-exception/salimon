@@ -106,8 +106,10 @@ function checkCapacity(catalog: ItemCatalog, location: Location) {
 export class InventoryLedger {
   #locations = new Map<string, Location>()
   #revision = 0n
+  readonly #catalog: ItemCatalog
 
-  constructor(private readonly catalog: ItemCatalog, locations: readonly Location[]) {
+  constructor(catalog: ItemCatalog, locations: readonly Location[]) {
+    this.#catalog = catalog
     const instances = new Set<string>()
     for (const location of locations) {
       if (!location.id || this.#locations.has(location.id)) throw new Error('Invalid location identity')
@@ -151,7 +153,7 @@ export class InventoryLedger {
       if (existing) existing.count += selection.count
       else to.counts.push({ itemId: selection.itemId, count: selection.count })
     }
-    checkCapacity(this.catalog, to)
+    checkCapacity(this.#catalog, to)
     this.#locations.set(from.id, from)
     this.#locations.set(to.id, to)
     return ++this.#revision

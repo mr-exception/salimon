@@ -138,7 +138,7 @@ test('real local replica set is ready, CORS is exact, and OpenAPI is opt-in', { 
   assert.equal((await core.get('/api/v1/auth/google', { method: 'POST' })).status, 404);
 });
 
-test('valid production startup serves no Swagger UI, JSON, or YAML', { timeout: 10000 }, async t => {
+test('valid production startup keeps auth and OpenAPI routes closed', { timeout: 10000 }, async t => {
   const core = await start(t, {
     NODE_ENV: 'production', HOST: '127.0.0.1',
     API_PUBLIC_URL: 'https://api.example.invalid',
@@ -150,6 +150,10 @@ test('valid production startup serves no Swagger UI, JSON, or YAML', { timeout: 
   assert.equal((await core.get('/api/v1/health/live')).status, 200);
   for (const path of ['docs', 'docs/', 'docs-json', 'docs-yaml', 'docs/swagger-ui.css']) {
     assert.equal((await core.get('/api/v1/' + path)).status, 404);
+  }
+  assert.equal((await core.get('/api/v1/auth/verify-email')).status, 404);
+  for (const route of ['register', 'login', 'google']) {
+    assert.equal((await core.get('/api/v1/auth/' + route, { method: 'POST' })).status, 404);
   }
 });
 

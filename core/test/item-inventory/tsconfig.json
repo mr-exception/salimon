@@ -1,0 +1,4 @@
+{
+  "extends": "../flight-program/tsconfig.json",
+  "include": ["*.mts"]
+}

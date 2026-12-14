@@ -1,8 +1,10 @@
 # Stasis Pod, logout, transfer and permanent-death contract — future 2D multiplayer design
 
-> Ship motion and shared time remain independent of character presence. Whether an authorized automated propulsion program continues after disconnect is an open decision in [navigation design](navigation-design.md); this does not change Stasis Pod rules.
+> Ship motion and shared time remain independent of character presence. Authorized funded programs continue offline under [navigation design](navigation-design.md) and D1.
 
 **Status (2026-11-06):** Owner-approved gameplay direction, **not implemented** in the local browser prototype or a multiplayer backend. This is the authoritative future contract for pod-based reconnect, relocation, and pod-loss death. It **supersedes** exact-last-position reconnect and the blanket rule that the destruction of any ship containing an offline passenger causes death. Keep cockpit presentation, physical boarding, frame-safe simulation, and server-authoritative rules from [cockpit/reconnect](cockpit-navigation-and-reconnect.md), [backend architecture](backend-architecture.md), and [backend persistence](backend-persistence-recovery.md). This does **not** introduce a rescue-only session, rescue deadline, or offline reassignment of an already dead character.
+
+> **D1 owner-approved (2026-12-14):** [Character lifecycle D1](character-lifecycle-d1.md) governs power/wear death, dynamic pod claims/unassignment (including offline PvP), confirmed logout, 60-second network grace, transfer codes, suitless arrival and primary items. Conflicting predecessor wording or TBDs below are superseded; unrelated open questions remain.
 
 ## 1. Purpose and identities
 
@@ -22,7 +24,7 @@
 | Active assigned pod is destroyed or deliberately dismantled while character is **offline** | That run has a **terminal death** outcome; on next login show the one-time outcome and start a fresh character/run with a new Scout and starting pod. **No rescue window, rescue-only session or posthumous replacement.** |
 | Active assigned pod is lost while character is **online** | Character remains alive while currently playing; pod binding becomes invalid. They may assign another valid pod while alive. If they end the session without doing so, next login starts a new run. |
 | Ship containing player's active pod is wholly destroyed | The bound pod is lost; apply the same online/offline pod-loss rule. Destruction of a ship that contains a player **but not their active pod** is not, by itself, an automatic pod-loss death. Independently lethal in-world events still kill normally. |
-| Pod temporarily loses power or is disabled without being physically destroyed/dismantled | **TBD:** functional admission, repair/recovery and safe-logout behavior. Do not silently classify a temporary power outage as permanent death or invent a fallback spawn. |
+| Pod temporarily loses power or is disabled without being physically destroyed/dismantled | D1: offline assigned character dies permanently on power loss or zero durability; online character retains binding and must restore functionality. |
 
 Successful safe logout is a **distinct, server-confirmed pod interaction**, not merely standing beside the pod or pressing ordinary Logout. Once committed, disconnect removes the avatar/collider, releases chair/controls/interaction locks and never simulates an offline body. A failed/uncertain pod logout must not be acknowledged as safe.
 

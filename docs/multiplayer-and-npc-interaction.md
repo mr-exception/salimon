@@ -1,5 +1,8 @@
 # Multiplayer & NPC Interaction
 
+> **D1 owner-approved (2026-12-14):** [Character lifecycle D1](character-lifecycle-d1.md) governs power/wear death, dynamic pod claims/unassignment (including offline PvP), confirmed logout, 60-second network grace, transfer codes, suitless arrival and primary items. Conflicting predecessor wording or TBDs below are superseded; unrelated open questions remain.
+
+
 > Use [backend architecture](backend-architecture.md), [Stasis Pod](stasis-pod-and-transfer.md) and [navigation redesign](navigation-design.md) as the current shared-time and reconnect/flight authority. Older conflicting reconnection and prototype assumptions are superseded.
 
 ## Current implementation and 2D presence boundary

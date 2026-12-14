@@ -1,6 +1,6 @@
 ## Problem and resulting behavior
 
-Closes #<!-- source issue number; include from PR creation, also for stacked children -->
+<!-- Use Closes #N when this PR completes the issue. Use Refs #N for partial work. Authorized docs-only work may omit an issue reference. -->
 
 Describe the observable change and any negative/boundary cases.
 
@@ -13,7 +13,7 @@ Describe the observable change and any negative/boundary cases.
 
 ## Acceptance and verification
 
-Use [the acceptance policy](https://github.com/mr-exception/salimon/blob/main/docs/acceptance-policy.md). Map every issue criterion
+Use [the acceptance policy](https://github.com/mr-exception/salimon/blob/main/docs/engineering/acceptance-policy.md). Map every issue criterion
 and all five categories; N/A needs a reason. PASS requires actual execution.
 
 | Criterion IDs / category | Mandatory? / N/A reason | Exact command/procedure | PASS / FAIL / BLOCKED / NOT RUN | Evidence / tested SHA |
@@ -43,3 +43,11 @@ does not document a changed contract. Preserve historical evidence and future sc
 
 Record the actual review; do not waive failed/unrun mandatory functional checks. Keep the source issue
 open before merge. The owner retains merge authority; this PR does not authorize deployment.
+
+## Documentation review (mandatory)
+
+- Documents fully read (paths and relevant sections):
+- Related domains and dependencies checked:
+- Conflicting or unresolved requirements (cite exact sources, or none):
+- Deviations from approved design (or none):
+- Independent verification of original relevant contracts (same-session review where applicable), sections checked and findings:

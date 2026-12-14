@@ -1,59 +1,19 @@
 # Flight physics and ship power — retained contracts
 
-> **R1 approved future target:** [Unified item inventory](unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
-
-> Future target: [approved J1–J4 progression and expeditions](module-progression-and-expeditions.md) supersedes conflicting future wear, upgrades, protected reserve and authorized offline operation assumptions; existing browser/native implementation descriptions remain historical or delivered-scope evidence.
-
-Status: established design and historical reference, not a claim of a completed browser/backend port. [Navigation design](navigation-design.md) supersedes legacy cinematic/kinematic assists and manual-control target. Preserve approved domain rules; adapt native implementation details only with tests.
+Compatibility link only; not a specification. Read [the current document](specifications/navigation/flight-physics-and-power.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/flight-physics-and-power.md).
 
 ## Physical model
 
-Real-scale mass, radius and distance; split galactic coordinates and explicit reference frames/epochs; never flatten galaxy-wide coordinates to raw f64 meters or render-space coordinates. Planet and star positions come from versioned ephemerides (observed data within stated validity, explicit analytic fictional models otherwise); rotation and orbital transport velocities are included in surface support and landing. Ship mass is dry hull plus every actual mass-bearing onboard entity exactly once, including cargo, materials reserved in machines, and occupants. Conversion removes consumed raw mass. No backreaction of ship on celestial ephemerides.
-
-Newtonian gravity with four strongest sources by default, configurable and stable selection (historical selector: 5% hysteresis and 1-second blend). Historical symmetric velocity-Verlet trajectory integration is a reference, not a new server API guarantee. Use epoch-aware providers and controlled steps; quantify orbit drift against independent analytic and refined-step references. Atmosphere drag uses density, atmosphere-relative velocity and declared ship parameters; include gas rotation/wind when modeled. Detailed heating/tidal damage remain deferred. Continuous swept moving-body/terrain contact detects first impact before penetrating a gravity source; use real physical geometry, not presentation markers. Never silently fabricate safe trajectories when source data or numerical budgets fail.
-
-Stable orbit is a physical trajectory, not locked position or repeated scripted animation. Ideal unpowered orbit and coasting cost no propulsion energy; equipment may still draw power. The historical starting Vesper reference has radius 2,985,359 m, mass 5.639346998907795e23 kg, surface gravity 4.223197713467944 m/s² and Nacre host mass 0.42 solar masses; its specific fixed motion publication is archived below. The current browser sample is not a substitute for canonical data.
+[Moved section](specifications/navigation/flight-physics-and-power.md#physical-model)
 
 ## Power and impulse
 
-Funded electrical energy E = P·dt (J); impulse = kE (N·s), k = 1 N·s/J at baseline, F = kP, acceleration = F/m. No separate propellant and no independent kinetic-energy bill. Thrust ceases when funding stops; velocity does not. Keep directional propulsion, engine on/off distinct from zero throttle, actual power and signed direction, exact partial funding/time accounting and a single authority for energy. Ordinary engines may not gain fictional free thrust during takeoff, orbit or landing. Historical fixed angular speed is 5°/s; energy-consuming 3D torque model is approved; numerical coefficients remain to be validated.
-
-| Parameter | Historical native baseline | Current browser slice |
-| --- | ---: | ---: |
-| Dry ship mass | 100,000 kg | 100,000 kg prototype |
-| Forward/reverse maximum power | 100/50 MW | 100/50 MW, unlimited energy prototype |
-| Stored capacity / initial charge | 60/45 GJ | 2 MJ / 500 kJ |
-| Maximum generation | 200 MW historical | 10 kW |
-| Cockpit / artificial gravity idle draw | 10/100 kW | Not integrated |
-| Landing admission speed / range | 20 m/s surface-relative / 0.15 body radii | Same prototype thresholds; orbital admission TBD |
-| Destructive contact | 100 m/s relative | 100 m/s prototype |
-
-These are **existing values, not newly approved balanced flight tuning**. At 100 MW a 2 MJ reserve lasts only 0.02 s, excluding other loads and generation. Reconcile parameters before connecting real propulsion; the current energy values were approved for the browser resource slice, not orbital endurance.
-
-The [Core/Fabricator contract](browser-core-fabricator-vertical-slice.md) owns browser energy accounting: 50 kg raw material buffer, biomass 2,000 J/g and mineral 500 J/g, highest eligible yield first with stable ID tie-break, integer grams and exact sixtieth-joule accounting, 60 Hz shared tick, consumer draw before conversion, pause conversion at full reserve and retain unconverted materials. Fabricator pauses without progress if funding is insufficient. Capacity and generation upgrades are distinct; previous instant paid-material Core upgrade (no shutdown/timer/free charge) remains approved in principle, old numerical tiers are historical. The current one-consumer API is not a multi-consumer priority system.
-
-Historical assists reserved actual estimated energy and isolated it from ordinary consumers; approved physically controlled programs reserve charge, release unused reservations and preserve state on shortage or cancellation. Interrupted programs require explicit restart; authorized active and scheduled programs continue offline, superseding legacy engines-off behavior for those programs. See [navigation decisions and open topics](navigation-design.md).
+[Moved section](specifications/navigation/flight-physics-and-power.md#power-and-impulse)
 
 ## Historical engineering references (immutable)
 
-- [universe-gravity](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-gravity.md)
-- [universe-trajectory](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-trajectory.md)
-- [universe-ephemerides](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-ephemerides.md)
-- [universe-atmosphere](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-atmosphere.md)
-- [universe-contact](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-contact.md)
-- [universe-surface-flight](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-surface-flight.md)
-- [universe-offline-propagation](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-offline-propagation.md)
-- [universe-navigation](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-navigation.md)
-- [universe-flight-verification](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-flight-verification.md)
-- [universe-starting-system](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-starting-system.md)
-- [core-upgrades](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/core-upgrades.md)
-
-These contain detailed equations, fixtures, error budgets, source provenance and past acceptance results. They are migration inputs, not current code paths or new owner decisions.
+[Moved section](specifications/navigation/flight-physics-and-power.md#historical-engineering-references-immutable)
 
 ## N4 approved integration (2026-12-10)
 
-Provisional Scout targets: 100 t dry mass, 60 GJ capacity, 45 GJ initial charge, 20 MW maximum generation, 100 MW Ahead and 50 MW Reverse. These are starting targets, not validated balance; test canonical starting-planet ascent, capture and landing, auxiliary loads, resource yields and endurance before finalization. No change to current browser constants implied. Use existing impulse coefficient and exact funded accounting. At full ahead power without generation, 60 GJ lasts 600 s.
-
-All connected modules request power based on state; life support and critical systems have priority, noncritical priorities configurable. Flight reservations isolate stored charge from ordinary consumers; require safety reserve and release unspent charge on completion/cancellation. Critical reserve interactions must be tested. Insufficient funding pauses or degrades modules; generation continues while eligible material and capacity permit. Core UI exposes generation, consumption, reservations and endurance; independent storage and generation upgrades. Rotation uses 3D angular acceleration/braking, inertia, installed maneuvering system limits and paid energy. Automatic programs align the ship.
-
-Offline motion, authorized programs, Core conversion, powered fabrication, hazards and collisions continue on the authoritative shared clock; reconnect to current state and recorded events. Shared TypeScript physics, fixed-step initially targeting 60 Hz for demanding interactions, adaptive/analytic propagation where accurate, read-only forecasts using execution model, verified 5 s checkpoints and 30 s suspension threshold. Validate numerical stability, contact, exact energy accounting and deterministic recovery. See navigation design for approved N1–N4 requirements.
+[Moved section](specifications/navigation/flight-physics-and-power.md#n4-approved-integration-2026-12-10)

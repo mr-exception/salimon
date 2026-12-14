@@ -1,39 +1,35 @@
 # Phase D1 — Stasis Pod and character lifecycle
 
-Owner-approved 2026-12-14 (D1.1–D1.7). Future design, not shipped. This contract supersedes conflicting older rules in the pod, presence, persistence, progression and multiplayer documents. Preserve per-run ship ownership, shared real-time simulation, no resurrection, exact item identity and durable transaction requirements.
+Compatibility link only; not a specification. Read [the current document](specifications/characters/character-lifecycle-d1.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/character-lifecycle-d1.md).
 
 ## D1.1 — Power, durability and offline survival
-- A pod draws continuous Core power and incurs operational durability wear while occupied (including offline stasis); unoccupied pods draw no power. No internal battery. Critical load eligible for protected emergency reserve. Independent efficiency and maximum-durability upgrades; each occupied pod draws independently.
-- Operational requires power and positive durability. Online assigned characters survive power interruption or zero durability, retain binding and must restore power or repair before safe logout. Power restoration resumes operation automatically; durability requires repair.
-- An offline assigned character permanently dies on loss of required pod power or zero durability, even if subsequently restored. No grace, automatic rescue or retroactive resurrection. Distinguish genuine simulated depletion from infrastructure failure.
-- Fully charged starter Core, with no other consumers or generation, must sustain one occupied starter pod for at least 10 real-world days; starter durability must also last at least 10 days. Example only: 2 MJ / 2 W = 11.57 days. Final rates must be qualified against actual approved Core capacity and competing loads, not hardcoded from this example.
-- Show estimated survival time and low-reserve warning before safe logout, accounting for active and scheduled operations, other pods and durability.
+
+[Moved section](specifications/characters/character-lifecycle-d1.md#d11--power-durability-and-offline-survival)
 
 ## D1.2 — Assignment and safe logout
-- Accessible functional pod can be claimed by entering it, even when previously assigned to an offline character; an online physically occupied pod cannot be claimed. Each living run has at most one binding and each pod at most one assigned character. If claiming the target would kill an offline occupant, warn the claimant of the permanent death and require explicit confirmation before committing the claim. After confirmation, revalidate both bindings and the occupant's presence. If the confirmed outcome has changed, require a fresh decision. Commit the claimant's previous binding release, the target reassignment and the offline occupant's death together in one durable transaction. Cancelling the claim leaves the bindings and occupant unchanged. Leaving after a committed claim or cancelling Safe Logout keeps the new binding.
-- After the claim commits, entering displays a separate Safe Logout confirmation. Only that confirmation followed by a durable server commit constitutes safe logout. Preserve inventory and equipment; remove avatar and release controls. No countdown; allowed while landed, orbiting or travelling including scheduled jumps. Reconnect inside assigned functional pod.
-- Physical interaction permits Enter, Assign player (invitation workflow), Unassign, Repair and Dismantle. Reassignment, unassignment, dismantling or destruction of an offline character's assigned pod causes permanent death. For online characters these invalidate binding without immediate death. An online character without a functional binding cannot safely log out; ending session without one causes permanent death. Explicit warning/confirmation for deliberate actions that cause permanent death. No offline raid protection or remote code-only raid; physical access and applicable permissions required.
-- Pod reassignment does not transfer ship ownership or cockpit rights. Destruction/dismantling and support constraints remain governed by construction contract; detailed salvage is D3.
+
+[Moved section](specifications/characters/character-lifecycle-d1.md#d12--assignment-and-safe-logout)
 
 ## D1.3 — Disconnects
-- Safe logout commits immediately; intentional unsafe logout immediately drops ordinary carried gear/items at validated departure anchor, retains primary items, and returns to a functional assigned pod on next login; without one, permanent death.
-- Unexpected network loss: 60-second configurable grace. While the avatar remains in the world during grace, apply online pod-loss rules. Pod destruction or reassignment invalidates the binding, and power or durability failure makes the pod nonfunctional. The avatar remains visible, collidable and vulnerable to hazards and PvP. Release stale controls. Reconnecting within grace restores the same living character at its actual location. At expiry, resolve unsafe logout once using the committed avatar and binding state. If the character is still alive and has no functional assigned pod, commit permanent death. If the character already died during grace, retain that outcome. Serialize expiry with reconnect, pod-loss and death events so retries cannot duplicate death or loot. Server crashes/maintenance alone do not cause loot loss or death; recover authoritative state, distinguish infrastructure failure and genuine simulated hazards. Preserve checkpoint and fencing policy.
+
+[Moved section](specifications/characters/character-lifecycle-d1.md#d13--disconnects)
 
 ## D1.4 — Transfer
-- Both living players online; host physically accesses operational destination pod; invitee explicitly accepts. Unlimited distance, instant domain relocation after validation (loading as needed), no extra energy cost or cooldown. Allowed while landed, orbiting or travelling.
-- Reject active combat or damage within last 60 seconds, dead/logout state, or another pending transfer. Revalidate at commit. Drop all ordinary carried items, tools, suit and installed modules at departure; preserve health, hazard buildup, progression, discoveries and primary items. Release previous binding, assign destination and relocate atomically. Ship ownership/cargo unaffected. No transport of ordinary resources.
+
+[Moved section](specifications/characters/character-lifecycle-d1.md#d14--transfer)
 
 ## D1.5 — Invitation authorization
-- Invitee generates cryptographically random 8-character alphanumeric code, valid one hour, one active code per run, single use on successful transfer. Regeneration revokes old code; cancellation allowed before commit. Store verifier/hash, never log plaintext; rate-limit failed attempts (threshold to be set during implementation).
-- Host enters code in pod's Assign player interaction. Invitee receives confirmation identifying host and ship, inventory loss, no exact destination coordinates. Approval expires after 60 seconds or code expiry, whichever comes first. Rejection/expiry does not consume code. Pod not reserved during pending approval; cancel on assignment change, destruction, power loss or invalid state. If target belongs to offline character, host explicitly confirms resulting death. No changes until durable transfer commit; validate both sessions and all revisions. Interrupted or failed approval must not partially transfer or kill.
+
+[Moved section](specifications/characters/character-lifecycle-d1.md#d15--invitation-authorization)
 
 ## D1.6 — Suitless arrival
-- Arrive inside functional destination pod; pod provides independent habitable environment. No ordinary inventory/suit, starter equipment, healing or temporary invulnerability; retain protected primary items, health and hazard buildup. Player can remain inside, access personal inventory and interact with nearby players to receive equipment. Warn before exiting into unsafe environment but allow voluntary exit; normal hazards apply outside. Validate physical spawn and region readiness before transfer.
+
+[Moved section](specifications/characters/character-lifecycle-d1.md#d16--suitless-arrival)
 
 ## D1.7 — Primary items
-- Explicit trusted catalog classification only; no actual primary items introduced by D1. Character-bound, zero weight/slots, not tradeable, giftable, manually droppable, dismantlable, craftable, duplicable, lootable or storable in ship containers. Preserve through safe/unsafe logout, grace expiry and transfer; permanently lost on character death. Account-level achievements and historical records remain. Ordinary items drop on death when physically recoverable; detailed loot lifecycle is D2.
-- Deferred owner requirement: meaningful rarity and uniqueness across shared MMO universe; do not automatically spawn identical primary items per player. Globally unique instances are a possible future option, not approved distribution policy. Acquisition, ownership, scarcity, permanent loss and possible rediscovery require separate discussion.
+
+[Moved section](specifications/characters/character-lifecycle-d1.md#d17--primary-items)
 
 ## Implementation and acceptance
-- Use R1 integer item counts and stable instances, trusted unit mass, exact conservation; historical raw-gram balances only through explicit migration. Atomic/idempotent binding, transfer, loot, power/durability terminal outcomes, code consumption and death receipts. Race tests: concurrent claims, offline reassignment/unassignment, power restoration after death, multiple pods, grace reconnection/expiry, pod loss during grace with and without prior avatar death, server failure, combat/expired/changed target transfers, host confirmation, suitless arrival, primary-item loss and stale checkpoints. Never resurrect from checkpoint or duplicate loot; verify 10-day energy and durability forecasts.
-- D2 loot geometry/ownership/decay/wreck recovery, D3 salvage, D4 partition/recovery budgets, exact spawn geometry, rate-limit thresholds and numerical balancing remain open. No new gameplay implementation or issue creation authorized by this documentation change.
+
+[Moved section](specifications/characters/character-lifecycle-d1.md#implementation-and-acceptance)

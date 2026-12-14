@@ -1,188 +1,39 @@
 # Current browser implementation and contract routing
 
-> **Navigation redesign (2026-12-08):** This guide records the existing browser implementation or retained integration contract. The future 3D celestial world view and physically funded takeoff-to-orbit, orbital insertion, landing and programmed maneuver target are in [navigation design](navigation-design.md). Current scripted assists, manual controls and infinite-energy flight are predecessor behavior, not approved future flight mechanics. No implementation status is changed by the redesign.
-
-Celestial art (#906) adds deterministic triangular surface facets and distinct
-planet, moon, asteroid and stellar palettes to the existing panoramic optical
-sky. `bodyPalette.ts` shares the illustrated terrain pigments. Physical spherical
-silhouettes, positions, angular sizes, depth and scanner-gated overlays retain
-their existing owners. Screen-size shading fades continuously to the existing
-energy-limited unresolved representation; the sky still uses one quad/draw.
-The live session publication enables the Moon’s geological v2 polar ice;
-legacy v1 and generic catalogs keep their original material classification.
-Gas and atmospheric effects remain unsupported rather than inferred from names.
-Stellar limb emission stays inside the physical disk. See the [art checks](../client/README.md#celestial-art-906).
-
-Planetary exploration V1 (#847–#853) delivers versioned canonical geology,
-continuous illustrated regional walking, mineral deposits, deliberate landmarks/marks
-and schema-v13 sparse persistence in the React/TypeScript browser.
-[Combined acceptance and current limits](browser-planetary-qa.md) cover #854.
-Production cockpit presentation is panoramic; `/?scene=radar` is an isolated
-orthographic engineering fixture. Historical Rust systems do not establish
-browser delivery. Climate simulation, ecology, underground, water, procedural resource types,
-a full planetary chart and multiplayer remain deferred.
-
-See the [active browser launch/landing contract](browser-launch-landing.md) for the delivered
-production loop, supported sample sites, safety/save boundaries and QA coverage.
-
-> **Shared UI foundation (#826), compact 2D HUD (#827) and panoramic styling (#828):** the [Expedition Interface HUD/equipment style guide](hud-ui-style-guide.md) specifies the shared industrial/projected visual system. Scoped tokens and typed primitives now have a development-only light/dark gallery (`client/src/ui`, `tests/ui.html`); the production 2D HUD now consumes its tokens, meters, progress, inventory utility and help dialog. Production panoramic instruments now consume the shared control, utility-panel and dialog skins, with opaque readouts and warning summaries inside help; compact survival/help/pause remain available in the cockpit. The storage dialog uses the shared industrial shell (#829), and cross-view focus/feedback uses shared priority and Escape owners (#830). The deterministic gallery and cross-view screenshot matrix (#831) extend existing Playwright coverage; see the [verification guide](../client/README.md#cross-view-expedition-interface-visual-regression-831). See [#828 evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-828/README.md). No new gameplay mechanics follow from the style approval.
-
-> **Panoramic cockpit (#815):** Default `/` opens shared panoramic observation at the Scout desk, with authorized takeoff, manual flight and assisted landing. The isolated `/?scene=radar` keeps the orthographic free-flight engineering fixture. See [the delivered integration](../client/README.md#cockpit-gameplay-766).
-
-The [full 2D migration register](2d-migration-register.md) classifies every documentation file, maps historical 3D concepts onto active 2D design, and identifies the unfinished browser adapters.
-
-Geology-driven mineral deposits (#851) now join the authored starting sources
-on geological v2 bodies, with bounded region candidates, source-bound fractional
-work and atomic integer-gram depletion across eviction and reload. Legacy flat
-bodies retain their authored-only resource behavior. See [resource contracts](browser-planet-surface.md#geology-driven-mineral-deposits-851).
-
-Checked against `client/src` on 2026-11-15. The default `/` is the playable
-React/TypeScript 2D Scout/planet world. The 3D panoramic scene opens at its cockpit and shares the grounded Scout / Vesper surface
-anchor with the 2D world. Authorized pilots can close the aft door and start an uncancellable six-second takeoff, then steer and use signed thrust in the same panoramic scene (#841). Deterministic planet/moon surface mapping and durable local sites are delivered (#842); the saved speed-gated landing trajectory and automatic touchdown are delivered (#843); the production Land control, live admission/progress readout and automatic return to the matching 2D ship interior are delivered (#844).
-
-Start with the [playable journey](playable-2d-foundation.md),
-[client setup and verification](../client/README.md), and
-[active architecture owners](technical-architecture.md#active-browser-world-and-navigation).
-The [docs index](README.md) includes both approved designs and historical contracts;
-an issue closure or native implementation note does not establish browser delivery.
-
-
-> **Energy Core E03 (#875)** adds deterministic whole-gram conversion and an exact per-tick consumer power API to the independent 50 kg fuel buffer. The [economy and save contract](browser-core-fabricator-vertical-slice.md) records the approved Core values and approved E05 Fabricator domain and approved E07 marker deployment.
-
-[E08 combined acceptance](browser-core-fabricator-vertical-slice.md#e08-built-production-acceptance-880) owns the built-production mine/storage/Core/Fabricator/use/cockpit/reload journey, conservation records and failure cases. Local evidence and current-head CI outcomes are recorded separately in its PR; smoke success never establishes full-suite success.
+Compatibility link only; not a specification. Read [the current document](implementation/current-client-status.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/current-client-status.md).
 
 ## Code-checked reconciliation
 
-All source paths below are relative to `client/src/`. “Approved future” records
-requirements, not playable behavior. “Decision pending” identifies missing rules.
-
-| System | Browser-delivered evidence | Approved future / decision pending / legacy boundary |
-| --- | --- | --- |
-| 2D navigation and cockpit | `topDownRuntime.ts`, `topDownTraversal.ts`, `cockpit.ts`, `TopDownView.tsx`: continuous walking, collision, doorway frames, owner chair, panoramic entry/exit, session-local observation persistence; `scoutLocation.ts` binds world frames and radar physical state; `navigationRuntime.ts` continues time/scans while grounded | Local power fixture is not Core power. Explicit lifecycle endpoints and ship/scanner saves are delivered (#838); airborne interior detaches the exterior. The aft boarding door is a real E/mouse interaction with a saved v10 open/closed state, matching collision/art and flight lock (#839). Launch requires a live authorized powered seat, a validated grounded site, all occupants aboard, a closed door and no conflicting work/maneuver. The deterministic uncancellable 360-tick takeoff trajectory is delivered (#840), including thrust/mass feasibility, swept admission and validated save/resume; production Take off admission/progress and flying-only controls are wired (#841). `landing.ts` adds scanner-gated <=20 m/s full surface-relative admission, bounded dynamic descent and automatic validated touchdown (#843); production landing HUD/command presentation and verified-touchdown interior handoff are delivered (#844). The world owns the only clock, including held cockpit steering; exit to the detached 2D interior preserves flight and selected throttle. [Cockpit/reconnect contract](cockpit-navigation-and-reconnect.md) separates future authority |
-| Field exploration | `exploration.ts`, `ExplorationHud.tsx`: nearby geological inspection, deliberate named marks, projected non-color cues and bounded local Scout walking estimates (#852) | Marks/notes and bounded physical visit history persist atomically in v13 (#853); the walking fix retains session-local uncertainty. No omniscient map, remote discovery, scanner or autopilot. Reload away from the Scout loses its fix. E07 manufactured markers are separate from free notes, persist on the surface and provide local direction/range within 384 m. |
-| Mining | `resourceSession.ts`, `planetarySite.ts`, `planetDeposits.ts`: two preserved authored sources plus deterministic geological v2 mineral deposits, up to 1,000 g per completed work interval, approved survival work-rate penalties and persisted partial work | Full catalog, tools and balancing pending; native physical fragments are legacy-only |
-| Inventory | `resourceInventory.ts`: 10,000 g / 12 shared slots, one raw stack per type, count-item mass/stack validation; `resourceSession.ts`: v19 ledger/Scout/site/journal/Core/Fabricator/deployed-marker save with v1–v17 migration | Generic item transactions and unified count/mass/slot UI are delivered; the manufactured field marker is usable; wider item content and upgrades remain pending. [Weight-only contract](resource-inventory-and-gathering.md) supersedes volume limits |
-| Ship storage | `scoutResourceContainer.ts` declares the 50 kg raw-only `scout:storage`; `resourceContainerInteraction.ts` + `ResourceContainerPanel.tsx` provide E/Use, exact-gram review/confirmation and capacity/save feedback | Atomic domain transactions and schema-v14 saves persist both endpoints. Focus/Escape/reach/scene cancellation preserves commits. The container is raw-only and has no slot cap |
-| Suits | `equipment.ts`: persistent basic suit and nine module definitions, exact HP, ownership/mass validation, starter and legacy-migration grant; schema v18 terminal generation reset (#914). `scoutEquipment.ts` adds ship-only atomic equip/install/transfer and independent 4-suit/12-module compartments at the cargo cabinet (#915). Equipment/storage UI and contextual hazard HUD delivered (#920) | [Approved tierless suits and hazard design](spacesuit-and-hazards.md): starter identities delivered; recipes and ship-only switching delivered; proportional wear and safe boundaries approved in #913; environment queries delivered (#916); live proportional wear delivered (#917); Gear Bench delivered (#918); spacesuit repair delivered (#919); equipment/HUD delivered (#920); scanner environment and equipment assessment delivered (#921); combined expedition verification tracked by #922 |
-| Hazards and health | `survival.ts` provides 200 HP and terminal local-run state; `hazards.ts` adds exact temperature, radiation/poison exposure and 1,000 HP module budgets via schema-v11 atomic saves | [Browser hazard domain](browser-hazards.md) has a live physical-frame/equipment bridge (#917); `planetEnvironment.ts` supplies versioned local queries/body summaries (#916), with safe-start override and saved publication binding. Live exposure/proportional wear is delivered by #917; unspecified categories remain pending |
-| Core | `scoutEnergyCore.ts` processes biomass/mineral at 2,000/500 J/g within 10,000 W and 2,000,000 J; `resourceSession.ts` commits fuel, exact energy and converted totals on the sole 60 Hz clock | Domain deposit/withdraw and consumer power APIs are implemented; the reachable fixture opens the shared industrial console with exact-gram review/confirmation and live committed telemetry (#876). Propulsion retains unlimited prototype energy |
-| Fabricator | E05 exact single-job domain: 50 kg input, paid Core ticks, reserved inputs, persistent tray, revision-bound claim and trusted marker-kit item | Reachable shared industrial console, exact input transfers, paid job/status and deliberate output claim (#878); built actual-control gather/storage/fuel/power-loss/resume/claim/reload journey; E07 inventory deployment into a durable visible surface marker, bounded local guidance and free renaming |
-| Survival | [Browser survival](browser-survival.md): active hunger/fatigue, starvation, passive regen, offline fatigue, persisted HUD and explicit terminal reset | Historical Rust survival implementations are legacy-only; suit/hazard requirements govern future 2D work |
-| Multiplayer | `cockpit.ts` is explicitly local; `TopDownView.tsx` uses a Web Lock for one local save writer | Server authority, presence, reconnect and offline death are future; no backend sync/anti-cheat claim |
-| Universe | `sampleUniverse.ts`, `scanner.ts`, `contact.ts`: illustrative radar catalog, scanning, conservative contact; `planetarySite.ts`: original authored site; `surfaceSite.ts`: deterministic sparse planet/moon patches, tangent frames, clearance and saved local site state | [Versioned canonical surface and P02 geology](browser-planet-surface.md) are delivered (#847/#848): deterministic provinces/relief, swept slope collision, landing footprints, body-wide revision binding and bounded physical ground preview. Continuous regional walking and bounded baseline streaming are delivered by `regionStream.ts` and the chart handoff in `topDownRuntime.ts` (#849). Scientific catalogs, travel/opening narrative and full universe integration remain future browser work; native catalog claims are historical |
-| Ship damage | `contact.ts` supplies terminal whole-ship flight impacts; `TopDownView.tsx` and `topDownRuntime.ts` expose terminal status and block walking/interaction without a landed site (#844) | [Approved 2D damage](cockpit-navigation-and-reconnect.md#current-ship-damage-scope-simplification) is **ship-wide**. Localized room/module damage is legacy/deferred, never silently restored |
+[Moved section](implementation/current-client-status.md#code-checked-reconciliation)
 
 ## Legacy contracts and supersession
 
-The native Rust source, models and tools are absent from the active checkout.
-The [pinned historical tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04)
-retains them. [Maintenance map](maintenance-map.md) routes active browser owners
-first and labels the old crate map; the historical sections of the
-[root README](../README.md#historical-native-reference),
-[architecture](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/technical-architecture.md#historical-native-architecture) and
-[phases](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/project-phases.md#historical-native-post-baseline-prototype) remain accessible.
-Historical mechanics, numbers and reports are preserved as revision-specific records.
-Current weight-only inventory, ship-wide damage and 200 HP hazard design take
-precedence over incompatible native/earlier designs. No approved number changes here.
+[Moved section](implementation/current-client-status.md#legacy-contracts-and-supersession)
 
 ## Browser/cloud validation
 
-Use Node >=22.18, `cd client`, `npm ci`, `npm test`, `npm run build`,
-`npx playwright install --with-deps chromium`, and `npm run test:browser`.
-The [PR Navigation client workflow](../.github/workflows/navigation-client.yml)
-runs domain tests, build/typecheck and bounded production browser smoke cases. The
-[daily full workflow](../.github/workflows/navigation-client-full.yml) preserves
-every browser project, negative mutation and repeated visual comparison in five
-parallel groups. Scheduled/manual failures create or update a bug per failing
-group, with revision and run/artifact links; smoke green is not full-suite acceptance. The owner removed the
-human baseline-approval job in PR #834; deployed-version visual review and
-follow-up issues replace that gate.
-Use affected suites during iteration; honor each issue's mandatory matrix.
-Documentation-only changes require links/semantic checks; browser/runtime/E2E
-checks are N/A when behavior is unchanged. Native/M1/Metal checks do not gate
-routine 2D cloud delivery. Synthetic input and software rendering establish only
-their actual context, not physical hardware performance.
-
-Review code, criteria and actual evidence in the active implementation chat;
-no independent reviewer or retired automated QA gate is required. Preserve failed
-and unrun checks. The owner retains deployed-version visual review and merge authority.
-
-The #810 perspective camera foundation is available in development fixture
-`/tests/observation.html`: inertial full-sphere observation, ship-relative origin,
-75°–0.1° optical zoom and session-local snapshots. It is now composed with the physical sky/HUD in the production cockpit by #815.
-See the [camera API and checks](../client/README.md#perspective-observation-camera-foundation-810).
+[Moved section](implementation/current-client-status.md#browsercloud-validation)
 
 ### Physical optical sky foundation (#811)
 
-A reusable scanner-independent `client/src/OpticalSky.tsx` now provides physical
-angular sphere rendering, diffuse terminators, unresolved point spread and a
-sparse deterministic starfield. `opticalSky.ts` owns split-origin subtraction and
-stable near-surface ray geometry. The development-only optical fixture exercises
-75°/0.1° free-space views and Vesper's shared `scoutLocation.ts` grounded anchor,
-including real globe/horizon occlusion. No discovery names or actions are emitted.
-Production now composes this sky with #812 scanner overlays and #815 cockpit lifecycle. See the
-[client optical guide](../client/README.md#physical-optical-sky-foundation-811)
-and [local evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-811/README.md).
+[Moved section](implementation/current-client-status.md#physical-optical-sky-foundation-811)
 
 ### Perspective sensor overlay foundation (#812)
 
-The separate `/tests/perspective.html` development fixture composes the optical
-scene/camera with scanner-authorized markers and a searchable, paginated contact
-browser. Physical line-of-sight tests suppress occluded/behind-camera/off-screen
-marker hit targets; those scanned IDs stay in the browser. Live guards remove
-stale selection actions on range loss. Production composes this overlay through #815; the standalone orthographic fixture remains isolated.
-See the [overlay API](../client/README.md#perspective-sensor-overlay-foundation-812)
-and [local evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-812/README.md); remote acceptance is pending.
-
+[Moved section](implementation/current-client-status.md#perspective-sensor-overlay-foundation-812)
 
 ### One-time perspective contact observation (#813)
 
-The reusable perspective overlay now offers scanner-guarded Look at (camera)
-and Set direction (ship), with separate cancellation and live flight gates.
-Look at captures direction once, preserves zoom/ship motion, and deterministically
-handles opposite directions. Shared grounded Scout permits other detected bodies
-while identifying Vesper and disabling self-body actions. Scanner loss removes
-commands without a selectable ghost; foreground optical geometry remains opaque.
-The development-only `/tests/look-at.html` verifies flying and shared grounded
-composition; #815 also integrates this into the default grounded cockpit.
-See [API/help](../client/README.md#one-time-contact-observation-813) and
-[local evidence](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-813/README.md); CI awaits the user's report.
+[Moved section](implementation/current-client-status.md#one-time-perspective-contact-observation-813)
 
 ### Illustrated geological terrain (#850)
 
-The shared P02/P03 geological field now feeds blended illustrated ground,
-physical height contours and steep-rock footprints in the production SVG world.
-Supported icy bodies receive a distinct substrate; flat seeded pigment detail
-adds no resource IDs or collision. The authored Vesper opening, fixed HUD and
-Scout/player cutaway layers retain their ownership. Fixed art, repeat/negative,
-region-walk and obstacle approach coverage is documented in the
-[client guide](../client/README.md#illustrated-streamed-geology-850). P04 itself adds no climate, weather or organisms; geological mineral sources
-now come from the separate #851 resource publication.
+[Moved section](implementation/current-client-status.md#illustrated-geological-terrain-850)
 
 ### Stylized panoramic scanner environment (#905)
 
-`PanoramicNavigation.tsx` enables the presentation-only navy gradient and stable
-inertial stars in `OpticalSky.tsx`, with a default-off **Orientation grid** toggle.
-The angular grid fades out for telescope views and near the poles. One fullscreen
-shader preserves physical optical occlusion and never consumes ship translation
-for background directions. The standalone optical fixture remains a physical
-calibration view. `tests/panoramic.spec.ts` owns ENV-905's original captures,
-repeat/negative/invariance, FOV contrast and resource checks; see the
-[client contract](../client/README.md#scanner-environment-905).
-
+[Moved section](implementation/current-client-status.md#stylized-panoramic-scanner-environment-905)
 
 ### Equipment and contextual hazard UI (#920)
 
-Field inventory opens **Equipment and storage** for inspection anywhere; mutations
-explain the standing-inside-Scout requirement. The cargo cabinet's right-click
-**Manage equipment and storage** uses shared auto-approach. Suit switching names
-the removed suit's destination; every move requires a separate confirmation,
-rechecks capacity/reach/state, and preserves state on rejection. Bench-reserved
-suits and attached modules remain locked. Shared dialog owns focus and Escape.
-The compact survival HUD reads actual committed suit/slot/module HP and protection,
-local temperature, last admitted tick's environmental HP/s and independent exposure
-meters. Text warnings persist at 20%/5% levels and clear when resolved; destruction
-notices expire after 300 admitted ticks. No additional simulation timer is used.
-Stable rounded HUD readouts and equipment admission signatures avoid idle tick
-rerenders. Three-viewport production Playwright, focus/capacity/field negatives,
-repeat and CSS-negative captures live in `tests/equipment-ui.spec.ts`.
+[Moved section](implementation/current-client-status.md#equipment-and-contextual-hazard-ui-920)

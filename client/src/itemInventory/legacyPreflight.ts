@@ -1,6 +1,6 @@
-import { integer, type ItemCatalog } from './ledger.ts'
+import type { ItemCatalog } from './ledger.ts'
 
-interface FixtureBalance { itemId: string; grams: number }
+interface FixtureBalance { itemId: string; grams: string }
 interface LegacyFixture {
   format: 'r1-preflight-fixture'
   balances: FixtureBalance[]
@@ -16,12 +16,15 @@ export function inspectLegacyFixture(bytes: Uint8Array, catalog: ItemCatalog) {
   }
   const seen = new Set<string>()
   const balances = data.balances.map(({ itemId, grams }) => {
-    integer(grams, 0)
+    if (typeof grams !== 'string' || !/^(?:0|[1-9][0-9]*)$/.test(grams)) {
+      throw new Error('Legacy fixture grams must be a canonical nonnegative integer string')
+    }
     const item = catalog.get(itemId)
     if (item.unique || seen.has(itemId)) throw new Error('Unsupported legacy balance')
     seen.add(itemId)
     const unitMass = BigInt(item.unitGrams)
-    return { itemId, originalGrams: BigInt(grams), quotient: BigInt(grams) / unitMass, residualGrams: BigInt(grams) % unitMass }
+    const originalGrams = BigInt(grams)
+    return { itemId, originalGrams, quotient: originalGrams / unitMass, residualGrams: originalGrams % unitMass }
   })
   return {
     balances,

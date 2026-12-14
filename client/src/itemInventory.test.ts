@@ -79,13 +79,16 @@ test('both permissions are required; competing and replayed commands cannot doub
   assert.deepEqual(ledger.snapshot(), saved)
 })
 
-const fixture = (grams: number, activeConversion = false) => new TextEncoder().encode(JSON.stringify({
+const fixture = (grams: string, activeConversion = false) => new TextEncoder().encode(JSON.stringify({
   format: 'r1-preflight-fixture', activeConversion, balances: [{ itemId: ore.id, grams }],
 }))
 
 test('synthetic preflight preserves original bytes and reports exact, residual and sub-unit balances', () => {
-  for (const [grams, quotient, residual] of [[1800n, 2n, 0n], [2350n, 2n, 550n], [899n, 0n, 899n], [0n, 0n, 0n]]) {
-    const bytes = fixture(Number(grams))
+  for (const [grams, quotient, residual] of [
+    [1800n, 2n, 0n], [2350n, 2n, 550n], [899n, 0n, 899n], [0n, 0n, 0n],
+    [9000000000000000550n, 10000000000000000n, 550n],
+  ]) {
+    const bytes = fixture(grams.toString())
     const original = bytes.slice()
     const expected = {
       balances: [{ itemId: ore.id, originalGrams: grams, quotient, residualGrams: residual }],
@@ -98,11 +101,24 @@ test('synthetic preflight preserves original bytes and reports exact, residual a
     assert.deepEqual(bytes, original)
   }
   assert.throws(() => inspectLegacyFixture(new TextEncoder().encode('{"version":19}'), catalog), /Unsupported/)
-  assert.throws(() => inspectLegacyFixture(fixture(1.25), catalog), /integer/)
+})
+
+test('synthetic preflight rejects numeric tokens and noncanonical gram strings without changing bytes', () => {
+  for (const token of ['900.00000000000000001', '900', '9007199254740993', 'null']) {
+    // Keep the original token in the JSON. JSON.stringify would round it
+    // before the diagnostic receives the fixture.
+    const raw = `{"format":"r1-preflight-fixture","activeConversion":false,"balances":[{"itemId":"${ore.id}","grams":${token}}]}`
+    const bytes = new TextEncoder().encode(raw)
+    assert.throws(() => inspectLegacyFixture(bytes, catalog), /canonical nonnegative integer string/)
+    assert.equal(new TextDecoder().decode(bytes), raw)
+  }
+  for (const grams of ['', '0900', '+900', '-0', '-900', '900.0', '9e2', ' 900', '900\n']) {
+    assert.throws(() => inspectLegacyFixture(fixture(grams), catalog), /canonical nonnegative integer string/)
+  }
 })
 
 test('active conversion is unresolved even when the synthetic balance is divisible', () => {
-  const bytes = fixture(1800, true)
+  const bytes = fixture('1800', true)
   const before = bytes.slice()
   const report = inspectLegacyFixture(bytes, catalog)
   assert.equal(report.activeConversionUnresolved, true)

@@ -7,7 +7,7 @@ import { expected, pad, radius, source, spinRadPerS } from '../tests/landing-pre
 
 const survey: SiteConditions = { slopeDegrees: 0, obstruction: false, liquid: false, widthM: 12, depthM: 10 }
 
-test('admission resolves the published site and rejects ineligible ground, charge or orbit without mutation', () => {
+test('admission resolves the published site and rejects ineligible ground, charge or orbit without mutation', t => {
   for (const [override, reason] of [
     [{ slopeDegrees: 12 }, 'slope'], [{ obstruction: true }, 'obstruction'],
     [{ liquid: true }, 'liquid'], [{ widthM: 4 }, 'footprint'],
@@ -25,7 +25,11 @@ test('admission resolves the published site and rejects ineligible ground, charg
     { kind: 'refused', reason: 'site' })
   assert.deepEqual(authority.snapshot(), original)
   const empty = new LandingAuthority(startingFlight, { ...startingPower, freeQ: 83_099 })
+  const underfunded = empty.snapshot()
   assert.deepEqual(empty.approve(pad, true), { kind: 'refused', reason: 'funding' })
+  assert.deepEqual(empty.snapshot(), underfunded)
+  t.diagnostic(JSON.stringify({ mode: 'landing', outcome: 'refused', requiredQ: 83_100,
+    freeQ: underfunded.power.freeQ, inputQ: 0, netQ: 0, peakW: 0, protectedQ: underfunded.power.safetyQ }))
   const flyby = new LandingAuthority({ ...startingFlight, velocityMps: [30, 0, 0] })
   assert.deepEqual(flyby.approve(pad, true), { kind: 'refused', reason: 'orbit' })
   const wrongApproach = new LandingAuthority({ ...startingFlight,
@@ -40,6 +44,7 @@ test('read-only forecast matches swept paid touchdown in the rotating canonical 
   assert.equal(forecast.kind, 'ready')
   assert.deepEqual(authority.snapshot(), before)
   assert.deepEqual(authority.approve(pad, true), forecast)
+  const staged = authority.snapshot()
   for (let i = 0; i < 60; i++) {
     const waiting = authority.tick()
     assert.equal(waiting.spentQ, 0)
@@ -48,9 +53,12 @@ test('read-only forecast matches swept paid touchdown in the rotating canonical 
   }
   let current = authority.snapshot()
   let minPrecontact = Infinity
+  let peakW = 0
   for (let i = 60; i < 1400 && current.phase === 'approach'; i++) {
     minPrecontact = Math.min(minPrecontact, length(current.flight.positionM) - radius)
+    const previousSpend = current.spentQ
     current = authority.tick()
+    peakW = Math.max(peakW, current.spentQ - previousSpend)
   }
   assert.equal(current.phase, 'landed')
   assert.ok(minPrecontact > 0)
@@ -58,7 +66,10 @@ test('read-only forecast matches swept paid touchdown in the rotating canonical 
   assert.equal(current.flight.epochS, forecast.durationS)
   assert.equal(current.spentQ, 83_100)
   assert.equal(forecast.reserveQ, current.spentQ + current.releasedQ)
-  assert.equal(current.power.freeQ, startingPower.freeQ - current.spentQ)
+  const netQ = startingPower.freeQ - current.power.freeQ
+  assert.equal(netQ, current.spentQ)
+  assert.equal(peakW, 6000)
+  assert.equal(staged.power.freeQ, startingPower.freeQ - forecast.reserveQ)
   assert.equal(current.power.safetyQ, startingPower.safetyQ)
   assert.deepEqual(current.power.reservations, [])
   const handoff = current.handoff!
@@ -77,15 +88,26 @@ test('read-only forecast matches swept paid touchdown in the rotating canonical 
   assert.deepEqual(authority.tick(), current)
   assert.deepEqual(authority.approve(pad, true), { kind: 'refused', reason: 'orbit' })
   assert.deepEqual(authority.snapshot().handoff, handoff)
-  t.diagnostic(`touchdown ${current.flight.epochS}s; energy ${current.spentQ} quanta; pre-contact clearance ${minPrecontact}m; relative speed ${handoff.approach.relativeMps}m/s`)
+  t.diagnostic(JSON.stringify({ fixture: expected, site: pad.reference, durationS: current.flight.epochS,
+    inputQ: current.spentQ, generationQ: 0, netQ, peakW, reservedQ: forecast.reserveQ,
+    freeAtAdmissionQ: staged.power.freeQ, freeAtEndQ: current.power.freeQ, protectedQ: current.power.safetyQ,
+    minSampledPrecontactClearanceM: minPrecontact, contactRadiusErrorM: Math.abs(length(current.flight.positionM) - radius),
+    touchdownRelativeMps: handoff.approach.relativeMps, touchdownVerticalMps: handoff.approach.verticalMps,
+    touchdownLocalM: handoff.approach.localM }))
 })
 
-test('cancel and blackout keep committed state and a failed contact never creates a handoff', () => {
+test('cancel and blackout keep committed state and a failed contact never creates a handoff', t => {
   const cancelled = new LandingAuthority(), blackout = new LandingAuthority()
   const kernel = createFlightKernel(source, expected)
+  let peakW = 0
   for (const authority of [cancelled, blackout]) {
     assert.equal(authority.approve(pad, true).kind, 'ready')
-    for (let i = 0; i < 63; i++) authority.tick()
+    let spentQ = 0
+    for (let i = 0; i < 63; i++) {
+      const state = authority.tick()
+      peakW = Math.max(peakW, state.spentQ - spentQ)
+      spentQ = state.spentQ
+    }
   }
   const snapshot = cancelled.snapshot()
   assert.equal(cancelled.cancel(), true)
@@ -110,4 +132,13 @@ test('cancel and blackout keep committed state and a failed contact never create
   assert.equal(actual.handoff, undefined)
   assert.ok(Math.abs(length(actual.flight.positionM) - radius) < 1e-12)
   assert.deepEqual(blackout.tick(), actual)
+  const reservedQ = actual.power.reservations.reduce((sum, item) => sum + item.remainingQ, 0)
+  const netQ = startingPower.freeQ - actual.power.freeQ - reservedQ
+  assert.equal(netQ, actual.spentQ)
+  assert.equal(actual.spentQ, 5100)
+  assert.equal(peakW, 2550)
+  assert.equal(actual.power.safetyQ, startingPower.safetyQ)
+  t.diagnostic(JSON.stringify({ mode: 'landing', outcome: actual.failure, inputQ: actual.spentQ, netQ, peakW,
+    freeQ: actual.power.freeQ, reservedQ, protectedQ: actual.power.safetyQ,
+    contactRadiusErrorM: Math.abs(length(actual.flight.positionM) - radius) }))
 })

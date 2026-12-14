@@ -53,6 +53,7 @@ for (const mode of ['ascent', 'capture'] as const) {
     assert.deepEqual(trial.snapshot(), initial)
     assert.deepEqual(trial.approve(mode, { ...admission, approved: false }), { kind: 'refused', reason: 'approval' })
     assert.deepEqual(trial.approve(mode, admission), forecast)
+    const staged = trial.snapshot().power
     const actual = Array.from({ length: forecast.durationTicks }, (_, index) => {
       const receipt = trial.tick()!
       if (index + 1 < forecast.durationTicks) assert.equal(trial.snapshot().status, 'active')
@@ -65,7 +66,16 @@ for (const mode of ['ascent', 'capture'] as const) {
     assert.equal(forecast.reserveQ, mode === 'ascent' ? 302_780 : 27_000)
     assert.equal(forecast.actuatorQ, mode === 'ascent' ? 174_220 : 27_000)
     assert.equal(actual.reduce((sum, receipt) => sum + receipt.releasedQ, 0), forecast.reserveQ - forecast.actuatorQ)
-    assert.equal(final.power.freeQ, power.freeQ - forecast.actuatorQ)
+    const inputQ = actual.reduce((sum, receipt) => sum + receipt.linearQ + receipt.angularQ, 0)
+    const generationQ = actual.reduce((sum, receipt) => sum + receipt.generatedQ, 0)
+    assert.equal(generationQ, 0)
+    assert.ok(actual.every(receipt => receipt.auxiliary.length === 0))
+    const netQ = power.freeQ - final.power.freeQ
+    assert.equal(netQ, inputQ - generationQ)
+    assert.equal(inputQ, forecast.actuatorQ)
+    const peakW = Math.max(...actual.map(receipt => receipt.linearQ + receipt.angularQ))
+    assert.equal(peakW, mode === 'ascent' ? 6000 : 3000)
+    assert.equal(staged.freeQ, power.freeQ - forecast.reserveQ)
     assert.equal(final.power.safetyQ, power.safetyQ)
     assert.deepEqual(final.power.reservations, [])
     assert.ok(actual.slice(-120).every(receipt => receipt.angularQ === 0 && receipt.linearQ === 0))
@@ -100,11 +110,17 @@ for (const mode of ['ascent', 'capture'] as const) {
     assert.ok(endError < 0.1)
     assert.ok(drift < 1e-5)
     near(minRadius, ref.minRadius, 0.03)
-    t.diagnostic(`passage minimum clearance ${forecast.minClearanceM} m; full-orbit clearance ${ref.minRadius - 100} m; position error ${endError} m; drift ${drift}; spent ${forecast.actuatorQ} quanta`)
+    t.diagnostic(JSON.stringify({
+      fixture: planetReference, mode, massKg: start.massKg, ticks: final.tick,
+      inputQ, generationQ, netQ, peakW, reservedQ: forecast.reserveQ,
+      freeAtAdmissionQ: staged.freeQ, freeAtEndQ: final.power.freeQ, protectedQ: final.power.safetyQ,
+      minSampledPassageClearanceM: forecast.minClearanceM, referenceOrbitClearanceM: ref.minRadius - 100,
+      orbitPositionErrorM: endError, relativeOrbitDrift: drift,
+    }))
   })
 }
 
-test('preflight rejects unapproved, underpowered, obstructed, and infeasible plans without mutating state', () => {
+test('preflight rejects unapproved, underpowered, obstructed, and infeasible plans without mutating state', t => {
   const ascent = new OrbitalQualification(flight('ascent'), power)
   const initial = ascent.snapshot()
   assert.deepEqual(ascent.approve('ascent', { ...admission, actor: 'observer' }), { kind: 'refused', reason: 'approval' })
@@ -112,8 +128,14 @@ test('preflight rejects unapproved, underpowered, obstructed, and infeasible pla
     assert.deepEqual(ascent.approve('ascent', { ...admission, [flag]: false }), { kind: 'refused', reason: 'configuration' })
   }
   assert.deepEqual(ascent.snapshot(), initial)
-  const lowPower = new OrbitalQualification(flight('ascent'), { ...power, freeQ: 302_779 })
-  assert.deepEqual(lowPower.approve('ascent', admission), { kind: 'refused', reason: 'funding' })
+  for (const [mode, reservedQ] of [['ascent', 302_780], ['capture', 27_000]] as const) {
+    const lowPower = new OrbitalQualification(flight(mode), { ...power, freeQ: reservedQ - 1 })
+    const before = lowPower.snapshot()
+    assert.deepEqual(lowPower.approve(mode, admission), { kind: 'refused', reason: 'funding' })
+    assert.deepEqual(lowPower.snapshot(), before)
+    t.diagnostic(JSON.stringify({ mode, outcome: 'refused', requiredQ: reservedQ, freeQ: before.power.freeQ,
+      inputQ: 0, netQ: 0, peakW: 0, protectedQ: before.power.safetyQ }))
+  }
   const lowSafety = new OrbitalQualification(flight('ascent'), { ...power, safetyQ: 0 })
   assert.deepEqual(lowSafety.approve('ascent', admission), { kind: 'refused', reason: 'funding' })
   const heavy = new OrbitalQualification({ ...flight('ascent'), massKg: 10_000 }, power)
@@ -166,7 +188,7 @@ test('an uncommanded flyby and a refused capture both continue ordinary unpowere
   }
 })
 
-test('cancel and loss of funding preserve physically accrued motion and only settle unspent charge', () => {
+test('cancel and loss of funding preserve physically accrued motion and only settle unspent charge', t => {
   const capture = new OrbitalQualification(flight('capture'), power)
   assert.equal(capture.approve('capture', admission).kind, 'admitted')
   assert.equal(capture.tick()!.linearQ, 3000)
@@ -191,6 +213,13 @@ test('cancel and loss of funding preserve physically accrued motion and only set
   assert.equal(interruptedCapture.snapshot().status, 'interrupted')
   assert.ok(energy([...interruption.flight.positionM, ...interruption.flight.velocityMps]) > 0)
   assert.equal(interruptedCapture.tick()!.linearQ, 0)
+  const stoppedCapture = interruptedCapture.snapshot()
+  const captureReservedQ = stoppedCapture.power.reservations.reduce((sum, item) => sum + item.remainingQ, 0)
+  const captureNetQ = power.freeQ - stoppedCapture.power.freeQ - captureReservedQ
+  assert.equal(captureNetQ, 3000)
+  assert.equal(stoppedCapture.power.safetyQ, power.safetyQ)
+  t.diagnostic(JSON.stringify({ mode: 'capture', outcome: stoppedCapture.status, inputQ: 3000, netQ: captureNetQ,
+    peakW: 3000, freeQ: stoppedCapture.power.freeQ, reservedQ: captureReservedQ, protectedQ: stoppedCapture.power.safetyQ }))
 
   const ascent = new OrbitalQualification(flight('ascent'), power)
   assert.equal(ascent.approve('ascent', admission).kind, 'admitted')
@@ -215,4 +244,8 @@ test('cancel and loss of funding preserve physically accrued motion and only set
   const failed = ascent.snapshot()
   assert.equal(ascent.tick(), undefined)
   assert.deepEqual(ascent.snapshot(), failed)
+  const ascentReservedQ = failed.power.reservations.reduce((sum, item) => sum + item.remainingQ, 0)
+  assert.equal(failed.power.freeQ + ascentReservedQ, power.freeQ)
+  t.diagnostic(JSON.stringify({ mode: 'ascent', outcome: failed.safetyOutcome, inputQ: 0, netQ: 0, peakW: 0,
+    freeQ: failed.power.freeQ, reservedQ: ascentReservedQ, protectedQ: failed.power.safetyQ }))
 })

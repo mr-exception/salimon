@@ -18,7 +18,7 @@ Under [R1](unified-item-inventory.md#energy-core), eligible fuel items have a fi
 
 Forecast duration, energy, wear, resources and trajectory hazards, recalculate on mass/equipment/queue changes, distinguish estimates from guarantees. Reserve scheduled maneuver energy and safety margin; protected emergency reserve is configurable within Core, not a second battery. Ordinary thrust, jumping and fabrication cannot draw protected allocation. Critical life support and authorized emergency maneuvers may; owner can release it, generation replenishes reserve first. Reconcile reservations and priority atomically; no double allocation. Exact thresholds and conflict ordering require tests.
 
-Players may walk aboard, craft, plan, research, organize cargo and repair inactive modules while travelling. Funded navigation, conversion, fabrication and upgrades continue offline, no mandatory daily attendance and no time acceleration. Preserve existing safe pod logout semantics (no offline avatar); pod power/disablement admission and recovery remain explicitly TBD in pod contract. No automatic death solely from temporary pod outage.
+Players may walk aboard, craft, plan, research, organize cargo and repair inactive modules while travelling. Funded navigation, conversion, fabrication and upgrades continue offline, no mandatory daily attendance and no time acceleration. Preserve existing safe pod logout semantics (no offline avatar); [D1](character-lifecycle-d1.md) requires offline permadeath on pod power loss or zero durability and at least ten days of starter pod endurance on a full starter Core with no other loads.
 
 ## Failure and rescue
 

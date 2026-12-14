@@ -18,3 +18,5 @@ See [navigation decisions and open topics](navigation-design.md) for N1–N4. Do
 Historical implementation notes, superseded examples and original wording: [pre-cleanup version](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/project-qa.md). They are not current implementation or new requirements.
 
 R1 unified item inventory approved 2026-12-11; [implementation and migration gates](unified-item-inventory.md) precede dependent economy and module progression work.
+
+D1.1–D1.7 character lifecycle approved 2026-12-14; see [D1 contract](character-lifecycle-d1.md). Implementation and balancing remain. Future primary-item rarity/uniqueness distribution is deferred; D2 loot, D3 salvage and D4 recovery details remain open.

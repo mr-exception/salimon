@@ -1,5 +1,8 @@
 # Backend architecture: authoritative simulation and networking
 
+> **D1 owner-approved (2026-12-14):** [Character lifecycle D1](character-lifecycle-d1.md) governs power/wear death, dynamic pod claims/unassignment (including offline PvP), confirmed logout, 60-second network grace, transfer codes, suitless arrival and primary items. Conflicting predecessor wording or TBDs below are superseded; unrelated open questions remain.
+
+
 > **Navigation integration:** [orbital navigation design](navigation-design.md) and [flight physics/power](flight-physics-and-power.md) govern future ShipModule flight programs. Do not treat offline propulsion exemptions, scheduling, or new API signatures as decided until refined. Shared 1× server authority and existing persistence rules remain unchanged.
 
 **Status:** Approved design baseline, **not implemented** (2026-11-05). This is a future server specification for the active browser-first 2D Salimon. It does not claim that a NestJS service, online authentication, MongoDB state, client prediction, or multiplayer gameplay is already running. Production 3D panoramic observation remains cockpit-only; the orthographic radar is an isolated engineering fixture.

@@ -1,5 +1,8 @@
 # Cockpit navigation, multiplayer presence and reconnect
 
+> **D1 owner-approved (2026-12-14):** [Character lifecycle D1](character-lifecycle-d1.md) governs power/wear death, dynamic pod claims/unassignment (including offline PvP), confirmed logout, 60-second network grace, transfer codes, suitless arrival and primary items. Conflicting predecessor wording or TBDs below are superseded; unrelated open questions remain.
+
+
 > **Navigation redesign (2026-12-08):** This guide records the existing browser implementation or retained integration contract. The future 3D celestial world view and physically funded takeoff-to-orbit, orbital insertion, landing and programmed maneuver target are in [navigation design](navigation-design.md). Current scripted assists, manual controls and infinite-energy flight are predecessor behavior, not approved future flight mechanics. No implementation status is changed by the redesign.
 
 **Status:** Approved gameplay design, 2026-11-04. #766 implements the local

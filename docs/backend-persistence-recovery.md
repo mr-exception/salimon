@@ -1,5 +1,8 @@
 # Backend persistence, strict checkpoint window and recovery
 
+> **D1 owner-approved (2026-12-14):** [Character lifecycle D1](character-lifecycle-d1.md) governs power/wear death, dynamic pod claims/unassignment (including offline PvP), confirmed logout, 60-second network grace, transfer codes, suitless arrival and primary items. Conflicting predecessor wording or TBDs below are superseded; unrelated open questions remain.
+
+
 **Status:** Approved future backend design, **not implemented** (2026-11-05). Companion to [backend authority, simulation and networking](backend-architecture.md). This describes NestJS/TypeScript + MongoDB server persistence, **not** the browser's current `ResourceSession` localStorage v4, nor the archived Rust/native whole-session save schema. Read [current client status](current-client-status.md), [resource/inventory](resource-inventory-and-gathering.md), and [cockpit/reconnect](cockpit-navigation-and-reconnect.md) for current implementation and gameplay precedence.
 
 ## 1. Explicit decisions and invariants

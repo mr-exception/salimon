@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import type { Page, TestInfo } from '@playwright/test'
 
 /** Observe one turn without extra Playwright calls between simulated steps. */
@@ -26,6 +27,7 @@ export async function observeCockpitTurn(page: Page) {
         targetTag: tag(event?.target ?? null), activeTag: tag(document.activeElement),
         visibility: document.visibilityState, pointerLockTag: tag(document.pointerLockElement),
         viewport: [window.innerWidth, window.innerHeight], trusted: event?.isTrusted,
+        code: event instanceof KeyboardEvent ? event.code : undefined,
       })
     }
     const recordEvent = (event: Event) => {
@@ -67,5 +69,7 @@ export async function retainCockpitTurn(probe: Awaited<ReturnType<typeof observe
   // test failure with an evaluation error or serialize an untrusted message.
   const result = await probe.evaluate(recorder => recorder.stop()).catch(() => ({ version: 1, unavailable: true }))
   await probe.dispose().catch(() => {})
-  await info.attach('cockpit-turn.json', { body: JSON.stringify(result), contentType: 'application/json' })
+  const path = info.outputPath('cockpit-turn.json')
+  await writeFile(path, JSON.stringify(result))
+  await info.attach('cockpit-turn.json', { path, contentType: 'application/json' })
 }

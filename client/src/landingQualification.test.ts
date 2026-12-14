@@ -99,9 +99,15 @@ test('read-only forecast matches swept paid touchdown in the rotating canonical 
 test('cancel and blackout keep committed state and a failed contact never creates a handoff', t => {
   const cancelled = new LandingAuthority(), blackout = new LandingAuthority()
   const kernel = createFlightKernel(source, expected)
+  let peakW = 0
   for (const authority of [cancelled, blackout]) {
     assert.equal(authority.approve(pad, true).kind, 'ready')
-    for (let i = 0; i < 63; i++) authority.tick()
+    let spentQ = 0
+    for (let i = 0; i < 63; i++) {
+      const state = authority.tick()
+      peakW = Math.max(peakW, state.spentQ - spentQ)
+      spentQ = state.spentQ
+    }
   }
   const snapshot = cancelled.snapshot()
   assert.equal(cancelled.cancel(), true)
@@ -126,4 +132,13 @@ test('cancel and blackout keep committed state and a failed contact never create
   assert.equal(actual.handoff, undefined)
   assert.ok(Math.abs(length(actual.flight.positionM) - radius) < 1e-12)
   assert.deepEqual(blackout.tick(), actual)
+  const reservedQ = actual.power.reservations.reduce((sum, item) => sum + item.remainingQ, 0)
+  const netQ = startingPower.freeQ - actual.power.freeQ - reservedQ
+  assert.equal(netQ, actual.spentQ)
+  assert.equal(actual.spentQ, 5100)
+  assert.equal(peakW, 2550)
+  assert.equal(actual.power.safetyQ, startingPower.safetyQ)
+  t.diagnostic(JSON.stringify({ mode: 'landing', outcome: actual.failure, inputQ: actual.spentQ, netQ, peakW,
+    freeQ: actual.power.freeQ, reservedQ, protectedQ: actual.power.safetyQ,
+    contactRadiusErrorM: Math.abs(length(actual.flight.positionM) - radius) }))
 })

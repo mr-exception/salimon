@@ -43,3 +43,11 @@ does not document a changed contract. Preserve historical evidence and future sc
 
 Record the actual review; do not waive failed/unrun mandatory functional checks. Keep the source issue
 open before merge. The owner retains merge authority; this PR does not authorize deployment.
+
+## Documentation review (mandatory)
+
+- Documents fully read (paths and relevant sections):
+- Related domains and dependencies checked:
+- Conflicting or unresolved requirements (cite exact sources, or none):
+- Deviations from approved design (or none):
+- Independent reviewer documents/sections checked and findings:

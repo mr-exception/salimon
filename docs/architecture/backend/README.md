@@ -1,0 +1,12 @@
+# architecture / backend
+
+[Main index](../../README.md)
+
+- [backend architecture](../../backend-architecture.md)
+- [backend authentication](../../backend-authentication.md)
+- [backend b1 configuration](../../backend-b1-configuration.md)
+- [backend persistence recovery](../../backend-persistence-recovery.md)
+
+
+
+Read linked contracts in full and follow cross-domain dependencies. Directory placement does not imply whole-file approval.

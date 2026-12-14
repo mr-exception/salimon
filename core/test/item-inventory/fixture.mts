@@ -57,7 +57,7 @@ export async function transferInventory(db: Db, principal: string, request: Tran
     const updated = ledger.snapshot().locations
     for (const id of [command.source, command.destination]) {
       const location = updated.find(entry => entry.id === id)!
-      const write = await store.locations.replaceOne({ _id: id }, { ...location, _id: id }, { session })
+      const write = await store.locations.replaceOne({ _id: id }, location, { session })
       if (write.matchedCount !== 1) throw new Error('Inventory location disappeared')
     }
     return next

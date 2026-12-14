@@ -2,7 +2,7 @@
 
 [Main index](../README.md)
 
-- [2d migration register](../2d-migration-register.md)
+- [2d migration register](2d-migration-register.md)
 
 
 

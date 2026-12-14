@@ -2,10 +2,10 @@
 
 [Main index](../../README.md)
 
-- [navigation design](../../navigation-design.md)
-- [flight physics and power](../../flight-physics-and-power.md)
-- [jump drive and interstellar travel](../../jump-drive-and-interstellar-travel.md)
-- [cockpit navigation and reconnect](../../cockpit-navigation-and-reconnect.md)
+- [navigation design](navigation-design.md)
+- [flight physics and power](flight-physics-and-power.md)
+- [jump drive and interstellar travel](jump-drive-and-interstellar-travel.md)
+- [cockpit navigation and reconnect](cockpit-navigation-and-reconnect.md)
 
 
 

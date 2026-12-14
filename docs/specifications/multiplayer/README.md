@@ -2,7 +2,7 @@
 
 [Main index](../../README.md)
 
-- [multiplayer and npc interaction](../../multiplayer-and-npc-interaction.md)
+- [multiplayer and npc interaction](multiplayer-and-npc-interaction.md)
 
 
 

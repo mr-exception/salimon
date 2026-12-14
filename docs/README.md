@@ -1,6 +1,6 @@
 # Salimon documentation knowledge base
 
-Start here before implementation or review. Read [agent instructions](../AGENTS.md), identify affected domains, read full relevant contracts and follow cross-domain references. The domain indexes below are the reading guide; during migration the original topic files remain authoritative at their existing paths until moved and replaced with compatibility links.
+Start here before implementation or review. Read [agent instructions](../AGENTS.md), identify affected domains, read full relevant contracts and follow cross-domain references.
 
 ## Authority
 1. Owner-approved future specifications govern the target; D1, R1, N1–N4 and J1–J4 supersede incompatible predecessor rules. See [authority map](governance/authority-map.md).
@@ -9,22 +9,13 @@ Start here before implementation or review. Read [agent instructions](../AGENTS.
 4. Historical records and Git history provide provenance, not active instructions.
 
 ## Domains
-- [specifications/characters](specifications/characters/README.md)
-- [specifications/spaceships](specifications/spaceships/README.md)
-- [specifications/inventory](specifications/inventory/README.md)
-- [specifications/navigation](specifications/navigation/README.md)
-- [specifications/universe](specifications/universe/README.md)
-- [specifications/multiplayer](specifications/multiplayer/README.md)
-- [specifications/narrative](specifications/narrative/README.md)
-- [specifications/experience](specifications/experience/README.md)
-- [specifications](specifications/README.md)
-- [architecture/backend](architecture/backend/README.md)
-- [architecture/client](architecture/client/README.md)
-- [implementation](implementation/README.md)
-- [engineering](engineering/README.md)
-- [decisions](decisions/README.md)
-- [pending](pending/README.md)
-- [governance](governance/README.md)
+- [Product specifications](specifications/README.md)
+- [Technical architecture](architecture/README.md)
+- [Implementation records](implementation/README.md)
+- [Engineering](engineering/README.md)
+- [Decision archive](decisions/README.md)
+- [Pending decisions](pending/README.md)
+- [Governance](governance/README.md)
 
-## Governance
-Read [documentation update rules](governance/README.md) and [authority map](governance/authority-map.md). Do not duplicate specifications; update the owning contract.
+## Maintenance
+Read [documentation update rules](governance/README.md) and [authority map](governance/authority-map.md). Do not duplicate specifications; update the owning contract. Legacy flat paths are compatibility links only, to preserve existing issue and PR references; never edit them as requirements. Historical versions remain in Git.

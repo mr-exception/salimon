@@ -2,10 +2,10 @@
 
 [Main index](../../README.md)
 
-- [world and realism](../../world-and-realism.md)
-- [canonical planet generation](../../canonical-planet-generation.md)
-- [universe expansion approved design](../../universe-expansion-approved-design.md)
-- [universe scanner](../../universe-scanner.md)
+- [world and realism](world-and-realism.md)
+- [canonical planet generation](canonical-planet-generation.md)
+- [universe expansion approved design](universe-expansion-approved-design.md)
+- [universe scanner](universe-scanner.md)
 
 
 

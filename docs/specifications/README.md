@@ -2,10 +2,10 @@
 
 [Main index](../README.md)
 
-- [project vision](../project-vision.md)
-- [product requirements](../product-requirements.md)
-- [game systems overview](../game-systems-overview.md)
-- [project phases](../project-phases.md)
+- [project vision](project-vision.md)
+- [product requirements](product-requirements.md)
+- [game systems overview](game-systems-overview.md)
+- [project phases](project-phases.md)
 
 - [characters](characters/README.md)
 - [spaceships](spaceships/README.md)

@@ -2,8 +2,8 @@
 
 [Main index](../../README.md)
 
-- [unified item inventory](../../unified-item-inventory.md)
-- [resource inventory and gathering](../../resource-inventory-and-gathering.md)
+- [unified item inventory](unified-item-inventory.md)
+- [resource inventory and gathering](resource-inventory-and-gathering.md)
 
 
 

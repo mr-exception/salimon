@@ -2,8 +2,8 @@
 
 [Main index](../../README.md)
 
-- [browser rendering architecture](../../browser-rendering-architecture.md)
-- [technical architecture](../../technical-architecture.md)
+- [browser rendering architecture](browser-rendering-architecture.md)
+- [technical architecture](technical-architecture.md)
 
 
 

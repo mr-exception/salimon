@@ -2,10 +2,10 @@
 
 [Main index](../../README.md)
 
-- [backend architecture](../../backend-architecture.md)
-- [backend authentication](../../backend-authentication.md)
-- [backend b1 configuration](../../backend-b1-configuration.md)
-- [backend persistence recovery](../../backend-persistence-recovery.md)
+- [backend architecture](backend-architecture.md)
+- [backend authentication](backend-authentication.md)
+- [backend b1 configuration](backend-b1-configuration.md)
+- [backend persistence recovery](backend-persistence-recovery.md)
 
 
 

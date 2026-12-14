@@ -2,9 +2,9 @@
 
 [Main index](../../README.md)
 
-- [scout and modular construction](../../scout-and-modular-construction.md)
-- [spaceship building and survival](../../spaceship-building-and-survival.md)
-- [module progression and expeditions](../../module-progression-and-expeditions.md)
+- [scout and modular construction](scout-and-modular-construction.md)
+- [spaceship building and survival](spaceship-building-and-survival.md)
+- [module progression and expeditions](module-progression-and-expeditions.md)
 
 
 

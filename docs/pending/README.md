@@ -2,7 +2,7 @@
 
 [Main index](../README.md)
 
-- [project qa](../project-qa.md)
+- [project qa](project-qa.md)
 
 
 

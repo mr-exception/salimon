@@ -3,7 +3,7 @@
 Applies to all coding, documentation and review work across this repository.
 
 ## Mandatory preflight
-1. Read [docs/README.md](docs/README.md), [authority map](docs/governance/authority-map.md), [documentation governance](docs/governance/README.md), and [coding conventions](../docs/engineering/coding-conventions.md).
+1. Read [docs/README.md](docs/README.md), [authority map](docs/governance/authority-map.md), [documentation governance](docs/governance/README.md), and [coding conventions](docs/engineering/coding-conventions.md).
 2. Read assigned issue, acceptance criteria, blockers and relevant source/test owners. Search the checked-out docs for all affected domains, synonyms and interfaces; use domain indexes. Open and read full relevant documents, not only search snippets, issue summaries or previous agent notes.
 3. Follow cross-references to impacted dependencies, including persistence, multiplayer, inventory, power and UI as appropriate. Identify current approval, predecessor behavior and unresolved decisions. Do not implement from redirects, historical examples or speculative values.
 4. If approved requirements conflict or are missing, cite exact files/sections, report blocker and do not implement affected behavior by assumption. Continue only independent approved work.

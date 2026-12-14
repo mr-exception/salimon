@@ -1,56 +1,35 @@
-# Project Phases
+# Moved: Project Phases
 
-> **Current design (2026-12-08):** [Navigation and orbital flight](navigation-design.md) governs future 3D world-view and programmed flight. Current browser capabilities are described in [implementation status](current-client-status.md). Historical native evidence is in the [archive](2d-migration-register.md).
+Compatibility link only; not a specification. Read [the current document](specifications/project-phases.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/project-phases.md).
 
-
-> The roadmap is intentionally incremental. Exact phases will be finalized after the first design questions are answered.
 ## Active browser 2D progression (2026-11-23)
 
-Old native Phase 0 and Rust completion notes below are historical, not the current playable delivery timeline. The browser world supports overhead Scout/planet walking, cargo/cockpit crossing, panoramic observation, weight-only mining and local source/inventory saves; #783 added a ledger domain, **not** a usable ship storage console. See [current status](current-client-status.md) and [the migration register](2d-migration-register.md).
-
-Resource Container, cargo UI, count-item transactions, survival and hazard domains are delivered in the browser. Planetary exploration V1 adds published geology, continuous walking, illustrated regions, deposits, field marks and atomic regional persistence (#847–#853). [Cross-feature QA](browser-planetary-qa.md) defines its browser acceptance; required CI remains pending until reported for the delivered revision. Climate, ecology, underground, water, procedural resource types, full chart and multiplayer remain future work. Core conversion, the paid single-job Fabricator and deployable field marker are delivered by #874–#879. [E08 acceptance](browser-core-fabricator-vertical-slice.md#e08-built-production-acceptance-880) joins mining, storage, power, fabrication, use and cockpit/reload; current-head smoke/full CI outcomes await the user report. No entire-game phase is declared finished.
+[Moved section](specifications/project-phases.md#active-browser-2d-progression-2026-11-23)
 
 ## Future narrative/experience initiative (2026-10-21)
 
-A grounded cinematic Scout vertical slice, opening memory-loss narrative, Archive/Data Recovery, player-known charting, and eventual Absenat gate/Hall are specified in [experience roadmap](experience-implementation-map.md). Work is split into scoped issues #463–476 and reused existing dependencies. The future homeworld replaces historical Earth-start requirements when migrated; the currently shipped prototype is not retroactively changed. Backend-powered Hall is a later implementation stage, completely undiscoverable in all pre-completion player UI.
+[Moved section](specifications/project-phases.md#future-narrativeexperience-initiative-2026-10-21)
 
 ## Current browser scope
 
-The default `/` delivers the 2D Scout/planet slice: walking, seamless doorway
-frames, panoramic cockpit and weight-only gathering with local persistence. See
-[code-verified status and future decisions](current-client-status.md) and
-[playable acceptance](playable-2d-foundation.md). Cloud/browser checks qualify
-routine 2D work; native/M1 gates remain historical or separately owned. No new
-numbered phase or completed full universe is implied.
+[Moved section](specifications/project-phases.md#current-browser-scope)
 
 ## Phase rules
-Every phase should:
-- Have **one primary playable goal**.
-- Be small enough to reason about and finish without bundling many unrelated systems.
-- Have explicit **entry assumptions** and **completion criteria**.
-- Contain a limited set of tasks linked to the GitHub issues.
-- End with something that can be run, demonstrated, or tested.
-- Avoid implementing future-scale complexity before it is required.
+
+[Moved section](specifications/project-phases.md#phase-rules)
+
 ## Phase template
+
+[Moved section](specifications/project-phases.md#phase-template)
+
 ### Phase N — Name
-**Goal:** What becomes possible for the player after this phase?
-**Scope:** The smallest systems required for that goal.
-**Out of scope:** Related features intentionally deferred.
-**Completion criteria:** Observable conditions proving the phase is finished.
-**Tasks:** Managed in GitHub issues.
-**Notes / decisions:** Links to relevant specifications.
+
+[Moved section](specifications/project-phases.md#phase-n--name)
 
 ## Navigation redesign (planning)
 
-N1 interactive world view and cartography; N2 flight programming; N3 takeoff, orbital insertion and landing; N4 physical-model migration, energy reconciliation and server integration. N1–N4 design approved 2026-12-10; implementation and numerical validation remain. See [navigation decisions](navigation-design.md).
+[Moved section](specifications/project-phases.md#navigation-redesign-planning)
 
 ## Backend delivery and authentication
 
-The existing [backend architecture](backend-architecture.md), [persistence](backend-persistence-recovery.md), [B1 authentication](backend-authentication.md) and [external configuration](backend-b1-configuration.md) remain authoritative. Coordinate navigation work with the existing issue queue.
-
-
-Historical implementation notes, superseded examples and original wording: [pre-cleanup version](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/project-phases.md). They are not current implementation or new requirements.
-
-J1 spatial jumping; J2 module progression and maintenance; J3 energy economy; J4 expeditions and emergency recovery: approved 2026-12-11. See [Jump Drive](jump-drive-and-interstellar-travel.md) and [progression](module-progression-and-expeditions.md).
-
-R1 unified item inventory approved 2026-12-11; [implementation and migration gates](unified-item-inventory.md) precede dependent economy and module progression work.
+[Moved section](specifications/project-phases.md#backend-delivery-and-authentication)

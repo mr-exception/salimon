@@ -11,6 +11,7 @@ import { compareImages } from '../scripts/visual-comparison.ts'
 import { origin, panel, transfer } from './fabricatorFixtures'
 import { scene, walkTicks, walkTo } from './worldJourney'
 import { observeAudio } from './audioCapture.ts'
+import { observeCockpitTurn, retainCockpitTurn } from './cockpitTurnEvidence.ts'
 import { installAtmosphereRecording, saveAtmosphereRecording } from './atmosphereEvidence.ts'
 
 const player = (page: Page) => page.locator('[data-entity="person:player"]')
@@ -274,13 +275,18 @@ test('H10-922 fresh production expedition from main menu through terminal recove
     await exitCockpit()
     await advance(6500)
     expect((await ship()).mode).toBe('flying')
-    await openCockpit()
-    await pano.locator('canvas').focus()
-    const beforeTurn = await ship()
-    await page.keyboard.down('ArrowLeft')
-    await advance(1167)
-    await page.keyboard.up('ArrowLeft')
-    expect((await ship()).yaw).toBeGreaterThan(beforeTurn.yaw)
+    const turnProbe = await observeCockpitTurn(page)
+    try {
+      await openCockpit()
+      await pano.locator('canvas').focus()
+      const beforeTurn = await ship()
+      await page.keyboard.down('ArrowLeft')
+      await advance(1167)
+      await page.keyboard.up('ArrowLeft')
+      expect((await ship()).yaw).toBeGreaterThan(beforeTurn.yaw)
+    } finally {
+      await retainCockpitTurn(turnProbe, info)
+    }
     const throttle = page.getByRole('slider', { name: 'Throttle', exact: true })
     await throttle.fill('1')
     await advance(1000)

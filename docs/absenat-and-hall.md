@@ -1,4 +1,4 @@
-# Moved: Absenat, cosmological threshold and Hall of Passage
+# Absenat, cosmological threshold and Hall of Passage
 
 Compatibility link only; not a specification. Read [the current document](specifications/narrative/absenat-and-hall.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/absenat-and-hall.md).
 

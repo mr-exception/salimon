@@ -1,4 +1,4 @@
-# Moved: Cockpit navigation, multiplayer presence and reconnect
+# Cockpit navigation, multiplayer presence and reconnect
 
 Compatibility link only; not a specification. Read [the current document](specifications/navigation/cockpit-navigation-and-reconnect.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/cockpit-navigation-and-reconnect.md).
 

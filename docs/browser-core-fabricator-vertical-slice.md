@@ -1,4 +1,4 @@
-# Moved: Browser Core + Fabricator vertical slice — decision contract (E01 / #873, E03 / #875)
+# Browser Core + Fabricator vertical slice — decision contract (E01 / #873, E03 / #875)
 
 Compatibility link only; not a specification. Read [the current document](implementation/browser-core-fabricator-vertical-slice.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/browser-core-fabricator-vertical-slice.md).
 

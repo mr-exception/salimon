@@ -1,4 +1,4 @@
-# Moved: Scanner discovery contract
+# Scanner discovery contract
 
 Compatibility link only; not a specification. Read [the current document](specifications/universe/universe-scanner.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/universe-scanner.md).
 

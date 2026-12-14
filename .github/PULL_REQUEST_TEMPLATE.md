@@ -1,6 +1,6 @@
 ## Problem and resulting behavior
 
-Closes #<!-- source issue number; include from PR creation, also for stacked children -->
+<!-- Use Closes #N when this PR completes the issue. Use Refs #N for partial work. Authorized docs-only work may omit an issue reference. -->
 
 Describe the observable change and any negative/boundary cases.
 
@@ -50,4 +50,4 @@ open before merge. The owner retains merge authority; this PR does not authorize
 - Related domains and dependencies checked:
 - Conflicting or unresolved requirements (cite exact sources, or none):
 - Deviations from approved design (or none):
-- Independent reviewer documents/sections checked and findings:
+- Independent verification of original relevant contracts (same-session review where applicable), sections checked and findings:

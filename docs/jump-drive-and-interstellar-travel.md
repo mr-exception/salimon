@@ -1,4 +1,4 @@
-# Moved: Spatial Jump Drive, sub-light travel and shared-time propulsion
+# Spatial Jump Drive, sub-light travel and shared-time propulsion
 
 Compatibility link only; not a specification. Read [the current document](specifications/navigation/jump-drive-and-interstellar-travel.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/jump-drive-and-interstellar-travel.md).
 

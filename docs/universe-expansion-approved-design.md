@@ -1,4 +1,4 @@
-# Moved: Real-scale universe expansion — approved design (2026-10-20)
+# Real-scale universe expansion — approved design (2026-10-20)
 
 Compatibility link only; not a specification. Read [the current document](specifications/universe/universe-expansion-approved-design.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/universe-expansion-approved-design.md).
 

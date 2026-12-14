@@ -41,7 +41,7 @@ Unsafe-loss items are **not silently deleted**: persist a recoverable loot cache
 ## 3. One-hour code and approved Stasis Transfer
 
 1. A **living, online character** generates a cryptographically random, one-time Stasis Transfer code valid for **one hour**. The backend stores a verifier/hash, character/run identity, issuance/expiry and consumed/revoked state, not plaintext in logs. Revocation, brute-force throttling and secure presentation are required.
-2. They share the code with a friend out of band. The friend physically interacts with a **accessible, functional** Stasis Pod in their ship and enters it.
+2. They share the code with a friend out of band. The host physically accesses an **accessible, functional** Stasis Pod in their ship and uses **Assign player**.
 3. Server validates code and destination identity/capacity/structure and sends the code owner an **explicit approval prompt** identifying the target pod/ship and warning: **all ordinary inventory and gear, including equipped suit and its modules, are dropped at the departure location**. Code entry alone never relocates anyone.
 4. If rejected or validations fail, keep the original pod and equipment untouched. If approved, block conflicting movement/critical interactions; show a **loading/transfer screen** and prepare the destination at a server-validated safe ship-local spawn (no worn suit is guaranteed).
 5. Durably commit the transition **exactly once**: move all non-primary carried inventory and equipped item instances into recoverable loot at original departure anchor, update the one active pod binding (unassign prior pod, assign new pod), update character's authoritative frame/location, consume code and write a receipt/event.

@@ -1,4 +1,4 @@
-# Moved: Canonical browser planet surface (#847 / #848)
+# Canonical browser planet surface (#847 / #848)
 
 Compatibility link only; not a specification. Read [the current document](implementation/browser-planet-surface.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/browser-planet-surface.md).
 

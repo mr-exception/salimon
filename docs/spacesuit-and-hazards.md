@@ -1,4 +1,4 @@
-# Moved: Spacesuits, gear storage and environmental hazards
+# Spacesuits, gear storage and environmental hazards
 
 Compatibility link only; not a specification. Read [the current document](specifications/characters/spacesuit-and-hazards.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/spacesuit-and-hazards.md).
 

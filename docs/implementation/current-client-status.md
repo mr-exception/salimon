@@ -84,7 +84,7 @@ The native Rust source, models and tools are absent from the active checkout.
 The [pinned historical tree](https://github.com/mr-exception/salimon/tree/8f112bb6e6be9f813174efb47d706a8601930d04)
 retains them. [Maintenance map](maintenance-map.md) routes active browser owners
 first and labels the old crate map; the historical sections of the
-[root README](../../README.md#historical-native-reference),
+[historical root README](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/README.md#historical-native-reference),
 [architecture](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/technical-architecture.md#historical-native-architecture) and
 [phases](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/project-phases.md#historical-native-post-baseline-prototype) remain accessible.
 Historical mechanics, numbers and reports are preserved as revision-specific records.

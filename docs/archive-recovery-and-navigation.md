@@ -1,4 +1,4 @@
-# Moved: Scout Archive, data recovery and discovered navigation
+# Scout Archive, data recovery and discovered navigation
 
 Compatibility link only; not a specification. Read [the current document](specifications/narrative/archive-recovery-and-navigation.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/archive-recovery-and-navigation.md).
 

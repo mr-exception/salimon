@@ -1,4 +1,4 @@
-# Moved: Stasis Pod, logout, transfer and permanent-death contract — future 2D multiplayer design
+# Stasis Pod, logout, transfer and permanent-death contract — future 2D multiplayer design
 
 Compatibility link only; not a specification. Read [the current document](specifications/characters/stasis-pod-and-transfer.md). [Original revision](https://github.com/mr-exception/salimon/blob/9e6f08296045f0e3040cee7f42ec3179145faf05/docs/stasis-pod-and-transfer.md).
 

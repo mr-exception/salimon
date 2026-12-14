@@ -62,7 +62,10 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
   })
   const origin = 'http://localhost:5173'
-  const config = loadConfig({ NODE_ENV: 'test', CLIENT_PUBLIC_URL: origin, API_PUBLIC_URL: 'http://127.0.0.1:35059' })
+  const config = loadConfig({
+    NODE_ENV: 'test', CLIENT_PUBLIC_URL: origin, API_PUBLIC_URL: 'http://127.0.0.1:35059',
+    MONGODB_URI: mongodbUri, MONGODB_DATABASE: mongodbDatabase,
+  })
   const callbackUrl = config.apiPublicUrl + '/api/v1/auth/google/callback'
   const codes = new Map()
   const provider = {
@@ -104,6 +107,9 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   })
   await app.listen(0, '127.0.0.1')
   const base = (await app.getUrl()) + '/api/v1/auth/'
+  const ready = await fetch(base.replace('/auth/', '/health/ready'), { signal: AbortSignal.timeout(4000) })
+  assert.equal(ready.status, 200)
+  assert.deepEqual(await ready.json(), { status: 'ready', database: 'ready' })
   const cookies = response => response.headers.getSetCookie().map(line => line.split(';')[0]).join('; ')
   function call(path, { method = 'GET', body, jar = '', csrf, from = origin, target = base } = {}) {
     return fetch(target + path, { method, headers: {

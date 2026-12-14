@@ -56,7 +56,9 @@ test('composed B1 account flow survives key rollover and preserves authority thr
   await repository.applyIndexes()
   const { accounts, events, limits, tokens, outbox: jobs } = repository.models
   const origin = 'http://localhost:5173'
-  const config = loadConfig({ NODE_ENV: 'test', CLIENT_PUBLIC_URL: origin })
+  const config = loadConfig({
+    NODE_ENV: 'test', CLIENT_PUBLIC_URL: origin, MONGODB_URI: mongodbUri, MONGODB_DATABASE: mongodbDatabase,
+  })
   const password = 'synthetic integration password'
   const newPassword = 'synthetic recovery password'
   const abuseKey = randomBytes(32)
@@ -158,6 +160,9 @@ test('composed B1 account flow survives key rollover and preserves authority thr
   assert.match(verificationPage.headers.get('content-security-policy'), /connect-src 'self'/)
   assert.ok(!(await verificationPage.text()).includes(verification))
   assert.equal((await fetch(base.replace('/auth/', '/health/live'))).status, 200)
+  const ready = await fetch(base.replace('/auth/', '/health/ready'), { signal: AbortSignal.timeout(4000) })
+  assert.equal(ready.status, 200)
+  assert.deepEqual(await ready.json(), { status: 'ready', database: 'ready' })
   assert.equal((await call('verify-email', { body: { token: verification } })).status, 200)
   assert.equal((await call('verify-email', { body: { token: verification } })).status, 400)
   const bad = await call('login', { body: { identifier: originalAddress, password: 'synthetic wrong password' } })

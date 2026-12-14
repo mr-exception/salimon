@@ -11,6 +11,7 @@
     "start:local": "node --env-file=.env dist/main.js",
     "test": "node --test test/config.test.cjs test/lifecycle.test.cjs test/mail.test.cjs test/auth.test.cjs test/diagnostics.test.cjs test/reset-queue.test.cjs && npm run test:flight-program",
     "test:flight-program": "tsc -p test/flight-program && node --experimental-strip-types --test test/flight-program/authority.test.mts test/flight-program/orbital.test.mts",
+    "test:auth:local": "node --test test/auth-integration.test.cjs test/oidc.test.cjs",
     "test:api": "node --experimental-strip-types --test test/api.test.cjs test/accounts.test.cjs test/outbox.test.cjs test/auth-persistence.test.cjs test/registration.test.cjs test/sessions.test.cjs test/oidc.test.cjs test/passwords.test.cjs test/email-change.test.cjs test/account-lifecycle.test.cjs test/auth-integration.test.cjs test/checkpoint-qualification.test.cjs test/flight-program/offline.test.mts test/item-inventory/fixture.test.mts",
     "migrate:accounts": "node dist/accounts/migrate.js",
     "mail:worker": "node dist/mail/main.js worker",

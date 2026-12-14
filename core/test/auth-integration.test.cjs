@@ -3,6 +3,7 @@ const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
 const { test } = require('node:test')
 const jwt = require('jsonwebtoken')
 const { MongoClient } = require('mongodb')
+const { localAuthMongoUri, requireLocalReplicaPrimary } = require('./local-auth-mongo.cjs')
 const { createApp } = require('../dist/app')
 const { loadConfig } = require('../dist/config')
 const { openAccountRepository } = require('../dist/accounts/repository')
@@ -19,20 +20,38 @@ const keyPair = () => generateKeyPairSync('rsa', {
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
 })
 
+test('local B1 fixture rejects non-loopback, credentials, shared databases and extra driver options', () => {
+  const options = '/?replicaSet=rs0&directConnection=true'
+  for (const value of [
+    'mongodb://fixture.example.test' + options,
+    'mongodb+srv://127.0.0.1' + options,
+    'mongodb://127.0.0.1,fixture.example.test' + options,
+    'mongodb://synthetic:placeholder@127.0.0.1' + options,
+    'mongodb://127.0.0.1/shared?replicaSet=rs0&directConnection=true',
+    'mongodb://127.0.0.1' + options + '&proxyHost=fixture.example.test',
+    'mongodb://127.0.0.1/?replicaSet=rs0&directConnection=false',
+  ]) assert.throws(() => localAuthMongoUri(value), /^Error: Invalid local auth fixture MongoDB URI$/)
+  assert.equal(localAuthMongoUri('mongodb://127.0.0.1:27017' + options), 'mongodb://127.0.0.1:27017' + options)
+})
+
 test('composed B1 account flow survives key rollover and preserves authority through recovery', { timeout: 25000 }, async t => {
-  const mongodbUri = process.env.CORE_TEST_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'
+  const mongodbUri = localAuthMongoUri()
   const mongodbDatabase = 'salimon_b1_integration_' + randomUUID().replaceAll('-', '')
   const clock = { now: () => new Date() }
-  const repository = await openAccountRepository({ mongodbUri, mongodbDatabase }, clock)
-  const client = new MongoClient(mongodbUri)
+  const client = new MongoClient(mongodbUri, { serverSelectionTimeoutMS: 1000 })
+  let repository
   let app
   t.after(async () => {
     try {
       await app?.close()
-      await repository.close()
-      await client.db(mongodbDatabase).dropDatabase()
+      if (repository) {
+        await repository.close()
+        await client.db(mongodbDatabase).dropDatabase()
+      }
     } finally { await client.close() }
   })
+  await requireLocalReplicaPrimary(client)
+  repository = await openAccountRepository({ mongodbUri, mongodbDatabase }, clock)
   await repository.applyIndexes()
   await repository.applyIndexes()
   const { accounts, events, limits, tokens, outbox: jobs } = repository.models
@@ -83,6 +102,7 @@ test('composed B1 account flow survives key rollover and preserves authority thr
       },
     }, undefined, options, { outbox }, options)
     await app.listen(0, '127.0.0.1')
+    assert.equal(app.getHttpServer().address().address, '127.0.0.1')
     base = (await app.getUrl()) + '/api/v1/auth/'
   }
   async function call(route, { body, jar, source = origin, refreshId } = {}) {
@@ -130,6 +150,14 @@ test('composed B1 account flow survives key rollover and preserves authority thr
   assert.equal(await accounts.countDocuments({ emailKey: originalAddress }), 1)
   assert.equal(account.emailVerifiedAt, undefined)
   const verification = await dispatch(originalAddress, 'Verify your Salimon email address')
+  const verificationPage = await call('verify-email')
+  assert.equal(verificationPage.status, 200)
+  assert.match(verificationPage.headers.get('content-type'), /^text\/html/)
+  assert.equal(verificationPage.headers.get('cache-control'), 'no-store')
+  assert.equal(verificationPage.headers.get('referrer-policy'), 'no-referrer')
+  assert.match(verificationPage.headers.get('content-security-policy'), /connect-src 'self'/)
+  assert.ok(!(await verificationPage.text()).includes(verification))
+  assert.equal((await fetch(base.replace('/auth/', '/health/live'))).status, 200)
   assert.equal((await call('verify-email', { body: { token: verification } })).status, 200)
   assert.equal((await call('verify-email', { body: { token: verification } })).status, 400)
   const bad = await call('login', { body: { identifier: originalAddress, password: 'synthetic wrong password' } })

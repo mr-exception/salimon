@@ -119,7 +119,8 @@ test('ART-906 faceted catalog materials, physical near/far LOD, repeat and scann
    expect(histogram.size).toBeGreaterThan(3); expect(histogram.size).toBeLessThan(60)
    expect(Math.max(...histogram.values())).toBeGreaterThan(100)
    await page.getByRole('button', { name: 'Pulse' }).click()
-   expect((await snapshot(page)).contacts).toBe(4)
+   // The click mutates the scanner; useFrame publishes its next snapshot.
+   await expect.poll(async () => (await snapshot(page)).contacts).toBe(4)
    expect((await capture(page)).equals(actual)).toBe(true)
   }
   // Beyond the physical radius, only the restrained background remains. At
@@ -140,6 +141,20 @@ test('ART-906 faceted catalog materials, physical near/far LOD, repeat and scann
  expect((await capture(page)).equals(near!)).toBe(true)
  expect(errors).toEqual([])
  await info.attach('art-measurements.json', { body: json({ measurements, errors, repeat: 'byte-identical', translated: 'byte-identical' }), contentType: 'application/json' })
+})
+
+test('ART-906 scanner observation waits for a published frame', async ({ page }) => {
+ const start = new Date('2030-02-03T00:00:00Z')
+ await page.clock.install({ time: start })
+ await boot(page, 'art&distance=6000')
+ // Hold RAF while activating the actual control. The old immediate read
+ // was observing the previous frame, even though the click succeeded.
+ await page.clock.pauseAt(new Date(start.getTime() + 60_000))
+ await page.getByRole('button', { name: 'Pulse' }).press('Enter')
+ expect((await snapshot(page)).contacts).toBe(0)
+ await page.clock.runFor(32)
+ expect((await snapshot(page)).contacts).toBe(4)
+ expect((await snapshot(page)).selected).toBeNull()
 })
 
 test('ART-906 canonical polar ice differs from the same legacy moon without moving its limb', async ({ page }, info) => {

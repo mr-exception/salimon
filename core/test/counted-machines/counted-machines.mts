@@ -49,9 +49,16 @@ export async function seedCountedMachineFixture(db: Db, region: string, profile:
 export class CountedMachineFixture {
   private readonly profile: FixtureProfile
   private readonly profileDigest: string
+  private readonly db: Db
+  private readonly region: string
+  private readonly clock: QualificationRegion
+  private readonly beforeCommit?: () => void
 
-  constructor(private readonly db: Db, private readonly region: string, private readonly clock: QualificationRegion,
-    profile: FixtureProfile, private readonly beforeCommit?: () => void) {
+  constructor(db: Db, region: string, clock: QualificationRegion, profile: FixtureProfile, beforeCommit?: () => void) {
+    this.db = db
+    this.region = region
+    this.clock = clock
+    this.beforeCommit = beforeCommit
     this.profile = structuredClone(profile)
     this.profileDigest = digest(encode(this.profile))
   }

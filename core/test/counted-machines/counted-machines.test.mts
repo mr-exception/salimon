@@ -8,12 +8,13 @@ import { resourceLedgerMass } from '../../../client/src/resourceLedger.ts'
 import { FABRICATOR_RECIPE_ID, MARKER_KIT_ID, freshFabricator } from '../../../client/src/scoutFabricator.ts'
 import type { CountedMachineSnapshot } from '../../../client/src/countedMachineSettlement.ts'
 import { CountedMachineFixture, seedCountedMachineFixture } from './counted-machines.mts'
-import { localClient, QualificationRegion, seedQualificationRegion } from './offline-fixture.mts'
+import { localClient, QualificationRegion, seedQualificationRegion } from '../flight-program/offline-fixture.mts'
 
+const sources = { ore: { id: 'ore', resourceId: 'mineral', remainingCount: 4 },
+  plant: { id: 'plant', resourceId: 'biomass', remainingCount: 1 } }
 const profile: Parameters<typeof seedCountedMachineFixture>[2] = {
   config: { items: WHOLE_ITEM_CATALOG, stores: {}, maxGenerationWatts: 10_000, fabricatorPriority: 0, benchPriority: 1,
-    sources: { ore: { id: 'ore', resourceId: 'mineral', remainingCount: 4 },
-      plant: { id: 'plant', resourceId: 'biomass', remainingCount: 1 } } },
+    sources },
   requestsByTick: { 1: [
     { consumerId: 'pod', eligibility: 'life-support', priority: 9, watts: 6000, shortage: 'pause' },
     { consumerId: 'flight', eligibility: 'flight', priority: 2, watts: 500, shortage: 'pause' },
@@ -24,7 +25,7 @@ const initial: CountedMachineSnapshot = {
   shipId: 'ship:scout', tick: 0, power: { version: 1, revision: 0, capacityQ: 20_000,
     freeQ: 5000, safetyQ: 1000, safetyTargetQ: 1000, reservations: [{ consumerId: 'flight', remainingQ: 500 }] },
   ledger: { revision: 5, inventory: { capacityGrams: 10_000, capacitySlots: 12, items: {}, quantities: {}, equipment: freshEquipment() },
-    stores: {}, sources: { ore: { ...profile.config.sources.ore!, remainingCount: 0 }, plant: { ...profile.config.sources.plant!, remainingCount: 0 } },
+    stores: {}, sources: { ore: { ...sources.ore, remainingCount: 0 }, plant: { ...sources.plant, remainingCount: 0 } },
     coreFuel: [{ itemId: 'mineral', generatedJ60: 29_988_000n }, null, null, null, null], convertedGrams: {},
     fabricator: { ...freshFabricator(), started: 1, job: { id: 1, recipeId: FABRICATOR_RECIPE_ID,
       reservedGrams: 1000, remainingTicks: 1, powerPaused: false } },
@@ -81,13 +82,20 @@ test('fenced counted machines reconcile verified elapsed ticks, rollback and res
   time.ms = 2100
   const successor = new QualificationRegion(peerDb, 'disconnected', () => time.ms)
   assert.equal((await successor.recover()).kind, 'active')
-  const restarted = new CountedMachineFixture(peerDb, 'disconnected', successor, profile)
+  let failClaim = false
+  const restarted = new CountedMachineFixture(peerDb, 'disconnected', successor, profile, () => {
+    if (failClaim) throw Error('Simulated claim failure before Mongo commit')
+  })
   await assert.rejects(disconnected.publish(oldSample), /fence lost/)
   assert.deepEqual(await restarted.pulse(), replay) // Recovery did not invent ticks during the authority gap.
   time.ms = 2134
   const beforeClaim = await restarted.pulse()
   assert.deepEqual(beforeClaim, replay)
   const fabClaim = { machine: 'fabricator', jobId: 1, expectedRevision: beforeClaim.snapshot.ledger.revision } as const
+  failClaim = true
+  await assert.rejects(restarted.pulse(fabClaim), /claim failure/)
+  assert.deepEqual(await restarted.read(), beforeClaim)
+  failClaim = false
   const fab = await restarted.pulse(fabClaim)
   await assert.rejects(restarted.pulse(fabClaim), /Stale/)
   const benchClaim = { machine: 'bench', jobId: 1, expectedRevision: fab.snapshot.ledger.revision } as const

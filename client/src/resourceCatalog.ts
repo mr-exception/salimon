@@ -10,12 +10,12 @@ import { type HazardState } from './hazards.ts'
 import { type SurvivalState } from './survival.ts'
 import { type ResourceLedger } from './resourceLedger.ts'
 import { type CoreEnergyState } from './scoutEnergyCore.ts'
-import { registerCountItems, type CountItemCatalog, type ResourceInventory, type ResourceSource } from './resourceInventory.ts'
+import { registerCountItems, type CountItemCatalog, type ResourceInventory, type ResourceDeposit, type ResourceSource } from './resourceInventory.ts'
 import type { PlayerLocation } from './topDownTraversal.ts'
 export const RESOURCE_SAVE_KEY = 'salimon:expedition:v1'
 
 export const RESOURCE_CATALOG_VERSION = 'landing-resources:v2'
-export const WHOLE_CARGO_VERSION = 'landing-resources:r1-playtest-v1'
+export const WHOLE_CARGO_VERSION = 'landing-resources:r1-playtest-v2'
 
 export const RESOURCE_CATALOG = {
   mineral: { name: 'Banded mineral' },
@@ -55,7 +55,7 @@ export interface ResourceSave extends ResourceLedger {
   readonly siteId: string
   readonly revision: number
   readonly inventory: ResourceInventory
-  readonly sources: Readonly<Record<string, ResourceSource>>
+  readonly sources: Readonly<Record<string, ResourceDeposit>>
   readonly location: PlayerLocation
 }
 

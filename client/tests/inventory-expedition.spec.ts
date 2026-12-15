@@ -36,6 +36,9 @@ test('New journey gathers whole items and commits Scout cargo in the normal buil
   await walkTicks(page, [], 59)
   const source = 'source:landing:mineral:01'
   expect((await saved(page)).inventory.items.mineral).toBeUndefined()
+  await expect(page.locator('[data-source-summary]')).toContainText('60 items remaining')
+  await expect(page.getByRole('progressbar', { name: 'Next whole item extraction interval' })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('gathering-work-cycle.png') })
   await walkTicks(page, [], 1)
   expect((await saved(page)).inventory.items.mineral).toBe(1)
   await walkTicks(page, [], 60)
@@ -43,7 +46,8 @@ test('New journey gathers whole items and commits Scout cargo in the normal buil
   const gathered = await saved(page)
   expect(gathered.inventory.items.mineral).toBe(2)
   expect(gathered.inventory.quantities).toEqual({})
-  expect(gathered.sources[source]!.remainingGrams).toBe(58_000)
+  expect(gathered.sources[source]!.remainingCount).toBe(58)
+  await expect(page.locator('[data-source-summary]')).toContainText('58 items remaining')
   await expect(page.locator('[data-inventory-slots]')).toHaveText('1 / 12 slots')
   for (const target of [[-6, 3], [-2, 3], [-2, 7]]) await walkTo(page, target, 'planet:fixture', true)
   for (const target of [[0, 7], [.5, 4.25]]) await walkTo(page, target, 'ship:scout', true)
@@ -78,7 +82,7 @@ test('New journey gathers whole items and commits Scout cargo in the normal buil
   const committed = await saved(page)
   expect(committed.inventory.items.mineral).toBe(1)
   expect(committed.stores[SCOUT_RESOURCE_CONTAINER_ID]!.items?.mineral).toBe(1)
-  expect(committed.sources[source]!.remainingGrams).toBe(58_000)
+  expect(committed.sources[source]!.remainingCount).toBe(58)
   await waitForWorldCapture(page)
   await page.screenshot({ path: info.outputPath('scout-storage-normal-new-journey.png') })
 

@@ -2,29 +2,34 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ResourceContainerInteraction } from './resourceContainerInteraction.ts'
 import { ResourceSession } from './resourceSession.ts'
-import { SCOUT_RESOURCE_CONTAINER_ID as storage } from './scoutResourceContainer.ts'
+import { SCOUT_RESOURCE_CONTAINER_ID as storage, SCOUT_RESOURCE_STORES } from './scoutResourceContainer.ts'
 import { SCOUT_CORE_FUEL_ID, CORE_YIELD_J } from './scoutEnergyCore.ts'
 import { createTopDownState, PLAYER_ID, stepTopDown, type TopDownState } from './topDownRuntime.ts'
 import { point2 } from './topDownFrames.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
 import { RESOURCE_CATALOG } from './resourceCatalog.ts'
 import { FABRICATOR_RECIPE_ID, FABRICATOR_TICKS, MARKER_KIT_ID } from './scoutFabricator.ts'
+import type { ResourceStoreCatalog } from './resourceLedger.ts'
 import { validateMiningWork } from './resourceSaveLocation.ts'
 
 const source = 'source:landing:mineral:01'
-function setup() {
-  let raw: string | null = null
-  const persistence = { getItem: () => raw, setItem: (_key: string, value: string) => { raw = value } }
+function setup(projects: ResourceStoreCatalog = {}) {
+  let raw: string | null = null, failedWrite = false
+  const persistence = { getItem: () => raw, setItem: (_key: string, value: string) => {
+    if (failedWrite) throw Error('Synthetic save failure')
+    raw = value
+  } }
   const initial = createTopDownState('exterior', true)
   const world: TopDownState = { ...initial, selectedId: storage, entities: initial.entities.map(entity =>
     entity.id === PLAYER_ID ? { ...entity, anchor: { frame: 'ship:scout', point: point2(.5, 4.25) } } : entity) }
-  const session = new ResourceSession(persistence, world, undefined, undefined, () => 0, { expectedSave: null, wholeCargo: true })
+  const storeDefinitions = { ...SCOUT_RESOURCE_STORES, ...projects }
+  const session = new ResourceSession(persistence, world, storeDefinitions, undefined, () => 0, { expectedSave: null, wholeCargo: true })
   assert.equal(session.error, '')
   const extract = (grams: number, id?: string) => session.transfer({
     revision: session.snapshot.revision, resourceId: 'mineral', grams,
     from: { kind: 'source', id: source }, to: id ? { kind: 'store', id } : { kind: 'player' },
   })
-  return { session, extract, persistence, world }
+  return { session, extract, persistence, world, storeDefinitions, failWrites: () => { failedWrite = true } }
 }
 
 test('whole mineral fits the trusted player stack/weight limits without consuming an extra source unit', () => {
@@ -39,8 +44,8 @@ test('whole mineral fits the trusted player stack/weight limits without consumin
   assert.equal(extract(500), false)
   assert.equal(extract(1_000), false)
   assert.equal(persistence.getItem(), before)
-  assert.equal(session.snapshot.sources[source]!.remainingGrams, 50_000)
-  assert.throws(() => validateMiningWork({ 'source:landing:biology:01': 480 }, session.snapshot.sources, session.itemCatalog), /Invalid mining work/)
+  assert.equal(session.snapshot.sources[source]!.remainingCount, 50)
+  assert.throws(() => validateMiningWork({ 'source:landing:biology:01': 480 }, session.snapshot.sources), /Invalid mining work/)
 })
 
 test('general storage shares its exact capacity with stable gear and checks current reach and revision', () => {
@@ -98,4 +103,65 @@ test('existing Fabricator turns a whole mineral into one manufactured item that 
   assert.equal(access.transferCargo('withdraw', { itemId: MARKER_KIT_ID, count: 1 }, session.snapshot.revision), true)
   assert.equal(session.snapshot.inventory.items[MARKER_KIT_ID], 1)
   assert.equal(session.snapshot.fabricator.claimed, 1)
+})
+
+
+test('manual construction contributions reserve only carried whole items in a reachable placeholder', () => {
+  const id = 'scout:test-placeholder'
+  const projects = { [id]: { shipId: 'ship:scout', capacityGrams: 2500, capacitySlots: 2,
+    constructionRequirements: { mineral: 2, biomass: 1 } } }
+  const { session, extract, persistence, world, storeDefinitions, failWrites } = setup(projects)
+  const cabinet = world.entities.find(entity => entity.id === storage)!
+  session.world = { ...world, entities: [...world.entities, { ...cabinet, id, footprint: undefined }] }
+  assert.ok(extract(4000))
+  assert.ok(session.transfer({ revision: session.snapshot.revision, resourceId: 'biomass', grams: 500,
+    from: { kind: 'source', id: 'source:landing:biology:01' }, to: { kind: 'player' } }))
+  assert.ok(session.deposit('mineral', 1000, session.snapshot.revision))
+  const initial = persistence.getItem()
+  const revision = session.snapshot.revision
+  const shipMass = session.payload().shipGrams
+  assert.equal(session.contributeConstruction(id, 'mineral', 0.5, revision), false)
+  assert.equal(session.contributeConstruction(id, 'mineral', 3, revision), false)
+  assert.equal(session.contributeConstruction(id, 'mineral', 1, revision - 1), false)
+  assert.equal(session.transfer({ revision, resourceId: 'mineral', grams: 1000,
+    from: { kind: 'store', id: storage }, to: { kind: 'store', id } }), false)
+  assert.equal(persistence.getItem(), initial)
+
+  assert.ok(session.contributeConstruction(id, 'mineral', 1, revision), session.feedback || session.error)
+  assert.deepEqual(session.constructionRemaining(id), { mineral: 1, biomass: 1 })
+  assert.equal(session.payload().shipGrams, shipMass)
+  const contributed = persistence.getItem()
+  const reloaded = new ResourceSession(persistence, session.world, storeDefinitions, undefined, () => 0)
+  assert.equal(reloaded.error, '')
+  assert.deepEqual(reloaded.constructionRemaining(id), { mineral: 1, biomass: 1 })
+  assert.equal(reloaded.snapshot.stores[storage]!.items?.mineral, 1)
+  const afterReload = persistence.getItem()
+  assert.equal(session.contributeConstruction(id, 'mineral', 2, session.snapshot.revision), false)
+  assert.match(session.feedback, /capacity|exceeds/i)
+  assert.equal(persistence.getItem(), afterReload)
+
+  const near = session.world
+  session.world = { ...near, player: { ...near.player, mode: 'seated' } }
+  assert.equal(session.contributeConstruction(id, 'biomass', 1, session.snapshot.revision), false)
+  assert.equal(persistence.getItem(), contributed)
+  session.world = near
+  assert.ok(session.contributeConstruction(id, 'biomass', 1, session.snapshot.revision))
+  assert.deepEqual(session.constructionRemaining(id), { mineral: 1 })
+  const beforeFailure = persistence.getItem()
+  failWrites()
+  assert.equal(session.contributeConstruction(id, 'mineral', 1, session.snapshot.revision), false)
+  assert.equal(persistence.getItem(), beforeFailure)
+  assert.equal(session.snapshot.inventory.items.mineral, 2)
+  assert.deepEqual(session.constructionRemaining(id), { mineral: 1 })
+  assert.equal(session.payload().shipGrams, shipMass)
+
+  let bytes = beforeFailure
+  const recovered = new ResourceSession({
+    getItem: () => bytes,
+    setItem: (_key, value) => { bytes = value },
+  }, near, storeDefinitions, undefined, () => 0)
+  assert.equal(recovered.error, '')
+  assert.ok(recovered.contributeConstruction(id, 'mineral', 1, recovered.snapshot.revision))
+  assert.deepEqual(recovered.constructionRemaining(id), {})
+  assert.equal(recovered.payload().shipGrams, shipMass)
 })

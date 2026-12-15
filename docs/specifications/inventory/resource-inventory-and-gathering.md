@@ -10,7 +10,9 @@ status: mixed-contract
 
 **Historical status (2026-11-05):** the owner-approved weight-only revision replaced the prior dual 10 kg / 10 L design. At that point the browser used grams and one weight limit, with generic count-item registration, atomic add/remove and unified field inventory. Equipment UI and machine transfer panels were still pending.
 
-**Fresh browser journeys:** [R1 whole-item cargo](unified-item-inventory.md#fresh-browser-inventory-playtest) governs gathering and Scout Storage. The gram-based gathering and raw-only storage rules below describe their predecessor. Current machine buffers retain their gram-based behavior until the separate R1 machine work. The [playable Scout Storage interface](#playable-container-interface-785) describes inspection and transfer, including the separate **Your Inventory** companion during transfer. The older native physical-fragment system is historical. See [spacesuits, environmental hazards and gear storage](../characters/spacesuit-and-hazards.md).
+**Fresh browser journeys:** [R1 whole-item cargo](unified-item-inventory.md#fresh-browser-inventory-playtest) governs gathering and Scout Storage. The HUD reports the remaining deposit count and next whole-item work cycle. The gram-based gathering and raw-only storage rules below describe their predecessor. Current machine buffers retain their gram-based behavior until the separate R1 machine work. The [playable Scout Storage interface](#playable-container-interface-785) describes inspection and transfer, including the separate **Your Inventory** companion during transfer. The older native physical-fragment system is historical. See [spacesuits, environmental hazards and gear storage](../characters/spacesuit-and-hazards.md).
+
+The [R1 legacy deferral](unified-item-inventory.md#deferred-legacy-compatibility) covers source migration.
 
 ## Universal inventory quantities and limits
 

@@ -1,7 +1,6 @@
 import { isCockpitTarget, LOCAL_PLAYER } from './cockpit.ts'
 import { BOARDING_DOOR_ID, doorDenial } from './scoutDoor.ts'
-import { RESOURCE_CATALOG, type ResourceSession } from './resourceSession.ts'
-import { resourceInventoryUsage } from './resourceInventory.ts'
+import type { ResourceSession } from './resourceSession.ts'
 import { survivalPolicy } from './survival.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { drawList, PLAYER_ID, type TopDownState } from './topDownRuntime.ts'
@@ -52,9 +51,7 @@ export function objectActions(context: ActionContext, id: string): ObjectAction[
     const kind = id === 'scout:gear-bench' ? 'bench' : id === 'scout:storage' ? 'container' : id === 'scout:core' ? 'core' : 'fabricator'
     actions.push(action(kind, kind === 'bench' ? 'Use Gear Crafting Bench' : kind === 'container' ? 'Transfer' : kind === 'core' ? 'Use Energy Core' : 'Use Fabricator', nearby || (executing && player.anchor.frame !== target.anchor.frame ? 'Enter the Scout first.' : null), true, ['proximity', 'explicit panel confirmation']))
   } else if (session && target.source) {
-    const source = session.source(id), inventory = session.snapshot.inventory
-    const usage = resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)
-    const reason = nearby || work || (!session.equipped ? 'Equip the gathering tool first.' : !source || source.remainingGrams === 0 ? 'Source depleted.' : usage.grams >= inventory.capacityGrams ? 'Inventory full: weight limit.' : !inventory.quantities[source.resourceId] && usage.slots >= inventory.capacitySlots ? 'Inventory full: slot limit.' : null)
+    const reason = nearby || work || (!session.equipped ? 'Equip the gathering tool first.' : session.gatheringBlocked(id))
     actions.push(action('gather', 'Gather / Mine', reason, true, ['equipped tool', 'remaining source', 'inventory capacity', 'work policy']))
   }
   return actions

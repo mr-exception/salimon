@@ -131,6 +131,7 @@ export function advanceResourceSession(session: Pick<ResourceSession, 'activeSou
   if (id) {
     const target = next.entities.find(e => e.id === id), player = next.entities.find(e => e.id === PLAYER_ID)!
     if (!target || next.player.mode !== 'interacting' || next.player.targetId !== id || next.cockpit.view !== 'world' || !interactionInReach(player.anchor, target, next.frames)) session.cancel('Gathering interrupted. Partial work saved for this source.')
+    else if (session.wholeCargo && control.blocked(id)) session.cancel(control.blocked(id))
     else {
       if (elapsed > 0) control.miningWork()[id] = (control.miningWork()[id] ?? 0) + elapsed * workUnits
       const required = session.extractionTicks * 16
@@ -139,10 +140,10 @@ export function advanceResourceSession(session: Pick<ResourceSession, 'activeSou
         const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)
         const grams = session.wholeCargo ? control.blocked(id) ? 0 : session.itemCatalog[source.resourceId]!.gramsPerItem
           : inventory.quantities[source.resourceId] || used.slots < inventory.capacitySlots
-          ? Math.min(1000, source.remainingGrams, inventory.capacityGrams - used.grams) : 0
+          ? Math.min(1000, source.remainingGrams!, inventory.capacityGrams - used.grams) : 0
         // Debit work before the same atomic replacement that credits grams.
         control.miningWork()[id] -= required
-        if (!control.miningWork()[id]) delete control.miningWork()[id]
+        if (!control.miningWork()[id] || source.remainingCount === 1) delete control.miningWork()[id]
         if (grams && session.transfer({ revision: session.snapshot.revision, from: { kind: 'source', id }, to: { kind: 'player' }, resourceId: source.resourceId, grams })) {
           session.feedback = `Gathered ${session.wholeCargo ? '1 item' : `${grams / 1000} kg`} · ${RESOURCE_CATALOG[source.resourceId as keyof typeof RESOURCE_CATALOG].name}. Saved.`
         } else if (grams) session.cancel('Gathering transaction rejected.')

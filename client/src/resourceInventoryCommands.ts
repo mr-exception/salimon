@@ -5,11 +5,13 @@ import { freshHazards, validateHazards, type ProtectionModule } from './hazards.
 import { freshSurvival, survivalPolicy } from './survival.ts'
 import { resourceStoreMass, transferResource, type ResourceStoreCatalog, type ResourceTransfer } from './resourceLedger.ts'
 import { addCountItem, removeCountItem, increaseResourceInventoryCapacity, resourceInventoryUsage } from './resourceInventory.ts'
+import { PLAYER_ID } from './topDownRuntime.ts'
+import { interactionInReach } from './topDownInteraction.ts'
 import { RESOURCE_CATALOG, type ResourceSave } from './resourceCatalog.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { sourceDefinitions } from './resourceSaveLocation.ts'
 import type { ResourceSession } from './resourceSession.ts'
-type SessionState = Pick<ResourceSession, 'equipped' | 'error' | 'feedback' | 'hazards' | 'itemCatalog' | 'snapshot' | 'survival' | 'world'>
+type SessionState = Pick<ResourceSession, 'equipped' | 'error' | 'feedback' | 'hazards' | 'itemCatalog' | 'snapshot' | 'survival' | 'wholeCargo' | 'world'>
 type CommitResourceSave = (next: ResourceSave) => boolean
 
 export function changeEquipment(session: SessionState, commit: CommitResourceSave, command: GearCommand, revision: number): boolean {
@@ -40,7 +42,18 @@ export function transfer(session: SessionState, commit: CommitResourceSave, stor
   try {
     const sourceId = request.from.kind === 'source' ? request.from.id : null
     if (sourceId !== null && (!session.world.scoutLocation.binding || !session.world.entities.some(e => e.id === sourceId && e.source))) throw Error('Source is unavailable at this surface site.')
-    const next = transferResource(session.snapshot, request, sourceDefinitions(session.snapshot.sources), storeDefinitions, RESOURCE_CATALOG, session.itemCatalog)
+    const destinationId = request.to.kind === 'store' ? request.to.id : null
+    const definition = destinationId ? storeDefinitions[destinationId] : undefined
+    if (definition?.constructionRequirements) {
+      const player = session.world.entities.find(entity => entity.id === PLAYER_ID)
+      const site = session.world.entities.find(entity => entity.id === destinationId)
+      if (!session.wholeCargo || !survivalPolicy(session.survival).canWork || session.world.cockpit.view !== 'world' ||
+        session.world.player.mode === 'seated' || !player || !site || player.anchor.frame !== definition.shipId ||
+        site.anchor.frame !== definition.shipId || !interactionInReach(player.anchor, site, session.world.frames)) {
+        throw Error('Approach the construction placeholder to contribute')
+      }
+    }
+    const next = transferResource(session.snapshot, request, sourceDefinitions(session.snapshot.sources, session.wholeCargo ? session.itemCatalog : undefined), storeDefinitions, RESOURCE_CATALOG, session.itemCatalog)
     return commit({ ...session.snapshot, ...next, hazards: session.hazards, survival: session.survival })
   } catch (error) {
     session.feedback = error instanceof Error ? error.message : 'Invalid transfer'

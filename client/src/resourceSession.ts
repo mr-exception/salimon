@@ -12,11 +12,12 @@ import { captureScout, decodeScout } from './scoutSave.ts'
 import { type ScoutAction } from './scoutLocation.ts'
 import { freshHazards, validateHazards, hazardRates, type HazardState, type HazardSource, type HazardEvent, type ProtectionModule } from './hazards.ts'
 import { freshSurvival, recoverOffline, validateSurvival, survivalPolicy, type SurvivalState } from './survival.ts'
-import { resourceLedgerMass, validateResourceLedger, type ResourceStoreCatalog, type ResourceTransfer } from './resourceLedger.ts'
+import { outstandingConstruction, resourceLedgerMass, validateResourceLedger, type ResourceStoreCatalog, type ResourceTransfer } from './resourceLedger.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID, SCOUT_RESOURCE_STORES, WHOLE_RESOURCE_STORES } from './scoutResourceContainer.ts'
 import { SCOUT_CORE_FUEL_ID, validateCoreConservation, type CorePowerRequest, type CorePowerResult } from './scoutEnergyCore.ts'
 import { LOCAL_PLAYER, type CockpitState } from './cockpit.ts'
-import { addCountItem, carriedMaterialGrams, extractionWork, registerCountItems, type CountItemCatalog, resourceInventoryUsage, type ResourceSource } from './resourceInventory.ts'
+import { addCountItem, carriedMaterialGrams, sourceMass, registerCountItems, type CountItemCatalog, resourceInventoryUsage, type ResourceDeposit } from './resourceInventory.ts'
+import { extractionWork, initialCountedSource } from './resourceGathering.ts'
 import { walkingFrames } from './topDownFrames.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { PLAYER_ID, type TopDownState } from './topDownRuntime.ts'
@@ -80,7 +81,6 @@ export class ResourceSession {
     this.world = world
     this.snapshot = freshResourceSave(world, storeDefinitions, this.itemCatalog, this.survival, this.hazards)
     try {
-      validateResourceLedger(this.snapshot, RESOURCE_SOURCES, this.storeDefinitions, RESOURCE_CATALOG, this.itemCatalog)
       try {
         this.persisted = storage.getItem(RESOURCE_SAVE_KEY)
       } catch {
@@ -93,9 +93,10 @@ export class ResourceSession {
       }
       if (newJourney?.wholeCargo || !newJourney && this.persisted !== null && JSON.parse(this.persisted)?.catalogVersion === WHOLE_CARGO_VERSION) {
         this.itemCatalog = WHOLE_ITEM_CATALOG
-        this.storeDefinitions = WHOLE_RESOURCE_STORES
+        this.storeDefinitions = { ...this.storeDefinitions, ...WHOLE_RESOURCE_STORES }
         this.snapshot = freshResourceSave(world, this.storeDefinitions, this.itemCatalog, this.survival, this.hazards, WHOLE_CARGO_VERSION)
       }
+      validateResourceLedger(this.snapshot, this.snapshot.sources, this.storeDefinitions, RESOURCE_CATALOG, this.itemCatalog)
       if (!newJourney && this.persisted !== null) {
         this.snapshot = decodeResourceSave(this.persisted, world, this.storeDefinitions, this.itemCatalog)
         this.survival = this.snapshot.survival
@@ -129,16 +130,25 @@ export class ResourceSession {
   private depositKey = ''
   private deposits: readonly PlanetDeposit[] = []
   /** Unmodified baselines remain disposable. Only worked sources enter saves. */
-  source(id: string): ResourceSource | undefined {
-    return this.snapshot.sources[id] ?? this.deposits.find(p => p.initial.id === id)?.initial
+  source(id: string): ResourceDeposit | undefined {
+    return this.snapshot.sources[id] ?? this.initialSource(id)
+  }
+  private initialSource(id: string): ResourceDeposit | undefined {
+    const source = RESOURCE_SOURCES[id] ?? this.deposits.find(deposit => deposit.initial.id === id)?.initial
+    return source && this.wholeCargo ? initialCountedSource(source, this.itemCatalog) : source
   }
   sourceInitialGrams(id: string): number | undefined {
-    return RESOURCE_SOURCES[id]?.remainingGrams ?? this.deposits.find(p => p.initial.id === id)?.initial.remainingGrams
+    const source = this.initialSource(id)
+    return source && sourceMass(source, this.itemCatalog)
+  }
+  sourceRemainingGrams(id: string): number | undefined {
+    const source = this.source(id)
+    return source && sourceMass(source, this.itemCatalog)
   }
   /** Exact per-source debit journal for the aggregate save adapter (P07). */
   sourceDeltas(): Readonly<Record<string, number>> {
-    const definitions = sourceDefinitions(this.snapshot.sources)
-    return Object.fromEntries(Object.entries(this.snapshot.sources).map(([id, source]) => [id, definitions[id]!.remainingGrams - source.remainingGrams]).filter(([, grams]) => grams !== 0))
+    const definitions = sourceDefinitions(this.snapshot.sources, this.wholeCargo ? this.itemCatalog : undefined)
+    return Object.fromEntries(Object.entries(this.snapshot.sources).map(([id, source]) => [id, sourceMass(definitions[id]!, this.itemCatalog) - sourceMass(source, this.itemCatalog)]).filter(([, grams]) => grams !== 0))
   }
   private syncDeposits(): void {
     const next = synchronizeDeposits(this.world, this.depositKey, this.deposits)
@@ -155,16 +165,17 @@ export class ResourceSession {
       if (this.storage.getItem(RESOURCE_SAVE_KEY) !== this.persisted) throw new Error('Save changed in another session')
       const sites = this.captureSites(next.sites)
       if (this.world.scoutLocation.binding) validateSurfaceClearance(resolveSurface(this.world.scoutLocation.surface), this.world.entities.filter(e => e.layer === 'terrain'))
-      const definitions = sourceDefinitions(next.sources)
-      const sources = Object.fromEntries(Object.entries(next.sources).filter(([id, source]) => !isDepositId(id) || source.remainingGrams !== definitions[id]!.remainingGrams || this.miningWork[id] || id === this.activeSourceId).sort(([a], [b]) => a.localeCompare(b)))
-      const candidate: ResourceSave = { ...next, sources, journal: validateJournal(recordVisit(next.journal, this.world), sites), sites, siteId: this.world.scoutLocation.siteId, scout: captureScout(this.world.scoutLocation), miningWork: validateMiningWork(this.miningWork, next.sources, this.wholeCargo ? this.itemCatalog : undefined), survival: { ...next.survival, offlineAtMs: Math.max(next.survival.offlineAtMs, this.now()) }, revision: integer(this.snapshot.revision + 1), location: safeLocation(this.world) }
-      validateResourceLedger(candidate, sourceDefinitions(candidate.sources), this.storeDefinitions, RESOURCE_CATALOG, this.itemCatalog)
+      const definitions = sourceDefinitions(next.sources, this.wholeCargo ? this.itemCatalog : undefined)
+      const depleted = (id: string, source: ResourceDeposit) => sourceMass(source, this.itemCatalog) !== sourceMass(definitions[id]!, this.itemCatalog)
+      const sources = Object.fromEntries(Object.entries(next.sources).filter(([id, source]) => !isDepositId(id) || depleted(id, source) || this.miningWork[id] || id === this.activeSourceId).sort(([a], [b]) => a.localeCompare(b)))
+      const candidate: ResourceSave = { ...next, sources, journal: validateJournal(recordVisit(next.journal, this.world), sites), sites, siteId: this.world.scoutLocation.siteId, scout: captureScout(this.world.scoutLocation), miningWork: validateMiningWork(this.miningWork, next.sources), survival: { ...next.survival, offlineAtMs: Math.max(next.survival.offlineAtMs, this.now()) }, revision: integer(this.snapshot.revision + 1), location: safeLocation(this.world) }
+      validateResourceLedger(candidate, sourceDefinitions(candidate.sources, this.wholeCargo ? this.itemCatalog : undefined), this.storeDefinitions, RESOURCE_CATALOG, this.itemCatalog)
       validateCoreConservation(candidate.core, candidate.convertedGrams)
       validateSurvival(candidate.survival)
       validateHazards(candidate.hazards)
       // Registered active baselines are useful to the live ledger, but only
       // depleted mass or source-bound partial work belongs in durable storage.
-      const durableSources = Object.fromEntries(Object.entries(sources).filter(([id, source]) => !isDepositId(id) || source.remainingGrams !== definitions[id]!.remainingGrams || this.miningWork[id]))
+      const durableSources = Object.fromEntries(Object.entries(sources).filter(([id, source]) => !isDepositId(id) || depleted(id, source) || this.miningWork[id]))
       const raw = serialize({ ...candidate, sources: durableSources })
       // Validate the whole location/site/ship boundary before replacing storage.
       decodeResourceSave(raw, this.world, this.storeDefinitions, this.itemCatalog)
@@ -229,6 +240,24 @@ export class ResourceSession {
   /** Domain rejection leaves the current save usable; storage failure blocks writes. */
   transfer(request: ResourceTransfer): boolean {
     return resourceInventoryCommands.transfer(this, next => this.commit(next), this.storeDefinitions, request)
+  }
+  constructionRemaining(siteId: string): Readonly<Record<string, number>> {
+    const definition = this.storeDefinitions[siteId]
+    const site = this.snapshot.stores[siteId]
+    if (!definition || !site) throw Error('Unknown construction placeholder')
+    return outstandingConstruction(site, definition, RESOURCE_CATALOG, this.itemCatalog)
+  }
+  contributeConstruction(siteId: string, itemId: string, count: number, revision: number): boolean {
+    const definition = this.storeDefinitions[siteId]
+    if (!definition?.constructionRequirements || !Object.hasOwn(definition.constructionRequirements, itemId) || !Object.hasOwn(this.itemCatalog, itemId) ||
+      !Number.isSafeInteger(count) || count < 1) {
+      this.feedback = 'Choose a required material and a positive whole item count.'
+      return false
+    }
+    return this.transfer({
+      revision, from: { kind: 'player' }, to: { kind: 'store', id: siteId },
+      resourceId: itemId, grams: count * this.itemCatalog[itemId]!.gramsPerItem,
+    })
   }
   depositBenchInput(resourceId:string, grams:number, revision:number): boolean {
     return resourceMachineCommands.depositBenchInput(this, resourceId, grams, revision)
@@ -304,15 +333,13 @@ export class ResourceSession {
   materialGrams(id: string): number { return carriedMaterialGrams(this.snapshot.inventory, id, this.itemCatalog) }
   get extractionTicks(): number {
     const source = this.activeSourceId ? this.source(this.activeSourceId) : undefined
-    return extractionWork(source && this.wholeCargo ? this.itemCatalog[source.resourceId] : undefined) / 16
+    return extractionWork(source) / 16
   }
   gatheringBlocked(id: string): string {
     const source = this.source(id)
-    if (!source || source.remainingGrams === 0) return 'Source depleted. No material remains.'
+    if (!source || (source.remainingCount ?? source.remainingGrams) === 0) return 'Source depleted. No material remains.'
     const inventory = this.snapshot.inventory
-    const meta = this.wholeCargo ? this.itemCatalog[source.resourceId] : undefined
-    if (meta) {
-      if (source.remainingGrams < meta.gramsPerItem) return 'No whole item remains in this source.'
+    if (source.remainingCount !== undefined) {
       try { addCountItem(inventory, source.resourceId, 1, RESOURCE_CATALOG, this.itemCatalog) }
       catch { return 'Inventory full: next whole item exceeds the weight or slot limit.' }
       return ''
@@ -331,11 +358,10 @@ export class ResourceSession {
     }
     const initial = this.source(id)
     if (!initial) { this.feedback = 'No resource source in reach.'; return }
+    const blocked = this.gatheringBlocked(id)
+    if (blocked) { this.feedback = blocked; return }
     this.activeSourceId = id
     if (!this.snapshot.sources[id] && !this.commit({ ...this.snapshot, survival: this.survival, hazards: this.hazards, sources: { ...this.snapshot.sources, [id]: initial } })) return
-    const blocked = this.gatheringBlocked(id)
-    if (blocked) { this.activeSourceId = null; this.feedback = blocked; return }
-    this.activeSourceId = id
     this.world = { ...this.world, selectedId: id, player: { ...this.world.player, mode: 'interacting', targetId: id } }
     this.feedback = 'Gathering. Move or Escape to stop; partial work saved.'
   }

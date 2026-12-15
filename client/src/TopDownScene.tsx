@@ -126,7 +126,7 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
   const request = (entity: DrawItem['entity']) => ({
     ...spriteRequest(entity, false, rasterScale),
     surface: surfaceObjectArt(entity,
-      entity.source ? session?.source(entity.id)?.remainingGrams : undefined,
+      entity.source ? session?.sourceRemainingGrams(entity.id) : undefined,
       entity.source ? session?.sourceInitialGrams(entity.id) : undefined),
     character: entity.id === PLAYER_ID ? pilot : undefined,
   })
@@ -174,7 +174,7 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
         </>
     const wallSprites = wall && scoutWallRequests(entity, wall).map(wallSprite =>
       <WorldSprite key={wallSprite.wall.part} request={wallSprite} outcome={artwork.get(wallSprite)} />)
-    return <g key={entity.id} data-entity={entity.id} data-selection={entity.id === selectedId ? entity.id : undefined} data-door-state={entity.id === BOARDING_DOOR_ID ? state.scoutLocation.boardingDoor : undefined} data-surface-art={sprite.surface?.family} data-surface-stage={entity.source ? sprite.surface?.stage : undefined} data-source-kind={entity.source?.kind} data-source-site={entity.source?.siteId} data-remaining-grams={session?.source(entity.id)?.remainingGrams} data-depleted={session?.source(entity.id)?.remainingGrams === 0 || undefined} data-frame={entity.anchor.frame} data-surface-chart={entity.anchor.chart ? JSON.stringify(entity.anchor.chart) : undefined} data-position={entity.anchor.point.offsetM.slice(0, 2).join(',')} data-posture={entity.id === PLAYER_ID ? mode : undefined} data-facing={entity.id === PLAYER_ID ? facing : undefined} transform={svgSpriteTransform(item, pixelsPerM)}>
+    return <g key={entity.id} data-entity={entity.id} data-selection={entity.id === selectedId ? entity.id : undefined} data-door-state={entity.id === BOARDING_DOOR_ID ? state.scoutLocation.boardingDoor : undefined} data-surface-art={sprite.surface?.family} data-surface-stage={entity.source ? sprite.surface?.stage : undefined} data-source-kind={entity.source?.kind} data-source-site={entity.source?.siteId} data-remaining-count={session?.source(entity.id)?.remainingCount} data-remaining-grams={session?.sourceRemainingGrams(entity.id)} data-depleted={session?.sourceRemainingGrams(entity.id) === 0 || undefined} data-frame={entity.anchor.frame} data-surface-chart={entity.anchor.chart ? JSON.stringify(entity.anchor.chart) : undefined} data-position={entity.anchor.point.offsetM.slice(0, 2).join(',')} data-posture={entity.id === PLAYER_ID ? mode : undefined} data-facing={entity.id === PLAYER_ID ? facing : undefined} transform={svgSpriteTransform(item, pixelsPerM)}>
       {showWorld && intersects(item) && entity.anchor.frame === 'ship:scout' && <InteriorContactShadow item={item} />}
       {showWorld && intersects(item) && (wall
         ? <ScoutWall entity={entity} joins={wall} fade={!!fade} base={wallSprites?.[0]} cap={wallSprites?.[1]} />

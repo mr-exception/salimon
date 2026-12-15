@@ -7,7 +7,8 @@ import { synchronizeDoor } from './scoutDoor.ts'
 import { CELL_SIZE_M, ORIGIN, relativeM } from './coordinates.ts'
 import { leaveCockpit } from './cockpit.ts'
 import { STARTING_SITE } from './planetarySite.ts'
-import { extractionWork, type CountItemCatalog, type ResourceSource } from './resourceInventory.ts'
+import type { CountItemCatalog, ResourceDeposit } from './resourceInventory.ts'
+import { extractionWork, initialCountedSource } from './resourceGathering.ts'
 import { walkingFrames, relativeAnchor, rotate2, type Anchor } from './topDownFrames.ts'
 import { PLAYER_RADIUS_M } from './topDownInteraction.ts'
 import { capturePlayerLocation, type TopDownState } from './topDownRuntime.ts'
@@ -95,20 +96,20 @@ export function materializeSite(world: TopDownState, sites: SiteStates): TopDown
 }
 
 export /** Work is source-bound, canonical and strictly below the work required for the next extraction. */
-function validateMiningWork(value: unknown, sources: Readonly<Record<string, ResourceSource>> = RESOURCE_SOURCES, catalog: CountItemCatalog = {}): Record<string, number> {
+function validateMiningWork(value: unknown, sources: Readonly<Record<string, ResourceDeposit>> = RESOURCE_SOURCES): Record<string, number> {
   const work: Record<string, number> = {}
   for (const [id, units] of Object.entries(object(value))) {
     const source = sources[id]
-    if (!Object.hasOwn(sources, id) || !source || integer(units, 1) >= extractionWork(catalog[source.resourceId])) throw new Error('Invalid mining work')
+    if (!Object.hasOwn(sources, id) || !source || source.remainingCount === 0 || integer(units, 1) >= extractionWork(source)) throw new Error('Invalid mining work')
     work[id] = units as number
   }
   return work
 }
 
-export function sourceDefinitions(sources: Readonly<Record<string, ResourceSource>>): Readonly<Record<string, ResourceSource>> {
+export function sourceDefinitions(sources: object, wholeItems?: CountItemCatalog): Readonly<Record<string, ResourceDeposit>> {
   const definitions = { ...RESOURCE_SOURCES }
   for (const id of Object.keys(sources)) if (!Object.hasOwn(definitions, id)) definitions[id] = depositFromId(id).initial
-  return definitions
+  return wholeItems ? Object.fromEntries(Object.entries(definitions).map(([id, source]) => [id, initialCountedSource(source, wholeItems)])) : definitions
 }
 
 export function safeLocation(world: TopDownState): PlayerLocation {

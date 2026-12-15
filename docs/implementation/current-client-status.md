@@ -57,6 +57,8 @@ an issue closure or native implementation note does not establish browser delive
 
 [E08 combined acceptance](browser-core-fabricator-vertical-slice.md#e08-built-production-acceptance-880) owns the built-production mine/storage/Core/Fabricator/use/cockpit/reload journey, conservation records and failure cases. Local evidence and current-head CI outcomes are recorded separately in its PR; smoke success never establishes full-suite success.
 
+Fresh expeditions store whole deposit counts and retain source-bound partial work using the [R1 playtest catalog](../specifications/inventory/unified-item-inventory.md#fresh-browser-inventory-playtest). The construction contribution transaction supports trusted placeholder recipes through the expedition save and payload ledger. It is exercised with an isolated recipe. Playable placement, construction progress and equipment upgrade/repair recipes await their approved catalogs and integration.
+
 ## Code-checked reconciliation
 
 All source paths below are relative to `client/src/`. “Approved future” records

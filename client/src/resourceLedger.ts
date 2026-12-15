@@ -1,13 +1,20 @@
 import { validateBench, validateBenchGear, repairGrams, benchReserved, BENCH_INPUT_ID, GEAR_RECIPES, type BenchState } from './gearBench.ts'
 import { equipmentMass, GEAR_DEFINITIONS, scoutStoredGear } from './equipment.ts'
+import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import type { FieldMark } from './exploration.ts'
 import { validateFabricator, FABRICATOR_INPUT_ID, FABRICATOR_GRAMS, MARKER_KIT_ID, type FabricatorState } from './scoutFabricator.ts'
-import { addResource, removeResource, addCountItem, removeCountItem, wholeMaterialCount, resourceInventoryUsage, type CountItemCatalog, type ResourceCatalog, type ResourceInventory, type ResourceSource } from './resourceInventory.ts'
+import { addResource, removeResource, addCountItem, removeCountItem, wholeMaterialCount, resourceInventoryUsage, sourceMass, type CountItemCatalog, type ResourceCatalog, type ResourceInventory, type ResourceDeposit } from './resourceInventory.ts'
 
 /** Trusted declarations come from future ship composition, never saved bytes. */
-export interface ResourceStoreDefinition { readonly shipId: string; readonly capacityGrams: number; readonly capacitySlots?: number }
+export interface ResourceStoreDefinition {
+  readonly shipId: string
+  readonly capacityGrams: number
+  readonly capacitySlots?: number
+  /** Trusted recipe on the placed placeholder, separate from the saved contributions. */
+  readonly constructionRequirements?: Readonly<Record<string, number>>
+}
 export type ResourceStoreCatalog = Readonly<Record<string, ResourceStoreDefinition>>
-export interface ResourceStore extends ResourceStoreDefinition {
+export interface ResourceStore extends Omit<ResourceStoreDefinition, 'constructionRequirements'> {
   readonly id: string
   readonly quantities: Readonly<Record<string, number>>
   readonly items?: Readonly<Record<string, number>>
@@ -20,7 +27,7 @@ export interface ResourceLedger {
   readonly convertedGrams?: Readonly<Record<string, number>>
   readonly revision: number
   readonly inventory: ResourceInventory
-  readonly sources: Readonly<Record<string, ResourceSource>>
+  readonly sources: Readonly<Record<string, ResourceDeposit>>
   readonly stores: Readonly<Record<string, ResourceStore>>
 }
 export type ResourceEndpoint = { readonly kind: 'player' } | { readonly kind: 'source' | 'store'; readonly id: string }
@@ -47,7 +54,7 @@ function sameKeys(actual: object, expected: object): void {
   if (Object.keys(actual).length !== Object.keys(expected).length || Object.keys(actual).some(id => !Object.hasOwn(expected, id))) throw new RangeError('Unknown or missing ledger ID')
 }
 export function emptyResourceStores(definitions: ResourceStoreCatalog): Record<string, ResourceStore> {
-  return Object.fromEntries(Object.entries(definitions).map(([id, meta]) => [id, { ...meta, id, quantities: {}, ...(meta.capacitySlots === undefined ? {} : { items: {} }) }]))
+  return Object.fromEntries(Object.entries(definitions).map(([id, { shipId, capacityGrams, capacitySlots }]) => [id, { id, shipId, capacityGrams, quantities: {}, ...(capacitySlots === undefined ? {} : { capacitySlots, items: {} }) }]))
 }
 /** Raw-only stores have a declared gram cap, no invented slot or volume limit. */
 export function resourceStoreMass(store: ResourceStore, resources: ResourceCatalog, items: CountItemCatalog = {}, equipment?: ResourceInventory['equipment']): number {
@@ -57,7 +64,7 @@ export function resourceStoreMass(store: ResourceStore, resources: ResourceCatal
     if (Object.keys(store.quantities).length) throw Error('General storage accepts whole items only')
     // Stored gear keeps its existing instance ownership. Its capacity is shared
     // with stock, and attached module mass follows its parent suit.
-    const gear = scoutStoredGear(equipment)
+    const gear = scoutStoredGear(store.id === SCOUT_RESOURCE_CONTAINER_ID ? equipment : undefined)
     const used = resourceInventoryUsage({ capacityGrams: store.capacityGrams, capacitySlots: store.capacitySlots, quantities: {}, items: store.items as Record<string, number> }, resources, items)
     if (sum(used.grams, gear.grams) > store.capacityGrams || sum(used.slots, gear.slots) > store.capacitySlots) throw Error('Scout Storage exceeds capacity')
     return used.grams
@@ -73,13 +80,29 @@ export function resourceStoreMass(store: ResourceStore, resources: ResourceCatal
   if (grams > store.capacityGrams) throw new RangeError('Store exceeds capacity')
   return grams
 }
+/** Returns the exact quantities the player still needs to hand to the placeholder. */
+export function outstandingConstruction(store: ResourceStore, definition: ResourceStoreDefinition, resources: ResourceCatalog, items: CountItemCatalog): Readonly<Record<string, number>> {
+  const requirements = definition.constructionRequirements
+  if (!requirements || !Object.keys(requirements).length || !store.items || store.capacitySlots === undefined || store.id === SCOUT_RESOURCE_CONTAINER_ID) {
+    throw Error('Invalid construction placeholder')
+  }
+  resourceInventoryUsage({ capacityGrams: store.capacityGrams, capacitySlots: store.capacitySlots, quantities: {}, items: requirements }, resources, items)
+  const outstanding: Record<string, number> = {}
+  for (const [id, count] of Object.entries(requirements)) {
+    const stillNeeded = count - (store.items[id] ?? 0)
+    if (stillNeeded > 0) outstanding[id] = stillNeeded
+    else if (stillNeeded < 0) throw Error('Contribution exceeds construction requirement')
+  }
+  if (Object.keys(store.items).some(id => !Object.hasOwn(requirements, id))) throw Error('Unexpected material in construction placeholder')
+  return outstanding
+}
 /** Validate the entire graph, including material identity and exact initial mass. */
 export function validateResourceLedger(
-  ledger: ResourceLedger, sources: Readonly<Record<string, ResourceSource>>, stores: ResourceStoreCatalog,
+  ledger: ResourceLedger, sources: Readonly<Record<string, ResourceDeposit>>, stores: ResourceStoreCatalog,
   resources: ResourceCatalog, items: CountItemCatalog = {},
 ): void {
   integer(ledger.revision)
-  if (Object.values(stores).some(store => store.capacitySlots !== undefined) && !ledger.inventory.equipment?.sharedStorage) {
+  if (stores[SCOUT_RESOURCE_CONTAINER_ID]?.capacitySlots !== undefined && !ledger.inventory.equipment?.sharedStorage) {
     throw Error('Invalid shared equipment storage policy')
   }
   resourceInventoryUsage(ledger.inventory, resources, items)
@@ -89,15 +112,17 @@ export function validateResourceLedger(
   const ids = new Set(['player'])
   for (const [id, expected] of Object.entries(sources)) {
     if (!id || ids.has(id) || expected.id !== id || !Object.hasOwn(resources, expected.resourceId)) throw new RangeError('Invalid source identity')
-    ids.add(id); integer(expected.remainingGrams)
+    ids.add(id)
     const actual = ledger.sources[id]!
     record(actual)
     if (actual.id !== id || actual.resourceId !== expected.resourceId) throw new RangeError('Changed source material identity')
-    fields(actual, ['id', 'resourceId', 'remainingGrams'])
-    integer(actual.remainingGrams)
-    if (actual.remainingGrams > expected.remainingGrams) throw new RangeError('Source exceeds initial mass')
-    credit(initial, expected.resourceId, expected.remainingGrams)
-    credit(totals, actual.resourceId, actual.remainingGrams)
+    const counted = expected.remainingCount !== undefined
+    fields(actual, ['id', 'resourceId', counted ? 'remainingCount' : 'remainingGrams'])
+    if (counted !== (actual.remainingCount !== undefined)) throw Error('Changed source quantity unit')
+    const initialGrams = sourceMass(expected, items), remainingGrams = sourceMass(actual, items)
+    if (remainingGrams > initialGrams) throw new RangeError('Source exceeds initial mass')
+    credit(initial, expected.resourceId, initialGrams)
+    credit(totals, actual.resourceId, remainingGrams)
   }
   for (const [id, expected] of Object.entries(stores)) {
     if (!id || ids.has(id) || !expected.shipId) throw new RangeError('Invalid store identity')
@@ -106,6 +131,7 @@ export function validateResourceLedger(
     record(actual)
     if (actual.id !== id || actual.shipId !== expected.shipId || actual.capacityGrams !== expected.capacityGrams || actual.capacitySlots !== expected.capacitySlots) throw new RangeError('Changed store metadata')
     resourceStoreMass(actual, resources, items, ledger.inventory.equipment)
+    if (expected.constructionRequirements) outstandingConstruction(actual, expected, resources, items)
     for (const [material, count] of Object.entries(actual.items ?? {})) if (Object.hasOwn(resources, material)) credit(totals, material, count * items[material]!.gramsPerItem)
     for (const [material, grams] of Object.entries(actual.quantities)) credit(totals, material, grams)
   }
@@ -144,7 +170,7 @@ export function validateResourceLedger(
 }
 /** Exact all-or-nothing transaction. No mutation, partial transfer or source refill. */
 export function transferResource(
-  ledger: ResourceLedger, request: ResourceTransfer, sources: Readonly<Record<string, ResourceSource>>,
+  ledger: ResourceLedger, request: ResourceTransfer, sources: Readonly<Record<string, ResourceDeposit>>,
   stores: ResourceStoreCatalog, resources: ResourceCatalog, items: CountItemCatalog = {},
 ): ResourceLedger {
   validateResourceLedger(ledger, sources, stores, resources, items)
@@ -159,6 +185,8 @@ export function transferResource(
   }
   const from = endpoint(request.from), to = endpoint(request.to)
   if (from === to || request.to.kind === 'source') throw new RangeError('Invalid transfer route')
+  if (stores[from]?.constructionRequirements) throw Error('Construction contributions require the project refund operation')
+  if (stores[to]?.constructionRequirements && request.from.kind !== 'player') throw Error('Contribute directly from carried inventory')
   const id = request.resourceId, grams = request.grams
   const meta = items[id]
   const count = meta ? wholeMaterialCount(grams, meta) : 0
@@ -183,8 +211,11 @@ export function transferResource(
   else if (request.from.kind === 'store') nextStores = { ...nextStores, [from]: changeStore(nextStores[from]!, -1) }
   else {
     const origin = ledger.sources[from]!
-    if (origin.resourceId !== id || grams > origin.remainingGrams) throw new RangeError('Insufficient or mismatched source material')
-    nextSources = { ...nextSources, [from]: { ...origin, remainingGrams: origin.remainingGrams - grams } }
+    if (origin.resourceId !== id || grams > sourceMass(origin, items)) throw new RangeError('Insufficient or mismatched source material')
+    const debited = origin.remainingCount === undefined
+      ? { ...origin, remainingGrams: origin.remainingGrams - grams }
+      : { ...origin, remainingCount: origin.remainingCount - count }
+    nextSources = { ...nextSources, [from]: debited }
   }
   if (request.to.kind === 'player') inventory = meta
     ? addCountItem(inventory, id, count, resources, items) : addResource(inventory, id, grams, resources, items)

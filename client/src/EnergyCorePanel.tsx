@@ -96,7 +96,7 @@ function CoreInventory({ session }: { session: ResourceSession }) {
     <ul className="core-materials">
       {Object.entries(RESOURCE_CATALOG).filter(([id]) => !Object.hasOwn(CORE_YIELD_J, id) && session.materialGrams(id))
         .map(([id, item]) => <li key={id}>{item.name}<span>{kg(session.materialGrams(id))} kg</span></li>)}
-      {Object.entries(inventory.items).map(([id, count]) => <li key={id}>{session.itemCatalog[id]?.name ?? id}<span>×{count}</span></li>)}
+      {Object.entries(inventory.items).filter(([id]) => !Object.hasOwn(RESOURCE_CATALOG, id)).map(([id, count]) => <li key={id}>{session.itemCatalog[id]?.name ?? id}<span>×{count}</span></li>)}
       {cargo.map(item => <li key={item.id}>{gearName(item.definitionId)}<span>Carried gear</span></li>)}
     </ul>
     <p className="container-note">Installed equipment stays with the suit.</p>

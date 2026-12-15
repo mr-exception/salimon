@@ -4,10 +4,11 @@ import { ResourceContainerInteraction } from './resourceContainerInteraction.ts'
 import { ResourceSession } from './resourceSession.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID as storage } from './scoutResourceContainer.ts'
 import { SCOUT_CORE_FUEL_ID, CORE_YIELD_J } from './scoutEnergyCore.ts'
-import { createTopDownState, PLAYER_ID, type TopDownState } from './topDownRuntime.ts'
+import { createTopDownState, PLAYER_ID, stepTopDown, type TopDownState } from './topDownRuntime.ts'
 import { point2 } from './topDownFrames.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
 import { RESOURCE_CATALOG } from './resourceCatalog.ts'
+import { FABRICATOR_RECIPE_ID, FABRICATOR_TICKS, MARKER_KIT_ID } from './scoutFabricator.ts'
 import { validateMiningWork } from './resourceSaveLocation.ts'
 
 const source = 'source:landing:mineral:01'
@@ -78,4 +79,23 @@ test('existing Core buffer keeps its gram-based rates while player cargo refuses
   assert.equal(CORE_YIELD_J.mineral, 500)
   assert.equal(session.withdrawCoreFuel('mineral', 1000, session.snapshot.revision), true)
   assert.equal(session.snapshot.inventory.items.mineral, 2)
+})
+
+test('existing Fabricator turns a whole mineral into one manufactured item that can move through storage', () => {
+  const { session, extract, world } = setup()
+  assert.equal(extract(1_000), true)
+  assert.equal(session.depositFabricatorInput('mineral', 1_000, session.snapshot.revision), true)
+  assert.equal(session.startFabricator(FABRICATOR_RECIPE_ID, session.snapshot.revision), true)
+  for (let i = 0; i < FABRICATOR_TICKS; i++) session.advance(stepTopDown(session.world, [0, 0]))
+  const tray = session.snapshot.fabricator.tray
+  assert.ok(tray, session.error || session.feedback)
+  assert.equal(session.claimFabricator(tray.jobId, session.snapshot.revision), true)
+  const access = new ResourceContainerInteraction(session)
+  assert.equal(access.open({ ...world, tick: session.world.tick }), true)
+  assert.equal(access.transferCargo('deposit', { itemId: MARKER_KIT_ID, count: 1 }, session.snapshot.revision), true)
+  assert.equal(session.snapshot.inventory.items[MARKER_KIT_ID], undefined)
+  assert.equal(session.snapshot.stores[storage]!.items?.[MARKER_KIT_ID], 1)
+  assert.equal(access.transferCargo('withdraw', { itemId: MARKER_KIT_ID, count: 1 }, session.snapshot.revision), true)
+  assert.equal(session.snapshot.inventory.items[MARKER_KIT_ID], 1)
+  assert.equal(session.snapshot.fabricator.claimed, 1)
 })

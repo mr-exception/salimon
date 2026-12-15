@@ -5,6 +5,7 @@ import { createFlightKernel, lightSpeedMps } from '../../../client/src/flightPhy
 import type { PowerLedger } from '../../../client/src/flightPhysics/powerLedger.ts'
 import { dot, length, normal, sub, type Vec3 } from '../../../client/src/math.ts'
 import { FlightProgramAuthority, ratings, type Program, type TickReceipt } from './authority.mts'
+import { freshModule, moduleCondition, type ModuleDefinition } from '../../../client/src/moduleProgression.ts'
 
 const owner = 'synthetic-pilot'
 const massKg = 100
@@ -36,6 +37,41 @@ const near = (actual: number, expected: number, tolerance = 1e-10) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected}`)
 const total = (power: PowerLedger) =>
   power.freeQ + power.safetyQ + power.reservations.reduce((sum, reservation) => sum + reservation.remainingQ, 0)
+
+test('paid propulsion wears the installed thruster and reload preserves the exact mid-tick cutoff', () => {
+  const definition: ModuleDefinition = { id: 'fixture-thruster', kind: 'thruster', baseDurability: '10500/1', wearPerUnit: '1/1',
+    upgrades: { aheadPower: [{ blueprint: 'fixture', multiplier: '3/2', ingredients: { mineral: 1 }, commissioningQ: 1 }] } }
+  const initial = create().snapshot()
+  const kernel = createFlightKernel(vacuumFixture, vacuumReference)
+  const authority = new FlightProgramAuthority(owner, kernel, { ...initial,
+    thruster: { ...freshModule(definition), levels: { aheadPower: 1 } } }, undefined, definition)
+  assert.equal(enqueue(authority, 'unfunded', { kind: 'burn', mode: 'ahead', percent: 100, ticks: 1 }, 8999).kind, 'accepted')
+  const denied = tick(authority)
+  assert.equal(denied.linearQ, 0)
+  assert.equal(authority.snapshot().thruster?.durability, '10500/1')
+  assert.equal(command(authority, 'withdraw-unfunded', { kind: 'cancel', programId: 'unfunded' }).kind, 'accepted')
+  assert.equal(enqueue(authority, 'ahead', { kind: 'burn', mode: 'ahead', percent: 100, ticks: 1 }, 9000).kind, 'accepted')
+  assert.equal(tick(authority).linearQ, 9000)
+  assert.equal(authority.snapshot().thruster?.durability, '1500/1')
+  assert.equal(enqueue(authority, 'reverse', { kind: 'burn', mode: 'reverse', percent: 100, ticks: 2 }, 6000).kind, 'accepted')
+  const saved = JSON.parse(JSON.stringify(authority.snapshot()))
+  const resumed = FlightProgramAuthority.resumeVerified(owner, kernel, saved, definition)
+  assert.equal(resumed.advance({ kind: 'suspended' }), undefined)
+  assert.equal(resumed.advance({ kind: 'active', tick: String(saved.tick) }), undefined)
+  assert.deepEqual(resumed.snapshot(), saved)
+  const crossing = tick(authority)
+  assert.deepEqual(tick(resumed), crossing)
+  assert.equal(crossing.status, 'interrupted')
+  assert.equal(crossing.linearQ, 1500)
+  near(crossing.flight.velocityMps[0], 1.25)
+  near(crossing.flight.positionM[0], 0.0125 + 0.5 / 60 * (1.5 + 1.25) / 2 + 0.5 / 60 * 1.25)
+  assert.deepEqual(resumed.snapshot(), authority.snapshot())
+  assert.equal(total(saved.power) - total(resumed.snapshot().power), 1500)
+  assert.deepEqual(moduleCondition(definition, resumed.snapshot().thruster!), { operational: false, warning: 'broken' })
+  const coast = tick(resumed)
+  assert.equal(coast.linearQ, 0)
+  assert.deepEqual(coast.flight.velocityMps, crossing.flight.velocityMps)
+})
 
 test('one owner and revision admit just one concurrent intent; schedules and forecast use the same queue', async () => {
   const authority = create()

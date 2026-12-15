@@ -2,6 +2,8 @@ import type { RegionResult } from '../../src/checkpoint-qualification/region.ts'
 import { allocatePowerTick, releaseFlight, reserveFlight, type Generation, type PowerLedger, type PowerRequest } from '../../../client/src/flightPhysics/powerLedger.ts'
 import { createFlightKernel, type FlightState } from '../../../client/src/flightPhysics/kernel.ts'
 import { add, dot, length, normal, scale, sub, type Vec3 } from '../../../client/src/math.ts'
+import { moduleFactor, moduleUseLimit, restoreModule, settleModuleUse, type ModuleDefinition, type ModuleState } from '../../../client/src/moduleProgression.ts'
+import { ratio } from '../../../client/src/exact.ts'
 import { alignmentTolerance, applyRotation, brakeRotation, coastRotation, dt, rotateToward, turnAction,
   type AngularAction, type Rotation, type Turn } from './rotation.mts'
 
@@ -47,6 +49,7 @@ export interface AuthorityState {
   readonly power: PowerLedger
   readonly queue: readonly Entry[]
   readonly acceptedIds: readonly string[]
+  readonly thruster?: ModuleState
 }
 
 interface Action {
@@ -110,25 +113,31 @@ export class FlightProgramAuthority {
   private readonly targets: ReadonlyMap<string, Vec3>
   private readonly owner: string
   private readonly kernel: ReturnType<typeof createFlightKernel>
+  private readonly thrusterDefinition?: ModuleDefinition
 
   constructor(owner: string, kernel: ReturnType<typeof createFlightKernel>,
-    state: Pick<AuthorityState, 'tick' | 'flight' | 'power'>,
-    targets: ReadonlyMap<string, Vec3> = new Map()) {
+    state: Pick<AuthorityState, 'tick' | 'flight' | 'power' | 'thruster'>,
+    targets: ReadonlyMap<string, Vec3> = new Map(), thrusterDefinition?: ModuleDefinition) {
     if (!id(owner) || !integer(state.tick) || !(state.flight.massKg > 0) || !Number.isFinite(state.flight.massKg) ||
         !(Math.abs(state.flight.epochS - state.tick * dt) <= 1e-8) || [...targets.values()].some(value => !vector(value))) {
       throw new RangeError('Invalid authority fixture')
     }
     this.owner = owner
     this.kernel = kernel
+    if (state.thruster || thrusterDefinition) {
+      if (!state.thruster || thrusterDefinition?.kind !== 'thruster') throw Error('Missing trusted thruster definition or state')
+      this.thrusterDefinition = structuredClone(thrusterDefinition)
+      restoreModule(this.thrusterDefinition, state.thruster)
+    }
     this.state = { ...structuredClone(state), revision: 0, acceptedIds: [], queue: [],
       rotation: { heading: [1, 0, 0], up: [0, 1, 0], omega: zero } }
     this.targets = structuredClone(targets)
   }
 
   static resumeVerified(owner: string, kernel: ReturnType<typeof createFlightKernel>,
-    state: AuthorityState): FlightProgramAuthority {
+    state: AuthorityState, thrusterDefinition?: ModuleDefinition): FlightProgramAuthority {
     // The composing harness verifies the durable envelope before supplying it.
-    const authority = new FlightProgramAuthority(owner, kernel, state)
+    const authority = new FlightProgramAuthority(owner, kernel, state, undefined, thrusterDefinition)
     authority.state = structuredClone(state)
     return authority
   }
@@ -203,33 +212,45 @@ export class FlightProgramAuthority {
     const first = state.queue[0]
     const active = inputs.allowProgram !== false && first && tick >= first.startTick && !first.interrupted
     const action = active ? this.plan(first, state) : undefined
-    const requestedW = (action?.linearW ?? 0) + (action?.angular?.watts ?? 0)
+    const plannedLinearW = action?.linearW ?? 0
+    let linearW = plannedLinearW
+    if (plannedLinearW && state.thruster && this.thrusterDefinition) {
+      const [n, d] = moduleUseLimit(this.thrusterDefinition, state.thruster)
+      const availableQ = n / d
+      if (availableQ < BigInt(plannedLinearW)) linearW = Number(availableQ)
+    }
+    const requestedW = linearW + (action?.angular?.watts ?? 0)
     const flightRequested = first && requestedW > 0 && inputs.actuatorFundingAvailable !== false
     const requests = flightRequested ? [...inputs.auxiliary ?? [], {
       consumerId: first.id, eligibility: 'flight', priority: 0, watts: requestedW, shortage: 'pause',
     } as const] : inputs.auxiliary ?? []
     const allocation = allocatePowerTick(state.power, state.power.revision, requests, inputs.generation ?? noGeneration)
     const flightGrant = flightRequested ? allocation.grants.find(grant => grant.consumerId === first.id) : undefined
-    const interrupted = Boolean(action && requestedW > (flightGrant?.fundedQ ?? 0))
-    const paid = interrupted ? undefined : action
-    const linearQ = paid?.linearW ?? 0, angularQ = paid?.angular?.watts ?? 0
+    const funded = requestedW <= (flightGrant?.fundedQ ?? 0)
+    const interrupted = Boolean(action && (!funded || linearW < plannedLinearW))
+    const paid = funded ? action : undefined
+    const linearQ = paid ? linearW : 0, angularQ = paid?.angular?.watts ?? 0
+    const poweredDt = linearQ > 0 && linearQ < plannedLinearW ? dt * linearQ / plannedLinearW : dt
     const thrust = linearQ === 0 ? undefined : {
       direction: scale(state.rotation.heading, paid?.mode === 'reverse' ? -1 : 1),
-      powerW: linearQ, fundedJ: linearQ * dt,
+      powerW: plannedLinearW, fundedJ: linearQ * dt,
     }
-    const motion = this.kernel.step(state.flight, dt, thrust)
+    let motion = this.kernel.step(state.flight, poweredDt, thrust)
+    if (motion.kind === 'advanced' && poweredDt < dt) motion = this.kernel.step(motion.state, dt - poweredDt)
     // Contact settlement needs a separate authority policy for fractional
     // energy. The vacuum qualification refuses to publish such a tick.
     if (motion.kind !== 'advanced') return undefined
     const rotation = paid?.angular ? applyRotation(state.rotation, paid.angular) : coastRotation(state.rotation)
-    const completed = Boolean(paid?.complete)
+    const completed = Boolean(paid?.complete && !interrupted)
     const release = completed && first ? releaseFlight(allocation.state, allocation.state.revision, first.id) : undefined
     const queue = completed ? state.queue.slice(1) :
       action && first ? [{ ...action.entry, elapsed: interrupted ? first.elapsed : action.entry.elapsed,
         interrupted, turn: interrupted ? undefined : action.entry.turn }, ...state.queue.slice(1)] : state.queue
     const status: Outcome = completed ? 'completed' : interrupted || first?.interrupted ? 'interrupted'
       : action ? 'running' : first ? 'waiting' : 'idle'
-    const next = { ...state, revision, tick, rotation, flight: motion.state,
+    const thruster = state.thruster && this.thrusterDefinition && linearQ
+      ? settleModuleUse(this.thrusterDefinition, state.thruster, { kind: 'energyQ', amount: ratio(BigInt(linearQ)) }) : state.thruster
+    const next = { ...state, revision, tick, rotation, flight: motion.state, ...(thruster ? { thruster } : {}),
       power: release?.state ?? allocation.state, queue }
     return { state: next, receipt: { tick, status, programId: first?.id, mode: linearQ ? paid?.mode : undefined,
       linearQ, angularQ, generatedQ: allocation.generatedQ,
@@ -245,7 +266,7 @@ export class FlightProgramAuthority {
         const angular = brakeRotation(rotation)
         if (angular) return { linearW: 0, angular, entry, complete: false }
       }
-      return this.elapsed(entry, ratings[program.mode] * program.percent / 100, program.mode, program.ticks)
+      return this.elapsed(entry, Math.floor(this.rating(state, program.mode) * program.percent / 100), program.mode, program.ticks)
     }
     if (entry.turn) return this.turn(entry, entry.turn)
     const settle = brakeRotation(rotation)
@@ -260,7 +281,7 @@ export class FlightProgramAuthority {
     const errorDirection = normal(error)
     const mode = dot(rotation.heading, errorDirection) < 0 ? 'reverse' : 'ahead'
     const sign = mode === 'reverse' ? -1 : 1
-    const watts = Math.min(ratings[mode], Math.floor(remaining * flight.massKg * fixtureRate))
+    const watts = Math.min(this.rating(state, mode), Math.floor(remaining * flight.massKg * fixtureRate))
     if (watts === 0) return { linearW: 0, entry, complete: true }
     const heading = scale(errorDirection, sign)
     if (length(sub(rotation.heading, heading)) > alignmentTolerance) {
@@ -270,6 +291,14 @@ export class FlightProgramAuthority {
     // Round down to the last whole quantum. The fixture tolerance is one
     // quantum of impulse per kg, plus floating-point roundoff.
     return { linearW: watts, mode, entry, complete: false }
+  }
+
+  private rating(state: AuthorityState, mode: Mode): number {
+    if (!state.thruster || !this.thrusterDefinition) return ratings[mode]
+    const [n, d] = moduleFactor(this.thrusterDefinition, state.thruster, mode === 'ahead' ? 'aheadPower' : 'reversePower')
+    const watts = Number(BigInt(ratings[mode]) * n / d)
+    if (!integer(watts)) throw Error('Invalid configured thruster power')
+    return watts
   }
 
   private elapsed(entry: Entry, linearW: number, mode: Mode | undefined, ticks: number | undefined): Action {

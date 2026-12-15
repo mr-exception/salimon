@@ -61,6 +61,15 @@ function nextRevision(state: PowerLedger, expectedRevision: number): number {
   return state.revision + 1
 }
 
+/** Trusted owner command adapters authorize this transition before committing it. */
+export function configureSafetyReserve(state: PowerLedger, expectedRevision: number, targetQ: number): PowerLedger {
+  validateLedger(state)
+  const revision = nextRevision(state, expectedRevision)
+  if (!integer(targetQ) || targetQ > state.capacityQ) throw new RangeError('Invalid safety reserve target')
+  const safetyQ = Math.min(targetQ, state.freeQ + state.safetyQ)
+  return { ...state, revision, safetyTargetQ: targetQ, safetyQ, freeQ: state.freeQ + state.safetyQ - safetyQ }
+}
+
 type ReservationResult =
   | { readonly kind: 'rejected'; readonly reason: 'duplicate' | 'shortage' | 'missing'; readonly state: PowerLedger }
   | { readonly kind: 'accepted'; readonly state: PowerLedger; readonly releasedQ: number }

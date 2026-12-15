@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { allocatePowerTick, releaseFlight, reserveFlight } from './flightPhysics/powerLedger.ts'
+import { allocatePowerTick, configureSafetyReserve, releaseFlight, reserveFlight } from './flightPhysics/powerLedger.ts'
 import type { PowerLedger, PowerRequest } from './flightPhysics/powerLedger.ts'
 
 const initial: PowerLedger = {
@@ -14,6 +14,21 @@ const request = (consumerId: string, watts: number,
 })
 const total = (state: PowerLedger) =>
   state.freeQ + state.safetyQ + state.reservations.reduce((sum, item) => sum + item.remainingQ, 0)
+
+test('raising and releasing the protected target never reallocates flight reservations', () => {
+  const reserved = reserveFlight(initial, 0, 'flight', 50).state
+  const raised = configureSafetyReserve(reserved, 1, 40)
+  assert.deepEqual([raised.freeQ, raised.safetyQ, raised.safetyTargetQ], [0, 30, 40])
+  assert.deepEqual(raised.reservations, reserved.reservations)
+  assert.throws(() => configureSafetyReserve(raised, 1, 0), /Stale/)
+  assert.throws(() => configureSafetyReserve(raised, 2, 101), /Invalid/)
+  const refilled = allocatePowerTick(raised, 2, [request('ordinary', 1)], { maxWatts: 15, availableQ: 15 })
+  assert.equal(refilled.spentQ, 0)
+  assert.deepEqual([refilled.state.freeQ, refilled.state.safetyQ], [5, 40])
+  const released = configureSafetyReserve(refilled.state, 3, 0)
+  assert.deepEqual([released.freeQ, released.safetyQ, released.safetyTargetQ], [45, 0, 0])
+  assert.equal(total(released), total(initial) + 15)
+})
 
 test('critical draw precedes configured priorities, then stable IDs; pause and degrade conserve quanta', () => {
   const requests = [

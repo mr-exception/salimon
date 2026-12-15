@@ -1,9 +1,9 @@
 import type { RegionResult } from '../../src/checkpoint-qualification/region.ts'
-import { allocatePowerTick, releaseFlight, reserveFlight, type Generation, type PowerLedger, type PowerRequest } from '../../../client/src/flightPhysics/powerLedger.ts'
-import { createFlightKernel, type FlightState } from '../../../client/src/flightPhysics/kernel.ts'
+import { allocatePowerTick, configureSafetyReserve, releaseFlight, reserveFlight, type Generation, type PowerLedger, type PowerRequest } from '../../../client/src/flightPhysics/powerLedger.ts'
+import { FlightSourceEpochError, type createFlightKernel, type FlightState } from '../../../client/src/flightPhysics/kernel.ts'
 import { add, dot, length, normal, scale, sub, type Vec3 } from '../../../client/src/math.ts'
 import { moduleFactor, moduleUseLimit, restoreModule, settleModuleUse, type ModuleDefinition, type ModuleState } from '../../../client/src/moduleProgression.ts'
-import { decode, div, ratio } from '../../../client/src/exact.ts'
+import { decode, div, encode, ratio, sub as subtractExact } from '../../../client/src/exact.ts'
 import { alignmentTolerance, applyRotation, brakeRotation, coastRotation, dt, rotateToward, turnAction,
   type AngularAction, type Rotation, type Turn } from './rotation.mts'
 
@@ -21,6 +21,7 @@ export type Program =
   | { readonly kind: 'brake' }
 
 type Intent =
+  | { readonly kind: 'configure-reserve'; readonly targetQ: number }
   | { readonly kind: 'enqueue'; readonly program: Program; readonly startTick: number; readonly budgetQ: number }
   | { readonly kind: 'cancel'; readonly programId: string }
   | { readonly kind: 'restart'; readonly programId: string; readonly budgetQ: number }
@@ -160,7 +161,10 @@ export class FlightProgramAuthority {
 
     const { intent } = command
     let { queue, power } = state
-    if (intent.kind === 'enqueue') {
+    if (intent.kind === 'configure-reserve') {
+      if (!integer(intent.targetQ) || intent.targetQ > power.capacityQ) return reject('invalid')
+      power = configureSafetyReserve(power, power.revision, intent.targetQ)
+    } else if (intent.kind === 'enqueue') {
       if (!integer(intent.startTick) || intent.startTick <= state.tick || !integer(intent.budgetQ) ||
           !validProgram(intent.program, this.targets)) return reject('invalid')
       if (intent.budgetQ > 0) {
@@ -198,19 +202,67 @@ export class FlightProgramAuthority {
   }
 
   preview(ticks: number): readonly TickReceipt[] {
-    if (!integer(ticks) || ticks > 3600) throw new RangeError('Invalid fixture preview horizon')
-    let state = this.state
-    const result: TickReceipt[] = []
-    for (let i = 0; i < ticks; i++) {
-      const next = this.step(state)
-      if (!next) break
-      state = next.state
-      result.push(next.receipt)
-    }
-    return structuredClone(result)
+    return this.project(ticks).receipts
   }
 
-  private step(state: AuthorityState, inputs: TickInputs = {}): { state: AuthorityState; receipt: TickReceipt } | undefined {
+  /** Read-only and bounded. Generation is a finite offer, not a fuel queue. */
+  forecast(ticks: number, inputs: Pick<TickInputs, 'auxiliary' | 'generation'> = {}) {
+    const opening = this.state
+    const { receipts, state, remainingGenerationQ, minimumSafetyQ, queueClearTick, firstShortfallTick,
+      firstProgramInterruptionTick } = this.project(ticks, inputs, true)
+    const consumedQ = receipts.reduce((sum, receipt) => sum + BigInt(receipt.linearQ) + BigInt(receipt.angularQ)
+      + receipt.auxiliary.reduce((auxiliary, grant) => auxiliary + BigInt(grant.fundedQ), 0n), 0n)
+    return {
+      openingRevision: opening.revision, massKg: opening.flight.massKg, projectedTicks: receipts.length,
+      durationTicks: queueClearTick === null ? null : queueClearTick - opening.tick,
+      firstProgramInterruptionTick,
+      firstShortfallTick, fullyFundedTicks: firstShortfallTick === null ? receipts.length : firstShortfallTick - opening.tick - 1,
+      minimumSafetyQ, remainingGenerationQ,
+      spentQ: consumedQ.toString(), generatedQ: ((BigInt(inputs.generation?.availableQ ?? 0)) - BigInt(remainingGenerationQ)).toString(),
+      wear: opening.thruster?.durability && state.thruster?.durability
+        ? encode(subtractExact(decode(opening.thruster.durability), decode(state.thruster.durability))) : null,
+      trajectory: receipts.length === ticks ? 'horizon-reached' : 'unqualified-step',
+      receipts, endingPower: structuredClone(state.power),
+    }
+  }
+
+  private project(ticks: number, inputs: Pick<TickInputs, 'auxiliary' | 'generation'> = {}, stopAtSourceBoundary = false) {
+    if (!integer(ticks) || ticks > 3600) throw new RangeError('Invalid fixture preview horizon')
+    let state = this.state
+    const generation = inputs.generation ?? noGeneration
+    if (!integer(generation.availableQ) || !integer(generation.maxWatts)) throw new RangeError('Invalid generation offer')
+    let remainingGenerationQ = generation.availableQ, minimumSafetyQ = state.power.safetyQ
+    let queueClearTick = state.queue.length ? null : state.tick, firstShortfallTick: number | null = null
+    let firstProgramInterruptionTick: number | null = null
+    const result: TickReceipt[] = []
+    for (let i = 0; i < ticks; i++) {
+      let next
+      try {
+        next = this.step(state, { auxiliary: inputs.auxiliary, generation: { ...generation, availableQ: remainingGenerationQ } })
+      } catch (error) {
+        if (stopAtSourceBoundary && error instanceof FlightSourceEpochError) break
+        throw error
+      }
+      if (!next) break
+      if (firstProgramInterruptionTick === null && next.receipt.status === 'interrupted' && !state.queue[0]?.interrupted) {
+        firstProgramInterruptionTick = next.receipt.tick
+      }
+      state = next.state
+      result.push(next.receipt)
+      remainingGenerationQ -= next.receipt.generatedQ
+      minimumSafetyQ = Math.min(minimumSafetyQ, state.power.safetyQ, next.minimumSafetyQ)
+      if (queueClearTick === null && !state.queue.length) queueClearTick = state.tick
+      if (firstShortfallTick === null && next.powerShortfall) {
+        firstShortfallTick = state.tick
+      }
+    }
+    return { receipts: structuredClone(result), state, remainingGenerationQ, minimumSafetyQ, queueClearTick,
+      firstShortfallTick, firstProgramInterruptionTick }
+  }
+
+  private step(state: AuthorityState, inputs: TickInputs = {}): {
+    state: AuthorityState; receipt: TickReceipt; minimumSafetyQ: number; powerShortfall: boolean
+  } | undefined {
     const tick = state.tick + 1, revision = state.revision + 1
     if (!integer(tick) || !integer(revision)) return undefined
     const first = state.queue[0]
@@ -256,7 +308,9 @@ export class FlightProgramAuthority {
       ? settleModuleUse(this.thrusterDefinition, state.thruster, { kind: 'energyQ', amount: ratio(BigInt(linearQ)) }) : state.thruster
     const next = { ...state, revision, tick, rotation, flight: motion.state, ...(thruster ? { thruster } : {}),
       power: release?.state ?? allocation.state, queue }
-    return { state: next, receipt: { tick, status, programId: first?.id, mode: linearQ ? paid?.mode : undefined,
+    return { state: next, powerShortfall: !funded || allocation.grants.some(grant => grant.fundedQ < grant.requestedQ),
+      minimumSafetyQ: allocation.state.safetyQ - allocation.replenishedSafetyQ,
+      receipt: { tick, status, programId: first?.id, mode: linearQ ? paid?.mode : undefined,
       linearQ, angularQ, generatedQ: allocation.generatedQ,
       auxiliary: allocation.grants.filter(grant => grant !== flightGrant), releasedQ: release?.kind === 'accepted' ? release.releasedQ : 0, rotation, flight: motion.state } }
   }

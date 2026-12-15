@@ -3,9 +3,10 @@ import { freshEquipment } from './equipment.ts'
 import { MARKER_KIT_ID } from './scoutFabricator.ts'
 import { freshHazards, validateHazards, type ProtectionModule } from './hazards.ts'
 import { freshSurvival, survivalPolicy } from './survival.ts'
-import { transferResource, type ResourceStoreCatalog, type ResourceTransfer } from './resourceLedger.ts'
+import { resourceStoreMass, transferResource, type ResourceStoreCatalog, type ResourceTransfer } from './resourceLedger.ts'
 import { addCountItem, removeCountItem, increaseResourceInventoryCapacity, resourceInventoryUsage } from './resourceInventory.ts'
 import { RESOURCE_CATALOG, type ResourceSave } from './resourceCatalog.ts'
+import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { sourceDefinitions } from './resourceSaveLocation.ts'
 import type { ResourceSession } from './resourceSession.ts'
 type SessionState = Pick<ResourceSession, 'equipped' | 'error' | 'feedback' | 'hazards' | 'itemCatalog' | 'snapshot' | 'survival' | 'world'>
@@ -21,6 +22,9 @@ export function changeEquipment(session: SessionState, commit: CommitResourceSav
     if (denial) throw Error(denial)
     const inventory = { ...session.snapshot.inventory, equipment }
     resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)
+    if (equipment.sharedStorage) {
+      resourceStoreMass(session.snapshot.stores[SCOUT_RESOURCE_CONTAINER_ID]!, RESOURCE_CATALOG, session.itemCatalog, equipment)
+    }
     return commit({ ...session.snapshot, inventory, survival: session.survival, hazards: session.hazards })
   } catch (error) { session.feedback = (error as Error).message; return false }
 }

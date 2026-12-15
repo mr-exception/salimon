@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { test } from 'node:test'
+import { freshEquipment } from '../../../client/src/equipment.ts'
+import { freshBench } from '../../../client/src/gearBench.ts'
+import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../../client/src/resourceCatalog.ts'
+import { resourceLedgerMass } from '../../../client/src/resourceLedger.ts'
+import { FABRICATOR_RECIPE_ID, MARKER_KIT_ID, freshFabricator } from '../../../client/src/scoutFabricator.ts'
+import type { CountedMachineSnapshot } from '../../../client/src/countedMachineSettlement.ts'
+import { CountedMachineFixture, seedCountedMachineFixture } from './counted-machines.mts'
+import { localClient, QualificationRegion, seedQualificationRegion } from './offline-fixture.mts'
+
+const profile: Parameters<typeof seedCountedMachineFixture>[2] = {
+  config: { items: WHOLE_ITEM_CATALOG, stores: {}, maxGenerationWatts: 10_000, fabricatorPriority: 0, benchPriority: 1,
+    sources: { ore: { id: 'ore', resourceId: 'mineral', remainingCount: 4 },
+      plant: { id: 'plant', resourceId: 'biomass', remainingCount: 1 } } },
+  requestsByTick: { 1: [
+    { consumerId: 'pod', eligibility: 'life-support', priority: 9, watts: 6000, shortage: 'pause' },
+    { consumerId: 'flight', eligibility: 'flight', priority: 2, watts: 500, shortage: 'pause' },
+  ] },
+}
+const recipeId = 'module:radiation:t2'
+const initial: CountedMachineSnapshot = {
+  shipId: 'ship:scout', tick: 0, power: { version: 1, revision: 0, capacityQ: 20_000,
+    freeQ: 5000, safetyQ: 1000, safetyTargetQ: 1000, reservations: [{ consumerId: 'flight', remainingQ: 500 }] },
+  ledger: { revision: 5, inventory: { capacityGrams: 10_000, capacitySlots: 12, items: {}, quantities: {}, equipment: freshEquipment() },
+    stores: {}, sources: { ore: { ...profile.config.sources.ore!, remainingCount: 0 }, plant: { ...profile.config.sources.plant!, remainingCount: 0 } },
+    coreFuel: [{ itemId: 'mineral', generatedJ60: 29_988_000n }, null, null, null, null], convertedGrams: {},
+    fabricator: { ...freshFabricator(), started: 1, job: { id: 1, recipeId: FABRICATOR_RECIPE_ID,
+      reservedGrams: 1000, remainingTicks: 1, powerPaused: false } },
+    bench: { ...freshBench(), started: 1, job: { id: 1, recipeId, remainingTicks: 1, powerPaused: false } } },
+}
+const grams = (state: CountedMachineSnapshot) => resourceLedgerMass(state.ledger, state.shipId, true, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG).shipGrams
+
+test('fenced counted machines reconcile verified elapsed ticks, rollback and restart without duplicate work or claims', async t => {
+  const client = localClient(), peer = localClient()
+  const name = `salimon_counted_machine_${randomUUID().replaceAll('-', '')}`
+  const db = client.db(name), peerDb = peer.db(name)
+  t.after(async () => {
+    try { await db.dropDatabase() } finally { await Promise.all([client.close(), peer.close()]) }
+  })
+  const hello = await db.command({ hello: 1 })
+  assert.ok(hello.setName && hello.isWritablePrimary)
+  for (const region of ['online', 'disconnected']) {
+    await seedQualificationRegion(db, region, 0)
+    await seedCountedMachineFixture(db, region, profile, initial)
+  }
+  const time = { ms: 0 }
+  const onlineClock = new QualificationRegion(db, 'online', () => time.ms)
+  const disconnectedClock = new QualificationRegion(db, 'disconnected', () => time.ms)
+  assert.equal((await onlineClock.recover()).kind, 'active')
+  assert.equal((await disconnectedClock.recover()).kind, 'active')
+  const online = new CountedMachineFixture(db, 'online', onlineClock, profile)
+  let fail = true
+  const disconnected = new CountedMachineFixture(db, 'disconnected', disconnectedClock, profile, () => {
+    if (fail) throw Error('Simulated failure before Mongo commit')
+  })
+  time.ms = 17
+  const tick1 = await online.pulse()
+  assert.equal(tick1.snapshot.ledger.fabricator.job?.powerPaused, true)
+  assert.equal(tick1.snapshot.ledger.bench.job?.powerPaused, true)
+  assert.equal(tick1.snapshot.power.safetyQ, 1000)
+  assert.equal(tick1.snapshot.power.freeQ, 9000)
+  assert.deepEqual(tick1.receipts[0]?.grants.map(grant => [grant.consumerId, grant.fromSafetyQ, grant.fromFlightQ]),
+    [['pod', 1000, 0], ['fabricator', 0, 0], ['gear-bench', 0, 0], ['flight', 0, 500]])
+  time.ms = 34
+  const tick2 = await online.pulse()
+  const oldSample = await disconnectedClock.pulse()
+  assert.equal(oldSample.kind, 'active')
+  await assert.rejects(disconnected.publish(oldSample), /before Mongo commit/)
+  assert.deepEqual((await disconnected.read()).snapshot, initial)
+  fail = false
+  const replay = await disconnected.publish(oldSample)
+  assert.deepEqual(replay.snapshot, tick2.snapshot)
+  assert.deepEqual(replay.receipts, [...tick1.receipts, ...tick2.receipts])
+  assert.deepEqual(replay.receipts.map(receipt => [receipt.generatedQ, receipt.spentQ]), [[10000, 6500], [2000, 7000]])
+  assert.deepEqual(replay.snapshot.ledger.convertedGrams, { mineral: 1000 })
+  assert.equal(grams(replay.snapshot), grams(initial) - 2500)
+  assert.deepEqual(await disconnected.publish(oldSample), replay)
+
+  time.ms = 2100
+  const successor = new QualificationRegion(peerDb, 'disconnected', () => time.ms)
+  assert.equal((await successor.recover()).kind, 'active')
+  const restarted = new CountedMachineFixture(peerDb, 'disconnected', successor, profile)
+  await assert.rejects(disconnected.publish(oldSample), /fence lost/)
+  assert.deepEqual(await restarted.pulse(), replay) // Recovery did not invent ticks during the authority gap.
+  time.ms = 2134
+  const beforeClaim = await restarted.pulse()
+  assert.deepEqual(beforeClaim, replay)
+  const fabClaim = { machine: 'fabricator', jobId: 1, expectedRevision: beforeClaim.snapshot.ledger.revision } as const
+  const fab = await restarted.pulse(fabClaim)
+  await assert.rejects(restarted.pulse(fabClaim), /Stale/)
+  const benchClaim = { machine: 'bench', jobId: 1, expectedRevision: fab.snapshot.ledger.revision } as const
+  const claimed = await restarted.pulse(benchClaim)
+  await assert.rejects(restarted.pulse({ ...benchClaim, expectedRevision: claimed.snapshot.ledger.revision }), /Stale bench claim/)
+  assert.deepEqual(await restarted.read(), claimed)
+  assert.equal(claimed.snapshot.ledger.inventory.items[MARKER_KIT_ID], 1)
+  assert.equal(claimed.snapshot.ledger.inventory.equipment?.instances.filter(gear => gear.definitionId === recipeId).length, 1)
+  assert.equal(grams(claimed.snapshot), grams(replay.snapshot))
+  assert.deepEqual(claimed.snapshot.power, replay.snapshot.power)
+  time.ms = 2150
+  const continued = await restarted.pulse()
+  assert.deepEqual(continued.receipts.map(receipt => [receipt.tick, receipt.generatedQ, receipt.spentQ]), [[3, 0, 0]])
+})

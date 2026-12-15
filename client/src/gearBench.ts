@@ -1,6 +1,6 @@
 import * as q from './exact.ts'
 import { countedRepairIngredients, ingredientGrams, type CountedRepairRecipe, type Ingredients } from './countedMaintenance.ts'
-import type { CountItemCatalog } from './resourceInventory.ts'
+import { resourceInventoryUsage, type CountItemCatalog, type ResourceCatalog, type ResourceInventory } from './resourceInventory.ts'
 import { GEAR_DEFINITIONS, validateEquipment, type EquipmentState } from './equipment.ts'
 import type { ResourceStoreCatalog } from './resourceLedger.ts'
 export const BENCH_ID = 'scout:gear-bench'
@@ -101,6 +101,22 @@ export function settleBenchRepair(previous: BenchState, next: BenchState, equipm
   const remaining = q.encode(q.add(q.decode(repair.initial), q.decode(repair.amount)))
   return validateEquipment({ ...equipment, instances: equipment.instances.map(gear =>
     gear.id === repair.suitId ? { ...gear, remaining } : gear) })
+}
+
+export function claimBenchOutput(bench: BenchState, carried: ResourceInventory, jobId: number,
+  resources: ResourceCatalog, items: CountItemCatalog) {
+  const tray = bench.tray
+  const equipment = carried.equipment!
+  if (!tray || jobId !== tray.jobId) throw Error('Stale bench claim')
+  const gearId = `gear:${equipment.generation}:bench-${jobId}`
+  const instances = tray.repair
+    ? equipment.instances.map(gear => gear.id === tray.repair!.suitId ? { ...gear, location: { kind: 'inventory' } } : gear)
+    : [...equipment.instances, { id: gearId, definitionId: tray.recipeId, remaining: '1000/1', location: { kind: 'inventory' } }]
+  const inventory = { ...carried, equipment: validateEquipment({ ...equipment, instances }) }
+  resourceInventoryUsage(inventory, resources, items)
+  return { inventory, bench: { ...bench, tray: null, ...(tray.repair
+    ? { repairs: bench.repairs!.map(receipt => receipt.jobId === jobId ? { ...receipt, claimed: true } : receipt) }
+    : { claims: [...bench.claims, { jobId, gearId, recipeId: tray.recipeId }] }) } }
 }
 const ceil=(v:q.Exact)=>Number((v[0]+v[1]-1n)/v[1])
 export const repairCost=(r:RepairRequest)=>ceil(q.mul(q.decode(r.amount),q.decimal(6000)))

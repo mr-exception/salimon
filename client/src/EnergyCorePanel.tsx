@@ -1,3 +1,5 @@
+import { scoutFuelCatalog } from './scoutCountedFuel.ts'
+import type { FuelTransfer as QueueCommand } from './coreFuelQueue.ts'
 import { useEffect, useId, useRef, useState } from 'react'
 import { gearName } from './equipment.ts'
 import type { InterfaceCue } from './audio/interfaceAudio.ts'
@@ -13,6 +15,7 @@ import './energyCorePanel.css'
 
 const fuelTypes = Object.entries(RESOURCE_CATALOG).filter(([id]) => Object.hasOwn(CORE_YIELD_J, id))
 const kg = (grams: number) => grams / 1000
+const energyReading = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
 const directionLabel = (direction: ContainerDirection) => direction === 'deposit'
   ? 'Your Inventory → Energy Core' : 'Energy Core → Your Inventory'
 
@@ -23,6 +26,7 @@ type FuelTransfer = {
 }
 
 export function EnergyCorePanel({ session, transfer, onClose }: { session: ResourceSession; transfer?: FuelTransfer; onClose: () => void }) {
+  if (session.snapshot.coreFuel) return <CountedCorePanel session={session} transfer={transfer} onClose={onClose} />
   const { core, stores } = session.snapshot
   const fuel = stores[SCOUT_CORE_FUEL_ID]!
   const grams = resourceStoreMass(fuel, RESOURCE_CATALOG)
@@ -81,6 +85,55 @@ export function EnergyCorePanel({ session, transfer, onClose }: { session: Resou
   </div>
 }
 
+function CountedCorePanel({ session, transfer, onClose }: { session: ResourceSession; transfer?: FuelTransfer; onClose: () => void }) {
+  const [itemId, setItemId] = useState('mineral')
+  const [message, setMessage] = useState('')
+  const { core, coreFuel } = session.snapshot
+  const catalog = scoutFuelCatalog(session.itemCatalog)
+  const queue = coreFuel!
+  const action = (command: Omit<Extract<QueueCommand, { kind: 'load' }>, 'revision'> | Omit<Extract<QueueCommand, { kind: 'take' }>, 'revision'>) => {
+    if (!transfer) return
+    transfer.interaction.synchronize(session.world)
+    if (!transfer.interaction.opened) return
+    const ok = session.changeCoreFuel({ ...command, revision: session.snapshot.revision })
+    setMessage(ok ? command.kind === 'load' ? 'Fuel item loaded.' : 'Waiting fuel returned.' : session.error || session.feedback)
+    transfer.onCue(ok ? 'uiConfirm' : 'uiReject')
+    transfer.onChange()
+  }
+  const reserveFull = core.reserveJ60 === core.capacityJ * 60
+  const module = <section className="core-telemetry" aria-label="Core fuel positions">
+    <div data-core-reserve><EnergyProgress label="Energy reserve" value={core.reserveJ60 / 60} max={core.capacityJ} /></div>
+    {reserveFull && <StatusMessage>Reserve full · conversion paused</StatusMessage>}
+    <p>{CORE_MAX_WATTS.toLocaleString('en-US')} W maximum generation · {queue.filter(Boolean).length} / {queue.length} occupied</p>
+    {transfer && <label>Fuel item<select value={itemId} onChange={event => setItemId(event.target.value)}>
+      {fuelTypes.map(([id, fuel]) => <option key={id} value={id}>{fuel.name} · {catalog.get(id).yieldJoules!.toLocaleString('en-US')} J/item</option>)}
+    </select></label>}
+    <ol className="core-materials">{queue.map((fuel, slot) => {
+      if (!fuel) return <li key={slot}>Empty{transfer && <Button
+        disabledReason={session.error || (!session.snapshot.inventory.items[itemId] ? 'No carried unit of this item.' : undefined)}
+        onClick={() => action({ kind: 'load', itemId, slot })}>Load position {slot + 1}</Button>}</li>
+      const name = session.itemCatalog[fuel.itemId]!.name
+      return <li key={slot}><span>{name} · {fuel.generatedJ60 ? 'Active' : 'Waiting'}</span>
+        {fuel.generatedJ60 > 0n
+          ? <EnergyProgress label={`Position ${slot + 1} conversion`} value={Number(fuel.generatedJ60) / 60} max={catalog.get(fuel.itemId).yieldJoules!} />
+          : transfer && <Button disabledReason={session.error || undefined} onClick={() => action({ kind: 'take', slot })}>Withdraw position {slot + 1}</Button>}
+      </li>
+    })}</ol>
+  </section>
+  const common = { open: true, title: 'Energy Core', eyebrow: 'Scout / Power conversion', onDismiss: onClose }
+  return <div className="expedition-ui resource-container energy-core">{transfer
+    ? <EquipmentTransferDialog {...common} moduleContent={module} inventoryContent={<CoreInventory session={session} />}
+        feedback={<StatusMessage>{session.error || message}</StatusMessage>}>{null}</EquipmentTransferDialog>
+    : <EquipmentDialog {...common}>{module}</EquipmentDialog>}</div>
+}
+
+function EnergyProgress({ label, value, max }: { label: string; value: number; max: number }) {
+  const reading = `${energyReading.format(value)} / ${energyReading.format(max)} J`
+  return <div className="ui-meter"><span>{label}: {reading}</span>
+    <progress aria-label={label} value={value} max={max} aria-valuetext={reading} />
+  </div>
+}
+
 function CoreInventory({ session }: { session: ResourceSession }) {
   const inventory = session.snapshot.inventory
   const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)
@@ -91,7 +144,7 @@ function CoreInventory({ session }: { session: ResourceSession }) {
     <small>{used.slots} / {inventory.capacitySlots} slots · {kg(inventory.capacityGrams - used.grams)} kg free</small>
     <h3>Eligible fuel</h3>
     <ul className="core-materials">{fuelTypes.map(([id, item]) => <li key={id}><span>{item.name}</span>
-      <span data-carried-raw={id}>{kg(session.materialGrams(id))} kg</span></li>)}</ul>
+      <span data-carried-raw={id}>{session.snapshot.coreFuel ? `×${inventory.items[id] ?? 0}` : `${kg(session.materialGrams(id))} kg`}</span></li>)}</ul>
     <h3>Other cargo <small>· not fuel</small></h3>
     <ul className="core-materials">
       {Object.entries(RESOURCE_CATALOG).filter(([id]) => !Object.hasOwn(CORE_YIELD_J, id) && session.materialGrams(id))

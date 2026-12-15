@@ -1,4 +1,9 @@
-import { constructionWorld, freshLockerBuild, LOCKER_BUILD, LOCKER_MOUNT_ID, lockerClear, lockerFunded, PLAYTEST_CONSTRUCTION_STORES, PLAYTEST_MAINTENANCE } from './scoutConstructionPlaytest.ts'
+import { emptyCoreFuelQueue, transferCoreFuel, type FuelTransfer } from './coreFuelQueue.ts'
+import { activeFuelEnergy, scoutFuelCatalog } from './scoutCountedFuel.ts'
+import { BENCH_INPUT_ID } from './gearBench.ts'
+import { craftingAvailable, exactCraftingCounts, reserveCraftingIngredients, type CraftingIngredients } from './craftingSources.ts'
+import { FABRICATOR_INPUT_ID } from './scoutFabricator.ts'
+import { constructionWorld, freshLockerBuild, LOCKER_BUILD, LOCKER_CARGO_ID, LOCKER_MOUNT_ID, lockerClear, lockerFunded, PLAYTEST_CONSTRUCTION_STORES, PLAYTEST_MAINTENANCE } from './scoutConstructionPlaytest.ts'
 import { countedRepairIngredients, ingredientGrams, type CountedMaintenance } from './countedMaintenance.ts'
 import * as resourceInventoryCommands from './resourceInventoryCommands.ts'
 import { synchronizeDeposits } from './resourceDeposits.ts'
@@ -74,9 +79,11 @@ export class ResourceSession {
   private readonly storeDefinitions: ResourceStoreCatalog
   private readonly now: () => number
   readonly itemCatalog: CountItemCatalog
+  private readonly directCraftingFixture: boolean
   readonly maintenance: CountedMaintenance
-  constructor(storage: ResourceStorage, world: TopDownState, storeDefinitions: ResourceStoreCatalog = SCOUT_RESOURCE_STORES, itemDefinitions: CountItemCatalog = ITEM_CATALOG, now: () => number = () => Math.floor(Date.now()), newJourney?: { expectedSave: string | null; wholeCargo?: boolean; lockerPlaytest?: boolean }, maintenance: CountedMaintenance = {}) {
+  constructor(storage: ResourceStorage, world: TopDownState, storeDefinitions: ResourceStoreCatalog = SCOUT_RESOURCE_STORES, itemDefinitions: CountItemCatalog = ITEM_CATALOG, now: () => number = () => Math.floor(Date.now()), newJourney?: { expectedSave: string | null; wholeCargo?: boolean; lockerPlaytest?: boolean; countedMachines?: boolean }, maintenance: CountedMaintenance = {}, directCraftingFixture = false) {
     this.now = now
+    this.directCraftingFixture = directCraftingFixture
     this.maintenance = structuredClone(maintenance)
     this.survival = freshSurvival(now())
     this.itemCatalog = registerCountItems(itemDefinitions)
@@ -97,15 +104,23 @@ export class ResourceSession {
       }
       const saved = !newJourney && this.persisted !== null ? JSON.parse(this.persisted) : undefined
       if (newJourney?.wholeCargo || saved?.catalogVersion === WHOLE_CARGO_VERSION) {
+        const countedMachines = newJourney?.countedMachines || !!saved && Object.hasOwn(saved, 'coreFuel')
         const lockerPlaytest = newJourney?.lockerPlaytest || saved && Object.hasOwn(saved, 'lockerBuild')
         if (lockerPlaytest) {
           this.storeDefinitions = { ...this.storeDefinitions, ...PLAYTEST_CONSTRUCTION_STORES }
           this.maintenance = PLAYTEST_MAINTENANCE
         }
         this.itemCatalog = registerCountItems({ ...this.itemCatalog, ...WHOLE_ITEM_CATALOG })
-        this.storeDefinitions = { ...this.storeDefinitions, ...WHOLE_RESOURCE_STORES }
+        const definitions: Record<string, ResourceStoreCatalog[string]> = { ...this.storeDefinitions, ...WHOLE_RESOURCE_STORES }
+        if (this.directCraftingFixture || countedMachines) {
+          delete definitions[FABRICATOR_INPUT_ID]
+          delete definitions[BENCH_INPUT_ID]
+        }
+        if (countedMachines) delete definitions[SCOUT_CORE_FUEL_ID]
+        this.storeDefinitions = definitions
         this.snapshot = freshResourceSave(world, this.storeDefinitions, this.itemCatalog, this.survival, this.hazards, WHOLE_CARGO_VERSION)
         if (lockerPlaytest) this.snapshot = { ...this.snapshot, lockerBuild: freshLockerBuild }
+        if (countedMachines) this.snapshot = { ...this.snapshot, coreFuel: emptyCoreFuelQueue() }
       }
       if (this.wholeCargo && this.maintenance.repair) {
         for (const [id, count] of Object.entries(countedRepairIngredients(this.maintenance.repair, '1000/1'))) ingredientGrams(id, count, this.itemCatalog)
@@ -185,7 +200,7 @@ export class ResourceSession {
       const sources = Object.fromEntries(Object.entries(next.sources).filter(([id, source]) => !isDepositId(id) || depleted(id, source) || this.miningWork[id] || id === this.activeSourceId).sort(([a], [b]) => a.localeCompare(b)))
       const candidate: ResourceSave = { ...next, sources, journal: validateJournal(recordVisit(next.journal, this.world), sites), sites, siteId: this.world.scoutLocation.siteId, scout: captureScout(this.world.scoutLocation), miningWork: validateMiningWork(this.miningWork, next.sources), survival: { ...next.survival, offlineAtMs: Math.max(next.survival.offlineAtMs, this.now()) }, revision: integer(this.snapshot.revision + 1), location: safeLocation(this.world) }
       validateResourceLedger(candidate, sourceDefinitions(candidate.sources, this.wholeCargo ? this.itemCatalog : undefined), this.storeDefinitions, RESOURCE_CATALOG, this.itemCatalog, this.wholeCargo ? this.maintenance : undefined)
-      validateCoreConservation(candidate.core, candidate.convertedGrams)
+      validateCoreConservation(candidate.core, candidate.convertedGrams, candidate.coreFuel ? activeFuelEnergy(this.itemCatalog, candidate.coreFuel) : 0n)
       validateSurvival(candidate.survival)
       validateHazards(candidate.hazards)
       // Registered active baselines are useful to the live ledger, but only
@@ -313,6 +328,25 @@ export class ResourceSession {
   withdrawBenchInput(resourceId:string, grams:number, revision:number): boolean {
     return resourceMachineCommands.withdrawBenchInput(this, resourceId, grams, revision)
   }
+  get usesDirectCrafting(): boolean { return this.wholeCargo && (this.directCraftingFixture || !!this.snapshot.coreFuel) }
+  private get craftingAccess() {
+    const authorizedContainerIds = new Set([SCOUT_RESOURCE_CONTAINER_ID])
+    if (this.lockerState === 'installed') authorizedContainerIds.add(LOCKER_CARGO_ID)
+    return { shipId: this.world.frames.ship.id, authorizedContainerIds }
+  }
+  availableCraftingItems(id: string): number {
+    return craftingAvailable(this.snapshot, this.storeDefinitions, this.craftingAccess, id)
+  }
+  reserveCrafting(grams: CraftingIngredients, revision: number) {
+    return this.reserveCraftingCounts(exactCraftingCounts(grams, this.itemCatalog), revision)
+  }
+  reserveCraftingCounts(counts: CraftingIngredients, revision: number) {
+    if (!this.usesDirectCrafting) throw Error('Direct crafting is unavailable')
+    const player = this.world.entities.find(entity => entity.id === PLAYER_ID)
+    if (player?.anchor.frame !== this.world.frames.ship.id || this.world.cockpit.view !== 'world' || this.world.scoutLocation.ship.mode === 'destroyed') throw Error('Enter Scout to craft')
+    return reserveCraftingIngredients(this.snapshot, revision, this.storeDefinitions, this.craftingAccess,
+      counts, RESOURCE_CATALOG, this.itemCatalog)
+  }
   startBench(recipeId:string, revision:number): boolean {
     return resourceMachineCommands.startBench(this, next => this.commit(next), recipeId, revision)
   }
@@ -355,6 +389,21 @@ export class ResourceSession {
     return this.transfer({ revision, from: { kind: 'store', id: SCOUT_RESOURCE_CONTAINER_ID }, to: { kind: 'player' }, resourceId, grams })
   }
   /** Transfer only unconverted Core fuel through player cargo and the shared revision gate. */
+  changeCoreFuel(command: FuelTransfer): boolean {
+    try {
+      const player = this.world.entities.find(entity => entity.id === PLAYER_ID)
+      const core = this.world.entities.find(entity => entity.id === 'scout:core')
+      const queue = this.snapshot.coreFuel
+      if (!queue || this.error || this.world.scoutLocation.ship.mode === 'destroyed' || !survivalPolicy(this.survival).canWork || !player || !core ||
+        player.anchor.frame !== this.world.frames.ship.id || this.world.cockpit.view !== 'world' ||
+        this.world.player.mode === 'seated' || !interactionInReach(player.anchor, core, this.world.frames)) {
+        throw Error('Approach the Energy Core inside Scout')
+      }
+      const candidate = transferCoreFuel(scoutFuelCatalog(this.itemCatalog), queue, this.snapshot.inventory,
+        this.snapshot.revision, command, RESOURCE_CATALOG, this.itemCatalog)
+      return this.commit({ ...this.snapshot, inventory: candidate.inventory, coreFuel: candidate.queue })
+    } catch (error) { this.feedback = (error as Error).message; return false }
+  }
   depositCoreFuel(resourceId: string, grams: number, revision: number): boolean {
     return this.transfer({ revision, from: { kind: 'player' }, to: { kind: 'store', id: SCOUT_CORE_FUEL_ID }, resourceId, grams })
   }

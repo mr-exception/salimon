@@ -44,9 +44,9 @@ export function migrateCoreEnergy(value: unknown): CoreEnergyState {
   if (Object.keys(s).sort().join() !== 'capacityJ,conversionBudgetMicroJ,reserveJ' || s.capacityJ !== CORE_CAPACITY_J || s.reserveJ !== CORE_INITIAL_RESERVE_J || s.conversionBudgetMicroJ !== 0) throw new RangeError('Invalid legacy Core energy')
   return freshCoreEnergy()
 }
-export function validateCoreConservation(state: CoreEnergyState, converted: Readonly<Record<string, number>>): void {
+export function validateCoreConservation(state: CoreEnergyState, converted: Readonly<Record<string, number>>, activeJ60 = 0n): void {
   validateCoreEnergy(state)
-  let generated = 0n
+  let generated = activeJ60
   for (const [id, grams] of Object.entries(converted)) {
     if (!Object.hasOwn(CORE_YIELD_J, id)) throw new RangeError('Unknown Core fuel')
     integer(grams)

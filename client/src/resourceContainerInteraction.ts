@@ -57,8 +57,10 @@ export class ResourceContainerInteraction {
     this.storeId = equipment === 'construction' || this.targetId === LOCKER_CARGO_ID ? this.targetId : equipment === 'bench' ? BENCH_INPUT_ID : equipment === 'fabricator' ? FABRICATOR_INPUT_ID : equipment === 'core' ? SCOUT_CORE_FUEL_ID : containerId
   }
   get bufferGrams(): number {
-    const r = this.equipment === 'bench' ? benchReserved(this.session.snapshot.bench) : null
-    return (r ? r.mineral + r.biomass : 0) + resourceStoreMass(this.session.snapshot.stores[this.storeId]!, RESOURCE_CATALOG, this.session.itemCatalog, this.session.snapshot.inventory.equipment)
+    const { snapshot, itemCatalog } = this.session
+    const store = snapshot.stores[this.storeId]
+    const r = this.equipment === 'bench' ? benchReserved(snapshot.bench, store ? undefined : itemCatalog) : null
+    return (r ? r.mineral + r.biomass : 0) + (store ? resourceStoreMass(store, RESOURCE_CATALOG, itemCatalog, snapshot.inventory.equipment) : 0)
       + (this.equipment === 'fabricator' ? this.session.snapshot.fabricator.job?.reservedGrams ?? 0 : 0)
   }
   get machineBlocked(): string | undefined {
@@ -67,6 +69,7 @@ export class ResourceContainerInteraction {
   get startBlocked(): string | undefined {
     const { fabricator, stores } = this.session.snapshot
     return this.machineBlocked || (fabricator.job ? 'One job is already active.' : fabricator.tray ? 'Claim the output tray before starting another job.' :
+      this.session.usesDirectCrafting ? this.session.availableCraftingItems('mineral') < 1 ? 'Requires one Banded mineral in carried inventory or authorized Scout storage.' : undefined :
       (stores[FABRICATOR_INPUT_ID]?.quantities.mineral ?? 0) < FABRICATOR_GRAMS ? 'Requires 1,000 g of unreserved mineral in the input buffer.' : undefined)
   }
   private machineAction(kind: 'start' | 'claim'): boolean {

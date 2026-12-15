@@ -69,5 +69,5 @@ test('narrow transfer keeps named sides accessible', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Your Inventory' })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: 'Store 1 mineral' }).click()
   await page.getByRole('tab', { name: 'Scout Storage' }).click()
-  await expect(page.getByText('mineral × 1')).toBeVisible()
+  await expect(page.getByRole('tabpanel', { name: 'Scout Storage' }).getByText('mineral × 1')).toBeVisible()
 })

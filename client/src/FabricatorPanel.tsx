@@ -95,14 +95,14 @@ function FabricatorInventory({ session }: { session: ResourceSession }) {
   return <>
     <Progress label="Carried weight" value={kg(used.grams)} max={kg(inventory.capacityGrams)} unit="kg" />
     <small>{used.slots} / {inventory.capacitySlots} slots · {kg(inventory.capacityGrams - used.grams)} kg free</small>
-    <h3>Carried raw resources</h3>
+    <h3>{session.wholeCargo ? "Carried materials" : "Carried raw resources"}</h3>
     <ul className="fabricator-materials">{Object.entries(RESOURCE_CATALOG).map(([id, item]) => <li key={id}>
-      <span>{item.name}</span><span>{kg(inventory.quantities[id] ?? 0)} kg</span>
+      <span>{item.name}</span><span>{kg(session.materialGrams(id))} kg</span>
     </li>)}</ul>
     <h3>Carried items and gear</h3>
     <ul className="fabricator-materials">
       <li><span>{kit.name}</span><span>×{inventory.items[MARKER_KIT_ID] ?? 0}</span></li>
-      {Object.entries(inventory.items).filter(([id]) => id !== MARKER_KIT_ID).map(([id, count]) =>
+      {Object.entries(inventory.items).filter(([id]) => id !== MARKER_KIT_ID && !Object.hasOwn(RESOURCE_CATALOG, id)).map(([id, count]) =>
         <li key={id}><span>{session.itemCatalog[id]?.name ?? id}</span><span>×{count}</span></li>)}
       {gear.map(item => <li key={item.id}><span>{gearName(item.definitionId)}</span><span>Carried gear</span></li>)}
     </ul>

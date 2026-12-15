@@ -13,20 +13,20 @@ import { type ScoutAction } from './scoutLocation.ts'
 import { freshHazards, validateHazards, hazardRates, type HazardState, type HazardSource, type HazardEvent, type ProtectionModule } from './hazards.ts'
 import { freshSurvival, recoverOffline, validateSurvival, survivalPolicy, type SurvivalState } from './survival.ts'
 import { resourceLedgerMass, validateResourceLedger, type ResourceStoreCatalog, type ResourceTransfer } from './resourceLedger.ts'
-import { SCOUT_RESOURCE_CONTAINER_ID, SCOUT_RESOURCE_STORES } from './scoutResourceContainer.ts'
+import { SCOUT_RESOURCE_CONTAINER_ID, SCOUT_RESOURCE_STORES, WHOLE_RESOURCE_STORES } from './scoutResourceContainer.ts'
 import { SCOUT_CORE_FUEL_ID, validateCoreConservation, type CorePowerRequest, type CorePowerResult } from './scoutEnergyCore.ts'
 import { LOCAL_PLAYER, type CockpitState } from './cockpit.ts'
-import { registerCountItems, type CountItemCatalog, resourceInventoryUsage, type ResourceSource } from './resourceInventory.ts'
+import { addCountItem, carriedMaterialGrams, extractionWork, registerCountItems, type CountItemCatalog, resourceInventoryUsage, type ResourceSource } from './resourceInventory.ts'
 import { walkingFrames } from './topDownFrames.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { PLAYER_ID, type TopDownState } from './topDownRuntime.ts'
-import { RESOURCE_SAVE_KEY, RESOURCE_CATALOG, ITEM_CATALOG, RESOURCE_SOURCES, type ResourceSave, type ResourceStorage } from './resourceCatalog.ts'
+import { RESOURCE_SAVE_KEY, RESOURCE_CATALOG, ITEM_CATALOG, RESOURCE_SOURCES, WHOLE_CARGO_VERSION, WHOLE_ITEM_CATALOG, type ResourceSave, type ResourceStorage } from './resourceCatalog.ts'
 import { serializeForDecode, serialize, integer, materializeSite, validateMiningWork, sourceDefinitions, safeLocation, captureResourceSites } from './resourceSaveLocation.ts'
 import { decodeResourceSave, freshResourceSave } from './resourceSave.ts'
 import * as resourceMarkerCommands from './resourceMarkerCommands.ts'
 import * as resourceMachineCommands from './resourceMachineCommands.ts'
 import * as resourceScoutCommands from './resourceScoutCommands.ts'
-export { RESOURCE_SAVE_KEY, RESOURCE_CATALOG_VERSION, RESOURCE_CATALOG, ITEM_CATALOG, RESOURCE_SOURCES, type ResourceSave, type ResourceStorage } from './resourceCatalog.ts'
+export { RESOURCE_SAVE_KEY, RESOURCE_CATALOG_VERSION, RESOURCE_CATALOG, ITEM_CATALOG, WHOLE_ITEM_CATALOG, RESOURCE_SOURCES, type ResourceSave, type ResourceStorage } from './resourceCatalog.ts'
 export { decodeResourceSave } from './resourceSave.ts'
 export { resourcePayload, withResourcePayload } from './resourcePayload.ts'
 
@@ -71,7 +71,7 @@ export class ResourceSession {
   private readonly storeDefinitions: ResourceStoreCatalog
   private readonly now: () => number
   readonly itemCatalog: CountItemCatalog
-  constructor(storage: ResourceStorage, world: TopDownState, storeDefinitions: ResourceStoreCatalog = SCOUT_RESOURCE_STORES, itemDefinitions: CountItemCatalog = ITEM_CATALOG, now: () => number = () => Math.floor(Date.now()), newJourney?: { expectedSave: string | null }) {
+  constructor(storage: ResourceStorage, world: TopDownState, storeDefinitions: ResourceStoreCatalog = SCOUT_RESOURCE_STORES, itemDefinitions: CountItemCatalog = ITEM_CATALOG, now: () => number = () => Math.floor(Date.now()), newJourney?: { expectedSave: string | null; wholeCargo?: boolean }) {
     this.now = now
     this.survival = freshSurvival(now())
     this.itemCatalog = registerCountItems(itemDefinitions)
@@ -90,6 +90,11 @@ export class ResourceSession {
       if (newJourney && this.persisted !== newJourney.expectedSave) {
         this.error = 'The saved expedition changed before confirmation. Review the current save and try again.'
         return
+      }
+      if (newJourney?.wholeCargo || !newJourney && this.persisted !== null && JSON.parse(this.persisted)?.catalogVersion === WHOLE_CARGO_VERSION) {
+        this.itemCatalog = WHOLE_ITEM_CATALOG
+        this.storeDefinitions = WHOLE_RESOURCE_STORES
+        this.snapshot = freshResourceSave(world, this.storeDefinitions, this.itemCatalog, this.survival, this.hazards, WHOLE_CARGO_VERSION)
       }
       if (!newJourney && this.persisted !== null) {
         this.snapshot = decodeResourceSave(this.persisted, world, this.storeDefinitions, this.itemCatalog)
@@ -152,7 +157,7 @@ export class ResourceSession {
       if (this.world.scoutLocation.binding) validateSurfaceClearance(resolveSurface(this.world.scoutLocation.surface), this.world.entities.filter(e => e.layer === 'terrain'))
       const definitions = sourceDefinitions(next.sources)
       const sources = Object.fromEntries(Object.entries(next.sources).filter(([id, source]) => !isDepositId(id) || source.remainingGrams !== definitions[id]!.remainingGrams || this.miningWork[id] || id === this.activeSourceId).sort(([a], [b]) => a.localeCompare(b)))
-      const candidate: ResourceSave = { ...next, sources, journal: validateJournal(recordVisit(next.journal, this.world), sites), sites, siteId: this.world.scoutLocation.siteId, scout: captureScout(this.world.scoutLocation), miningWork: validateMiningWork(this.miningWork, next.sources), survival: { ...next.survival, offlineAtMs: Math.max(next.survival.offlineAtMs, this.now()) }, revision: integer(this.snapshot.revision + 1), location: safeLocation(this.world) }
+      const candidate: ResourceSave = { ...next, sources, journal: validateJournal(recordVisit(next.journal, this.world), sites), sites, siteId: this.world.scoutLocation.siteId, scout: captureScout(this.world.scoutLocation), miningWork: validateMiningWork(this.miningWork, next.sources, this.wholeCargo ? this.itemCatalog : undefined), survival: { ...next.survival, offlineAtMs: Math.max(next.survival.offlineAtMs, this.now()) }, revision: integer(this.snapshot.revision + 1), location: safeLocation(this.world) }
       validateResourceLedger(candidate, sourceDefinitions(candidate.sources), this.storeDefinitions, RESOURCE_CATALOG, this.itemCatalog)
       validateCoreConservation(candidate.core, candidate.convertedGrams)
       validateSurvival(candidate.survival)
@@ -284,7 +289,7 @@ export class ResourceSession {
   upgrade(capacityGrams: number, capacitySlots: number): boolean {
     return resourceInventoryCommands.upgrade(this, next => this.commit(next), capacityGrams, capacitySlots)
   }
-  cancel(message = 'Gathering stopped. Completed grams are saved.'): void {
+  cancel(message = this.wholeCargo ? 'Gathering stopped. Completed items are saved.' : 'Gathering stopped. Completed grams are saved.'): void {
     const wasGathering = this.activeSourceId !== null
     if (wasGathering) this.feedback = message
     this.activeSourceId = null
@@ -295,10 +300,23 @@ export class ResourceSession {
     this.equipped = !this.equipped
     this.feedback = this.equipped ? 'Gathering tool equipped · approach a source, then Gather [E].' : 'Gathering tool stowed.'
   }
-  private blocked(id: string): string {
+  get wholeCargo(): boolean { return this.snapshot.catalogVersion === WHOLE_CARGO_VERSION }
+  materialGrams(id: string): number { return carriedMaterialGrams(this.snapshot.inventory, id, this.itemCatalog) }
+  get extractionTicks(): number {
+    const source = this.activeSourceId ? this.source(this.activeSourceId) : undefined
+    return extractionWork(source && this.wholeCargo ? this.itemCatalog[source.resourceId] : undefined) / 16
+  }
+  gatheringBlocked(id: string): string {
     const source = this.source(id)
     if (!source || source.remainingGrams === 0) return 'Source depleted. No material remains.'
     const inventory = this.snapshot.inventory
+    const meta = this.wholeCargo ? this.itemCatalog[source.resourceId] : undefined
+    if (meta) {
+      if (source.remainingGrams < meta.gramsPerItem) return 'No whole item remains in this source.'
+      try { addCountItem(inventory, source.resourceId, 1, RESOURCE_CATALOG, this.itemCatalog) }
+      catch { return 'Inventory full: next whole item exceeds the weight or slot limit.' }
+      return ''
+    }
     const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, this.itemCatalog)
     const mass = used.grams >= inventory.capacityGrams
     const slots = !inventory.quantities[source.resourceId] && used.slots >= inventory.capacitySlots
@@ -315,7 +333,7 @@ export class ResourceSession {
     if (!initial) { this.feedback = 'No resource source in reach.'; return }
     this.activeSourceId = id
     if (!this.snapshot.sources[id] && !this.commit({ ...this.snapshot, survival: this.survival, hazards: this.hazards, sources: { ...this.snapshot.sources, [id]: initial } })) return
-    const blocked = this.blocked(id)
+    const blocked = this.gatheringBlocked(id)
     if (blocked) { this.activeSourceId = null; this.feedback = blocked; return }
     this.activeSourceId = id
     this.world = { ...this.world, selectedId: id, player: { ...this.world.player, mode: 'interacting', targetId: id } }
@@ -331,7 +349,7 @@ export class ResourceSession {
     checkpointAt: tick => { this.checkpointTick = tick },
     commit: next => this.commit(next),
     syncDeposits: () => this.syncDeposits(),
-    blocked: id => this.blocked(id),
+    blocked: id => this.gatheringBlocked(id),
   }
   advance(next: TopDownState, power: CorePowerRequest = { watts: 0 }): TopDownState {
     return advanceResourceSession(this, this.tickControl, next, power)

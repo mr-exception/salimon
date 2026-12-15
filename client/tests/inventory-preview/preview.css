@@ -1,0 +1,5 @@
+body { margin: 0; background: #141c22; color: #e5ecee; font: 16px system-ui, sans-serif; }
+.fixture { padding: 40px max(20px, 7vw); --ui-surface: #17262e; --ui-ink: #e5ecee; }
+button { padding: .65rem .9rem; margin: .25rem; color: #f0f4f2; background: #263d46; border: 1px solid #608089; border-radius: 5px; }
+button:disabled { opacity: .55; }
+.fixture .ui-transfer-surface { background: #192a33; }

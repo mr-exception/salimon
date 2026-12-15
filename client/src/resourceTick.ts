@@ -78,7 +78,7 @@ export interface ResourceTickControl {
 }
 
 /** Sole-clock ordering, rollback, gathering and checkpoint orchestration. */
-export function advanceResourceSession(session: Pick<ResourceSession, 'activeSourceId' | 'advance' | 'cancel' | 'checkpoint' | 'corePower' | 'corePowerTick' | 'currentEnvironment' | 'environmentDamageHpPerSecond' | 'error' | 'feedback' | 'hazardEvents' | 'hazards' | 'itemCatalog' | 'snapshot' | 'survival' | 'transfer' | 'walkingFix' | 'world'>, control: ResourceTickControl, next: TopDownState, power: CorePowerRequest): TopDownState {
+export function advanceResourceSession(session: Pick<ResourceSession, 'activeSourceId' | 'advance' | 'cancel' | 'checkpoint' | 'corePower' | 'corePowerTick' | 'currentEnvironment' | 'environmentDamageHpPerSecond' | 'error' | 'extractionTicks' | 'feedback' | 'hazardEvents' | 'hazards' | 'itemCatalog' | 'snapshot' | 'survival' | 'transfer' | 'walkingFix' | 'wholeCargo' | 'world'>, control: ResourceTickControl, next: TopDownState, power: CorePowerRequest): TopDownState {
   session.corePowerTick = null
   session.corePower = { status: 'idle', consumer: 'idle', drawnJ60: 0, generatedJ: 0, convertedGrams: {} }
 
@@ -133,16 +133,18 @@ export function advanceResourceSession(session: Pick<ResourceSession, 'activeSou
     if (!target || next.player.mode !== 'interacting' || next.player.targetId !== id || next.cockpit.view !== 'world' || !interactionInReach(player.anchor, target, next.frames)) session.cancel('Gathering interrupted. Partial work saved for this source.')
     else {
       if (elapsed > 0) control.miningWork()[id] = (control.miningWork()[id] ?? 0) + elapsed * workUnits
-      while (session.activeSourceId && (control.miningWork()[id] ?? 0) >= 960) {
+      const required = session.extractionTicks * 16
+      while (session.activeSourceId && (control.miningWork()[id] ?? 0) >= required) {
         const source = session.snapshot.sources[id]!, inventory = session.snapshot.inventory
         const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)
-        const grams = inventory.quantities[source.resourceId] || used.slots < inventory.capacitySlots
+        const grams = session.wholeCargo ? control.blocked(id) ? 0 : session.itemCatalog[source.resourceId]!.gramsPerItem
+          : inventory.quantities[source.resourceId] || used.slots < inventory.capacitySlots
           ? Math.min(1000, source.remainingGrams, inventory.capacityGrams - used.grams) : 0
         // Debit work before the same atomic replacement that credits grams.
-        control.miningWork()[id] -= 960
+        control.miningWork()[id] -= required
         if (!control.miningWork()[id]) delete control.miningWork()[id]
         if (grams && session.transfer({ revision: session.snapshot.revision, from: { kind: 'source', id }, to: { kind: 'player' }, resourceId: source.resourceId, grams })) {
-          session.feedback = `Gathered ${grams / 1000} kg · ${RESOURCE_CATALOG[source.resourceId as keyof typeof RESOURCE_CATALOG].name}. Saved.`
+          session.feedback = `Gathered ${session.wholeCargo ? '1 item' : `${grams / 1000} kg`} · ${RESOURCE_CATALOG[source.resourceId as keyof typeof RESOURCE_CATALOG].name}. Saved.`
         } else if (grams) session.cancel('Gathering transaction rejected.')
         const blocked = control.blocked(id)
         if (blocked) { session.cancel(); session.feedback = blocked }

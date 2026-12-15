@@ -33,6 +33,7 @@ import { useWorldGraphics } from './rendering/WorldGraphicsSettings.tsx'
 import { RESOURCE_CATALOG, RESOURCE_SAVE_KEY, ResourceSession, type ResourceStorage } from './resourceSession.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
 import { ResourceContainerInteraction } from './resourceContainerInteraction.ts'
+import { ExpeditionCargoPanel } from './ExpeditionCargoPanel.tsx'
 import { ScoutStoragePanel } from './ScoutStoragePanel.tsx'
 import { EnergyCorePanel } from './EnergyCorePanel.tsx'
 import { FabricatorPanel } from './FabricatorPanel.tsx'
@@ -264,7 +265,8 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       inspectedLandmarks: resourceSession?.fieldMarks ?? noFieldMarks,
     },
   })
-  const gatherBlocked = selectedSource && resourceSession?.equipped && usage && !resourceSession.activeSourceId ? selectedSource.remainingGrams === 0 ? 'Source depleted. No material remains.' : usage.grams >= resourceSession.snapshot.inventory.capacityGrams ? 'Inventory full: weight limit.' : !resourceSession.snapshot.inventory.quantities[selectedSource.resourceId] && usage.slots >= resourceSession.snapshot.inventory.capacitySlots ? 'Inventory full: slot limit.' : '' : ''
+  const gatherBlocked = selectedSource && selected && resourceSession?.equipped && !resourceSession.activeSourceId
+    ? resourceSession.gatheringBlocked(selected.id) : ''
   const canAct = state.scoutLocation.ship.mode !== 'destroyed' && !(cockpitTarget && !state.cockpit.powered) && !gatherBlocked && !!selected?.interaction && !paused.current && !resourceSession?.error && vital?.health !== 0 && !(cockpitTarget && vital && !survivalPolicy(vital).canWork) && !(selectedSource && resourceSession?.equipped && vital && !survivalPolicy(vital).canWork)
   const commandStatus = commandFeedback(state, resourceSession?.activeSourceId, resourceSession?.feedback)
   const cancelCommand = () => {
@@ -356,9 +358,15 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       ? <EnergyCorePanel session={resourceSession} onClose={closeEquipmentInspect} />
       : equipmentInspect === 'fabricator'
       ? <FabricatorPanel session={resourceSession} onClose={closeEquipmentInspect} />
+      : resourceSession.wholeCargo
+      ? <ExpeditionCargoPanel session={resourceSession} onClose={closeEquipmentInspect} />
       : <ScoutStoragePanel session={resourceSession} onClose={closeEquipmentInspect} />)}
     {container.current?.opened && (container.current.equipment === 'container'
-      ? <ScoutStoragePanel session={container.current.session} transfer={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
+      ? container.current.session.wholeCargo
+        ? <ExpeditionCargoPanel session={container.current.session} interaction={container.current}
+            onChange={() => update({ ...container.current!.session.world })}
+            onClose={() => { closeContainer(); focusEquipmentReturn() }} />
+        : <ScoutStoragePanel session={container.current.session} transfer={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
       : container.current.equipment === 'core'
       ? <EnergyCorePanel session={container.current.session} transfer={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
       : container.current.equipment === 'fabricator'
@@ -401,7 +409,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     {gatherBlocked && <p className="source-summary">{gatherBlocked}</p>}
     {selectedSource && <p className="source-summary" data-source-summary>{RESOURCE_CATALOG[selectedSource.resourceId as keyof typeof RESOURCE_CATALOG].name} · {selectedSource.remainingGrams / 1000} kg remaining</p>}
     {!!resourceSession?.activeSourceId && <div className="gathering-status">
-      <Progress label="Next kilogram extraction interval" value={resourceSession.progressTicks} max={60} unit="ticks" />
+      <Progress label={resourceSession.wholeCargo ? "Next whole item extraction interval" : "Next kilogram extraction interval"} value={resourceSession.progressTicks} max={resourceSession.extractionTicks} unit="ticks" />
       <p>Mining rate: {survivalPolicy(resourceSession.survival).miningUnits / 16} kg/s · partial work saved per source</p>
       <p>Capacity: {usage!.grams / 1000} / {resourceSession.snapshot.inventory.capacityGrams / 1000} kg · {usage!.slots} / {resourceSession.snapshot.inventory.capacitySlots} slots</p>
     </div>}

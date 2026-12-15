@@ -3,9 +3,10 @@ import { freshEquipment } from './equipment.ts'
 import { MARKER_KIT_ID } from './scoutFabricator.ts'
 import { freshHazards, validateHazards, type ProtectionModule } from './hazards.ts'
 import { freshSurvival, survivalPolicy } from './survival.ts'
-import { transferResource, type ResourceStoreCatalog, type ResourceTransfer } from './resourceLedger.ts'
+import { resourceStoreMass, transferResource, type ResourceStoreCatalog, type ResourceTransfer } from './resourceLedger.ts'
 import { addCountItem, removeCountItem, increaseResourceInventoryCapacity, resourceInventoryUsage } from './resourceInventory.ts'
 import { RESOURCE_CATALOG, type ResourceSave } from './resourceCatalog.ts'
+import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { sourceDefinitions } from './resourceSaveLocation.ts'
 import type { ResourceSession } from './resourceSession.ts'
 type SessionState = Pick<ResourceSession, 'equipped' | 'error' | 'feedback' | 'hazards' | 'itemCatalog' | 'snapshot' | 'survival' | 'world'>
@@ -21,6 +22,9 @@ export function changeEquipment(session: SessionState, commit: CommitResourceSav
     if (denial) throw Error(denial)
     const inventory = { ...session.snapshot.inventory, equipment }
     resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)
+    if (equipment.sharedStorage) {
+      resourceStoreMass(session.snapshot.stores[SCOUT_RESOURCE_CONTAINER_ID]!, RESOURCE_CATALOG, session.itemCatalog, equipment)
+    }
     return commit({ ...session.snapshot, inventory, survival: session.survival, hazards: session.hazards })
   } catch (error) { session.feedback = (error as Error).message; return false }
 }
@@ -48,7 +52,7 @@ export function changeItem(session: SessionState, commit: CommitResourceSave, ac
   if (session.error || session.survival.health === 0) return false
   try {
     if (!Number.isSafeInteger(revision) || revision !== session.snapshot.revision) throw new RangeError('Stale item revision')
-    if (id === MARKER_KIT_ID) throw Error('Manufactured items require a Fabricator transaction')
+    if (id === MARKER_KIT_ID || Object.hasOwn(RESOURCE_CATALOG, id)) throw Error('Manufactured items require a Fabricator transaction')
     if (action !== 'add' && action !== 'remove') throw new RangeError('Unknown item action')
     const inventory = (action === 'add' ? addCountItem : removeCountItem)(session.snapshot.inventory, id, count, RESOURCE_CATALOG, session.itemCatalog)
     const saved = commit({ ...session.snapshot, hazards: session.hazards, survival: session.survival, inventory })
@@ -63,7 +67,14 @@ export function changeItem(session: SessionState, commit: CommitResourceSave, ac
 export function freshRun(session: SessionState, commit: CommitResourceSave, now: () => number): boolean {
   if (session.error || session.survival.health !== 0) return false
   const next = freshSurvival(now())
-  if (!commit({ ...session.snapshot, inventory: { ...session.snapshot.inventory, equipment: { ...freshEquipment(session.snapshot.inventory.equipment!.generation + 1), instances: [...freshEquipment(session.snapshot.inventory.equipment!.generation + 1).instances, ...session.snapshot.inventory.equipment!.instances.filter(g=>g.location.kind==='bench'||g.location.kind==='installed'&&session.snapshot.inventory.equipment!.instances.some(s=>s.id===(g.location as {suitId:string}).suitId&&s.location.kind==='bench'))] } }, hazards: { ...session.hazards, exposure: freshHazards().exposure }, survival: next })) return false
+  const previous = session.snapshot.inventory.equipment!
+  const starter = freshEquipment(previous.generation + 1)
+  const keep = new Set(previous.instances.filter(g => g.location.kind === 'bench' ||
+    previous.sharedStorage && (g.location.kind === 'drawer' || g.location.kind === 'module-storage')).map(g => g.id))
+  const retained = previous.instances.filter(g => keep.has(g.id) || g.location.kind === 'installed' && keep.has(g.location.suitId))
+  const equipment = { ...starter, ...(previous.sharedStorage ? { sharedStorage: true as const } : {}), instances: [...starter.instances, ...retained] }
+  const inventory = { ...session.snapshot.inventory, equipment }
+  if (!commit({ ...session.snapshot, inventory, hazards: { ...session.hazards, exposure: freshHazards().exposure }, survival: next })) return false
   session.survival = next
   session.equipped = false
   return true

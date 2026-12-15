@@ -12,3 +12,8 @@ export const SCOUT_RESOURCE_STORES = {
   ...FABRICATOR_STORES,
   ...BENCH_STORES,
 } as const satisfies ResourceStoreCatalog
+
+export const WHOLE_RESOURCE_STORES = {
+  ...SCOUT_RESOURCE_STORES,
+  [SCOUT_RESOURCE_CONTAINER_ID]: { ...SCOUT_RESOURCE_STORES[SCOUT_RESOURCE_CONTAINER_ID], capacitySlots: 12 },
+} as const satisfies ResourceStoreCatalog

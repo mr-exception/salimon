@@ -16,7 +16,7 @@ import { SCOUT_CORE_FUEL_ID, freshCoreEnergy, validateCoreEnergy, migrateCoreEne
 import { STARTING_SITE } from './planetarySite.ts'
 import { registerCountItems, type CountItemCatalog, resourceInventoryUsage, startingResourceInventory, type ResourceInventory, type ResourceSource } from './resourceInventory.ts'
 import { type TopDownState } from './topDownRuntime.ts'
-import { RESOURCE_CATALOG_VERSION, RESOURCE_CATALOG, ITEM_CATALOG, RESOURCE_SOURCES, type ResourceSave } from './resourceCatalog.ts'
+import { RESOURCE_CATALOG_VERSION, WHOLE_CARGO_VERSION, RESOURCE_CATALOG, ITEM_CATALOG, RESOURCE_SOURCES, type ResourceSave } from './resourceCatalog.ts'
 import { integer, object, parseLocation, decodeSites, materializeSite, validateMiningWork, sourceDefinitions, safeLocation } from './resourceSaveLocation.ts'
 
 // The existing v1 localStorage key is retained for safe one-time save migration.
@@ -36,6 +36,7 @@ export function decodeResourceSave(raw: string, world: TopDownState, storeDefini
   const version = data.version
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > 19) throw new Error('Unsupported save version')
   const legacy = version === 1
+  const wholeCargo = data.catalogVersion === WHOLE_CARGO_VERSION && version === 19 && storeDefinitions[SCOUT_RESOURCE_CONTAINER_ID]?.capacitySlots !== undefined
   const hasStores = version >= 3
   const hasItems = version >= 5
   const hasSurvival = version >= 6
@@ -49,7 +50,7 @@ export function decodeResourceSave(raw: string, world: TopDownState, storeDefini
   if (Object.keys(data).some(key => !allowed.includes(key))) throw new Error('Unknown save metadata')
   if (data.environmentPublication !== undefined) validateEnvironmentPublication(data.environmentPublication)
   if (data.depositPublication !== undefined && data.depositPublication !== DEPOSIT_PUBLICATION) throw Error('Unsupported resource publication')
-  if (data.catalogVersion !== (legacy ? LEGACY_CATALOG_VERSION : RESOURCE_CATALOG_VERSION) || (hasSites ? typeof data.siteId !== 'string' : data.siteId !== STARTING_SITE.id)) {
+  if (data.catalogVersion !== (wholeCargo ? WHOLE_CARGO_VERSION : legacy ? LEGACY_CATALOG_VERSION : RESOURCE_CATALOG_VERSION) || (hasSites ? typeof data.siteId !== 'string' : data.siteId !== STARTING_SITE.id)) {
     throw new Error('Unsupported save version')
   }
   const inv = object(data.inventory), quantities: Record<string, number> = {}
@@ -70,6 +71,7 @@ export function decodeResourceSave(raw: string, world: TopDownState, storeDefini
     capacitySlots: legacy ? 12 : integer(inv.capacitySlots, 12),
     quantities, items, equipment: version >= 18 ? validateEquipment(inv.equipment) : freshEquipment(),
   }
+  if (!!inventory.equipment?.sharedStorage !== wholeCargo) throw Error('Changed equipment storage rules')
   if (version < 18 && inv.equipment !== undefined) throw Error('Equipment requires schema v18')
   if (hasItems) {
     const saved = registerCountItems(object(data.itemDefinitions) as CountItemCatalog)
@@ -114,7 +116,7 @@ export function decodeResourceSave(raw: string, world: TopDownState, storeDefini
     if(Object.hasOwn(savedStores,BENCH_INPUT_ID))throw Error('Bench input requires schema v19')
     if(Object.hasOwn(storeDefinitions,BENCH_INPUT_ID))stores[BENCH_INPUT_ID]=emptyResourceStores({[BENCH_INPUT_ID]:storeDefinitions[BENCH_INPUT_ID]!})[BENCH_INPUT_ID]!
   }
-  const miningWork = hasWork ? validateMiningWork(data.miningWork, sources) : {}
+  const miningWork = hasWork ? validateMiningWork(data.miningWork, sources, wholeCargo ? catalog : undefined) : {}
   const scout = hasScout ? decodeScout(data.scout, version === 9) : startingLocationForMigration()
   if (!hasSites && scout.siteId !== STARTING_SITE.id) throw Error('Legacy save cannot bind a generated site')
   if (hasSites && !object(data.scout).surface) throw Error('Missing saved surface mapping')
@@ -130,13 +132,13 @@ export function decodeResourceSave(raw: string, world: TopDownState, storeDefini
   const location = parseLocation(data.location, restoredWorld)
   if (!scout.binding && location.anchor.frame !== 'ship:scout') throw new Error('Airborne player outside Scout')
   const core = version >= 15 ? validateCoreEnergy(data.core) : hasCore ? migrateCoreEnergy(data.core) : freshCoreEnergy()
-  const save: ResourceSave = { version: 19, bench: version >= 19 ? validateBench(data.bench) : freshBench(), environmentPublication: ENVIRONMENT_PUBLICATION, deployedMarkers: version >= 17 ? validateDeployedMarkers(data.deployedMarkers, sites) : [], fabricator: version >= 16 ? validateFabricator(data.fabricator) : freshFabricator(core.spentJ60), convertedGrams: version >= 15 ? object(data.convertedGrams) as Record<string, number> : {}, core, journal: hasJournal ? validateJournal(data.journal, sites) : emptyJournal(), depositPublication: DEPOSIT_PUBLICATION, sites, scout: captureScout(scout), miningWork, hazards: hasHazards ? validateHazards(data.hazards) : freshHazards(), survival: hasSurvival ? validateSurvival(data.survival) : freshSurvival(), itemDefinitions: catalog, catalogVersion: RESOURCE_CATALOG_VERSION, siteId: scout.siteId, revision: integer(data.revision), inventory, sources, stores, location }
+  const save: ResourceSave = { version: 19, bench: version >= 19 ? validateBench(data.bench) : freshBench(), environmentPublication: ENVIRONMENT_PUBLICATION, deployedMarkers: version >= 17 ? validateDeployedMarkers(data.deployedMarkers, sites) : [], fabricator: version >= 16 ? validateFabricator(data.fabricator) : freshFabricator(core.spentJ60), convertedGrams: version >= 15 ? object(data.convertedGrams) as Record<string, number> : {}, core, journal: hasJournal ? validateJournal(data.journal, sites) : emptyJournal(), depositPublication: DEPOSIT_PUBLICATION, sites, scout: captureScout(scout), miningWork, hazards: hasHazards ? validateHazards(data.hazards) : freshHazards(), survival: hasSurvival ? validateSurvival(data.survival) : freshSurvival(), itemDefinitions: catalog, catalogVersion: wholeCargo ? WHOLE_CARGO_VERSION : RESOURCE_CATALOG_VERSION, siteId: scout.siteId, revision: integer(data.revision), inventory, sources, stores, location }
   validateResourceLedger(save, definitions, storeDefinitions, RESOURCE_CATALOG, catalog)
   validateCoreConservation(save.core, save.convertedGrams)
   if (BigInt(fabricatorSpentJ60(save.fabricator)) + BigInt(save.fabricator.otherSpentJ60) + BigInt(benchSpentJ60(save.bench)) !== BigInt(save.core.spentJ60)) throw Error('Unpaid Fabricator work')
   return save
 }
 /** Fresh state shares the same trusted catalog and atomic save contract as restores. */
-export function freshResourceSave(world: TopDownState, storeDefinitions: ResourceStoreCatalog, itemCatalog: CountItemCatalog, survival: SurvivalState, hazards: HazardState): ResourceSave {
-  return { version: 19, bench: freshBench(), environmentPublication: ENVIRONMENT_PUBLICATION, deployedMarkers: [], fabricator: freshFabricator(), convertedGrams: {}, core: freshCoreEnergy(), journal: emptyJournal(), depositPublication: DEPOSIT_PUBLICATION, sites: { [STARTING_SITE.id]: captureSite(resolveSurface(startingScoutLocation().surface), siteEntities(resolveSurface(startingScoutLocation().surface))), ...(world.scoutLocation.binding ? { [world.scoutLocation.siteId]: captureSite(resolveSurface(world.scoutLocation.surface), world.entities) } : {}) }, scout: captureScout(world.scoutLocation), miningWork: {}, hazards: hazards, survival: survival, itemDefinitions: itemCatalog, stores: emptyResourceStores(storeDefinitions), catalogVersion: RESOURCE_CATALOG_VERSION, siteId: world.scoutLocation.siteId, revision: 0, inventory: { ...startingResourceInventory(), equipment: freshEquipment() }, sources: RESOURCE_SOURCES, location: safeLocation(world) }
+export function freshResourceSave(world: TopDownState, storeDefinitions: ResourceStoreCatalog, itemCatalog: CountItemCatalog, survival: SurvivalState, hazards: HazardState, catalogVersion: ResourceSave['catalogVersion'] = RESOURCE_CATALOG_VERSION): ResourceSave {
+  return { version: 19, bench: freshBench(), environmentPublication: ENVIRONMENT_PUBLICATION, deployedMarkers: [], fabricator: freshFabricator(), convertedGrams: {}, core: freshCoreEnergy(), journal: emptyJournal(), depositPublication: DEPOSIT_PUBLICATION, sites: { [STARTING_SITE.id]: captureSite(resolveSurface(startingScoutLocation().surface), siteEntities(resolveSurface(startingScoutLocation().surface))), ...(world.scoutLocation.binding ? { [world.scoutLocation.siteId]: captureSite(resolveSurface(world.scoutLocation.surface), world.entities) } : {}) }, scout: captureScout(world.scoutLocation), miningWork: {}, hazards: hazards, survival: survival, itemDefinitions: itemCatalog, stores: emptyResourceStores(storeDefinitions), catalogVersion, siteId: world.scoutLocation.siteId, revision: 0, inventory: { ...startingResourceInventory(), equipment: { ...freshEquipment(), ...(catalogVersion === WHOLE_CARGO_VERSION ? { sharedStorage: true } : {}) } }, sources: RESOURCE_SOURCES, location: safeLocation(world) }
 }

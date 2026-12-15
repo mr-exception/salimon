@@ -7,7 +7,7 @@ import { synchronizeDoor } from './scoutDoor.ts'
 import { CELL_SIZE_M, ORIGIN, relativeM } from './coordinates.ts'
 import { leaveCockpit } from './cockpit.ts'
 import { STARTING_SITE } from './planetarySite.ts'
-import { type ResourceSource } from './resourceInventory.ts'
+import { extractionWork, type CountItemCatalog, type ResourceSource } from './resourceInventory.ts'
 import { walkingFrames, relativeAnchor, rotate2, type Anchor } from './topDownFrames.ts'
 import { PLAYER_RADIUS_M } from './topDownInteraction.ts'
 import { capturePlayerLocation, type TopDownState } from './topDownRuntime.ts'
@@ -94,11 +94,12 @@ export function materializeSite(world: TopDownState, sites: SiteStates): TopDown
   return synchronizeDoor({ ...world, entities: [...world.entities.filter(e => e.anchor.frame !== 'planet:fixture' || e.layer !== 'terrain'), ...terrain] })
 }
 
-export /** Work is source-bound, canonical and strictly below one 960-unit extraction. */
-function validateMiningWork(value: unknown, sources: Readonly<Record<string, ResourceSource>> = RESOURCE_SOURCES): Record<string, number> {
+export /** Work is source-bound, canonical and strictly below the work required for the next extraction. */
+function validateMiningWork(value: unknown, sources: Readonly<Record<string, ResourceSource>> = RESOURCE_SOURCES, catalog: CountItemCatalog = {}): Record<string, number> {
   const work: Record<string, number> = {}
   for (const [id, units] of Object.entries(object(value))) {
-    if (!Object.hasOwn(sources, id) || integer(units, 1) >= 960) throw new Error('Invalid mining work')
+    const source = sources[id]
+    if (!Object.hasOwn(sources, id) || !source || integer(units, 1) >= extractionWork(catalog[source.resourceId])) throw new Error('Invalid mining work')
     work[id] = units as number
   }
   return work

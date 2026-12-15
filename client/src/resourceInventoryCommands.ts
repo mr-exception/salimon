@@ -1,3 +1,4 @@
+import { LOCKER_CARGO_ID, LOCKER_MOUNT_ID, LOCKER_BUILD, lockerFunded } from './scoutConstructionPlaytest.ts'
 import { applyGearCommand, gearCommandDenial, type GearCommand } from './scoutEquipment.ts'
 import { freshEquipment } from './equipment.ts'
 import { MARKER_KIT_ID } from './scoutFabricator.ts'
@@ -44,13 +45,23 @@ export function transfer(session: SessionState, commit: CommitResourceSave, stor
     if (sourceId !== null && (!session.world.scoutLocation.binding || !session.world.entities.some(e => e.id === sourceId && e.source))) throw Error('Source is unavailable at this surface site.')
     const destinationId = request.to.kind === 'store' ? request.to.id : null
     const definition = destinationId ? storeDefinitions[destinationId] : undefined
-    if (definition?.constructionRequirements) {
+    const sourceStoreId = request.from.kind === 'store' ? request.from.id : null
+    const usingLocker = sourceStoreId === LOCKER_CARGO_ID || destinationId === LOCKER_CARGO_ID
+    if (destinationId === LOCKER_MOUNT_ID && (!session.snapshot.lockerBuild?.placed || lockerFunded(session.snapshot.stores[LOCKER_MOUNT_ID]!))) {
+      throw Error('This locker placeholder cannot accept materials')
+    }
+    if (usingLocker && (session.snapshot.lockerBuild?.completedTicks !== LOCKER_BUILD.ticks ||
+      (sourceStoreId === LOCKER_CARGO_ID ? request.to.kind !== 'player' : request.from.kind !== 'player'))) {
+      throw Error('The locker must be installed and accessed from carried inventory')
+    }
+    if (definition?.constructionRequirements || usingLocker) {
       const player = session.world.entities.find(entity => entity.id === PLAYER_ID)
-      const site = session.world.entities.find(entity => entity.id === destinationId)
+      const site = session.world.entities.find(entity => entity.id === (usingLocker ? LOCKER_CARGO_ID : destinationId))
+      const shipId = usingLocker ? storeDefinitions[LOCKER_CARGO_ID]!.shipId : definition!.shipId
       if (!session.wholeCargo || !survivalPolicy(session.survival).canWork || session.world.cockpit.view !== 'world' ||
-        session.world.player.mode === 'seated' || !player || !site || player.anchor.frame !== definition.shipId ||
-        site.anchor.frame !== definition.shipId || !interactionInReach(player.anchor, site, session.world.frames)) {
-        throw Error('Approach the construction placeholder to contribute')
+        session.world.player.mode === 'seated' || !player || !site || player.anchor.frame !== shipId ||
+        site.anchor.frame !== shipId || !interactionInReach(player.anchor, site, session.world.frames)) {
+        throw Error(usingLocker ? 'Approach the utility locker to transfer items' : 'Approach the construction placeholder to contribute')
       }
     }
     const next = transferResource(session.snapshot, request, sourceDefinitions(session.snapshot.sources, session.wholeCargo ? session.itemCatalog : undefined), storeDefinitions, RESOURCE_CATALOG, session.itemCatalog, session.maintenance)

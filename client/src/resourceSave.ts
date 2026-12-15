@@ -1,3 +1,4 @@
+import { constructionWorld, LOCKER_MOUNT_ID, validateLockerBuild } from './scoutConstructionPlaytest.ts'
 import type { CountedMaintenance } from './countedMaintenance.ts'
 import { BENCH_INPUT_ID, freshBench, validateBench, benchSpentJ60 } from './gearBench.ts'
 import { ENVIRONMENT_PUBLICATION, validateEnvironmentPublication } from './planetEnvironment.ts'
@@ -47,7 +48,7 @@ export function decodeResourceSave(raw: string, world: TopDownState, storeDefini
   const hasSites = version >= 11
   const hasJournal = version >= 13
   const hasCore = version >= 14
-  const allowed = [...(version >= 19 ? ['bench'] : []), ...(wholeCargo ? ['toolUpgrades'] : []),...(version >= 17 ? ['deployedMarkers'] : []), ...(version >= 16 ? ['fabricator'] : []), ...(version >= 15 ? ['convertedGrams'] : []), ...(hasJournal ? ['journal'] : []), ...(hasCore ? ['core'] : []), 'environmentPublication', 'depositPublication', ...(hasSites ? ['sites'] : []), ...(hasScout ? ['scout'] : []), 'version', 'catalogVersion', 'siteId', 'revision', 'inventory', 'sources', 'location', ...(hasStores ? ['stores'] : []), ...(hasItems ? ['itemDefinitions'] : []), ...(hasSurvival ? ['survival'] : []), ...(hasHazards ? ['hazards'] : []), ...(hasWork ? ['miningWork'] : [])]
+  const allowed = [...(version >= 19 ? ['bench'] : []), ...(wholeCargo ? ['toolUpgrades', 'lockerBuild'] : []),...(version >= 17 ? ['deployedMarkers'] : []), ...(version >= 16 ? ['fabricator'] : []), ...(version >= 15 ? ['convertedGrams'] : []), ...(hasJournal ? ['journal'] : []), ...(hasCore ? ['core'] : []), 'environmentPublication', 'depositPublication', ...(hasSites ? ['sites'] : []), ...(hasScout ? ['scout'] : []), 'version', 'catalogVersion', 'siteId', 'revision', 'inventory', 'sources', 'location', ...(hasStores ? ['stores'] : []), ...(hasItems ? ['itemDefinitions'] : []), ...(hasSurvival ? ['survival'] : []), ...(hasHazards ? ['hazards'] : []), ...(hasWork ? ['miningWork'] : [])]
   if (Object.keys(data).some(key => !allowed.includes(key))) throw new Error('Unknown save metadata')
   if (data.environmentPublication !== undefined) validateEnvironmentPublication(data.environmentPublication)
   if (data.depositPublication !== undefined && data.depositPublication !== DEPOSIT_PUBLICATION) throw Error('Unsupported resource publication')
@@ -133,13 +134,16 @@ export function decodeResourceSave(raw: string, world: TopDownState, storeDefini
     if (!Object.values(sites).some(site => site.address.bodyId === chart.bodyId && site.address.definition?.digest === chart.definition.digest)) throw Error('Deposit body/publication was not visited')
   }
   if (hasSites && (data.siteId !== scout.siteId || scout.binding && !Object.hasOwn(sites, scout.siteId))) throw Error('Missing active site state')
-  const restoredWorld = materializeSite({ ...world, scoutLocation: scout, frames: scout.frames }, sites)
+  const lockerBuild = wholeCargo && Object.hasOwn(storeDefinitions, LOCKER_MOUNT_ID) ? validateLockerBuild(data.lockerBuild, stores) : undefined
+  if (!lockerBuild && Object.hasOwn(data, 'lockerBuild')) throw Error('Locker build requires its playtest catalog')
+  const worldWithScout = { ...world, scoutLocation: scout, frames: scout.frames }
+  const restoredWorld = materializeSite(lockerBuild ? constructionWorld(worldWithScout, lockerBuild) : worldWithScout, sites)
   if (version < 12 && object(object(data.location).anchor).chart !== undefined) throw Error('Walking chart requires schema v12')
   const location = parseLocation(data.location, restoredWorld)
   if (!scout.binding && location.anchor.frame !== 'ship:scout') throw new Error('Airborne player outside Scout')
   const core = version >= 15 ? validateCoreEnergy(data.core) : hasCore ? migrateCoreEnergy(data.core) : freshCoreEnergy()
   if (Object.hasOwn(data, 'toolUpgrades') && (!Array.isArray(data.toolUpgrades) || !data.toolUpgrades.length)) throw Error('Invalid tool upgrade receipt list')
-  const save: ResourceSave = { version: 19, ...(Array.isArray(data.toolUpgrades) ? { toolUpgrades: data.toolUpgrades } : {}), bench: version >= 19 ? validateBench(data.bench, wholeCargo ? maintenance.repair : undefined) : freshBench(), environmentPublication: ENVIRONMENT_PUBLICATION, deployedMarkers: version >= 17 ? validateDeployedMarkers(data.deployedMarkers, sites) : [], fabricator: version >= 16 ? validateFabricator(data.fabricator) : freshFabricator(core.spentJ60), convertedGrams: version >= 15 ? object(data.convertedGrams) as Record<string, number> : {}, core, journal: hasJournal ? validateJournal(data.journal, sites) : emptyJournal(), depositPublication: DEPOSIT_PUBLICATION, sites, scout: captureScout(scout), miningWork, hazards: hasHazards ? validateHazards(data.hazards) : freshHazards(), survival: hasSurvival ? validateSurvival(data.survival) : freshSurvival(), itemDefinitions: catalog, catalogVersion: wholeCargo ? WHOLE_CARGO_VERSION : RESOURCE_CATALOG_VERSION, siteId: scout.siteId, revision: integer(data.revision), inventory, sources, stores, location }
+  const save: ResourceSave = { version: 19, ...(lockerBuild ? { lockerBuild } : {}), ...(Array.isArray(data.toolUpgrades) ? { toolUpgrades: data.toolUpgrades } : {}), bench: version >= 19 ? validateBench(data.bench, wholeCargo ? maintenance.repair : undefined) : freshBench(), environmentPublication: ENVIRONMENT_PUBLICATION, deployedMarkers: version >= 17 ? validateDeployedMarkers(data.deployedMarkers, sites) : [], fabricator: version >= 16 ? validateFabricator(data.fabricator) : freshFabricator(core.spentJ60), convertedGrams: version >= 15 ? object(data.convertedGrams) as Record<string, number> : {}, core, journal: hasJournal ? validateJournal(data.journal, sites) : emptyJournal(), depositPublication: DEPOSIT_PUBLICATION, sites, scout: captureScout(scout), miningWork, hazards: hasHazards ? validateHazards(data.hazards) : freshHazards(), survival: hasSurvival ? validateSurvival(data.survival) : freshSurvival(), itemDefinitions: catalog, catalogVersion: wholeCargo ? WHOLE_CARGO_VERSION : RESOURCE_CATALOG_VERSION, siteId: scout.siteId, revision: integer(data.revision), inventory, sources, stores, location }
   validateResourceLedger(save, definitions, storeDefinitions, RESOURCE_CATALOG, catalog, wholeCargo ? maintenance : undefined)
   validateCoreConservation(save.core, save.convertedGrams)
   if (BigInt(fabricatorSpentJ60(save.fabricator)) + BigInt(save.fabricator.otherSpentJ60) + BigInt(benchSpentJ60(save.bench)) !== BigInt(save.core.spentJ60)) throw Error('Unpaid Fabricator work')

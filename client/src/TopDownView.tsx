@@ -1,3 +1,4 @@
+import { LOCKER_CARGO_ID } from './scoutConstructionPlaytest.ts'
 import { FirstUseTip, useFirstUseGuide } from './FirstUseGuide.tsx'
 import { PlayerSettings, usePlayerPreferences } from './PlayerSettings.tsx'
 import { TopDownHelp } from './TopDownHelp.tsx'
@@ -79,7 +80,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     const id = world.selectedId ?? ''
     if (!session.current) return false
     const construction = !!session.current.constructionRequirements(id)
-    if (!construction && ![SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(id)) return false
+    if (!construction && ![SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench', LOCKER_CARGO_ID].includes(id)) return false
     if (construction && world.objectCommand?.actionId === 'inspect' && world.objectCommand.status === 'executing') return false
     if ((world.selectedId === SCOUT_RESOURCE_CONTAINER_ID || world.selectedId === 'scout:core' || world.selectedId === 'scout:fabricator') && world.objectCommand?.actionId === 'inspect' && world.objectCommand.status === 'executing') {
       setEquipmentInspect(world.selectedId === 'scout:fabricator' ? 'fabricator' : world.selectedId === 'scout:core' ? 'core' : 'storage')
@@ -89,9 +90,9 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       container.current?.close();session.current.cancel();session.current.world=requestInteraction(world,SCOUT_RESOURCE_CONTAINER_ID);session.current.checkpoint();setGearOpen(true);return true
     }
     const equipment = construction ? 'construction' : world.selectedId === 'scout:gear-bench' ? 'bench' : world.selectedId === 'scout:fabricator' ? 'fabricator' : world.selectedId === 'scout:core' ? 'core' : 'container'
-    if (container.current?.equipment !== equipment || construction && container.current.targetId !== id) {
+    if (container.current?.equipment !== equipment || container.current.targetId !== id) {
       container.current?.close()
-      container.current = new ResourceContainerInteraction(session.current, equipment, construction ? id : undefined)
+      container.current = new ResourceContainerInteraction(session.current, equipment, id)
     }
     return container.current!.open(world)
   }
@@ -179,7 +180,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     : startupMessage
   const usage = resourceSession && resourceInventoryUsage(resourceSession.snapshot.inventory, RESOURCE_CATALOG, resourceSession.itemCatalog)
   const selectedConstruction = resourceSession?.constructionRequirements(selected?.id ?? '')
-  const selectedContainer = resourceSession && (selectedConstruction || [SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(selected?.id ?? ''))
+  const selectedContainer = resourceSession && (selectedConstruction || [SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench', LOCKER_CARGO_ID].includes(selected?.id ?? ''))
   const focusEquipmentReturn = () => requestAnimationFrame(() => {
     if (document.activeElement === document.body) document.querySelector<SVGSVGElement>('.top-down-scene')?.focus()
   })
@@ -379,7 +380,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       : container.current.equipment === 'fabricator'
       ? <FabricatorPanel session={container.current.session} operations={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
       : container.current.equipment === 'construction'
-      ? <ConstructionMaterialsPanel key={container.current.targetId} interaction={container.current} onClose={() => { closeContainer(); focusEquipmentReturn() }} onChange={() => setState({ ...current.current })} />
+      ? <ConstructionMaterialsPanel key={container.current.targetId} interaction={container.current} onClose={() => { closeContainer(); focusEquipmentReturn() }} onChange={() => update({ ...container.current!.session.world })} />
       : <ResourceContainerPanel interaction={container.current} onCue={audio.playInterface} onClose={closeContainer} onChange={() => setState({ ...current.current })} />)}
     {objectMenu && menuActions.length > 0 && <ObjectContextMenu key={objectMenu.targetId} selection={objectMenu}
       label={state.entities.find(e => e.id === objectMenu.targetId)!.interaction!.label}

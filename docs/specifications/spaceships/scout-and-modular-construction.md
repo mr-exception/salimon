@@ -84,6 +84,12 @@ The starting ship comes fully playable with:
 
 **Project states:** planned/waiting, building, paused (including stopped-secured or stopped-unsecured exterior work), completed, cancelled, damaged/recovery. The UI may be simpler than this internal state list. Pausing preserves project state and produces no refund. Damaged sites/parts stop work when unsafe; surviving materials/stages remain physical, with recovery or repair rather than arbitrary deletion.
 
+## Browser utility locker playtest
+
+On a fresh New Journey, inspect the marked cabin mount and place the utility locker placeholder. The single fixed mount qualifies manual material handling within the existing Scout interior. The translucent form is walkable. Contribute the [provisional recipe](../inventory/unified-item-inventory.md#gathering-and-construction) from carried inventory. Cancel an underfunded plan to return every supplied item, subject to carrying capacity. When fully funded, it assembles automatically on the committed foreground clock without a power input. It waits at the last tick if the installed footprint is occupied. On completion open the separate locker and player inventory to store and retrieve counted stock. Construction materials become locked installed mass. Stock enters its own container and contributes additional payload.
+
+General blueprint placement, refunds after assembly starts, ship-module commissioning, hull safety and authoritative offline construction retain the future contracts below. The whole-item refund rule after assembly starts remains open.
+
 ## Flight safety and offline behavior
 
 - Structural expansion, exterior hull modification, new rooms/decks and any work creating hull breaches can run **only while landed or docked**, including while the game is closed. Permission is based on *physical consequences*, not the category name.

@@ -1,3 +1,4 @@
+import type { LockerBuild } from './scoutConstructionPlaytest.ts'
 import { type BenchState } from './gearBench.ts'
 import { ENVIRONMENT_PUBLICATION } from './planetEnvironment.ts'
 import { FABRICATOR_ITEMS, type FabricatorState } from './scoutFabricator.ts'
@@ -36,6 +37,7 @@ export const RESOURCE_SOURCES: Readonly<Record<string, ResourceSource>> = {
 }
 
 export interface ResourceSave extends ResourceLedger {
+  readonly lockerBuild?: LockerBuild
   readonly environmentPublication: typeof ENVIRONMENT_PUBLICATION
   readonly depositPublication: typeof DEPOSIT_PUBLICATION
   readonly version: 19

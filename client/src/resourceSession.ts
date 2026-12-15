@@ -1,3 +1,4 @@
+import { constructionWorld, freshLockerBuild, LOCKER_BUILD, LOCKER_MOUNT_ID, lockerClear, lockerFunded, PLAYTEST_CONSTRUCTION_STORES, PLAYTEST_MAINTENANCE } from './scoutConstructionPlaytest.ts'
 import { countedRepairIngredients, ingredientGrams, type CountedMaintenance } from './countedMaintenance.ts'
 import * as resourceInventoryCommands from './resourceInventoryCommands.ts'
 import { synchronizeDeposits } from './resourceDeposits.ts'
@@ -74,7 +75,7 @@ export class ResourceSession {
   private readonly now: () => number
   readonly itemCatalog: CountItemCatalog
   readonly maintenance: CountedMaintenance
-  constructor(storage: ResourceStorage, world: TopDownState, storeDefinitions: ResourceStoreCatalog = SCOUT_RESOURCE_STORES, itemDefinitions: CountItemCatalog = ITEM_CATALOG, now: () => number = () => Math.floor(Date.now()), newJourney?: { expectedSave: string | null; wholeCargo?: boolean }, maintenance: CountedMaintenance = {}) {
+  constructor(storage: ResourceStorage, world: TopDownState, storeDefinitions: ResourceStoreCatalog = SCOUT_RESOURCE_STORES, itemDefinitions: CountItemCatalog = ITEM_CATALOG, now: () => number = () => Math.floor(Date.now()), newJourney?: { expectedSave: string | null; wholeCargo?: boolean; lockerPlaytest?: boolean }, maintenance: CountedMaintenance = {}) {
     this.now = now
     this.maintenance = structuredClone(maintenance)
     this.survival = freshSurvival(now())
@@ -94,10 +95,17 @@ export class ResourceSession {
         this.error = 'The saved expedition changed before confirmation. Review the current save and try again.'
         return
       }
-      if (newJourney?.wholeCargo || !newJourney && this.persisted !== null && JSON.parse(this.persisted)?.catalogVersion === WHOLE_CARGO_VERSION) {
+      const saved = !newJourney && this.persisted !== null ? JSON.parse(this.persisted) : undefined
+      if (newJourney?.wholeCargo || saved?.catalogVersion === WHOLE_CARGO_VERSION) {
+        const lockerPlaytest = newJourney?.lockerPlaytest || saved && Object.hasOwn(saved, 'lockerBuild')
+        if (lockerPlaytest) {
+          this.storeDefinitions = { ...this.storeDefinitions, ...PLAYTEST_CONSTRUCTION_STORES }
+          this.maintenance = PLAYTEST_MAINTENANCE
+        }
         this.itemCatalog = registerCountItems({ ...this.itemCatalog, ...WHOLE_ITEM_CATALOG })
         this.storeDefinitions = { ...this.storeDefinitions, ...WHOLE_RESOURCE_STORES }
         this.snapshot = freshResourceSave(world, this.storeDefinitions, this.itemCatalog, this.survival, this.hazards, WHOLE_CARGO_VERSION)
+        if (lockerPlaytest) this.snapshot = { ...this.snapshot, lockerBuild: freshLockerBuild }
       }
       if (this.wholeCargo && this.maintenance.repair) {
         for (const [id, count] of Object.entries(countedRepairIngredients(this.maintenance.repair, '1000/1'))) ingredientGrams(id, count, this.itemCatalog)
@@ -128,6 +136,7 @@ export class ResourceSession {
         this.survival = freshSurvival(now())
         this.snapshot = { ...this.snapshot, hazards: this.hazards, survival: this.survival }
       }
+      if (this.snapshot.lockerBuild) this.world = constructionWorld(this.world, this.snapshot.lockerBuild)
       this.syncDeposits()
     } catch {
       this.error = 'Saved expedition could not be loaded safely. Existing data kept. Export the save before recovery.'
@@ -189,6 +198,7 @@ export class ResourceSession {
       this.persisted = raw
       this.lastSavedRevision = candidate.revision
       this.snapshot = candidate
+      if (candidate.lockerBuild) this.world = constructionWorld(this.world, candidate.lockerBuild)
       this.survival = candidate.survival
       this.hazards = candidate.hazards
       this.checkpointTick = this.world.tick
@@ -247,6 +257,31 @@ export class ResourceSession {
   transfer(request: ResourceTransfer): boolean {
     return resourceInventoryCommands.transfer(this, next => this.commit(next), this.storeDefinitions, request)
   }
+  get lockerState() {
+    const build = this.snapshot.lockerBuild
+    if (!build) return undefined
+    if (!build.placed) return 'mount'
+    if (build.completedTicks === LOCKER_BUILD.ticks) return 'installed'
+    return lockerFunded(this.snapshot.stores[LOCKER_MOUNT_ID]!) ? 'assembling' : 'awaiting'
+  }
+  changeLockerPlan(place: boolean, revision: number): boolean {
+    try {
+      if (revision !== this.snapshot.revision) throw Error('Stale construction revision')
+      const target = this.world.entities.find(entity => entity.id === LOCKER_MOUNT_ID)
+      const player = this.world.entities.find(entity => entity.id === PLAYER_ID)!
+      if (!target || this.world.cockpit.view !== 'world' || this.world.player.mode === 'seated' || this.world.scoutLocation.ship.mode === 'destroyed' ||
+        player.anchor.frame !== target.anchor.frame || !interactionInReach(player.anchor, target, this.world.frames) || !survivalPolicy(this.survival).canWork) throw Error('Approach the locker mount inside Scout')
+      if (place) {
+        if (this.lockerState !== 'mount' || !lockerClear(this.world)) throw Error('The locker mount must be clear before placing the placeholder')
+        return this.commit({ ...this.snapshot, lockerBuild: { placed: true, completedTicks: 0 } })
+      }
+      if (this.lockerState !== 'awaiting') throw Error('The locker has already started assembly')
+      const store = this.snapshot.stores[LOCKER_MOUNT_ID]!
+      let inventory = this.snapshot.inventory
+      for (const [id, count] of Object.entries(store.items!)) inventory = addCountItem(inventory, id, count, RESOURCE_CATALOG, this.itemCatalog)
+      return this.commit({ ...this.snapshot, inventory, stores: { ...this.snapshot.stores, [LOCKER_MOUNT_ID]: { ...store, items: {} } }, lockerBuild: freshLockerBuild })
+    } catch (error) { this.feedback = (error as Error).message; return false }
+  }
   constructionRequirements(siteId: string) {
     return this.wholeCargo && Object.hasOwn(this.storeDefinitions, siteId) ? this.storeDefinitions[siteId]?.constructionRequirements : undefined
   }
@@ -258,6 +293,10 @@ export class ResourceSession {
   }
   contributeConstruction(siteId: string, itemId: string, count: number, revision: number): boolean {
     const definition = this.storeDefinitions[siteId]
+    if (siteId === LOCKER_MOUNT_ID && this.lockerState !== 'awaiting') {
+      this.feedback = 'Place the locker placeholder before contributing'
+      return false
+    }
     if (!definition?.constructionRequirements || !Object.hasOwn(definition.constructionRequirements, itemId) || !Object.hasOwn(this.itemCatalog, itemId) ||
       !Number.isSafeInteger(count) || count < 1) {
       this.feedback = 'Choose a required material and a positive whole item count.'

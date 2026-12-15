@@ -53,7 +53,7 @@ export function parseLocation(value: unknown, world: TopDownState): PlayerLocati
   const parsed: Anchor = { frame: anchor.frame, point: { cell, offsetM }, ...(chart ? {chart} : {}) }
   if (world.frames.ship.parent === null && (parsed.frame !== 'ship:scout' || cell.some(v=>v!==0n) || offsetM[1]>5.5 || offsetM[1]<-5.5 || Math.abs(offsetM[0])>2.2)) throw new Error('Unsafe airborne location')
   for (const entity of world.entities) {
-    if (!entity.footprint || world.frames.ship.parent === null && entity.anchor.frame !== parsed.frame) continue
+    if (!entity.footprint || entity.nonSolid || world.frames.ship.parent === null && entity.anchor.frame !== parsed.frame) continue
     const [x, y] = rotate2(relativeAnchor(parsed, entity.anchor, world.frames), entity.anchor.frame === world.frames.ship.id ? -world.frames.ship.angle : 0)
     if (![x, y].every(Number.isFinite) || (Math.abs(x) < entity.footprint.halfWidth + PLAYER_RADIUS_M - 1e-8 && Math.abs(y) < entity.footprint.halfHeight + PLAYER_RADIUS_M - 1e-8)) throw new Error('Unsafe saved location')
   }

@@ -1,3 +1,4 @@
+import { LOCKER_CARGO_ID, LOCKER_MOUNT_ID } from './scoutConstructionPlaytest.ts'
 import { BENCH_ID, BENCH_INPUT_ID, benchReserved } from './gearBench.ts'
 import { RESOURCE_CATALOG, type ResourceSession } from './resourceSession.ts'
 import type { ResourceInventory } from './resourceInventory.ts'
@@ -34,7 +35,7 @@ export class ResourceContainerInteraction {
   readonly equipment: 'container' | 'core' | 'fabricator' | 'bench' | 'construction'
   readonly targetId: string
   readonly storeId: string
-  get title(): string { return this.equipment === 'construction' ? this.session.world.entities.find(entity => entity.id === this.targetId)?.interaction?.label ?? 'Construction placeholder' : this.equipment === 'bench' ? 'Gear Crafting Bench' : this.equipment === 'fabricator' ? 'Fabricator' : this.equipment === 'core' ? 'Energy Core' : 'Resource Container' }
+  get title(): string { return this.equipment === 'construction' || this.targetId === LOCKER_CARGO_ID ? this.session.world.entities.find(entity => entity.id === this.targetId)?.interaction?.label ?? 'Construction placeholder' : this.equipment === 'bench' ? 'Gear Crafting Bench' : this.equipment === 'fabricator' ? 'Fabricator' : this.equipment === 'core' ? 'Energy Core' : 'Resource Container' }
   opened = false
   pending: ContainerCommand | null = null
   message = ''
@@ -53,7 +54,7 @@ export class ResourceContainerInteraction {
   constructor(session: ResourceSession, equipment: 'container' | 'core' | 'fabricator' | 'bench' | 'construction' = 'container', targetId?: string) {
     this.session = session; this.equipment = equipment
     this.targetId = targetId ?? (equipment === 'bench' ? BENCH_ID : equipment === 'fabricator' ? 'scout:fabricator' : equipment === 'core' ? 'scout:core' : containerId)
-    this.storeId = equipment === 'construction' ? this.targetId : equipment === 'bench' ? BENCH_INPUT_ID : equipment === 'fabricator' ? FABRICATOR_INPUT_ID : equipment === 'core' ? SCOUT_CORE_FUEL_ID : containerId
+    this.storeId = equipment === 'construction' || this.targetId === LOCKER_CARGO_ID ? this.targetId : equipment === 'bench' ? BENCH_INPUT_ID : equipment === 'fabricator' ? FABRICATOR_INPUT_ID : equipment === 'core' ? SCOUT_CORE_FUEL_ID : containerId
   }
   get bufferGrams(): number {
     const r = this.equipment === 'bench' ? benchReserved(this.session.snapshot.bench) : null
@@ -95,6 +96,14 @@ export class ResourceContainerInteraction {
     const ok=this.session.startSuitRepair(suitId,amount,this.session.snapshot.revision)
     this.failed=!ok;this.message=ok?'Saved: suit and repair materials reserved.':this.session.feedback
     return ok
+  }
+  changeLockerPlan(place: boolean): boolean {
+    this.synchronize(this.session.world)
+    if (!this.opened || this.targetId !== LOCKER_MOUNT_ID) return false
+    const saved = this.session.changeLockerPlan(place, this.session.snapshot.revision)
+    this.failed = !saved
+    this.message = saved ? place ? 'Placeholder placed.' : 'Plan cancelled. Materials returned.' : this.session.error || this.session.feedback
+    return saved
   }
   contribute(itemId: string, count: number): boolean {
     this.synchronize(this.session.world)
@@ -153,6 +162,7 @@ export class ResourceContainerInteraction {
     const player = { kind: 'player' } as const
     const store = { kind: 'store', id: this.storeId } as const
     if ('instanceId' in selection) {
+      if (this.storeId !== containerId) return false
       const gear = this.session.snapshot.inventory.equipment?.instances.find(instance => instance.id === selection.instanceId)
       if (!gear) return false
       const mounted = { kind: GEAR_DEFINITIONS[gear.definitionId]!.kind === 'suit' ? 'drawer' : 'module-storage' } as const

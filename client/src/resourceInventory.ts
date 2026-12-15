@@ -14,7 +14,23 @@ export interface ResourceInventory {
   /** Counts use as many slots as ceil(count / item stack size). */
   readonly items: Readonly<Record<string, number>>
 }
-export interface ResourceSource { readonly id: string; readonly resourceId: string; readonly remainingGrams: number }
+export interface ResourceSource { readonly id: string; readonly resourceId: string; readonly remainingGrams: number; readonly remainingCount?: never }
+export interface CountedSource {
+  readonly id: string
+  readonly resourceId: string
+  readonly remainingCount: number
+  readonly remainingGrams?: never
+}
+export type ResourceDeposit = ResourceSource | CountedSource
+
+export function sourceMass(source: ResourceDeposit, catalog: CountItemCatalog): number {
+  if (source.remainingCount === undefined) {
+    integer(source.remainingGrams, 'remainingGrams', 0)
+    return source.remainingGrams
+  }
+  integer(source.remainingCount, 'remainingCount', 0)
+  return multiply(source.remainingCount, item(catalog, source.resourceId).gramsPerItem)
+}
 export interface GatherResult {
   readonly inventory: ResourceInventory
   readonly source: ResourceSource
@@ -60,9 +76,6 @@ function multiply(a: number, b: number): number {
 /** Machine/UI boundary: player materials are held as whole counts in R1. */
 export function carriedMaterialGrams(inv: ResourceInventory, id: string, items: CountItemCatalog): number {
   return items[id] ? multiply(inv.items[id] ?? 0, items[id]!.gramsPerItem) : inv.quantities[id] ?? 0
-}
-export function extractionWork(meta?: CountItemDefinition): number {
-  return Math.ceil((meta?.gramsPerItem ?? 1000) * 960 / 1000)
 }
 export function wholeMaterialCount(grams: number, meta: CountItemDefinition): number {
   integer(grams, 'grams', 1)

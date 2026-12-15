@@ -57,6 +57,8 @@ an issue closure or native implementation note does not establish browser delive
 
 [E08 combined acceptance](browser-core-fabricator-vertical-slice.md#e08-built-production-acceptance-880) owns the built-production mine/storage/Core/Fabricator/use/cockpit/reload journey, conservation records and failure cases. Local evidence and current-head CI outcomes are recorded separately in its PR; smoke success never establishes full-suite success.
 
+Fresh expeditions store whole deposit counts and retain source-bound partial work. The [provisional R1 playtest catalog](../specifications/inventory/unified-item-inventory.md#gathering-and-construction) enables a small utility locker, counted suit repair and one gathering tool upgrade through normal New Journey. The locker mounts at a marked position, accepts carried items, assembles on the foreground clock and opens a separate counted storage dialog after clearance. Repairs retain paid ticks, exact HP and suit identity. Tool upgrades preserve accrued work. Legacy conversion, general blueprint placement and ship-module commissioning retain their own boundaries.
+
 ## Code-checked reconciliation
 
 All source paths below are relative to `client/src/`. “Approved future” records

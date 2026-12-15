@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { openItemStorage } from '../../src/itemInventory/storageSession.ts'
-import { usage, type Location, type Selection } from '../../src/itemInventory/ledger.ts'
-import { EquipmentTransferDialog } from '../../src/ui/EquipmentTransferDialog.tsx'
-import { Dialog } from '../../src/ui/primitives.tsx'
+import type { Selection } from '../../src/itemInventory/ledger.ts'
+import { WholeItemStorageDialog } from '../../src/ui/WholeItemStorageDialog.tsx'
 import '../../src/ui/primitives.css'
 import './preview.css'
 
@@ -43,36 +42,13 @@ function InventoryPreview() {
       setMessage(error instanceof Error ? error.message : 'Transfer rejected.')
     }
   }
-  function panel(side: Location, other?: Location) {
-    const balance = usage(fixture.catalog, side)
-    const verb = side.id === 'player' ? 'Store' : 'Take'
-    return <>
-      <p className="meters">{String(balance.grams)} / {side.capacity.grams} g · {String(balance.slots)} / {side.capacity.slots} slots</p>
-      {!side.counts.length && !side.instances.length && <p>No items.</p>}
-      <ul className="stock">
-        {side.counts.map(item => <li key={item.itemId}>
-          <span>{item.itemId} × {item.count}</span>
-          {other && <button onClick={() => void move(side.id, other.id, { itemId: item.itemId, count: 1 })}>{verb} 1 {item.itemId}</button>}
-        </li>)}
-        {side.instances.map(item => <li key={item.id}>
-          <span>{item.itemId} · condition {item.condition.split('/')[0]}</span>
-          {other && <button onClick={() => void move(side.id, other.id, { instanceId: item.id })}>{verb} {item.itemId}</button>}
-        </li>)}
-      </ul>
-    </>
-  }
-
   return <main className="expedition-ui fixture">
     <p className="ui-eyebrow">Local qualification</p><h1>Scout cargo</h1>
     <p>Inventory revision {saved.revision}</p>
     <button onClick={() => setOpen('inspect')}>Inspect Scout Storage</button>
     <button onClick={() => setOpen('transfer')}>Transfer cargo</button>
-    <Dialog open={open === 'inspect'} title="Scout Storage" onDismiss={() => setOpen(null)}>
-      {panel(cabinet!)}
-    </Dialog>
-    <EquipmentTransferDialog children={null} open={open === 'transfer'} title="Scout Storage" eyebrow="Scout / Cargo cabinet"
-      onDismiss={() => setOpen(null)} feedback={<span role="status">{message}</span>}
-      moduleContent={panel(cabinet!, player!)} inventoryContent={panel(player!, cabinet!)} />
+    <WholeItemStorageDialog mode={open} catalog={fixture.catalog} player={player!} cabinet={cabinet!}
+      onDismiss={() => setOpen(null)} feedback={message} onTransfer={(...args) => void move(...args)} />
   </main>
 }
 

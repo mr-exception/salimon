@@ -116,7 +116,7 @@ export function decodeResourceSave(raw: string, world: TopDownState, storeDefini
     if(Object.hasOwn(savedStores,BENCH_INPUT_ID))throw Error('Bench input requires schema v19')
     if(Object.hasOwn(storeDefinitions,BENCH_INPUT_ID))stores[BENCH_INPUT_ID]=emptyResourceStores({[BENCH_INPUT_ID]:storeDefinitions[BENCH_INPUT_ID]!})[BENCH_INPUT_ID]!
   }
-  const miningWork = hasWork ? validateMiningWork(data.miningWork, sources) : {}
+  const miningWork = hasWork ? validateMiningWork(data.miningWork, sources, wholeCargo ? catalog : undefined) : {}
   const scout = hasScout ? decodeScout(data.scout, version === 9) : startingLocationForMigration()
   if (!hasSites && scout.siteId !== STARTING_SITE.id) throw Error('Legacy save cannot bind a generated site')
   if (hasSites && !object(data.scout).surface) throw Error('Missing saved surface mapping')

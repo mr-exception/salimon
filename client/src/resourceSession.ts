@@ -16,7 +16,7 @@ import { resourceLedgerMass, validateResourceLedger, type ResourceStoreCatalog, 
 import { SCOUT_RESOURCE_CONTAINER_ID, SCOUT_RESOURCE_STORES, WHOLE_RESOURCE_STORES } from './scoutResourceContainer.ts'
 import { SCOUT_CORE_FUEL_ID, validateCoreConservation, type CorePowerRequest, type CorePowerResult } from './scoutEnergyCore.ts'
 import { LOCAL_PLAYER, type CockpitState } from './cockpit.ts'
-import { addCountItem, carriedMaterialGrams, registerCountItems, type CountItemCatalog, resourceInventoryUsage, type ResourceSource } from './resourceInventory.ts'
+import { addCountItem, carriedMaterialGrams, extractionWork, registerCountItems, type CountItemCatalog, resourceInventoryUsage, type ResourceSource } from './resourceInventory.ts'
 import { walkingFrames } from './topDownFrames.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { PLAYER_ID, type TopDownState } from './topDownRuntime.ts'
@@ -157,7 +157,7 @@ export class ResourceSession {
       if (this.world.scoutLocation.binding) validateSurfaceClearance(resolveSurface(this.world.scoutLocation.surface), this.world.entities.filter(e => e.layer === 'terrain'))
       const definitions = sourceDefinitions(next.sources)
       const sources = Object.fromEntries(Object.entries(next.sources).filter(([id, source]) => !isDepositId(id) || source.remainingGrams !== definitions[id]!.remainingGrams || this.miningWork[id] || id === this.activeSourceId).sort(([a], [b]) => a.localeCompare(b)))
-      const candidate: ResourceSave = { ...next, sources, journal: validateJournal(recordVisit(next.journal, this.world), sites), sites, siteId: this.world.scoutLocation.siteId, scout: captureScout(this.world.scoutLocation), miningWork: validateMiningWork(this.miningWork, next.sources), survival: { ...next.survival, offlineAtMs: Math.max(next.survival.offlineAtMs, this.now()) }, revision: integer(this.snapshot.revision + 1), location: safeLocation(this.world) }
+      const candidate: ResourceSave = { ...next, sources, journal: validateJournal(recordVisit(next.journal, this.world), sites), sites, siteId: this.world.scoutLocation.siteId, scout: captureScout(this.world.scoutLocation), miningWork: validateMiningWork(this.miningWork, next.sources, this.wholeCargo ? this.itemCatalog : undefined), survival: { ...next.survival, offlineAtMs: Math.max(next.survival.offlineAtMs, this.now()) }, revision: integer(this.snapshot.revision + 1), location: safeLocation(this.world) }
       validateResourceLedger(candidate, sourceDefinitions(candidate.sources), this.storeDefinitions, RESOURCE_CATALOG, this.itemCatalog)
       validateCoreConservation(candidate.core, candidate.convertedGrams)
       validateSurvival(candidate.survival)
@@ -304,7 +304,7 @@ export class ResourceSession {
   materialGrams(id: string): number { return carriedMaterialGrams(this.snapshot.inventory, id, this.itemCatalog) }
   get extractionTicks(): number {
     const source = this.activeSourceId ? this.source(this.activeSourceId) : undefined
-    return (source && this.itemCatalog[source.resourceId]?.gramsPerItem || 1000) * 60 / 1000
+    return extractionWork(source && this.wholeCargo ? this.itemCatalog[source.resourceId] : undefined) / 16
   }
   gatheringBlocked(id: string): string {
     const source = this.source(id)

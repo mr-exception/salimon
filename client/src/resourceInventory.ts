@@ -61,6 +61,9 @@ function multiply(a: number, b: number): number {
 export function carriedMaterialGrams(inv: ResourceInventory, id: string, items: CountItemCatalog): number {
   return items[id] ? multiply(inv.items[id] ?? 0, items[id]!.gramsPerItem) : inv.quantities[id] ?? 0
 }
+export function extractionWork(meta?: CountItemDefinition): number {
+  return Math.ceil((meta?.gramsPerItem ?? 1000) * 960 / 1000)
+}
 export function wholeMaterialCount(grams: number, meta: CountItemDefinition): number {
   integer(grams, 'grams', 1)
   integer(grams / meta.gramsPerItem, 'whole item count', 1)

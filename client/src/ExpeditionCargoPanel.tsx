@@ -39,7 +39,7 @@ export function ExpeditionCargoPanel({ session, interaction, onChange, onClose }
 
   return <WholeItemStorageDialog mode={interaction ? 'transfer' : 'inspect'} title="Scout Storage" eyebrow="Scout / Cargo cabinet"
     catalog={catalog} player={player} cabinet={cabinet} playerUsage={carried} cabinetAttachedGrams={attachedGrams}
-    feedback={session.error || feedback} onDismiss={onClose}
+    confirmTransfers feedback={session.error || feedback} onDismiss={onClose}
     onTransfer={(source, destination, selection) => {
       if (source === destination || !interaction) return
       const ok = interaction.transferCargo(source === player.id ? 'deposit' : 'withdraw', selection, revision)

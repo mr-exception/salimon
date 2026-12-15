@@ -1,3 +1,4 @@
+import { stepCountedFuel } from './scoutCountedFuel.ts'
 import * as q from './exact.ts'
 import { benchTickCost, stepBench, type BenchState } from './gearBench.ts'
 import { functioningEquipment, GEAR_DEFINITIONS, validateEquipment } from './equipment.ts'
@@ -19,7 +20,7 @@ export function stepResourceMachines(snapshot: ResourceSave, elapsed: number, ti
     // Reject malformed consumer commands before advancing any session owner.
     if(power.paused !== undefined && typeof power.paused !== 'boolean')throw Error('Invalid Core pause')
     // H01 order: convert once, then pay Fabricator before bench from one reserve.
-    const machine = elapsed > 0 && tick > snapshot.core.tick ? stepCoreEnergy(snapshot.core,snapshot.stores[SCOUT_CORE_FUEL_ID]?.quantities??{},{watts:0}) : null
+    const machine = elapsed > 0 && tick > snapshot.core.tick ? (snapshot.coreFuel ? stepCountedFuel(snapshot.core, snapshot.coreFuel, snapshot.itemDefinitions) : stepCoreEnergy(snapshot.core,snapshot.stores[SCOUT_CORE_FUEL_ID]?.quantities??{},{watts:0})) : null
     let fabricatorPaid=0,benchPaid=0,otherPaid=0
     if(machine){
       let reserve=machine.core.reserveJ60
@@ -112,12 +113,12 @@ export function advanceResourceSession(session: Pick<ResourceSession, 'activeSou
     if (session.error) { session.world = previousWorld; return session.world }
   }
   // Publish hazard progress only after the whole health/exposure/budget transaction is durable.
-  const machineChanged = machine && (machine.core.spentJ60 !== session.snapshot.core.spentJ60 || machine.core.reserveJ60 !== session.snapshot.core.reserveJ60 || machine.core.conversionBudgetJ60 !== session.snapshot.core.conversionBudgetJ60)
+  const machineChanged = machine && (machine.result.generatedJ > 0 || machine.core.spentJ60 !== session.snapshot.core.spentJ60 || machine.core.reserveJ60 !== session.snapshot.core.reserveJ60 || machine.core.conversionBudgetJ60 !== session.snapshot.core.conversionBudgetJ60)
   if (elapsed > 0 && (needsHazards || machineChanged || touchdown || JSON.stringify(bench) !== JSON.stringify(session.snapshot.bench) || JSON.stringify(fabricator) !== JSON.stringify(session.snapshot.fabricator))) {
     const convertedGrams = { ...session.snapshot.convertedGrams }
     for (const [id, grams] of Object.entries(machine?.result.convertedGrams ?? {})) convertedGrams[id] = (convertedGrams[id] ?? 0) + grams
     const fuel = session.snapshot.stores[SCOUT_CORE_FUEL_ID]
-    const machines = machine ? { core: machine.core, convertedGrams, ...(fuel ? { stores: { ...session.snapshot.stores, [SCOUT_CORE_FUEL_ID]: { ...fuel, quantities: machine.quantities } } } : {}) } : {}
+    const machines = machine ? { core: machine.core, convertedGrams, ...('queue' in machine ? { coreFuel: machine.queue } : {}), ...(fuel ? { stores: { ...session.snapshot.stores, [SCOUT_CORE_FUEL_ID]: { ...fuel, quantities: machine.quantities } } } : {}) } : {}
     if (!control.commit({ ...session.snapshot, ...machines, fabricator, bench, inventory, survival: session.survival, hazards: session.hazards })) { session.world = previousWorld; return session.world }
   }
   if(elapsed>0)session.environmentDamageHpPerSecond=q.number(session.hazardEvents.reduce((total,e)=>q.add(total,q.mul(q.decode(e.damage),q.decimal(60))),q.ZERO))

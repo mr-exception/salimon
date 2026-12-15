@@ -8,7 +8,7 @@ import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, FABRICATOR_TICKS, MARKER_KIT_ID } from './scoutFabricator.ts'
 
 const ore = 'source:landing:mineral:01'
-function fixture(atBench = false) {
+function fixture(atBench = false, countedMachines = false) {
   let bytes: string | null = null, failing = false
   const storage = { getItem: () => bytes, setItem: (_key: string, value: string) => {
     if (failing) throw Error('quota')
@@ -17,7 +17,7 @@ function fixture(atBench = false) {
   const initial = createTopDownState('interior', true)
   const world = { ...initial, entities: initial.entities.map(e => e.id === PLAYER_ID
     ? { ...e, anchor: { frame: 'ship:scout' as const, point: atBench ? point2(.8, 1.1) : point2(-.65, 3.9) } } : e) }
-  const live = new ResourceSession(storage, world, undefined, undefined, () => 0, { expectedSave: null, wholeCargo: true }, true)
+  const live = new ResourceSession(storage, world, undefined, undefined, () => 0, { expectedSave: null, wholeCargo: true, countedMachines }, true)
   const open = () => new ResourceSession(storage, world, undefined, undefined, () => 0, undefined, true)
   const gather = (grams: number) => live.transfer({ revision: live.snapshot.revision, resourceId: 'mineral', grams,
     from: { kind: 'source', id: ore }, to: { kind: 'player' } })
@@ -97,4 +97,33 @@ test('direct Gear Bench accepts only exact existing recipes and retains the exis
   assert.equal(live.snapshot.bench.job?.remainingTicks, 3600)
   assert.equal(live.payload().shipGrams, mass)
   assert.equal(open().snapshot.bench.job?.recipeId, 'suit:basic')
+})
+
+
+test('counted machines keep paid Fabricator work paused until queued Core fuel delivers energy', () => {
+  const { live, gather, storage, open } = fixture(false, true)
+  assert.ok(gather(2000))
+  const seed = JSON.parse(storage.getItem()!)
+  seed.core.spentJ60 = seed.core.reserveJ60
+  seed.core.reserveJ60 = 0
+  seed.fabricator.otherSpentJ60 = seed.core.spentJ60
+  storage.setItem('', JSON.stringify(seed))
+  const paused = open()
+  assert.ok(paused.startFabricator(FABRICATOR_RECIPE_ID, paused.snapshot.revision), paused.feedback)
+  paused.advance(stepTopDown(paused.world, [0, 0]))
+  assert.equal(paused.snapshot.fabricator.job!.powerPaused, true)
+  assert.equal(paused.snapshot.fabricator.job!.remainingTicks, FABRICATOR_TICKS)
+  const restored = open()
+  const nearCore = { ...restored.world, entities: restored.world.entities.map(entity => entity.id === PLAYER_ID
+    ? { ...entity, anchor: { frame: 'ship:scout' as const, point: point2(.8, 1.8) } } : entity) }
+  restored.world = nearCore
+  assert.ok(restored.changeCoreFuel({ kind: 'load', slot: 0, itemId: 'mineral', revision: restored.snapshot.revision }), restored.feedback)
+  restored.advance(stepTopDown(restored.world, [0, 0]))
+  assert.equal(restored.snapshot.fabricator.job!.remainingTicks, FABRICATOR_TICKS - 1)
+  assert.equal(restored.snapshot.fabricator.job!.powerPaused, false)
+  assert.equal(restored.snapshot.core.spentJ60 - seed.core.spentJ60, 5000)
+  assert.equal(restored.snapshot.core.reserveJ60, 5000)
+  assert.equal(restored.snapshot.coreFuel![0]!.generatedJ60, 10_000n)
+  assert.equal(restored.snapshot.convertedGrams.mineral, undefined)
+  assert.equal(open().error, '')
 })

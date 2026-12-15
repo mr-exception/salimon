@@ -1,3 +1,6 @@
+import type { CoreFuelQueue } from './coreFuelQueue.ts'
+import { countedFuelGrams, scoutFuelCatalog } from './scoutCountedFuel.ts'
+import { validateCoreFuelQueue } from './coreFuelQueue.ts'
 import { validateBench, validateBenchGear, repairGrams, benchReserved, BENCH_INPUT_ID, GEAR_RECIPES, type BenchState } from './gearBench.ts'
 import { equipmentMass, GEAR_DEFINITIONS, scoutStoredGear } from './equipment.ts'
 import type { FieldMark } from './exploration.ts'
@@ -13,6 +16,7 @@ export interface ResourceStore extends ResourceStoreDefinition {
   readonly items?: Readonly<Record<string, number>>
 }
 export interface ResourceLedger {
+  readonly coreFuel?: CoreFuelQueue
   readonly deployedMarkers?: readonly FieldMark[]
   readonly bench?: BenchState
   readonly fabricator?: FabricatorState
@@ -114,6 +118,10 @@ export function validateResourceLedger(
     credit(totals, id, grams)
   }
   for (const [id, count] of Object.entries(ledger.inventory.items)) if (Object.hasOwn(resources, id)) credit(totals, id, count * items[id]!.gramsPerItem)
+  if (ledger.coreFuel) {
+    validateCoreFuelQueue(scoutFuelCatalog(items), ledger.coreFuel)
+    for (const fuel of ledger.coreFuel) if (fuel) credit(totals, fuel.itemId, items[fuel.itemId]!.gramsPerItem)
+  }
   if (ledger.convertedGrams !== undefined) {
     record(ledger.convertedGrams)
     for (const [id, grams] of Object.entries(ledger.convertedGrams)) {
@@ -204,5 +212,6 @@ export function resourceLedgerMass(ledger: ResourceLedger, shipId: string, playe
   }
   if (shipId === 'ship:scout' && ledger.fabricator) storeGrams = sum(storeGrams, (ledger.fabricator.job?.reservedGrams ?? 0) + (ledger.fabricator.tray ? FABRICATOR_GRAMS : 0))
   if(shipId === 'ship:scout' && ledger.bench) { const r=benchReserved(ledger.bench); storeGrams=sum(storeGrams,(r?r.mineral+r.biomass:0)+(ledger.bench.tray&&!ledger.bench.tray.repair?GEAR_DEFINITIONS[ledger.bench.tray.recipeId]!.grams:0)) }
+  if (shipId === 'ship:scout' && ledger.coreFuel) storeGrams = sum(storeGrams, countedFuelGrams(items, ledger.coreFuel))
   return { playerGrams, storeGrams, shipGrams: sum(storeGrams, playerAboard ? sum(playerGrams, gear?.equippedGrams ?? 0) : 0) }
 }

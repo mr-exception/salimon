@@ -5,6 +5,8 @@ import { Dialog } from './primitives.tsx'
 
 interface Props {
   mode: 'inspect' | 'transfer' | null
+  title: string
+  eyebrow: string
   catalog: ItemCatalog
   player: Location
   cabinet: Location
@@ -13,15 +15,15 @@ interface Props {
   onTransfer(source: string, destination: string, selection: Selection): void
 }
 
-function Stock({ catalog, side, other, onTransfer }: {
+function Stock({ catalog, side, other, verb, onTransfer }: {
   catalog: ItemCatalog
   side: Location
   other?: Location
+  verb?: 'Store' | 'Take'
   onTransfer: Props['onTransfer']
 }) {
   const [amounts, setAmounts] = useState<Record<string, string>>({})
   const balance = usage(catalog, side)
-  const verb = side.id === 'player' ? 'Store' : 'Take'
   const move = (selection: Selection) => { if (other) onTransfer(side.id, other.id, selection) }
   return <>
     <p className="meters">{String(balance.grams)} / {side.capacity.grams} g · {String(balance.slots)} / {side.capacity.slots} slots</p>
@@ -50,14 +52,14 @@ function Stock({ catalog, side, other, onTransfer }: {
   </>
 }
 
-export function WholeItemStorageDialog({ mode, catalog, player, cabinet, feedback, onDismiss, onTransfer }: Props) {
+export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, cabinet, feedback, onDismiss, onTransfer }: Props) {
   return <>
-    <Dialog open={mode === 'inspect'} title="Scout Storage" onDismiss={onDismiss}>
+    <Dialog open={mode === 'inspect'} title={title} onDismiss={onDismiss}>
       <Stock catalog={catalog} side={cabinet} onTransfer={onTransfer} />
     </Dialog>
-    <EquipmentTransferDialog children={null} open={mode === 'transfer'} title="Scout Storage" eyebrow="Scout / Cargo cabinet"
+    <EquipmentTransferDialog children={null} open={mode === 'transfer'} title={title} eyebrow={eyebrow}
       onDismiss={onDismiss} feedback={<span role="status">{feedback}</span>}
-      moduleContent={<Stock catalog={catalog} side={cabinet} other={player} onTransfer={onTransfer} />}
-      inventoryContent={<Stock catalog={catalog} side={player} other={cabinet} onTransfer={onTransfer} />} />
+      moduleContent={<Stock catalog={catalog} side={cabinet} other={player} verb="Take" onTransfer={onTransfer} />}
+      inventoryContent={<Stock catalog={catalog} side={player} other={cabinet} verb="Store" onTransfer={onTransfer} />} />
   </>
 }

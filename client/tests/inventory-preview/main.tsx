@@ -47,7 +47,8 @@ function InventoryPreview() {
     <p>Inventory revision {saved.revision}</p>
     <button onClick={() => setOpen('inspect')}>Inspect Scout Storage</button>
     <button onClick={() => setOpen('transfer')}>Transfer cargo</button>
-    <WholeItemStorageDialog mode={open} catalog={fixture.catalog} player={player!} cabinet={cabinet!}
+    <WholeItemStorageDialog mode={open} title="Scout Storage" eyebrow="Scout / Cargo cabinet"
+      catalog={fixture.catalog} player={player!} cabinet={cabinet!}
       onDismiss={() => setOpen(null)} feedback={message} onTransfer={(...args) => void move(...args)} />
   </main>
 }

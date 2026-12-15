@@ -38,7 +38,19 @@ Remove independent raw input buffers and user-managed reserved storage. At job s
 
 Fresh New Journey uses five counted fuel positions. The 10 kW browser generation cap and starter reserve remain at their existing settings. Interim yields derive directly from the signed-off mass-based rates and current whole-item masses: 500,000 J/mineral and 1,000,000 J/biomass. These are continuity values for the playtest, with final balance still open. A full reserve pauses without banking unused work. Waiting fuel remains withdrawable; an item becomes active when it first delivers energy.
 
-The fresh crafting route counts carried items and eligible same-ship stock from Scout Storage and the installed utility locker. It sources carried stock first and reserves the entire recipe atomically. Ingredient buffers are absent in this route. Equivalent approved Fabricator and Gear Bench recipes keep their original costs, duration, funded progress and explicit tray claims. Recipes without exact equivalents still require balancing. The [#1101](https://github.com/mr-exception/salimon/issues/1101) suit repair recipe uses the same authorized stock selection without changing exact HP restoration, suit identity or power requirements. Existing save paths retain their previous rules. Production authority for wall-clock offline work remains separate.
+The fresh crafting route counts carried items and eligible same-ship stock from Scout Storage and the installed utility locker. It sources carried stock first and reserves the entire recipe atomically. Ingredient buffers are absent in this route. The Fabricator retains its approved marker recipe. The Gear Bench uses the following provisional whole-item catalog for every craft. Existing craft times, 2 kW paid advancement, and explicit tray claims carry forward.
+
+| Gear Bench craft | Mineral | Biomass | Time | Bench energy |
+| --- | ---: | ---: | ---: | ---: |
+| Temperature and Poison Tier 1 | 1 | 1 | 15 s | 30 kJ |
+| Radiation Tier 1 | 1 | 0 | 15 s | 30 kJ |
+| All Tier 2 modules | 2 | 1 | 30 s | 60 kJ |
+| All Tier 3 modules | 3 | 2 | 60 s | 120 kJ |
+| Basic suit | 2 | 2 | 60 s | 120 kJ |
+
+These costs round each positive predecessor ingredient to the next whole unit where necessary. This keeps each ingredient's role and preserves increasing material and power demand across module tiers. At the current rested mining pace, the Tier 1 material work is 60–90 ticks, Tier 2 is 150, and Tier 3 is 240, before travel. The bench counts the entire committed input as job mass, then transfers only the equipment's declared mass to the tray. The difference is consumed without byproducts. The counted catalog defines the costs of persisted receipts for this playtest. Future rebalance needs distinct recipe identity or explicit preservation of existing receipt costs. Earlier bench-buffer saves continue interpreting receipts under their original costs.
+
+The [#1101](https://github.com/mr-exception/salimon/issues/1101) suit repair recipe uses the same authorized stock selection and preserves exact HP restoration, suit identity and power requirements. Browser reload restores committed progress and the foreground clock can replay deterministic batches. The production server does not currently advance these counted machine jobs by elapsed wall-clock time.
 
 ## Validation
 

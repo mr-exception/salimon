@@ -57,8 +57,10 @@ export class ResourceContainerInteraction {
     this.storeId = equipment === 'construction' || this.targetId === LOCKER_CARGO_ID ? this.targetId : equipment === 'bench' ? BENCH_INPUT_ID : equipment === 'fabricator' ? FABRICATOR_INPUT_ID : equipment === 'core' ? SCOUT_CORE_FUEL_ID : containerId
   }
   get bufferGrams(): number {
-    const r = this.equipment === 'bench' ? benchReserved(this.session.snapshot.bench) : null
-    return (r ? r.mineral + r.biomass : 0) + resourceStoreMass(this.session.snapshot.stores[this.storeId]!, RESOURCE_CATALOG, this.session.itemCatalog, this.session.snapshot.inventory.equipment)
+    const { snapshot, itemCatalog } = this.session
+    const store = snapshot.stores[this.storeId]
+    const r = this.equipment === 'bench' ? benchReserved(snapshot.bench, store ? undefined : itemCatalog) : null
+    return (r ? r.mineral + r.biomass : 0) + (store ? resourceStoreMass(store, RESOURCE_CATALOG, itemCatalog, snapshot.inventory.equipment) : 0)
       + (this.equipment === 'fabricator' ? this.session.snapshot.fabricator.job?.reservedGrams ?? 0 : 0)
   }
   get machineBlocked(): string | undefined {

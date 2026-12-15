@@ -1,5 +1,6 @@
 import * as q from './exact.ts'
-import { countedRepairIngredients, type CountedRepairRecipe, type Ingredients } from './countedMaintenance.ts'
+import { countedRepairIngredients, ingredientGrams, type CountedRepairRecipe, type Ingredients } from './countedMaintenance.ts'
+import type { CountItemCatalog } from './resourceInventory.ts'
 import { GEAR_DEFINITIONS, type EquipmentState } from './equipment.ts'
 import type { ResourceStoreCatalog } from './resourceLedger.ts'
 export const BENCH_ID = 'scout:gear-bench'
@@ -12,6 +13,23 @@ export const GEAR_RECIPES: Readonly<Record<string,GearRecipe>> = Object.freeze(O
  const [mineral,biomass,seconds]=d.kind==='suit'?[2000,1000,60]:tier===3?[3000,1000,60]:tier===2?[1500,500,30]:d.hazard==='temperature'?[400,100,15]:d.hazard==='radiation'?[500,0,15]:[200,300,15]
  return [id,Object.freeze({definitionId:id,mineral:mineral!,biomass:biomass!,ticks:seconds!*60})]
 })))
+
+/** Fresh counted bench catalog. These costs also interpret its saved receipts. */
+export const COUNTED_GEAR_INGREDIENTS: Readonly<Record<string, Ingredients>> = Object.freeze(Object.fromEntries(
+  Object.entries(GEAR_DEFINITIONS).map(([id, gear]) => [id, Object.freeze<Ingredients>(
+    gear.kind === 'suit' ? { mineral: 2, biomass: 2 }
+      : gear.tier === 3 ? { mineral: 3, biomass: 2 }
+      : gear.tier === 2 ? { mineral: 2, biomass: 1 }
+      : gear.hazard === 'radiation' ? { mineral: 1 } : { mineral: 1, biomass: 1 },
+  )]),
+))
+
+export function benchMaterialGrams(recipeId: string, items?: CountItemCatalog) {
+  if (!items) return GEAR_RECIPES[recipeId]!
+  const counts = COUNTED_GEAR_INGREDIENTS[recipeId]!
+  return { mineral: ingredientGrams('mineral', counts.mineral!, items),
+    biomass: counts.biomass ? ingredientGrams('biomass', counts.biomass, items) : 0 }
+}
 export interface RepairRequest { readonly suitId:string; readonly amount:string; readonly initial:string; readonly materialRecipeId?: string }
 export interface RepairReceipt extends RepairRequest { readonly jobId:number; readonly claimed:boolean }
 export interface BenchJob { readonly repair?:RepairRequest; readonly id:number; readonly recipeId:string; readonly remainingTicks:number; readonly powerPaused:boolean }
@@ -56,9 +74,9 @@ export function validateBench(value:unknown, recipe?: CountedRepairRecipe):Bench
  return state
 }
 /** Ingredients reserved from the gram-based input buffer. Counted repairs have separate custody. */
-export function benchReserved(s: BenchState) {
+export function benchReserved(s: BenchState, items?: CountItemCatalog) {
  if (!s.job) return null
- if (!s.job.repair) return GEAR_RECIPES[s.job.recipeId]!
+ if (!s.job.repair) return benchMaterialGrams(s.job.recipeId, items)
  return s.job.repair.materialRecipeId ? null : { mineral: repairGrams(s.job.repair), biomass: 0 }
 }
 export const benchSpentJ60=(s:BenchState)=> Object.entries(s.completed).reduce((n,[id,count])=>n+GEAR_RECIPES[id]!.ticks*count*BENCH_WATTS,0)+(s.repairs??[]).reduce((n,r)=>n+repairCost(r),0)+(s.job?s.job.repair?repairCost(s.job.repair)-((s.job.remainingTicks-1)*BENCH_WATTS+repairCost(s.job.repair)-(Math.ceil(repairCost(s.job.repair)/BENCH_WATTS)-1)*BENCH_WATTS): (GEAR_RECIPES[s.job.recipeId]!.ticks-s.job.remainingTicks)*BENCH_WATTS:0)

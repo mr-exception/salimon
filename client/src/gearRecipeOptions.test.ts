@@ -1,46 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { exactCraftingCounts, reserveCraftingIngredients } from './craftingSources.ts'
+import { reserveCraftingIngredients } from './craftingSources.ts'
 import { GEAR_DEFINITIONS } from './equipment.ts'
-import { BENCH_WATTS, GEAR_RECIPES } from './gearBench.ts'
+import { benchMaterialGrams, BENCH_WATTS, COUNTED_GEAR_INGREDIENTS, GEAR_RECIPES } from './gearBench.ts'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from './resourceCatalog.ts'
 
-// Owner decision fixtures. The runtime does not import these proposals.
-const provisional = {
-  'module:temperature:t1': { mineral: 1, biomass: 1 },
-  'module:radiation:t1': { mineral: 1 },
-  'module:poison:t1': { mineral: 1, biomass: 1 },
-  'module:temperature:t2': { mineral: 2, biomass: 1 },
-  'module:radiation:t2': { mineral: 2, biomass: 1 },
-  'module:poison:t2': { mineral: 2, biomass: 1 },
-} as const
-
-test('exact-only option preserves the existing costs of the suit and three tier 3 modules', () => {
-  const accepted: Record<string, object> = {}
-  const unavailable: string[] = []
-  for (const [id, { mineral, biomass }] of Object.entries(GEAR_RECIPES)) {
-    try {
-      accepted[id] = exactCraftingCounts({ mineral, biomass }, WHOLE_ITEM_CATALOG)
-    } catch (error) {
-      assert.match((error as Error).message, /whole item count/i)
-      unavailable.push(id)
-    }
-  }
-  assert.deepEqual(accepted, {
-    'suit:basic': { mineral: 2, biomass: 2 },
-    'module:temperature:t3': { mineral: 3, biomass: 2 },
-    'module:radiation:t3': { mineral: 3, biomass: 2 },
-    'module:poison:t3': { mineral: 3, biomass: 2 },
-  })
-  assert.deepEqual(unavailable.sort(), Object.keys(provisional).sort())
-})
-
-test('provisional option can reserve every recipe exactly and keeps the approved power and output quantities', () => {
+test('every fresh Gear Bench recipe reserves its counted catalog cost and retains its funded duration', () => {
+  assert.deepEqual(Object.keys(COUNTED_GEAR_INGREDIENTS), Object.keys(GEAR_RECIPES))
   const access = { shipId: 'ship:scout', authorizedContainerIds: new Set<string>() }
-  for (const [id, counts] of Object.entries(provisional)) {
+  for (const [id, counts] of Object.entries(COUNTED_GEAR_INGREDIENTS)) {
     const recipe = GEAR_RECIPES[id]!
-    const mineralGrams = counts.mineral * WHOLE_ITEM_CATALOG.mineral!.gramsPerItem
-    const biomassGrams = ('biomass' in counts ? counts.biomass : 0) * WHOLE_ITEM_CATALOG.biomass!.gramsPerItem
+    const mineralGrams = counts.mineral! * WHOLE_ITEM_CATALOG.mineral!.gramsPerItem
+    const biomassGrams = (counts.biomass ?? 0) * WHOLE_ITEM_CATALOG.biomass!.gramsPerItem
     assert.equal(counts.mineral, Math.ceil(recipe.mineral / WHOLE_ITEM_CATALOG.mineral!.gramsPerItem), id)
     assert.equal(biomassGrams, Math.ceil(recipe.biomass / WHOLE_ITEM_CATALOG.biomass!.gramsPerItem) * WHOLE_ITEM_CATALOG.biomass!.gramsPerItem, id)
     const inventory = { items: counts, quantities: {}, capacityGrams: 10_000, capacitySlots: 12 }
@@ -52,9 +23,11 @@ test('provisional option can reserve every recipe exactly and keeps the approved
     assert.deepEqual(ledger.inventory.items, counts, id)
     assert.throws(() => reserveCraftingIngredients({ ...ledger, inventory: { ...inventory, items: {} } },
       1, {}, access, counts, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG), /Insufficient/)
-    assert.equal(outputGrams, id.endsWith(':t1') ? 500 : 1000, id)
-    assert.equal(recipe.ticks * BENCH_WATTS / 60, id.endsWith(':t1') ? 30_000 : 60_000, id)
-    assert.equal(candidate.reservedGrams - outputGrams,
-      id.endsWith(':t2') ? 1500 : id === 'module:radiation:t1' ? 500 : 1000, id)
+    assert.deepEqual(benchMaterialGrams(id, WHOLE_ITEM_CATALOG), { mineral: mineralGrams, biomass: biomassGrams }, id)
+    const [seconds, loss] = id.startsWith('suit:') ? [60, 0] : id.endsWith(':t3') ? [60, 2500]
+      : id.endsWith(':t2') ? [30, 1500] : [15, id === 'module:radiation:t1' ? 500 : 1000]
+    assert.equal(recipe.ticks, seconds! * 60, id)
+    assert.equal(recipe.ticks * BENCH_WATTS / 60, seconds! * 2000, id)
+    assert.equal(candidate.reservedGrams - outputGrams, loss, id)
   }
 })

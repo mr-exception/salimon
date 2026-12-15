@@ -1,9 +1,8 @@
-import { exactCraftingCounts } from './craftingSources.ts'
 import { EquipmentTransferDialog } from './ui/EquipmentTransferDialog.tsx'
 import * as q from './exact.ts'
 import { countedRepairIngredients } from './countedMaintenance.ts'
 import { gearName } from './equipment.ts'
-import { GEAR_RECIPES, BENCH_WATTS, repairCost } from './gearBench.ts'
+import { GEAR_RECIPES, BENCH_WATTS, COUNTED_GEAR_INGREDIENTS, repairCost } from './gearBench.ts'
 import { useState } from 'react'
 import { RESOURCE_CATALOG } from './resourceSession.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
@@ -71,20 +70,15 @@ function BenchTelemetry({interaction,report}:{interaction:ResourceContainerInter
  }
  const targetTicks = job?.repair ? Math.ceil(repairCost(job.repair) / BENCH_WATTS) : job ? GEAR_RECIPES[job.recipeId]!.ticks : 0
  const direct = session.usesDirectCrafting
- let recipeReason: string | undefined
- let counts: Readonly<Record<string, number>> | undefined
- if (direct) {
-   try {
-     counts = exactCraftingCounts({ mineral: r.mineral, biomass: r.biomass }, session.itemCatalog)
-     if (Object.entries(counts).some(([id, count]) => session.availableCraftingItems(id) < count)) recipeReason = 'Insufficient carried and stored ingredients.'
-   } catch { recipeReason = 'This recipe needs an approved whole-item cost.' }
- }
+ const counts = Object.entries(COUNTED_GEAR_INGREDIENTS[recipe]!)
+ const recipeReason = direct && counts.some(([id, count]) => session.availableCraftingItems(id) < count)
+   ? 'Insufficient carried and stored ingredients.' : undefined
  const reason=interaction.machineBlocked||(job?'One bench job is active.':b.tray?'Claim the output tray first.':undefined)
  return <section aria-label="Gear bench job and output">
   <label>Equipment recipe<select value={recipe} onChange={e=>setRecipe(e.target.value)}>{Object.keys(GEAR_RECIPES).map(id=><option key={id} value={id}>{gearName(id)}</option>)}</select></label>
-  {direct ? counts && <ul>{Object.entries(counts).map(([id, count]) => <li key={id}>
+  {direct ? <><ul>{counts.map(([id, count]) => <li key={id}>
     {session.itemCatalog[id]?.name ?? id}: {count} required, {session.availableCraftingItems(id)} available
-  </li>)}</ul> : <p>{r.mineral} g mineral + {r.biomass} g biomass · {r.ticks/60} s at {BENCH_WATTS} W</p>}
+  </li>)}</ul><p>{r.ticks/60} s at {BENCH_WATTS / 1000} kW</p></> : <p>{r.mineral} g mineral + {r.biomass} g biomass · {r.ticks/60} s at {BENCH_WATTS} W</p>}
   <p>Recipe input minus equipment mass is consumed without byproducts.</p>
   <p data-bench-status>{b.tray?'Complete · output ready':job?job.powerPaused?'Paused · insufficient power':'Powered · crafting':'Ready'}</p>
   {job&&<><Progress label="Gear crafting progress" value={targetTicks-job.remainingTicks} max={targetTicks} unit="ticks"/><p>{job.remainingTicks} paid ticks remaining · {job.repair?'Suit repair':gearName(job.recipeId)}</p></>}

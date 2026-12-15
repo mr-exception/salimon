@@ -114,20 +114,39 @@ test('direct Fabricator reserves once, restores job after reload, advances throu
 })
 
 
-test('direct Gear Bench accepts only exact existing recipes and retains the existing job cost', () => {
-  const { live, gather, storage, open } = fixture(true)
-  assert.ok(gather(2000))
-  assert.ok(live.transfer({ revision: live.snapshot.revision, resourceId: 'biomass', grams: 1000,
+test('counted Tier 2 crafting draws carried material first, then charges and claims exactly once', () => {
+  const { live, gather, storage, open, fail } = fixture(true, true)
+  const recipe = 'module:temperature:t2'
+  assert.ok(gather(3000))
+  assert.ok(live.deposit('mineral', 2000, live.snapshot.revision))
+  const underfunded = storage.getItem()
+  assert.equal(live.startBench(recipe, live.snapshot.revision), false)
+  assert.equal(storage.getItem(), underfunded)
+  assert.ok(live.transfer({ revision: live.snapshot.revision, resourceId: 'biomass', grams: 500,
     from: { kind: 'source', id: biomass }, to: { kind: 'player' } }))
   const before = storage.getItem()
-  assert.equal(live.startBench('module:temperature:t1', live.snapshot.revision), false)
+  const revision = live.snapshot.revision
+  assert.equal(live.startBench(recipe, revision - 1), false)
+  fail(true)
+  assert.equal(live.startBench(recipe, revision), false)
   assert.equal(storage.getItem(), before)
-  const mass = live.payload().shipGrams
-  assert.ok(live.startBench('suit:basic', live.snapshot.revision), live.feedback)
-  assert.deepEqual(live.snapshot.inventory.items, {})
-  assert.equal(live.snapshot.bench.job?.remainingTicks, 3600)
-  assert.equal(live.payload().shipGrams, mass)
-  assert.equal(open().snapshot.bench.job?.recipeId, 'suit:basic')
+  fail(false)
+  const session = open(), mass = session.payload().shipGrams, openingQ = session.snapshot.core.reserveJ60
+  assert.ok(session.startBench(recipe, revision), session.feedback)
+  assert.deepEqual(session.snapshot.inventory.items, {})
+  assert.equal(session.snapshot.stores[SCOUT_RESOURCE_CONTAINER_ID]!.items?.mineral, 1)
+  assert.equal(session.payload().shipGrams, mass)
+  const reloaded = open()
+  assert.equal(reloaded.snapshot.bench.job?.remainingTicks, 1800)
+  for (let tick = 0; tick < 1800; tick++) reloaded.advance(stepTopDown(reloaded.world, [0, 0]))
+  assert.equal(reloaded.snapshot.core.reserveJ60, openingQ - 3_600_000)
+  assert.equal(reloaded.payload().shipGrams, mass - 1500)
+  const ready = open(), tray = ready.snapshot.bench.tray!
+  assert.equal(tray.recipeId, recipe)
+  assert.ok(ready.claimBench(tray.jobId, ready.snapshot.revision))
+  assert.equal(ready.claimBench(tray.jobId, ready.snapshot.revision), false)
+  assert.equal(ready.payload().shipGrams, mass - 1500)
+  assert.deepEqual(open().snapshot.inventory.equipment?.instances.filter(gear => gear.definitionId === recipe).map(gear => gear.id), ['gear:0:bench-1'])
 })
 
 test('both jobs share one paid clock across shortage, failed writes and checkpoint replay', () => {

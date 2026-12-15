@@ -2,7 +2,7 @@ import type { CoreFuelQueue } from './coreFuelQueue.ts'
 import { countedFuelGrams, scoutFuelCatalog } from './scoutCountedFuel.ts'
 import { validateCoreFuelQueue } from './coreFuelQueue.ts'
 import { ingredientGrams, validateToolUpgrades, type CountedMaintenance, type Ingredients } from './countedMaintenance.ts'
-import { validateBench, validateBenchGear, repairGrams, repairIngredients, benchReserved, BENCH_INPUT_ID, GEAR_RECIPES, type BenchState } from './gearBench.ts'
+import { validateBench, validateBenchGear, repairGrams, repairIngredients, benchReserved, benchMaterialGrams, BENCH_INPUT_ID, type BenchState } from './gearBench.ts'
 import { equipmentMass, GEAR_DEFINITIONS, scoutStoredGear } from './equipment.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import type { FieldMark } from './exploration.ts'
@@ -182,11 +182,16 @@ export function validateResourceLedger(
     if (input && resourceStoreMass(input, resources) + (f.job?.reservedGrams ?? 0) > input.capacityGrams) throw Error('Fabricator reservation exceeds buffer')
   }
   if (bench) {
-    const b=bench, reserved=benchReserved(b)
+    const b=bench, input=ledger.stores[BENCH_INPUT_ID]
+    const countedItems = input ? undefined : items
+    const reserved=benchReserved(b, countedItems)
     validateBenchGear(b,ledger.inventory.equipment!)
-    for(const [id,count] of Object.entries(b.completed))for(const resource of ['mineral','biomass'] as const)credit(totals,resource,GEAR_RECIPES[id]![resource]*count)
+    for (const [id, count] of Object.entries(b.completed)) {
+      const material = benchMaterialGrams(id, countedItems)
+      credit(totals, 'mineral', material.mineral * count)
+      credit(totals, 'biomass', material.biomass * count)
+    }
     if(reserved)for(const resource of ['mineral','biomass'] as const)credit(totals,resource,reserved[resource])
-    const input=ledger.stores[BENCH_INPUT_ID]
     if(input&&resourceStoreMass(input,resources)+(reserved?reserved.mineral+reserved.biomass:0)>input.capacityGrams)throw Error('Bench reservation exceeds buffer')
   }
   for (const id of new Set([...initial.keys(), ...totals.keys()])) {
@@ -259,7 +264,7 @@ export function resourceLedgerMass(ledger: ResourceLedger, shipId: string, playe
     if (store.shipId === shipId) storeGrams = sum(storeGrams, grams)
   }
   if (shipId === 'ship:scout' && ledger.fabricator) storeGrams = sum(storeGrams, (ledger.fabricator.job?.reservedGrams ?? 0) + (ledger.fabricator.tray ? FABRICATOR_GRAMS : 0))
-  if(shipId === 'ship:scout' && ledger.bench) { const r=benchReserved(ledger.bench); storeGrams=sum(storeGrams,(r?r.mineral+r.biomass:0)+(ledger.bench.tray&&!ledger.bench.tray.repair?GEAR_DEFINITIONS[ledger.bench.tray.recipeId]!.grams:0)) }
+  if(shipId === 'ship:scout' && ledger.bench) { const r=benchReserved(ledger.bench, ledger.stores[BENCH_INPUT_ID] ? undefined : items); storeGrams=sum(storeGrams,(r?r.mineral+r.biomass:0)+(ledger.bench.tray&&!ledger.bench.tray.repair?GEAR_DEFINITIONS[ledger.bench.tray.recipeId]!.grams:0)) }
   if (shipId === 'ship:scout' && ledger.coreFuel) storeGrams = sum(storeGrams, countedFuelGrams(items, ledger.coreFuel))
   const repair = ledger.bench?.job?.repair
   if (shipId === 'ship:scout' && repair?.materialRecipeId) {

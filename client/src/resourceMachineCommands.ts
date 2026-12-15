@@ -1,5 +1,5 @@
 import { takeIngredients } from './countedMaintenance.ts'
-import { BENCH_ID, BENCH_INPUT_ID, BENCH_WATTS, repairCost, repairGrams, repairIngredients, validateRepair, GEAR_RECIPES } from './gearBench.ts'
+import { BENCH_ID, BENCH_INPUT_ID, BENCH_WATTS, COUNTED_GEAR_INGREDIENTS, repairCost, repairGrams, repairIngredients, validateRepair, GEAR_RECIPES } from './gearBench.ts'
 import { GEAR_DEFINITIONS, validateEquipment } from './equipment.ts'
 import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, FABRICATOR_GRAMS, FABRICATOR_TICKS, MARKER_KIT_ID } from './scoutFabricator.ts'
 import { survivalPolicy } from './survival.ts'
@@ -33,7 +33,7 @@ export function startBench(session: SessionState, commit: CommitResourceSave, re
     if(!r)throw Error('Unknown bench recipe')
     if(b.job||b.tray)throw Error('Bench job or output tray occupied')
     if (session.usesDirectCrafting) {
-      const { inventory, stores } = session.reserveCrafting({ mineral: r.mineral, biomass: r.biomass }, revision)
+      const { inventory, stores } = session.reserveCraftingCounts(COUNTED_GEAR_INGREDIENTS[recipeId]!, revision)
       return commit({ ...session.snapshot, inventory, stores, bench: { ...b, started: b.started + 1,
         job: { id: b.started + 1, recipeId, remainingTicks: r.ticks, powerPaused: false } } })
     }

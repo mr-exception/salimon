@@ -70,7 +70,6 @@ export function SurvivalHud({ state, resourceSession, paused, warning, warningLe
 }
 
 interface InventoryHudProps {
-  wholeItems?: import('react').ReactNode
   resourceSession: ResourceSession | null
   paused: boolean
   saveStatus: string
@@ -82,17 +81,17 @@ interface InventoryHudProps {
   onChange(): void
 }
 
-export function InventoryHud({ resourceSession, paused, saveStatus, inventoryOpen, inventoryTrigger, inventoryPanel, toggleInventory, onEquipment, onChange, wholeItems }: InventoryHudProps) {
+export function InventoryHud({ resourceSession, paused, saveStatus, inventoryOpen, inventoryTrigger, inventoryPanel, toggleInventory, onEquipment, onChange }: InventoryHudProps) {
   const usage = resourceSession && resourceInventoryUsage(resourceSession.snapshot.inventory, RESOURCE_CATALOG, resourceSession.itemCatalog)
   return <aside className="resource-hud" aria-label="Resource inventory" data-gathering={resourceSession?.activeSourceId ?? ''}>
         <button ref={inventoryTrigger} aria-expanded={inventoryOpen} aria-controls="field-inventory" onClick={() => toggleInventory(!inventoryOpen)}>Field inventory <KeyHint>I</KeyHint></button>
         {resourceSession && usage && <>
-          {!wholeItems && <><p data-inventory-weight><strong>{formatCargoKilograms(usage.grams)}</strong> / {formatCargoKilograms(resourceSession.snapshot.inventory.capacityGrams)} kg</p>
-          <p data-inventory-slots><strong>{usage.slots}</strong> / {resourceSession.snapshot.inventory.capacitySlots} slots</p></>}
+          <p data-inventory-weight><strong>{formatCargoKilograms(usage.grams)}</strong> / {formatCargoKilograms(resourceSession.snapshot.inventory.capacityGrams)} kg</p>
+          <p data-inventory-slots><strong>{usage.slots}</strong> / {resourceSession.snapshot.inventory.capacitySlots} slots</p>
           <div id="field-inventory" ref={inventoryPanel} className="hud-utility" data-ui-utility hidden={!inventoryOpen} tabIndex={-1} onKeyDown={event => { if (event.code !== 'Escape') event.stopPropagation() }}>
-          <UtilityPanel title={wholeItems ? "Carried whole items" : "Carried resources and items"}>
-          {wholeItems ?? <><ul aria-label="Raw resources">{Object.entries(RESOURCE_CATALOG).map(([id, entry]) => <li key={id}>{entry.name} <span data-resource={id}>{formatCargoKilograms(resourceSession.snapshot.inventory.quantities[id] ?? 0)} kg</span></li>)}</ul>
-          <p className="resource-note">Each carried raw type uses 1 slot.</p>
+          <UtilityPanel title={resourceSession.wholeCargo ? "Carried whole items" : "Carried resources and items"}>
+          {!resourceSession.wholeCargo && <><ul aria-label="Raw resources">{Object.entries(RESOURCE_CATALOG).map(([id, entry]) => <li key={id}>{entry.name} <span data-resource={id}>{formatCargoKilograms(resourceSession.snapshot.inventory.quantities[id] ?? 0)} kg</span></li>)}</ul>
+          <p className="resource-note">Each carried raw type uses 1 slot.</p></>}
           <ul aria-label="Count items">{Object.entries(resourceSession.snapshot.inventory.items).map(([id, count]) => {
             const meta = resourceSession.itemCatalog[id]!
             return <li className="count-item" key={id} data-item={id}><span>{meta.name ?? id} × {count}</span><span>{formatCargoKilograms(count * meta.gramsPerItem)} kg · {Math.ceil(count / meta.stackSize)} slots</span></li>
@@ -101,7 +100,6 @@ export function InventoryHud({ resourceSession, paused, saveStatus, inventoryOpe
           <MarkerDeployment session={resourceSession} blocked={paused || resourceSession.survival.health === 0 || !!resourceSession.error} onChange={onChange} />
           {!Object.keys(resourceSession.snapshot.inventory.items).length && <p data-empty-items>No items carried.</p>}
           <p className="resource-note">{resourceSession.error || saveStatus}</p>
-          </>}
           <Button onClick={() => toggleInventory(false, true)}>Close inventory</Button>
           </UtilityPanel></div>
         </>}

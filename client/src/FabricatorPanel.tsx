@@ -97,7 +97,7 @@ function FabricatorInventory({ session }: { session: ResourceSession }) {
     <small>{used.slots} / {inventory.capacitySlots} slots · {kg(inventory.capacityGrams - used.grams)} kg free</small>
     <h3>Carried raw resources</h3>
     <ul className="fabricator-materials">{Object.entries(RESOURCE_CATALOG).map(([id, item]) => <li key={id}>
-      <span>{item.name}</span><span>{kg(inventory.quantities[id] ?? 0)} kg</span>
+      <span>{item.name}</span><span>{kg(session.materialGrams(id))} kg</span>
     </li>)}</ul>
     <h3>Carried items and gear</h3>
     <ul className="fabricator-materials">

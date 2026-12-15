@@ -2,7 +2,7 @@ import { cmp, decode, decimal, ZERO } from './exact.ts'
 
 export type GearLocation = { readonly kind: 'inventory' | 'equipped' | 'drawer' | 'bench' | 'module-storage' | 'destroyed' } | { readonly kind: 'installed'; readonly suitId: string; readonly slot: 0 | 1 }
 export interface GearInstance { readonly id: string; readonly definitionId: string; readonly remaining: string; readonly location: GearLocation }
-export interface EquipmentState { readonly version: 1; readonly generation: number; readonly instances: readonly GearInstance[] }
+export interface EquipmentState { readonly version: 1; readonly sharedStorage?: true; readonly generation: number; readonly instances: readonly GearInstance[] }
 export interface GearDefinition { readonly kind: 'suit' | 'module'; readonly grams: number; readonly protection: number; readonly hazard?: 'temperature' | 'radiation' | 'poison'; readonly tier?: number }
 export const SUIT_ID = 'suit:basic'
 export const GEAR_DEFINITIONS: Readonly<Record<string, GearDefinition>> = Object.freeze(Object.fromEntries([
@@ -23,7 +23,8 @@ function record(value: unknown, keys: string[]): Record<string, unknown> {
 }
 /** One authoritative ownership edge per identity. Slot occupancy is derived, never duplicated. */
 export function validateEquipment(value: unknown): EquipmentState {
-  const state = record(value, ['version', 'generation', 'instances'])
+  const shared = (value as EquipmentState | null)?.sharedStorage === true
+  const state = record(value, ['version', 'generation', 'instances', ...(shared ? ['sharedStorage'] : [])])
   if (state.version !== 1 || !Number.isSafeInteger(state.generation) || (state.generation as number) < 0 || !Array.isArray(state.instances) || state.instances.length > 4096) throw Error('Invalid equipment state')
   const ids = new Set<string>(), occupied = new Set<string>()
   const instances: GearInstance[] = state.instances.map(raw => {
@@ -51,8 +52,8 @@ export function validateEquipment(value: unknown): EquipmentState {
     return { id: g.id, definitionId: g.definitionId, remaining: g.remaining as string, location: { ...location } as GearLocation }
   })
   for (const g of instances) if (g.location.kind === 'installed' && !instances.some(s => s.id === (g.location as { suitId: string }).suitId && GEAR_DEFINITIONS[s.definitionId]!.kind === 'suit')) throw Error('Missing parent suit')
-  if (instances.filter(g => g.location.kind === 'drawer').length > 4 || instances.filter(g => g.location.kind === 'module-storage').length > 12) throw Error('Equipment storage full')
-  return { version: 1, generation: state.generation as number, instances }
+  if (!shared && (instances.filter(g => g.location.kind === 'drawer').length > 4 || instances.filter(g => g.location.kind === 'module-storage').length > 12)) throw Error('Equipment storage full')
+  return { version: 1, ...(shared ? { sharedStorage: true as const } : {}), generation: state.generation as number, instances }
 }
 /** Installed mass follows its suit, without another slot or a second payload credit. */
 export function equipmentMass(value: EquipmentState) {
@@ -67,6 +68,16 @@ export function equipmentMass(value: EquipmentState) {
     else if (owner !== 'destroyed') storedGrams += grams
   }
   return { carriedGrams, carriedSlots, equippedGrams, storedGrams }
+}
+/** Shared Scout cargo excludes bench gear, which remains reserved by its job. */
+export function scoutStoredGear(value: EquipmentState | undefined) {
+  const instances = value?.instances ?? []
+  const stored = instances.filter(g => g.location.kind === 'drawer' || g.location.kind === 'module-storage')
+  const ids = new Set(stored.map(g => g.id))
+  const attachedGrams = instances.reduce((mass, g) => g.location.kind === 'installed' && ids.has(g.location.suitId)
+    ? mass + GEAR_DEFINITIONS[g.definitionId]!.grams : mass, 0)
+  const grams = stored.reduce((mass, g) => mass + GEAR_DEFINITIONS[g.definitionId]!.grams, attachedGrams)
+  return { stored, grams, attachedGrams, slots: stored.length }
 }
 export function functioningEquipment(value: EquipmentState): readonly GearInstance[] {
   const state = validateEquipment(value), suit = state.instances.find(g => g.location.kind === 'equipped')

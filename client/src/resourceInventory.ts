@@ -57,6 +57,16 @@ function multiply(a: number, b: number): number {
   integer(n, 'product', 0)
   return n
 }
+/** Machine/UI boundary: player materials are held as whole counts in R1. */
+export function carriedMaterialGrams(inv: ResourceInventory, id: string, items: CountItemCatalog): number {
+  return items[id] ? multiply(inv.items[id] ?? 0, items[id]!.gramsPerItem) : inv.quantities[id] ?? 0
+}
+export function wholeMaterialCount(grams: number, meta: CountItemDefinition): number {
+  integer(grams, 'grams', 1)
+  integer(grams / meta.gramsPerItem, 'whole item count', 1)
+  return grams / meta.gramsPerItem
+}
+
 export function startingResourceInventory(): ResourceInventory {
   return { capacityGrams: STARTING_CAPACITY_KG * 1000, capacitySlots: STARTING_CAPACITY_SLOTS, quantities: {}, items: {} }
 }

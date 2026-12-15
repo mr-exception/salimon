@@ -91,11 +91,11 @@ function CoreInventory({ session }: { session: ResourceSession }) {
     <small>{used.slots} / {inventory.capacitySlots} slots · {kg(inventory.capacityGrams - used.grams)} kg free</small>
     <h3>Eligible fuel</h3>
     <ul className="core-materials">{fuelTypes.map(([id, item]) => <li key={id}><span>{item.name}</span>
-      <span data-carried-raw={id}>{kg(inventory.quantities[id] ?? 0)} kg</span></li>)}</ul>
+      <span data-carried-raw={id}>{kg(session.materialGrams(id))} kg</span></li>)}</ul>
     <h3>Other cargo <small>· not fuel</small></h3>
     <ul className="core-materials">
-      {Object.entries(RESOURCE_CATALOG).filter(([id]) => !Object.hasOwn(CORE_YIELD_J, id) && inventory.quantities[id])
-        .map(([id, item]) => <li key={id}>{item.name}<span>{kg(inventory.quantities[id]!)} kg</span></li>)}
+      {Object.entries(RESOURCE_CATALOG).filter(([id]) => !Object.hasOwn(CORE_YIELD_J, id) && session.materialGrams(id))
+        .map(([id, item]) => <li key={id}>{item.name}<span>{kg(session.materialGrams(id))} kg</span></li>)}
       {Object.entries(inventory.items).map(([id, count]) => <li key={id}>{session.itemCatalog[id]?.name ?? id}<span>×{count}</span></li>)}
       {cargo.map(item => <li key={item.id}>{gearName(item.definitionId)}<span>Carried gear</span></li>)}
     </ul>
@@ -146,7 +146,7 @@ function CoreFuelTransfer({ transfer: { interaction, onCue, onChange } }: { tran
       <div className="container-actions"><Button ref={confirm} type="submit" disabledReason={blocked}>Confirm {pending.direction}</Button>
         <Button variant="secondary" onClick={() => finish(false)}>Cancel transfer</Button></div>
     </div> : <div className="core-readouts core-directions">
-      <div><strong>{directionLabel('deposit')}</strong><small>{kg(inventory.quantities[selected] ?? 0)} kg available · {kg(fuelFree)} kg free at Core</small>
+      <div><strong>{directionLabel('deposit')}</strong><small>{kg(session.materialGrams(selected))} kg available · {kg(fuelFree)} kg free at Core</small>
         <Button ref={deposit} disabledReason={blocked} onClick={() => review('deposit')}>Review deposit</Button></div>
       <div><strong>{directionLabel('withdraw')}</strong><small>{kg(fuel.quantities[selected] ?? 0)} kg unused · {kg(carryFree)} kg free in inventory</small>
         <Button ref={withdrawal} disabledReason={blocked} onClick={() => review('withdraw')}>Review withdrawal</Button></div>

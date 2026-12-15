@@ -169,7 +169,7 @@ export function TopDownScene({ state, quality = QUALITY.Medium, paused = false, 
             equipmentAccess={equipmentAccess} occupied={state.cockpit.occupantId !== null} powered={state.cockpit.powered}
             gearStocked={session?.snapshot.inventory.equipment?.instances.some(item =>
               item.location.kind === 'drawer' || item.location.kind === 'module-storage') ?? false}
-            stocked={Object.values(session?.snapshot.stores[SCOUT_RESOURCE_CONTAINER_ID]?.quantities ?? {}).some(grams => grams > 0)} />}
+            stocked={Object.values(session?.snapshot.stores[SCOUT_RESOURCE_CONTAINER_ID]?.items ?? session?.snapshot.stores[SCOUT_RESOURCE_CONTAINER_ID]?.quantities ?? {}).some(amount => amount > 0)} />}
           {machine && <ScoutMachineSignal entity={entity} machine={machine} state={machineState(machine, session, paused)} />}
         </>
     const wallSprites = wall && scoutWallRequests(entity, wall).map(wallSprite =>

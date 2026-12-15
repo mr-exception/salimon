@@ -48,7 +48,7 @@ export function changeItem(session: SessionState, commit: CommitResourceSave, ac
   if (session.error || session.survival.health === 0) return false
   try {
     if (!Number.isSafeInteger(revision) || revision !== session.snapshot.revision) throw new RangeError('Stale item revision')
-    if (id === MARKER_KIT_ID) throw Error('Manufactured items require a Fabricator transaction')
+    if (id === MARKER_KIT_ID || Object.hasOwn(RESOURCE_CATALOG, id)) throw Error('Manufactured items require a Fabricator transaction')
     if (action !== 'add' && action !== 'remove') throw new RangeError('Unknown item action')
     const inventory = (action === 'add' ? addCountItem : removeCountItem)(session.snapshot.inventory, id, count, RESOURCE_CATALOG, session.itemCatalog)
     const saved = commit({ ...session.snapshot, hazards: session.hazards, survival: session.survival, inventory })
@@ -63,7 +63,14 @@ export function changeItem(session: SessionState, commit: CommitResourceSave, ac
 export function freshRun(session: SessionState, commit: CommitResourceSave, now: () => number): boolean {
   if (session.error || session.survival.health !== 0) return false
   const next = freshSurvival(now())
-  if (!commit({ ...session.snapshot, inventory: { ...session.snapshot.inventory, equipment: { ...freshEquipment(session.snapshot.inventory.equipment!.generation + 1), instances: [...freshEquipment(session.snapshot.inventory.equipment!.generation + 1).instances, ...session.snapshot.inventory.equipment!.instances.filter(g=>g.location.kind==='bench'||g.location.kind==='installed'&&session.snapshot.inventory.equipment!.instances.some(s=>s.id===(g.location as {suitId:string}).suitId&&s.location.kind==='bench'))] } }, hazards: { ...session.hazards, exposure: freshHazards().exposure }, survival: next })) return false
+  const previous = session.snapshot.inventory.equipment!
+  const starter = freshEquipment(previous.generation + 1)
+  const keep = new Set(previous.instances.filter(g => g.location.kind === 'bench' ||
+    previous.sharedStorage && (g.location.kind === 'drawer' || g.location.kind === 'module-storage')).map(g => g.id))
+  const retained = previous.instances.filter(g => keep.has(g.id) || g.location.kind === 'installed' && keep.has(g.location.suitId))
+  const equipment = { ...starter, ...(previous.sharedStorage ? { sharedStorage: true as const } : {}), instances: [...starter.instances, ...retained] }
+  const inventory = { ...session.snapshot.inventory, equipment }
+  if (!commit({ ...session.snapshot, inventory, hazards: { ...session.hazards, exposure: freshHazards().exposure }, survival: next })) return false
   session.survival = next
   session.equipped = false
   return true

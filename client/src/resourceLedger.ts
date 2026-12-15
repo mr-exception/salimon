@@ -1,15 +1,16 @@
 import { validateBench, validateBenchGear, repairGrams, benchReserved, BENCH_INPUT_ID, GEAR_RECIPES, type BenchState } from './gearBench.ts'
-import { equipmentMass, GEAR_DEFINITIONS } from './equipment.ts'
+import { equipmentMass, GEAR_DEFINITIONS, scoutStoredGear } from './equipment.ts'
 import type { FieldMark } from './exploration.ts'
 import { validateFabricator, FABRICATOR_INPUT_ID, FABRICATOR_GRAMS, MARKER_KIT_ID, type FabricatorState } from './scoutFabricator.ts'
-import { addResource, removeResource, resourceInventoryUsage, type CountItemCatalog, type ResourceCatalog, type ResourceInventory, type ResourceSource } from './resourceInventory.ts'
+import { addResource, removeResource, addCountItem, removeCountItem, wholeMaterialCount, resourceInventoryUsage, type CountItemCatalog, type ResourceCatalog, type ResourceInventory, type ResourceSource } from './resourceInventory.ts'
 
 /** Trusted declarations come from future ship composition, never saved bytes. */
-export interface ResourceStoreDefinition { readonly shipId: string; readonly capacityGrams: number }
+export interface ResourceStoreDefinition { readonly shipId: string; readonly capacityGrams: number; readonly capacitySlots?: number }
 export type ResourceStoreCatalog = Readonly<Record<string, ResourceStoreDefinition>>
 export interface ResourceStore extends ResourceStoreDefinition {
   readonly id: string
   readonly quantities: Readonly<Record<string, number>>
+  readonly items?: Readonly<Record<string, number>>
 }
 export interface ResourceLedger {
   readonly deployedMarkers?: readonly FieldMark[]
@@ -46,10 +47,21 @@ function sameKeys(actual: object, expected: object): void {
   if (Object.keys(actual).length !== Object.keys(expected).length || Object.keys(actual).some(id => !Object.hasOwn(expected, id))) throw new RangeError('Unknown or missing ledger ID')
 }
 export function emptyResourceStores(definitions: ResourceStoreCatalog): Record<string, ResourceStore> {
-  return Object.fromEntries(Object.entries(definitions).map(([id, meta]) => [id, { ...meta, id, quantities: {} }]))
+  return Object.fromEntries(Object.entries(definitions).map(([id, meta]) => [id, { ...meta, id, quantities: {}, ...(meta.capacitySlots === undefined ? {} : { items: {} }) }]))
 }
 /** Raw-only stores have a declared gram cap, no invented slot or volume limit. */
-export function resourceStoreMass(store: ResourceStore, resources: ResourceCatalog): number {
+export function resourceStoreMass(store: ResourceStore, resources: ResourceCatalog, items: CountItemCatalog = {}, equipment?: ResourceInventory['equipment']): number {
+  if (store.capacitySlots !== undefined) {
+    fields(store, ['id', 'shipId', 'capacityGrams', 'capacitySlots', 'quantities', 'items'])
+    record(store.items); record(store.quantities)
+    if (Object.keys(store.quantities).length) throw Error('General storage accepts whole items only')
+    // Stored gear keeps its existing instance ownership. Its capacity is shared
+    // with stock, and attached module mass follows its parent suit.
+    const gear = scoutStoredGear(equipment)
+    const used = resourceInventoryUsage({ capacityGrams: store.capacityGrams, capacitySlots: store.capacitySlots, quantities: {}, items: store.items as Record<string, number> }, resources, items)
+    if (sum(used.grams, gear.grams) > store.capacityGrams || sum(used.slots, gear.slots) > store.capacitySlots) throw Error('Scout Storage exceeds capacity')
+    return used.grams
+  }
   record(store); record(store.quantities)
   fields(store, ['id', 'shipId', 'capacityGrams', 'quantities'])
   integer(store.capacityGrams, 1)
@@ -67,6 +79,9 @@ export function validateResourceLedger(
   resources: ResourceCatalog, items: CountItemCatalog = {},
 ): void {
   integer(ledger.revision)
+  if (Object.values(stores).some(store => store.capacitySlots !== undefined) && !ledger.inventory.equipment?.sharedStorage) {
+    throw Error('Invalid shared equipment storage policy')
+  }
   resourceInventoryUsage(ledger.inventory, resources, items)
   sameKeys(ledger.sources, sources); sameKeys(ledger.stores, stores)
   const totals = new Map<string, number>(), initial = new Map<string, number>()
@@ -89,11 +104,16 @@ export function validateResourceLedger(
     ids.add(id); integer(expected.capacityGrams, 1)
     const actual = ledger.stores[id]!
     record(actual)
-    if (actual.id !== id || actual.shipId !== expected.shipId || actual.capacityGrams !== expected.capacityGrams) throw new RangeError('Changed store metadata')
-    resourceStoreMass(actual, resources)
+    if (actual.id !== id || actual.shipId !== expected.shipId || actual.capacityGrams !== expected.capacityGrams || actual.capacitySlots !== expected.capacitySlots) throw new RangeError('Changed store metadata')
+    resourceStoreMass(actual, resources, items, ledger.inventory.equipment)
+    for (const [material, count] of Object.entries(actual.items ?? {})) if (Object.hasOwn(resources, material)) credit(totals, material, count * items[material]!.gramsPerItem)
     for (const [material, grams] of Object.entries(actual.quantities)) credit(totals, material, grams)
   }
-  for (const [id, grams] of Object.entries(ledger.inventory.quantities)) credit(totals, id, grams)
+  for (const [id, grams] of Object.entries(ledger.inventory.quantities)) {
+    if (items[id]) throw Error('Whole materials cannot also be held as raw inventory')
+    credit(totals, id, grams)
+  }
+  for (const [id, count] of Object.entries(ledger.inventory.items)) if (Object.hasOwn(resources, id)) credit(totals, id, count * items[id]!.gramsPerItem)
   if (ledger.convertedGrams !== undefined) {
     record(ledger.convertedGrams)
     for (const [id, grams] of Object.entries(ledger.convertedGrams)) {
@@ -105,7 +125,7 @@ export function validateResourceLedger(
     const f = validateFabricator(ledger.fabricator)
     credit(totals, 'mineral', (f.completed + (f.job ? 1 : 0)) * FABRICATOR_GRAMS)
     if (ledger.deployedMarkers !== undefined && (!Array.isArray(ledger.deployedMarkers) || ledger.deployedMarkers.length > 256)) throw Error('Invalid deployed marker receipts')
-    if ((ledger.inventory.items[MARKER_KIT_ID] ?? 0) + (ledger.deployedMarkers?.length ?? 0) !== f.claimed) throw Error('Fabricator item conservation failed')
+    if ((ledger.inventory.items[MARKER_KIT_ID] ?? 0) + Object.values(ledger.stores).reduce((n, store) => sum(n, store.items?.[MARKER_KIT_ID] ?? 0), 0) + (ledger.deployedMarkers?.length ?? 0) !== f.claimed) throw Error('Fabricator item conservation failed')
     const input = ledger.stores[FABRICATOR_INPUT_ID]
     if ((f.started || input) && (!input || resourceStoreMass(input, resources) + (f.job?.reservedGrams ?? 0) > input.capacityGrams)) throw Error('Fabricator reservation exceeds buffer')
   }
@@ -130,7 +150,7 @@ export function transferResource(
   validateResourceLedger(ledger, sources, stores, resources, items)
   integer(request.grams, 1); integer(request.revision)
   if (request.revision !== ledger.revision) throw new RangeError('Stale ledger revision')
-  if (!Object.hasOwn(resources, request.resourceId)) throw new RangeError('Unknown resource')
+  if (!Object.hasOwn(resources, request.resourceId) && !Object.hasOwn(items, request.resourceId)) throw new RangeError('Unknown resource')
   const endpoint = (value: ResourceEndpoint): string => {
     if (value.kind === 'player') return 'player'
     if (value.kind === 'source' && Object.hasOwn(sources, value.id)) return value.id
@@ -140,29 +160,36 @@ export function transferResource(
   const from = endpoint(request.from), to = endpoint(request.to)
   if (from === to || request.to.kind === 'source') throw new RangeError('Invalid transfer route')
   const id = request.resourceId, grams = request.grams
-  // Validate the destination before constructing any source debit.
-  let inventory = ledger.inventory, nextStores = ledger.stores, nextSources = ledger.sources
-  if (request.to.kind === 'player') inventory = addResource(inventory, id, grams, resources, items)
-  else {
-    const destination = ledger.stores[to]!
-    const next = { ...destination, quantities: { ...destination.quantities, [id]: sum(destination.quantities[id] ?? 0, grams) } }
-    resourceStoreMass(next, resources)
-    nextStores = { ...nextStores, [to]: next }
+  const meta = items[id]
+  const count = meta ? wholeMaterialCount(grams, meta) : 0
+  // Gram-based machine buffers accept whole player items at ingress. Only
+  // intact quantities can return to player cargo; machine jobs stay unchanged.
+  if (!Object.hasOwn(resources, id) && (request.from.kind === 'source' ||
+    request.from.kind === 'store' && !stores[from]?.capacitySlots ||
+    request.to.kind === 'store' && !stores[to]?.capacitySlots)) throw Error('Item needs general storage')
+  const changeStore = (store: ResourceStore, direction: 1 | -1): ResourceStore => {
+    const whole = store.capacitySlots !== undefined
+    if (whole && !meta) throw Error('Unknown whole item')
+    const contents = { ...(whole ? store.items : store.quantities) }
+    const quantity = (contents[id] ?? 0) + direction * (whole ? count : grams)
+    if (quantity < 0) throw Error('Insufficient store resources')
+    if (quantity === 0) delete contents[id]
+    else contents[id] = integer(quantity)
+    return whole ? { ...store, items: contents } : { ...store, quantities: contents }
   }
-  if (request.from.kind === 'player') inventory = removeResource(inventory, id, grams, resources, items)
-  else if (request.from.kind === 'store') {
-    const origin = ledger.stores[from]!, current = origin.quantities[id] ?? 0
-    if (grams > current) throw new RangeError('Insufficient store resources')
-    const quantities = { ...origin.quantities }
-    if (grams === current) delete quantities[id]
-    else quantities[id] = current - grams
-    nextStores = { ...nextStores, [from]: { ...origin, quantities } }
-  } else {
+  let inventory = ledger.inventory, nextStores = ledger.stores, nextSources = ledger.sources
+  if (request.from.kind === 'player') inventory = meta
+    ? removeCountItem(inventory, id, count, resources, items) : removeResource(inventory, id, grams, resources, items)
+  else if (request.from.kind === 'store') nextStores = { ...nextStores, [from]: changeStore(nextStores[from]!, -1) }
+  else {
     const origin = ledger.sources[from]!
     if (origin.resourceId !== id || grams > origin.remainingGrams) throw new RangeError('Insufficient or mismatched source material')
     nextSources = { ...nextSources, [from]: { ...origin, remainingGrams: origin.remainingGrams - grams } }
   }
-  const next = { ...(ledger.bench === undefined ? {} : { bench: ledger.bench }), ...(ledger.deployedMarkers === undefined ? {} : { deployedMarkers: ledger.deployedMarkers }), ...(ledger.fabricator === undefined ? {} : { fabricator: ledger.fabricator }), ...(ledger.convertedGrams === undefined ? {} : { convertedGrams: ledger.convertedGrams }), revision: integer(ledger.revision + 1), inventory, stores: nextStores, sources: nextSources }
+  if (request.to.kind === 'player') inventory = meta
+    ? addCountItem(inventory, id, count, resources, items) : addResource(inventory, id, grams, resources, items)
+  else nextStores = { ...nextStores, [to]: changeStore(nextStores[to]!, 1) }
+  const next = { ...ledger, revision: integer(ledger.revision + 1), inventory, stores: nextStores, sources: nextSources }
   validateResourceLedger(next, sources, stores, resources, items)
   return next
 }
@@ -172,7 +199,7 @@ export function resourceLedgerMass(ledger: ResourceLedger, shipId: string, playe
   const gear = ledger.inventory.equipment ? equipmentMass(ledger.inventory.equipment) : null
   let storeGrams = shipId === 'ship:scout' ? gear?.storedGrams ?? 0 : 0
   for (const store of Object.values(ledger.stores)) {
-    const grams = resourceStoreMass(store, resources)
+    const grams = resourceStoreMass(store, resources, items, ledger.inventory.equipment)
     if (store.shipId === shipId) storeGrams = sum(storeGrams, grams)
   }
   if (shipId === 'ship:scout' && ledger.fabricator) storeGrams = sum(storeGrams, (ledger.fabricator.job?.reservedGrams ?? 0) + (ledger.fabricator.tray ? FABRICATOR_GRAMS : 0))

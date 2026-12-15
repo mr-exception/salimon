@@ -1,18 +1,19 @@
-import { expect, test } from '@playwright/test'
-import { RESOURCE_SAVE_KEY } from '../src/resourceSession.ts'
+import { expect, test, type Page } from '@playwright/test'
+import { RESOURCE_SAVE_KEY, type ResourceSave } from '../src/resourceSession.ts'
+import { SCOUT_RESOURCE_CONTAINER_ID } from '../src/scoutResourceContainer.ts'
 import { scene, waitForWorldCapture, walkTicks, walkTo } from './worldJourney.ts'
 
-const path = '/tests/inventory-expedition.html'
-const fixtureKey = 'salimon:qualification:r1-expedition-v1'
-const cargo = (page: import('@playwright/test').Page) =>
-  page.evaluate(key => JSON.parse(localStorage.getItem(key)!).cargo as string | null, fixtureKey)
+test.use({ baseURL: 'http://127.0.0.1:4482' })
 
-test('New journey opens the real world and transfers count cargo through reachable Scout Storage', async ({ page }, info) => {
+const saved = (page: Page): Promise<ResourceSave> =>
+  page.evaluate(key => JSON.parse(localStorage.getItem(key)!), RESOURCE_SAVE_KEY)
+
+test('New journey gathers whole items and commits Scout cargo in the normal built game', async ({ page }, info) => {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.clock.install({ time: new Date('2026-12-15T00:00:00Z') })
   await page.clock.pauseAt(new Date('2026-12-15T00:00:01Z'))
-  await page.goto(path)
+  await page.goto('/')
   await page.getByRole('button', { name: 'New journey', exact: true }).click()
   const ready = async () => {
     await expect.poll(async () => {
@@ -25,20 +26,29 @@ test('New journey opens the real world and transfers count cargo through reachab
     }).toBe('true')
   }
   await ready()
-  await page.getByRole('button', { name: /Field inventory/ }).click()
-  await expect(page.getByText('3500 / 10000 g · 2 / 12 slots')).toBeVisible()
-  await expect(page.getByText('mineral × 3')).toBeVisible()
-  await page.getByRole('button', { name: 'Close inventory' }).click()
-  await scene(page).focus()
-  const dialog = page.getByRole('dialog', { name: 'Scout Storage', exact: true })
-  await page.keyboard.press('e')
-  await expect(dialog).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-inventory-weight]')).toHaveText('0 / 10 kg')
+  await expect(page.locator('[data-inventory-slots]')).toHaveText('0 / 12 slots')
   await scene(page).focus()
   await walkTicks(page, 'w', 75)
   await walkTicks(page, 'a', 25)
+  await page.getByRole('button', { name: 'Equip gathering tool' }).click()
+  await page.keyboard.press('e')
+  await walkTicks(page, [], 59)
+  const source = 'source:landing:mineral:01'
+  expect((await saved(page)).inventory.items.mineral).toBeUndefined()
+  await walkTicks(page, [], 1)
+  expect((await saved(page)).inventory.items.mineral).toBe(1)
+  await walkTicks(page, [], 60)
+  await page.keyboard.press('Escape')
+  const gathered = await saved(page)
+  expect(gathered.inventory.items.mineral).toBe(2)
+  expect(gathered.inventory.quantities).toEqual({})
+  expect(gathered.sources[source]!.remainingGrams).toBe(58_000)
+  await expect(page.locator('[data-inventory-slots]')).toHaveText('1 / 12 slots')
   for (const target of [[-6, 3], [-2, 3], [-2, 7]]) await walkTo(page, target, 'planet:fixture', true)
   for (const target of [[0, 7], [.5, 4.25]]) await walkTo(page, target, 'ship:scout', true)
+
+  const dialog = page.getByRole('dialog', { name: 'Scout Storage', exact: true })
   const openStorage = async () => {
     await page.clock.runFor(50)
     await expect(page.locator('[data-prompt]')).toContainText('Scout Storage')
@@ -48,45 +58,43 @@ test('New journey opens the real world and transfers count cargo through reachab
   await openStorage()
   const cabinet = dialog.getByRole('region', { name: 'Scout Storage' })
   const player = dialog.getByRole('region', { name: 'Your Inventory' })
-  await expect(cabinet.getByText('1000 / 50000 g · 1 / 12 slots')).toBeVisible()
-  expect((await player.boundingBox())!.x - (await cabinet.boundingBox())!.x - (await cabinet.boundingBox())!.width).toBeGreaterThan(0)
-  await player.getByLabel('mineral quantity').fill('2')
-  await player.getByRole('button', { name: 'Store 2 mineral' }).click()
-  await expect(cabinet.getByText('mineral × 2')).toBeVisible()
-  await cabinet.getByRole('button', { name: 'Take 1 biomass' }).click()
-  await expect(player.getByText('biomass × 1')).toBeVisible()
-  await player.getByRole('button', { name: 'Store Temperature module' }).click()
-  await expect(cabinet.getByText('Temperature module · condition 1000/1')).toBeVisible()
-  const committed = (await cargo(page))!
-  expect(JSON.parse(committed).revision).toBe(3)
+  await expect(cabinet.getByText('0 / 50000 g · 0 / 12 slots')).toBeVisible()
+  const left = (await cabinet.boundingBox())!, right = (await player.boundingBox())!
+  expect(right.x - left.x - left.width).toBeGreaterThan(0)
+  await player.getByLabel('Banded mineral quantity').fill('0.5')
+  await expect(player.getByRole('button', { name: 'Store Banded mineral' })).toBeDisabled()
+  await player.getByLabel('Banded mineral quantity').fill('2')
+  await player.getByRole('button', { name: 'Store 2 Banded mineral' }).click()
+  await expect(cabinet.getByText('Banded mineral × 2')).toBeVisible()
+  await cabinet.getByRole('button', { name: 'Take 1 Banded mineral' }).click()
+  await expect(player.getByText('Banded mineral × 1')).toBeVisible()
+  await expect(cabinet.getByText('Banded mineral × 1')).toBeVisible()
+  const committed = await saved(page)
+  expect(committed.inventory.items.mineral).toBe(1)
+  expect(committed.stores[SCOUT_RESOURCE_CONTAINER_ID]!.items?.mineral).toBe(1)
+  expect(committed.sources[source]!.remainingGrams).toBe(58_000)
   await waitForWorldCapture(page)
-  await page.screenshot({ path: info.outputPath('scout-storage-new-journey.png') })
+  await page.screenshot({ path: info.outputPath('scout-storage-normal-new-journey.png') })
 
-  await page.evaluate(key => {
+  await page.evaluate(({ key, id }) => {
     const write = Storage.prototype.setItem
     Storage.prototype.setItem = function (name, value) {
-      if (name === key && JSON.parse(value).cargo !== JSON.parse(this.getItem(name)!).cargo) throw Error('Synthetic cargo write failure')
+      if (name === key && JSON.parse(value).stores[id].items.mineral !== JSON.parse(this.getItem(name)!).stores[id].items.mineral) {
+        throw Error('Synthetic cargo write failure')
+      }
       return write.call(this, name, value)
     }
-  }, fixtureKey)
-  await cabinet.getByRole('button', { name: 'Take 1 biomass' }).click()
-  await expect(dialog.getByRole('status')).toHaveText('Synthetic cargo write failure')
-  expect(await cargo(page)).toBe(committed)
-  await expect(player.getByText('biomass × 1')).toBeVisible()
-  await expect(cabinet.getByText('biomass × 1')).toBeVisible()
+  }, { key: RESOURCE_SAVE_KEY, id: SCOUT_RESOURCE_CONTAINER_ID })
+  const beforeFailure = await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)
+  await cabinet.getByRole('button', { name: 'Take 1 Banded mineral' }).click()
+  await expect(dialog.getByRole('status')).toContainText(/save|storage/i)
+  expect(await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)).toBe(beforeFailure)
+  await expect(player.getByText('Banded mineral × 1')).toBeVisible()
+  await expect(cabinet.getByText('Banded mineral × 1')).toBeVisible()
   await page.reload()
   await ready()
   await openStorage()
-  await expect(cabinet.getByText('mineral × 2')).toBeVisible()
-  await expect(player.getByText('biomass × 1')).toBeVisible()
-  expect(await cargo(page)).toBe(committed)
-  expect(await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)).toBeNull()
-  await page.goto(path)
-  await page.getByRole('button', { name: 'New journey', exact: true }).click()
-  await page.getByRole('button', { name: 'Replace saved expedition', exact: true }).click()
-  await ready()
-  expect(await cargo(page)).toBeNull()
-  await page.getByRole('button', { name: /Field inventory/ }).click()
-  await expect(page.getByText('mineral × 3')).toBeVisible()
+  await expect(cabinet.getByText('Banded mineral × 1')).toBeVisible()
+  await expect(player.getByText('Banded mineral × 1')).toBeVisible()
   expect(errors).toEqual([])
 })

@@ -1,12 +1,14 @@
 import { BENCH_ID, BENCH_INPUT_ID, benchReserved } from './gearBench.ts'
 import { RESOURCE_CATALOG, type ResourceSession } from './resourceSession.ts'
 import type { ResourceInventory } from './resourceInventory.ts'
-import { resourceInventoryUsage } from './resourceInventory.ts'
+import { addCountItem, wholeMaterialCount, resourceInventoryUsage } from './resourceInventory.ts'
 import { resourceStoreMass } from './resourceLedger.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID as containerId } from './scoutResourceContainer.ts'
 import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, FABRICATOR_GRAMS, MARKER_KIT_ID } from './scoutFabricator.ts'
 import { survivalPolicy } from './survival.ts'
 import { SCOUT_CORE_FUEL_ID } from './scoutEnergyCore.ts'
+import { GEAR_DEFINITIONS } from './equipment.ts'
+import type { Selection } from './itemInventory/ledger.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { cancelInteraction, PLAYER_ID, requestInteraction, type TopDownState } from './topDownRuntime.ts'
 
@@ -55,7 +57,7 @@ export class ResourceContainerInteraction {
   }
   get bufferGrams(): number {
     const r = this.equipment === 'bench' ? benchReserved(this.session.snapshot.bench) : null
-    return (r ? r.mineral + r.biomass : 0) + resourceStoreMass(this.session.snapshot.stores[this.storeId]!, RESOURCE_CATALOG)
+    return (r ? r.mineral + r.biomass : 0) + resourceStoreMass(this.session.snapshot.stores[this.storeId]!, RESOURCE_CATALOG, this.session.itemCatalog, this.session.snapshot.inventory.equipment)
       + (this.equipment === 'fabricator' ? this.session.snapshot.fabricator.job?.reservedGrams ?? 0 : 0)
   }
   get machineBlocked(): string | undefined {
@@ -128,6 +130,24 @@ export class ResourceContainerInteraction {
     if (this.opened && (!this.reachable(world) || world.player.mode !== 'interacting' || world.player.targetId !== this.targetId)) this.close()
   }
   discard(): void { this.pending = null; this.message = ''; this.failed = false }
+  transferCargo(direction: ContainerDirection, selection: Selection, revision: number): boolean {
+    this.synchronize(this.session.world)
+    if (!this.opened || this.equipment !== 'container' || !this.session.wholeCargo || this.machineBlocked) return false
+    const player = { kind: 'player' } as const
+    const store = { kind: 'store', id: this.storeId } as const
+    if ('instanceId' in selection) {
+      const gear = this.session.snapshot.inventory.equipment?.instances.find(instance => instance.id === selection.instanceId)
+      if (!gear) return false
+      const mounted = { kind: GEAR_DEFINITIONS[gear.definitionId]!.kind === 'suit' ? 'drawer' : 'module-storage' } as const
+      const inventory = { kind: 'inventory' } as const
+      return this.session.changeEquipment({ kind: 'move', id: gear.id, from: direction === 'deposit' ? inventory : mounted,
+        to: direction === 'deposit' ? mounted : inventory }, revision)
+    }
+    const meta = this.session.itemCatalog[selection.itemId]
+    if (!Object.hasOwn(this.session.itemCatalog, selection.itemId) || !Number.isSafeInteger(selection.count) || selection.count < 1 || !meta) return false
+    return this.session.transfer({ revision, resourceId: selection.itemId, grams: selection.count * meta.gramsPerItem,
+      from: direction === 'deposit' ? player : store, to: direction === 'deposit' ? store : player })
+  }
   review(direction: ContainerDirection, resourceId: string, amount: string): boolean {
     this.pending = null; this.failed = true
     this.synchronize(this.session.world)
@@ -139,14 +159,23 @@ export class ResourceContainerInteraction {
       this.message = 'Enter a positive whole number of grams (for example 333).'; return false
     }
     const store = this.session.snapshot.stores[this.storeId]!, inv = this.session.snapshot.inventory
-    const available = direction === 'deposit' ? inv.quantities[resourceId] ?? 0 : store.quantities[resourceId] ?? 0
+    const meta = this.session.wholeCargo ? this.session.itemCatalog[resourceId] : undefined
+    if (meta && grams % meta.gramsPerItem !== 0) {
+      this.message = `Enter a whole number of items in multiples of ${meta.gramsPerItem} g.`
+      return false
+    }
+    const available = direction === 'deposit' ? this.session.materialGrams(resourceId) : store.quantities[resourceId] ?? 0
     if (grams > available) { this.message = `Insufficient amount: only ${available} g available to ${direction}.`; return false }
     if (direction === 'deposit' && this.bufferGrams + grams > store.capacityGrams) {
       this.message = `${this.equipment === 'fabricator' || this.equipment === 'bench' ? 'Input buffer' : this.equipment === 'core' ? 'Fuel buffer' : 'Container'} overweight: only ${store.capacityGrams - this.bufferGrams} g free (50 kg maximum).`; return false
     }
     if (direction === 'withdraw') {
       const used = resourceInventoryUsage(inv, RESOURCE_CATALOG, this.session.itemCatalog)
-      const error = withdrawalCapacityError(inv, used, resourceId, grams)
+      let error = ''
+      if (meta) {
+        try { addCountItem(inv, resourceId, wholeMaterialCount(grams, meta), RESOURCE_CATALOG, this.session.itemCatalog) }
+        catch { error = 'Your Inventory cannot fit that many whole items.' }
+      } else error = withdrawalCapacityError(inv, used, resourceId, grams)
       if (error) { this.message = error; return false }
     }
     this.reviewedResources = this.resourceSignature()

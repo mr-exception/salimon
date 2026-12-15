@@ -2,6 +2,7 @@ import { decode } from '../exact.ts'
 
 export interface ItemDefinition {
   id: string
+  name?: string
   unitGrams: number
   stackLimit: number
   unique: boolean

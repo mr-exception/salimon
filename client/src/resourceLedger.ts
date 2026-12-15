@@ -1,4 +1,5 @@
-import { validateBench, validateBenchGear, repairGrams, benchReserved, BENCH_INPUT_ID, GEAR_RECIPES, type BenchState } from './gearBench.ts'
+import { ingredientGrams, validateToolUpgrades, type CountedMaintenance, type Ingredients } from './countedMaintenance.ts'
+import { validateBench, validateBenchGear, repairGrams, repairIngredients, benchReserved, BENCH_INPUT_ID, GEAR_RECIPES, type BenchState } from './gearBench.ts'
 import { equipmentMass, GEAR_DEFINITIONS, scoutStoredGear } from './equipment.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import type { FieldMark } from './exploration.ts'
@@ -23,6 +24,7 @@ export interface ResourceLedger {
   readonly deployedMarkers?: readonly FieldMark[]
   readonly bench?: BenchState
   readonly fabricator?: FabricatorState
+  readonly toolUpgrades?: readonly string[]
   /** Raw grams irreversibly transformed to Core energy; never physical payload. */
   readonly convertedGrams?: Readonly<Record<string, number>>
   readonly revision: number
@@ -99,7 +101,7 @@ export function outstandingConstruction(store: ResourceStore, definition: Resour
 /** Validate the entire graph, including material identity and exact initial mass. */
 export function validateResourceLedger(
   ledger: ResourceLedger, sources: Readonly<Record<string, ResourceDeposit>>, stores: ResourceStoreCatalog,
-  resources: ResourceCatalog, items: CountItemCatalog = {},
+  resources: ResourceCatalog, items: CountItemCatalog = {}, maintenance: CountedMaintenance = {},
 ): void {
   integer(ledger.revision)
   if (stores[SCOUT_RESOURCE_CONTAINER_ID]?.capacitySlots !== undefined && !ledger.inventory.equipment?.sharedStorage) {
@@ -147,19 +149,34 @@ export function validateResourceLedger(
       credit(totals, id, integer(grams, 1))
     }
   }
+  let spentKits = 0
+  const accountIngredients = (ingredients: Ingredients) => {
+    for (const [id, count] of Object.entries(ingredients)) {
+      const grams = ingredientGrams(id, count, items)
+      if (Object.hasOwn(resources, id)) credit(totals, id, grams)
+      if (id === MARKER_KIT_ID) spentKits = sum(spentKits, count)
+    }
+  }
+  validateToolUpgrades(ledger.toolUpgrades ?? [], maintenance, items)
+  for (const recipe of (maintenance.toolUpgrades ?? []).slice(0, ledger.toolUpgrades?.length ?? 0)) accountIngredients(recipe.ingredients)
+  const bench = ledger.bench ? validateBench(ledger.bench, maintenance.repair) : undefined
+  for (const repair of bench?.repairs ?? []) {
+    if (repair.materialRecipeId) accountIngredients(repairIngredients(repair, maintenance.repair))
+    else credit(totals, 'mineral', repairGrams(repair))
+  }
+  if (bench?.job?.repair?.materialRecipeId) accountIngredients(repairIngredients(bench.job.repair, maintenance.repair))
   if (ledger.fabricator !== undefined) {
     const f = validateFabricator(ledger.fabricator)
     credit(totals, 'mineral', (f.completed + (f.job ? 1 : 0)) * FABRICATOR_GRAMS)
     if (ledger.deployedMarkers !== undefined && (!Array.isArray(ledger.deployedMarkers) || ledger.deployedMarkers.length > 256)) throw Error('Invalid deployed marker receipts')
-    if ((ledger.inventory.items[MARKER_KIT_ID] ?? 0) + Object.values(ledger.stores).reduce((n, store) => sum(n, store.items?.[MARKER_KIT_ID] ?? 0), 0) + (ledger.deployedMarkers?.length ?? 0) !== f.claimed) throw Error('Fabricator item conservation failed')
+    if ((ledger.inventory.items[MARKER_KIT_ID] ?? 0) + Object.values(ledger.stores).reduce((n, store) => sum(n, store.items?.[MARKER_KIT_ID] ?? 0), 0) + (ledger.deployedMarkers?.length ?? 0) + spentKits !== f.claimed) throw Error('Fabricator item conservation failed')
     const input = ledger.stores[FABRICATOR_INPUT_ID]
     if ((f.started || input) && (!input || resourceStoreMass(input, resources) + (f.job?.reservedGrams ?? 0) > input.capacityGrams)) throw Error('Fabricator reservation exceeds buffer')
   }
-  if (ledger.bench) {
-    const b=validateBench(ledger.bench), reserved=benchReserved(b)
+  if (bench) {
+    const b=bench, reserved=benchReserved(b)
     validateBenchGear(b,ledger.inventory.equipment!)
     for(const [id,count] of Object.entries(b.completed))for(const resource of ['mineral','biomass'] as const)credit(totals,resource,GEAR_RECIPES[id]![resource]*count)
-    for(const r of b.repairs??[])credit(totals,'mineral',repairGrams(r))
     if(reserved)for(const resource of ['mineral','biomass'] as const)credit(totals,resource,reserved[resource])
     const input=ledger.stores[BENCH_INPUT_ID]
     if(input&&resourceStoreMass(input,resources)+(reserved?reserved.mineral+reserved.biomass:0)>input.capacityGrams)throw Error('Bench reservation exceeds buffer')
@@ -171,9 +188,9 @@ export function validateResourceLedger(
 /** Exact all-or-nothing transaction. No mutation, partial transfer or source refill. */
 export function transferResource(
   ledger: ResourceLedger, request: ResourceTransfer, sources: Readonly<Record<string, ResourceDeposit>>,
-  stores: ResourceStoreCatalog, resources: ResourceCatalog, items: CountItemCatalog = {},
+  stores: ResourceStoreCatalog, resources: ResourceCatalog, items: CountItemCatalog = {}, maintenance: CountedMaintenance = {},
 ): ResourceLedger {
-  validateResourceLedger(ledger, sources, stores, resources, items)
+  validateResourceLedger(ledger, sources, stores, resources, items, maintenance)
   integer(request.grams, 1); integer(request.revision)
   if (request.revision !== ledger.revision) throw new RangeError('Stale ledger revision')
   if (!Object.hasOwn(resources, request.resourceId) && !Object.hasOwn(items, request.resourceId)) throw new RangeError('Unknown resource')
@@ -221,11 +238,11 @@ export function transferResource(
     ? addCountItem(inventory, id, count, resources, items) : addResource(inventory, id, grams, resources, items)
   else nextStores = { ...nextStores, [to]: changeStore(nextStores[to]!, 1) }
   const next = { ...ledger, revision: integer(ledger.revision + 1), inventory, stores: nextStores, sources: nextSources }
-  validateResourceLedger(next, sources, stores, resources, items)
+  validateResourceLedger(next, sources, stores, resources, items, maintenance)
   return next
 }
 /** Stores are flat raw inventories. Player cargo is never nested in a store. */
-export function resourceLedgerMass(ledger: ResourceLedger, shipId: string, playerAboard: boolean, resources: ResourceCatalog, items: CountItemCatalog = {}) {
+export function resourceLedgerMass(ledger: ResourceLedger, shipId: string, playerAboard: boolean, resources: ResourceCatalog, items: CountItemCatalog = {}, maintenance: CountedMaintenance = {}) {
   const playerGrams = resourceInventoryUsage(ledger.inventory, resources, items).grams
   const gear = ledger.inventory.equipment ? equipmentMass(ledger.inventory.equipment) : null
   let storeGrams = shipId === 'ship:scout' ? gear?.storedGrams ?? 0 : 0
@@ -235,5 +252,9 @@ export function resourceLedgerMass(ledger: ResourceLedger, shipId: string, playe
   }
   if (shipId === 'ship:scout' && ledger.fabricator) storeGrams = sum(storeGrams, (ledger.fabricator.job?.reservedGrams ?? 0) + (ledger.fabricator.tray ? FABRICATOR_GRAMS : 0))
   if(shipId === 'ship:scout' && ledger.bench) { const r=benchReserved(ledger.bench); storeGrams=sum(storeGrams,(r?r.mineral+r.biomass:0)+(ledger.bench.tray&&!ledger.bench.tray.repair?GEAR_DEFINITIONS[ledger.bench.tray.recipeId]!.grams:0)) }
+  const repair = ledger.bench?.job?.repair
+  if (shipId === 'ship:scout' && repair?.materialRecipeId) {
+    for (const [id, count] of Object.entries(repairIngredients(repair, maintenance.repair))) storeGrams = sum(storeGrams, ingredientGrams(id, count, items))
+  }
   return { playerGrams, storeGrams, shipGrams: sum(storeGrams, playerAboard ? sum(playerGrams, gear?.equippedGrams ?? 0) : 0) }
 }

@@ -11,7 +11,7 @@ import { RESOURCE_CATALOG, type ResourceSave } from './resourceCatalog.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { sourceDefinitions } from './resourceSaveLocation.ts'
 import type { ResourceSession } from './resourceSession.ts'
-type SessionState = Pick<ResourceSession, 'equipped' | 'error' | 'feedback' | 'hazards' | 'itemCatalog' | 'snapshot' | 'survival' | 'wholeCargo' | 'world'>
+type SessionState = Pick<ResourceSession, 'equipped' | 'error' | 'feedback' | 'hazards' | 'itemCatalog' | 'maintenance' | 'snapshot' | 'survival' | 'wholeCargo' | 'world'>
 type CommitResourceSave = (next: ResourceSave) => boolean
 
 export function changeEquipment(session: SessionState, commit: CommitResourceSave, command: GearCommand, revision: number): boolean {
@@ -53,7 +53,7 @@ export function transfer(session: SessionState, commit: CommitResourceSave, stor
         throw Error('Approach the construction placeholder to contribute')
       }
     }
-    const next = transferResource(session.snapshot, request, sourceDefinitions(session.snapshot.sources, session.wholeCargo ? session.itemCatalog : undefined), storeDefinitions, RESOURCE_CATALOG, session.itemCatalog)
+    const next = transferResource(session.snapshot, request, sourceDefinitions(session.snapshot.sources, session.wholeCargo ? session.itemCatalog : undefined), storeDefinitions, RESOURCE_CATALOG, session.itemCatalog, session.maintenance)
     return commit({ ...session.snapshot, ...next, hazards: session.hazards, survival: session.survival })
   } catch (error) {
     session.feedback = error instanceof Error ? error.message : 'Invalid transfer'

@@ -7,6 +7,7 @@ import { hazardRates, stepHazards, type HazardSource } from './hazards.ts'
 import { advanceSurvival, survivalPolicy } from './survival.ts'
 import { SCOUT_CORE_FUEL_ID, stepCoreEnergy, type CorePowerRequest } from './scoutEnergyCore.ts'
 import { leaveCockpit } from './cockpit.ts'
+import { BASE_MINING_WORK } from './resourceGathering.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { synchronizeScout, PLAYER_ID, type TopDownState } from './topDownRuntime.ts'
@@ -78,7 +79,7 @@ export interface ResourceTickControl {
 }
 
 /** Sole-clock ordering, rollback, gathering and checkpoint orchestration. */
-export function advanceResourceSession(session: Pick<ResourceSession, 'activeSourceId' | 'advance' | 'cancel' | 'checkpoint' | 'corePower' | 'corePowerTick' | 'currentEnvironment' | 'environmentDamageHpPerSecond' | 'error' | 'extractionTicks' | 'feedback' | 'hazardEvents' | 'hazards' | 'itemCatalog' | 'snapshot' | 'survival' | 'transfer' | 'walkingFix' | 'wholeCargo' | 'world'>, control: ResourceTickControl, next: TopDownState, power: CorePowerRequest): TopDownState {
+export function advanceResourceSession(session: Pick<ResourceSession, 'activeSourceId' | 'advance' | 'cancel' | 'checkpoint' | 'corePower' | 'corePowerTick' | 'currentEnvironment' | 'environmentDamageHpPerSecond' | 'error' | 'extractionTicks' | 'feedback' | 'hazardEvents' | 'hazards' | 'itemCatalog' | 'miningWorkUnits' | 'snapshot' | 'survival' | 'transfer' | 'walkingFix' | 'wholeCargo' | 'world'>, control: ResourceTickControl, next: TopDownState, power: CorePowerRequest): TopDownState {
   session.corePowerTick = null
   session.corePower = { status: 'idle', consumer: 'idle', drawnJ60: 0, generatedJ: 0, convertedGrams: {} }
 
@@ -91,7 +92,7 @@ export function advanceResourceSession(session: Pick<ResourceSession, 'activeSou
     return session.world
   }
   const { machine, fabricator, bench } = stepResourceMachines(session.snapshot, elapsed, next.tick, power)
-  const workUnits = survivalPolicy(session.survival).miningUnits
+  const workUnits = session.miningWorkUnits
   const previousWorld = session.world
   const environment = session.currentEnvironment(next)
   const { inventory, needsHazards } = advanceResourceHazards(session, control.sources(), environment, elapsed, bench)
@@ -134,7 +135,7 @@ export function advanceResourceSession(session: Pick<ResourceSession, 'activeSou
     else if (session.wholeCargo && control.blocked(id)) session.cancel(control.blocked(id))
     else {
       if (elapsed > 0) control.miningWork()[id] = (control.miningWork()[id] ?? 0) + elapsed * workUnits
-      const required = session.extractionTicks * 16
+      const required = session.extractionTicks * BASE_MINING_WORK
       while (session.activeSourceId && (control.miningWork()[id] ?? 0) >= required) {
         const source = session.snapshot.sources[id]!, inventory = session.snapshot.inventory
         const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)

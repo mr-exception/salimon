@@ -6,7 +6,7 @@ import { interactionInReach } from './topDownInteraction.ts'
 import { drawList, PLAYER_ID, type TopDownState } from './topDownRuntime.ts'
 import type { Anchor } from './topDownFrames.ts'
 
-export type ObjectActionId = 'inspect' | 'gather' | 'container' | 'core' | 'fabricator' | 'bench' | 'equipment' | 'cockpit' | 'door'
+export type ObjectActionId = 'inspect' | 'gather' | 'container' | 'core' | 'fabricator' | 'bench' | 'construction' | 'equipment' | 'cockpit' | 'door'
 export interface ActionContext { world: TopDownState; session?: ResourceSession | null; paused: boolean; phase?: 'selection' | 'approach' | 'execution' }
 export interface ObjectAction {
   id: ObjectActionId
@@ -50,6 +50,8 @@ export function objectActions(context: ActionContext, id: string): ObjectAction[
     if(id==='scout:storage')actions.push(action('equipment','Manage equipment and storage',nearby,true,['inside Scout','storage proximity','explicit confirmation']))
     const kind = id === 'scout:gear-bench' ? 'bench' : id === 'scout:storage' ? 'container' : id === 'scout:core' ? 'core' : 'fabricator'
     actions.push(action(kind, kind === 'bench' ? 'Use Gear Crafting Bench' : kind === 'container' ? 'Transfer' : kind === 'core' ? 'Use Energy Core' : 'Use Fabricator', nearby || (executing && player.anchor.frame !== target.anchor.frame ? 'Enter the Scout first.' : null), true, ['proximity', 'explicit panel confirmation']))
+  } else if (session?.constructionRequirements(id)) {
+    actions.push(action('construction', 'Contribute materials', nearby || work, true, ['reachable construction placeholder', 'carried materials']))
   } else if (session && target.source) {
     const reason = nearby || work || (!session.equipped ? 'Equip the gathering tool first.' : session.gatheringBlocked(id))
     actions.push(action('gather', 'Gather / Mine', reason, true, ['equipped tool', 'remaining source', 'inventory capacity', 'work policy']))

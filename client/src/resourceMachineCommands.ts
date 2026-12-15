@@ -1,4 +1,5 @@
-import { BENCH_ID, BENCH_INPUT_ID, BENCH_WATTS, repairCost, repairGrams, validateRepair, GEAR_RECIPES } from './gearBench.ts'
+import { takeIngredients } from './countedMaintenance.ts'
+import { BENCH_ID, BENCH_INPUT_ID, BENCH_WATTS, repairCost, repairGrams, repairIngredients, validateRepair, GEAR_RECIPES } from './gearBench.ts'
 import { GEAR_DEFINITIONS, validateEquipment } from './equipment.ts'
 import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, FABRICATOR_GRAMS, FABRICATOR_TICKS, MARKER_KIT_ID } from './scoutFabricator.ts'
 import { survivalPolicy } from './survival.ts'
@@ -8,7 +9,7 @@ import { PLAYER_ID } from './topDownRuntime.ts'
 import { RESOURCE_CATALOG, type ResourceSave } from './resourceCatalog.ts'
 import type { ResourceSession } from './resourceSession.ts'
 type CommitResourceSave = (next: ResourceSave) => boolean
-type SessionState = Pick<ResourceSession, 'error' | 'feedback' | 'itemCatalog' | 'snapshot' | 'survival' | 'transfer' | 'world'>
+type SessionState = Pick<ResourceSession, 'error' | 'feedback' | 'itemCatalog' | 'maintenance' | 'nextToolUpgrade' | 'snapshot' | 'survival' | 'transfer' | 'wholeCargo' | 'world'>
 
 function benchAdmission(session: SessionState, revision:number): void {
   if(session.error||!survivalPolicy(session.survival).canWork)throw Error(session.error||'Unable to work')
@@ -43,13 +44,32 @@ export function startSuitRepair(session: SessionState, commit: CommitResourceSav
     const b=session.snapshot.bench,e=session.snapshot.inventory.equipment!,suit=e.instances.find(g=>g.id===suitId)
     if(b.job||b.tray)throw Error('Bench job or output tray occupied')
     if(!suit||GEAR_DEFINITIONS[suit.definitionId]!.kind!=='suit'||suit.location.kind!=='inventory')throw Error('Carry an unequipped suit to the bench')
-    const repair={suitId,amount,initial:suit.remaining};validateRepair(repair)
-    const input=session.snapshot.stores[BENCH_INPUT_ID]!,grams=repairGrams(repair),quantities={...input.quantities}
-    if((quantities.mineral??0)<grams)throw Error('Insufficient unreserved mineral for repair')
-    quantities.mineral=(quantities.mineral??0)-grams;if(!quantities.mineral)delete quantities.mineral
+    const recipe = session.wholeCargo ? session.maintenance.repair : undefined
+    const repair = { suitId, amount, initial: suit.remaining, ...(recipe ? { materialRecipeId: recipe.id } : {}) }
+    validateRepair(repair)
+    let { inventory, stores } = session.snapshot
+    if (recipe) {
+      inventory = takeIngredients(inventory, repairIngredients(repair, recipe), RESOURCE_CATALOG, session.itemCatalog)
+    } else {
+      const input = stores[BENCH_INPUT_ID]!, grams = repairGrams(repair), quantities = { ...input.quantities }
+      if ((quantities.mineral ?? 0) < grams) throw Error('Insufficient unreserved mineral for repair')
+      quantities.mineral = (quantities.mineral ?? 0) - grams
+      if (!quantities.mineral) delete quantities.mineral
+      stores = { ...stores, [BENCH_INPUT_ID]: { ...input, quantities } }
+    }
     const equipment=validateEquipment({...e,instances:e.instances.map(g=>g.id===suitId?{...g,location:{kind:'bench'}}:g)})
-    return commit({...session.snapshot,inventory:{...session.snapshot.inventory,equipment},stores:{...session.snapshot.stores,[BENCH_INPUT_ID]:{...input,quantities}},bench:{...b,started:b.started+1,job:{id:b.started+1,recipeId:'repair',repair,remainingTicks:Math.ceil(repairCost(repair)/BENCH_WATTS),powerPaused:false}}})
+    return commit({...session.snapshot,inventory:{...inventory,equipment},stores,bench:{...b,started:b.started+1,job:{id:b.started+1,recipeId:'repair',repair,remainingTicks:Math.ceil(repairCost(repair)/BENCH_WATTS),powerPaused:false}}})
   }catch(e){session.feedback=(e as Error).message;return false}
+}
+
+export function upgradeGatheringTool(session: SessionState, commit: CommitResourceSave, recipeId: string, revision: number): boolean {
+  try {
+    benchAdmission(session, revision)
+    const recipe = session.nextToolUpgrade
+    if (!recipe || recipe.id !== recipeId) throw Error('Gathering tool upgrade is unavailable')
+    const inventory = takeIngredients(session.snapshot.inventory, recipe.ingredients, RESOURCE_CATALOG, session.itemCatalog)
+    return commit({ ...session.snapshot, inventory, toolUpgrades: [...(session.snapshot.toolUpgrades ?? []), recipeId] })
+  } catch (error) { session.feedback = (error as Error).message; return false }
 }
 
 export function claimBench(session: SessionState, commit: CommitResourceSave, jobId:number, revision:number): boolean {

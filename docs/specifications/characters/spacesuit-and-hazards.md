@@ -106,7 +106,7 @@ exposure, equipment budgets/removal and events commit or roll back together.
 
 ## Gear Crafting Bench (#918) and repair (#919)
 
-The existing repair contract below uses grams. [R1](../inventory/unified-item-inventory.md#gathering-and-construction) requires whole-item costs. The provisional 1,000 g mineral unit cannot reproduce the current ceil(requested HP) gram charge on partial repairs. The whole-item repair recipe and any kit coverage require approval under [#1101](https://github.com/mr-exception/salimon/issues/1101). Keep exact requested HP, suit custody and funded progress when converting the recipe.
+The existing repair contract below uses grams. [R1](../inventory/unified-item-inventory.md#gathering-and-construction) requires whole-item costs. The provisional 1,000 g mineral unit cannot reproduce the current ceil(requested HP) gram charge on partial repairs. The whole-item repair recipe and any kit coverage require approval under [#1101](https://github.com/mr-exception/salimon/issues/1101). The configured browser path debits whole items from carried inventory at the bench and preserves exact requested HP, suit custody and funded progress. Each job records its recipe identity. A recipe supplies exact HP coverage per item, which determines how many whole items are reserved. The normal expedition still uses the recipe below until an R1 catalog is supplied.
 
 Preinstall one reachable bench: separate **50 kg raw input**, one job, one output
 item tray, **2 kW active draw**, explicit claim, no cancellation/offline progress.

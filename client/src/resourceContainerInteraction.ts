@@ -31,10 +31,10 @@ export function fabricatorClaimCapacityError(session: ResourceSession): string |
 /** UI draft/confirmation state only. ResourceSession remains the sole save authority. */
 export class ResourceContainerInteraction {
   readonly session: ResourceSession
-  readonly equipment: 'container' | 'core' | 'fabricator' | 'bench'
+  readonly equipment: 'container' | 'core' | 'fabricator' | 'bench' | 'construction'
   readonly targetId: string
   readonly storeId: string
-  get title(): string { return this.equipment === 'bench' ? 'Gear Crafting Bench' : this.equipment === 'fabricator' ? 'Fabricator' : this.equipment === 'core' ? 'Energy Core' : 'Resource Container' }
+  get title(): string { return this.equipment === 'construction' ? this.session.world.entities.find(entity => entity.id === this.targetId)?.interaction?.label ?? 'Construction placeholder' : this.equipment === 'bench' ? 'Gear Crafting Bench' : this.equipment === 'fabricator' ? 'Fabricator' : this.equipment === 'core' ? 'Energy Core' : 'Resource Container' }
   opened = false
   pending: ContainerCommand | null = null
   message = ''
@@ -50,10 +50,10 @@ export class ResourceContainerInteraction {
     } }
     return JSON.stringify({ inventory, sources, stores: normalized, itemDefinitions })
   }
-  constructor(session: ResourceSession, equipment: 'container' | 'core' | 'fabricator' | 'bench' = 'container') {
+  constructor(session: ResourceSession, equipment: 'container' | 'core' | 'fabricator' | 'bench' | 'construction' = 'container', targetId?: string) {
     this.session = session; this.equipment = equipment
-    this.targetId = equipment === 'bench' ? BENCH_ID : equipment === 'fabricator' ? 'scout:fabricator' : equipment === 'core' ? 'scout:core' : containerId
-    this.storeId = equipment === 'bench' ? BENCH_INPUT_ID : equipment === 'fabricator' ? FABRICATOR_INPUT_ID : equipment === 'core' ? SCOUT_CORE_FUEL_ID : containerId
+    this.targetId = targetId ?? (equipment === 'bench' ? BENCH_ID : equipment === 'fabricator' ? 'scout:fabricator' : equipment === 'core' ? 'scout:core' : containerId)
+    this.storeId = equipment === 'construction' ? this.targetId : equipment === 'bench' ? BENCH_INPUT_ID : equipment === 'fabricator' ? FABRICATOR_INPUT_ID : equipment === 'core' ? SCOUT_CORE_FUEL_ID : containerId
   }
   get bufferGrams(): number {
     const r = this.equipment === 'bench' ? benchReserved(this.session.snapshot.bench) : null
@@ -93,8 +93,25 @@ export class ResourceContainerInteraction {
     if(!this.opened||this.equipment!=='bench')return false
     this.discard()
     const ok=this.session.startSuitRepair(suitId,amount,this.session.snapshot.revision)
-    this.failed=!ok;this.message=ok?'Saved: suit and minerals reserved for repair.':this.session.feedback
+    this.failed=!ok;this.message=ok?'Saved: suit and repair materials reserved.':this.session.feedback
     return ok
+  }
+  contribute(itemId: string, count: number): boolean {
+    this.synchronize(this.session.world)
+    if (!this.opened || this.equipment !== 'construction') return false
+    const saved = this.session.contributeConstruction(this.targetId, itemId, count, this.session.snapshot.revision)
+    this.failed = !saved
+    this.message = saved ? 'Contribution saved.' : this.session.error || this.session.feedback
+    return saved
+  }
+  upgradeTool(recipeId: string): boolean {
+    this.synchronize(this.session.world)
+    if (!this.opened || this.equipment !== 'bench') return false
+    this.discard()
+    const saved = this.session.upgradeGatheringTool(recipeId, this.session.snapshot.revision)
+    this.failed = !saved
+    this.message = saved ? 'Gathering tool upgrade saved.' : this.session.error || this.session.feedback
+    return saved
   }
   claimBench():boolean {
     this.synchronize(this.session.world)

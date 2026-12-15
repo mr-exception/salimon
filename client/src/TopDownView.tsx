@@ -37,6 +37,8 @@ import { ExpeditionCargoPanel } from './ExpeditionCargoPanel.tsx'
 import { ScoutStoragePanel } from './ScoutStoragePanel.tsx'
 import { EnergyCorePanel } from './EnergyCorePanel.tsx'
 import { FabricatorPanel } from './FabricatorPanel.tsx'
+import { BASE_MINING_WORK } from './resourceGathering.ts'
+import { ConstructionMaterialsPanel } from './ConstructionMaterialsPanel.tsx'
 import { ResourceContainerPanel } from './ResourceContainerPanel.tsx'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { Button, Dialog, Progress } from './ui/primitives.tsx'
@@ -74,7 +76,11 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   const container = useRef<ResourceContainerInteraction | null>(null)
   const [equipmentInspect, setEquipmentInspect] = useState<'storage' | 'core' | 'fabricator' | null>(null)
   const openEquipment = (world: TopDownState) => {
-    if (!session.current || ![SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(world.selectedId ?? '')) return false
+    const id = world.selectedId ?? ''
+    if (!session.current) return false
+    const construction = !!session.current.constructionRequirements(id)
+    if (!construction && ![SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(id)) return false
+    if (construction && world.objectCommand?.actionId === 'inspect' && world.objectCommand.status === 'executing') return false
     if ((world.selectedId === SCOUT_RESOURCE_CONTAINER_ID || world.selectedId === 'scout:core' || world.selectedId === 'scout:fabricator') && world.objectCommand?.actionId === 'inspect' && world.objectCommand.status === 'executing') {
       setEquipmentInspect(world.selectedId === 'scout:fabricator' ? 'fabricator' : world.selectedId === 'scout:core' ? 'core' : 'storage')
       return true
@@ -82,10 +88,10 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     if(world.selectedId===SCOUT_RESOURCE_CONTAINER_ID&&world.objectCommand?.actionId==='equipment'){
       container.current?.close();session.current.cancel();session.current.world=requestInteraction(world,SCOUT_RESOURCE_CONTAINER_ID);session.current.checkpoint();setGearOpen(true);return true
     }
-    const equipment = world.selectedId === 'scout:gear-bench' ? 'bench' : world.selectedId === 'scout:fabricator' ? 'fabricator' : world.selectedId === 'scout:core' ? 'core' : 'container'
-    if (container.current?.equipment !== equipment) {
+    const equipment = construction ? 'construction' : world.selectedId === 'scout:gear-bench' ? 'bench' : world.selectedId === 'scout:fabricator' ? 'fabricator' : world.selectedId === 'scout:core' ? 'core' : 'container'
+    if (container.current?.equipment !== equipment || construction && container.current.targetId !== id) {
       container.current?.close()
-      container.current = new ResourceContainerInteraction(session.current, equipment)
+      container.current = new ResourceContainerInteraction(session.current, equipment, construction ? id : undefined)
     }
     return container.current!.open(world)
   }
@@ -172,7 +178,8 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     ? showSaved ? 'Expedition saved' : 'Expedition saves automatically on this browser.'
     : startupMessage
   const usage = resourceSession && resourceInventoryUsage(resourceSession.snapshot.inventory, RESOURCE_CATALOG, resourceSession.itemCatalog)
-  const selectedContainer = resourceSession && [SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(selected?.id ?? '')
+  const selectedConstruction = resourceSession?.constructionRequirements(selected?.id ?? '')
+  const selectedContainer = resourceSession && (selectedConstruction || [SCOUT_RESOURCE_CONTAINER_ID, 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(selected?.id ?? ''))
   const focusEquipmentReturn = () => requestAnimationFrame(() => {
     if (document.activeElement === document.body) document.querySelector<SVGSVGElement>('.top-down-scene')?.focus()
   })
@@ -371,6 +378,8 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       ? <EnergyCorePanel session={container.current.session} transfer={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
       : container.current.equipment === 'fabricator'
       ? <FabricatorPanel session={container.current.session} operations={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
+      : container.current.equipment === 'construction'
+      ? <ConstructionMaterialsPanel key={container.current.targetId} interaction={container.current} onClose={() => { closeContainer(); focusEquipmentReturn() }} onChange={() => setState({ ...current.current })} />
       : <ResourceContainerPanel interaction={container.current} onCue={audio.playInterface} onClose={closeContainer} onChange={() => setState({ ...current.current })} />)}
     {objectMenu && menuActions.length > 0 && <ObjectContextMenu key={objectMenu.targetId} selection={objectMenu}
       label={state.entities.find(e => e.id === objectMenu.targetId)!.interaction!.label}
@@ -404,13 +413,13 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     <div className="top-down-bottom">
     <aside className="top-down-interaction" aria-label="Nearby interaction">
       <div><p data-prompt hidden={!canAct}>{selected?.interaction ? `${selected.interaction.label} · ${cockpitTarget ? 'Navigate' : selectedContainer ? 'Use' : resourceSession?.activeSourceId ? 'Stop gathering' : selectedSource && resourceSession?.equipped ? 'Gather' : selected.interaction.action} [E]` : ''}</p><StatusMessage announce={!resourceSession?.error} priority={resourceSession?.error ? 'error' : resourceSession?.activeSourceId ? 'pending' : 'status'}>{resourceSession?.error || resourceSession?.feedback || state.feedback}</StatusMessage></div>
-      {canAct && <button onClick={event => { interact(); event.currentTarget.blur() }}>{selected?.id === BOARDING_DOOR_ID ? selected.interaction?.action : selectedContainer ? selected?.id === 'scout:gear-bench' ? 'Use Gear Crafting Bench' : selected?.id === 'scout:fabricator' ? 'Use Fabricator' : selected?.id === 'scout:core' ? 'Use Energy Core' : 'Transfer' : resourceSession?.activeSourceId ? 'Stop gathering' : selectedSource && resourceSession?.equipped ? 'Gather' : state.player.mode === 'interacting' ? 'Cancel inspection' : cockpitTarget ? 'Use cockpit' : 'Inspect fixture'}</button>}
+      {canAct && <button onClick={event => { interact(); event.currentTarget.blur() }}>{selected?.id === BOARDING_DOOR_ID ? selected.interaction?.action : selectedContainer ? selectedConstruction ? 'Contribute materials' : selected?.id === 'scout:gear-bench' ? 'Use Gear Crafting Bench' : selected?.id === 'scout:fabricator' ? 'Use Fabricator' : selected?.id === 'scout:core' ? 'Use Energy Core' : 'Transfer' : resourceSession?.activeSourceId ? 'Stop gathering' : selectedSource && resourceSession?.equipped ? 'Gather' : state.player.mode === 'interacting' ? 'Cancel inspection' : cockpitTarget ? 'Use cockpit' : 'Inspect fixture'}</button>}
     </aside>
     {gatherBlocked && <p className="source-summary">{gatherBlocked}</p>}
     {selectedSource && <p className="source-summary" data-source-summary>{RESOURCE_CATALOG[selectedSource.resourceId as keyof typeof RESOURCE_CATALOG].name} · {selectedSource.remainingCount === undefined ? `${selectedSource.remainingGrams / 1000} kg` : `${selectedSource.remainingCount} item${selectedSource.remainingCount === 1 ? '' : 's'}`} remaining</p>}
     {!!resourceSession?.activeSourceId && <div className="gathering-status">
       <Progress label={resourceSession.wholeCargo ? "Next whole item extraction interval" : "Next kilogram extraction interval"} value={resourceSession.progressTicks} max={resourceSession.extractionTicks} unit="ticks" />
-      <p>Mining rate: {resourceSession.wholeCargo ? `${(60 * survivalPolicy(resourceSession.survival).miningUnits / (16 * resourceSession.extractionTicks)).toFixed(2)} items/s` : `${survivalPolicy(resourceSession.survival).miningUnits / 16} kg/s`} · partial work saved per source</p>
+      <p>Mining rate: {resourceSession.wholeCargo ? `${(60 * resourceSession.miningWorkUnits / (BASE_MINING_WORK * resourceSession.extractionTicks)).toFixed(2)} items/s` : `${survivalPolicy(resourceSession.survival).miningUnits / BASE_MINING_WORK} kg/s`} · partial work saved per source</p>
       <p>Capacity: {usage!.grams / 1000} / {resourceSession.snapshot.inventory.capacityGrams / 1000} kg · {usage!.slots} / {resourceSession.snapshot.inventory.capacitySlots} slots</p>
     </div>}
     {state.player.mode === 'seated' && <button onClick={() => update(leaveCockpit(current.current))}>Stand up</button>}

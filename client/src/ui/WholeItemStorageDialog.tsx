@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { usage, type ItemCatalog, type Location, type Selection } from '../itemInventory/ledger.ts'
 import { EquipmentTransferDialog } from './EquipmentTransferDialog.tsx'
 import { Dialog } from './primitives.tsx'
+import './wholeItemStorage.css'
 
 interface Props {
   mode: 'inspect' | 'transfer' | null
@@ -15,20 +16,20 @@ interface Props {
   onTransfer(source: string, destination: string, selection: Selection): void
 }
 
-function Stock({ catalog, side, other, verb, onTransfer }: {
+export function WholeItemStock({ catalog, side, other, verb, onTransfer }: {
   catalog: ItemCatalog
   side: Location
   other?: Location
   verb?: 'Store' | 'Take'
-  onTransfer: Props['onTransfer']
+  onTransfer?: Props['onTransfer']
 }) {
   const [amounts, setAmounts] = useState<Record<string, string>>({})
   const balance = usage(catalog, side)
-  const move = (selection: Selection) => { if (other) onTransfer(side.id, other.id, selection) }
+  const move = (selection: Selection) => { if (other) onTransfer?.(side.id, other.id, selection) }
   return <>
-    <p className="meters">{String(balance.grams)} / {side.capacity.grams} g · {String(balance.slots)} / {side.capacity.slots} slots</p>
+    <p className="whole-item-meters">{String(balance.grams)} / {side.capacity.grams} g · {String(balance.slots)} / {side.capacity.slots} slots</p>
     {!side.counts.length && !side.instances.length && <p>No items.</p>}
-    <ul className="stock">
+    <ul className="whole-item-stock">
       {side.counts.map(item => {
         const amount = amounts[item.itemId] ?? '1'
         const count = Number(amount)
@@ -38,7 +39,7 @@ function Stock({ catalog, side, other, verb, onTransfer }: {
           {other && <>
             <label>{item.itemId} quantity <input type="text" inputMode="numeric" value={amount}
               onChange={event => setAmounts({ ...amounts, [item.itemId]: event.target.value })} /></label>
-            <button disabled={!valid} onClick={() => move({ itemId: item.itemId, count })}>
+            <button className="ui-button" disabled={!valid} onClick={() => move({ itemId: item.itemId, count })}>
               {verb} {valid ? count : ''} {item.itemId}
             </button>
           </>}
@@ -46,7 +47,7 @@ function Stock({ catalog, side, other, verb, onTransfer }: {
       })}
       {side.instances.map(item => <li key={item.id}>
         <span>{item.itemId} · condition {item.condition}</span>
-        {other && <button onClick={() => move({ instanceId: item.id })}>{verb} {item.itemId}</button>}
+        {other && <button className="ui-button" onClick={() => move({ instanceId: item.id })}>{verb} {item.itemId}</button>}
       </li>)}
     </ul>
   </>
@@ -55,11 +56,11 @@ function Stock({ catalog, side, other, verb, onTransfer }: {
 export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, cabinet, feedback, onDismiss, onTransfer }: Props) {
   return <>
     <Dialog open={mode === 'inspect'} title={title} onDismiss={onDismiss}>
-      <Stock catalog={catalog} side={cabinet} onTransfer={onTransfer} />
+      <WholeItemStock catalog={catalog} side={cabinet} onTransfer={onTransfer} />
     </Dialog>
     <EquipmentTransferDialog children={null} open={mode === 'transfer'} title={title} eyebrow={eyebrow}
       onDismiss={onDismiss} feedback={<span role="status">{feedback}</span>}
-      moduleContent={<Stock catalog={catalog} side={cabinet} other={player} verb="Take" onTransfer={onTransfer} />}
-      inventoryContent={<Stock catalog={catalog} side={player} other={cabinet} verb="Store" onTransfer={onTransfer} />} />
+      moduleContent={<WholeItemStock catalog={catalog} side={cabinet} other={player} verb="Take" onTransfer={onTransfer} />}
+      inventoryContent={<WholeItemStock catalog={catalog} side={player} other={cabinet} verb="Store" onTransfer={onTransfer} />} />
   </>
 }

@@ -33,6 +33,9 @@ import { useWorldGraphics } from './rendering/WorldGraphicsSettings.tsx'
 import { RESOURCE_CATALOG, RESOURCE_SAVE_KEY, ResourceSession, type ResourceStorage } from './resourceSession.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
 import { ResourceContainerInteraction } from './resourceContainerInteraction.ts'
+import type { InventoryQualification } from './ExpeditionShell.tsx'
+import type { ItemStorageSession } from './itemInventory/storageSession.ts'
+import { WholeItemStock, WholeItemStorageDialog } from './ui/WholeItemStorageDialog.tsx'
 import { ScoutStoragePanel } from './ScoutStoragePanel.tsx'
 import { EnergyCorePanel } from './EnergyCorePanel.tsx'
 import { FabricatorPanel } from './FabricatorPanel.tsx'
@@ -45,9 +48,10 @@ import './topDown.css'
 
 const noFieldMarks = [] as const
 const openResourceSession = (storage: ResourceStorage, world: TopDownState) => new ResourceSession(storage, world)
-export function TopDownView({ gameplay = false, createResourceSession = openResourceSession, guidedEntry = false, onStartup, onReturnToMenu }: {
+export function TopDownView({ gameplay = false, createResourceSession = openResourceSession, guidedEntry = false, inventoryQualification, onStartup, onReturnToMenu }: {
   gameplay?: boolean
   guidedEntry?: boolean
+  inventoryQualification?: InventoryQualification
   createResourceSession?: typeof openResourceSession
   onStartup?: (error: string | null) => void
   onReturnToMenu?: () => void
@@ -67,6 +71,10 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   const [observation] = useState(() => new ObservationCameraState(navigation.clock.state))
   const current = useRef(state)
   const session = useRef<ResourceSession | null>(null)
+  const [wholeItems, setWholeItems] = useState<ReturnType<ItemStorageSession['snapshot']>>()
+  const [cargoFeedback, setCargoFeedback] = useState('')
+  const wholePlayer = wholeItems?.locations.find(location => location.id === PLAYER_ID)
+  const wholeCabinet = wholeItems?.locations.find(location => location.id === SCOUT_RESOURCE_CONTAINER_ID)
   const lockAttempt = useRef<Promise<unknown>>(Promise.resolve())
   const gearNotices=useRef(new GearNoticeTracker()).current
   const [gearOpen,setGearOpen]=useState(false)
@@ -129,11 +137,12 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       onStartup?.(message)
     }
     if (!navigator.locks) { failStartup('Saving needs HTTPS or localhost. Gathering is paused.'); return }
-    lockAttempt.current = lockAttempt.current.then(() => navigator.locks.request(RESOURCE_SAVE_KEY, { mode: 'exclusive', ifAvailable: true }, async lock => {
+    lockAttempt.current = lockAttempt.current.then(() => navigator.locks.request(inventoryQualification?.lockName ?? RESOURCE_SAVE_KEY, { mode: 'exclusive', ifAvailable: true }, async lock => {
       if (disposed) return
       if (!lock) { failStartup('Another tab has this expedition open. Close it before retrying.'); return }
       try {
         session.current = createResourceSession(localStorage, current.current)
+        if (inventoryQualification && !session.current.error) setWholeItems(inventoryQualification.inventory.snapshot())
         navigation.surfaceDefinitionForBody = id => session.current!.bodyDefinition(id)
         container.current = new ResourceContainerInteraction(session.current)
         current.current = session.current.world
@@ -352,13 +361,33 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     {flightFixture && <div className="power-fixture">{(['begin-takeoff', 'finish-takeoff', 'begin-landing', 'finish-landing'] as const).map(kind => <button key={kind} onClick={event => { event.currentTarget.blur(); if (session.current) { session.current.world = current.current; session.current.transitionScout(kind === 'begin-landing' ? { kind, siteId: current.current.scoutLocation.siteId, bodyId: current.current.scoutLocation.body.id } : { kind }, session.current.snapshot.revision, current.current.cockpit); update({ ...session.current.world }) } }}>{kind}</button>)}</div>}
     {powerFixture && <div className="power-fixture" style={flightFixture ? { transform: 'translateY(-50px)' } : undefined}><button onClick={event => { update(setCockpitPower(current.current, !current.current.cockpit.powered)); event.currentTarget.blur() }}>{state.cockpit.powered ? 'Test cockpit power loss' : 'Restore cockpit power'}</button></div>}
     {gearOpen && resourceSession && <EquipmentPanel viewKey={JSON.stringify([resourceSession.snapshot.inventory,state.entities.find(e=>e.id===PLAYER_ID)?.anchor,state.player.mode,state.cockpit.view,state.scoutLocation.ship.mode,resourceSession.survival.health===0,resourceSession.error],(_,value)=>typeof value==='bigint'?String(value):value)} session={resourceSession} onCue={audio.playInterface} onClose={()=>setGearOpen(false)} onChange={()=>setState({...current.current})} />}
+    {inventoryQualification && wholeItems && wholePlayer && wholeCabinet && (equipmentInspect === 'storage' || equipmentOpen === 'container') &&
+      <WholeItemStorageDialog mode={equipmentInspect === 'storage' ? 'inspect' : 'transfer'} title="Scout Storage" eyebrow="Scout / Cargo cabinet"
+        catalog={inventoryQualification.inventory.catalog} player={wholePlayer} cabinet={wholeCabinet} feedback={cargoFeedback}
+        onDismiss={() => {
+          setCargoFeedback('')
+          if (equipmentInspect === 'storage') closeEquipmentInspect()
+          else { closeContainer(); focusEquipmentReturn() }
+        }}
+        onTransfer={(source, destination, selection) => {
+          const access = container.current
+          void inventoryQualification.inventory.transfer(inventoryQualification.principal, source, destination, selection, wholeItems.revision, () => {
+            access?.synchronize(current.current)
+            if (container.current !== access || access?.equipment !== 'container' || !access.opened || access.machineBlocked || paused.current) {
+              throw Error('Scout Storage is no longer accessible.')
+            }
+          }).then(snapshot => {
+            setWholeItems(snapshot)
+            setCargoFeedback('Transfer committed.')
+          }, (error: unknown) => setCargoFeedback(error instanceof Error ? error.message : 'Transfer rejected.'))
+        }} />}
     {equipmentInspect && resourceSession && (equipmentInspect === 'core'
       ? <EnergyCorePanel session={resourceSession} onClose={closeEquipmentInspect} />
       : equipmentInspect === 'fabricator'
       ? <FabricatorPanel session={resourceSession} onClose={closeEquipmentInspect} />
-      : <ScoutStoragePanel session={resourceSession} onClose={closeEquipmentInspect} />)}
+      : !inventoryQualification && <ScoutStoragePanel session={resourceSession} onClose={closeEquipmentInspect} />)}
     {container.current?.opened && (container.current.equipment === 'container'
-      ? <ScoutStoragePanel session={container.current.session} transfer={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
+      ? !inventoryQualification && <ScoutStoragePanel session={container.current.session} transfer={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
       : container.current.equipment === 'core'
       ? <EnergyCorePanel session={container.current.session} transfer={{ interaction: container.current, onCue: audio.playInterface, onChange: () => setState({ ...current.current }) }} onClose={() => { closeContainer(); focusEquipmentReturn() }} />
       : container.current.equipment === 'fabricator'
@@ -389,6 +418,9 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       }} />
       {gameplay && resourceSession && <ExplorationHud state={state} session={resourceSession} blocked={paused.current || !!resourceSession.error || resourceSession.survival.health === 0 || state.scoutLocation.ship.mode === 'destroyed'} onChange={() => setState({...current.current})} open={notebookOpen} guiding={scoutGuiding} onDismiss={() => setNotebookOpen(false)} onGuidanceChange={() => setScoutGuiding(value => !value)} />}
       {gameplay && <InventoryHud resourceSession={resourceSession} paused={paused.current} saveStatus={saveStatus}
+        wholeItems={inventoryQualification && wholePlayer
+          ? <WholeItemStock catalog={inventoryQualification.inventory.catalog} side={wholePlayer} />
+          : undefined}
         inventoryOpen={inventoryOpen} inventoryTrigger={inventoryTrigger} inventoryPanel={inventoryPanel} toggleInventory={toggleInventory}
         onEquipment={() => { resourceSession!.cancel(); container.current?.close(); setGearOpen(true) }}
         onChange={() => setState({ ...current.current })} />}

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useAudioPreferences } from './audio/ExpeditionAudio.tsx'
 import { PlayerSettings, usePlayerPreferences } from './PlayerSettings.tsx'
 import { useWorldGraphics } from './rendering/WorldGraphicsSettings.tsx'
-import { RESOURCE_SAVE_KEY, ResourceSession } from './resourceSession.ts'
+import type { ItemStorageSession } from './itemInventory/storageSession.ts'
+import { RESOURCE_SAVE_KEY, ResourceSession, type ResourceStorage } from './resourceSession.ts'
 import { TopDownView } from './TopDownView.tsx'
 import { Button, Dialog } from './ui/primitives.tsx'
 import { menuText } from './ui/interfaceText.ts'
@@ -11,9 +12,18 @@ import './expedition-menu.css'
 type Launch = { kind: 'continue' } | { kind: 'new'; expectedSave: string | null }
 type SavedJourney = { available: true; raw: string | null } | { available: false }
 
-function readSavedJourney(): SavedJourney {
+export interface InventoryQualification {
+  readonly lockName: string
+  readonly storage: (fresh: boolean) => ResourceStorage
+  readonly inventory: ItemStorageSession
+  readonly principal: string
+}
+
+const defaultStorage = () => localStorage
+
+function readSavedJourney(storage: () => ResourceStorage): SavedJourney {
   try {
-    return { available: true, raw: localStorage.getItem(RESOURCE_SAVE_KEY) }
+    return { available: true, raw: storage().getItem(RESOURCE_SAVE_KEY) }
   } catch {
     return { available: false }
   }
@@ -26,22 +36,27 @@ function setExpeditionRoute(playing: boolean) {
   history.replaceState(history.state, '', url)
 }
 
-export function ExpeditionShell({ direct }: { direct: boolean }) {
+export function ExpeditionShell({ direct, inventoryQualification }: {
+  direct: boolean
+  inventoryQualification?: InventoryQualification
+}) {
+  const storage = inventoryQualification?.storage ?? defaultStorage
+  const readSave = () => readSavedJourney(() => storage(false))
   const [playing, setPlaying] = useState(direct)
   const [launch, setLaunch] = useState<Launch>()
   const [retry, setRetry] = useState<Launch>()
-  const [save, setSave] = useState(readSavedJourney)
+  const [save, setSave] = useState(readSave)
   const [error, setError] = useState('')
   const focusMenu = useRef(false)
   useEffect(() => {
-    const refresh = () => setSave(readSavedJourney())
+    const refresh = () => setSave(readSave())
     window.addEventListener('storage', refresh)
     window.addEventListener('focus', refresh)
     return () => {
       window.removeEventListener('storage', refresh)
       window.removeEventListener('focus', refresh)
     }
-  }, [])
+  }, [storage])
 
   const begin = (request: Launch) => {
     setError('')
@@ -51,7 +66,7 @@ export function ExpeditionShell({ direct }: { direct: boolean }) {
   const startup = (failure: string | null) => {
     if (failure) {
       setError(failure)
-      const latest = readSavedJourney()
+      const latest = readSave()
       const canRetry = launch?.kind === 'continue' ||
         (launch?.kind === 'new' && latest.available && latest.raw === launch.expectedSave)
       setRetry(canRetry ? launch : undefined)
@@ -64,7 +79,7 @@ export function ExpeditionShell({ direct }: { direct: boolean }) {
     setPlaying(true)
   }
   const returnToMenu = () => {
-    setSave(readSavedJourney())
+    setSave(readSave())
     setError('')
     setRetry(undefined)
     focusMenu.current = true
@@ -76,26 +91,33 @@ export function ExpeditionShell({ direct }: { direct: boolean }) {
   return <>
     {(playing || launch) && <div inert={!playing} aria-hidden={!playing || undefined}>
       <TopDownView gameplay guidedEntry={Boolean(launch && playing)} onStartup={launch && startup} onReturnToMenu={returnToMenu}
-        createResourceSession={launch?.kind === 'new'
-          ? (storage, world) => new ResourceSession(storage, world, undefined, undefined, undefined, { expectedSave: launch.expectedSave })
+        inventoryQualification={inventoryQualification}
+        createResourceSession={launch?.kind === 'new' || inventoryQualification
+          ? (browserStorage, world) => {
+            const start = launch?.kind === 'new' ? { expectedSave: launch.expectedSave } : undefined
+            const target = inventoryQualification ? storage(!!start) : browserStorage
+            if (inventoryQualification && !start) inventoryQualification.inventory.snapshot()
+            return new ResourceSession(target, world, undefined, undefined, undefined, start)
+          }
           : undefined} />
     </div>}
-    {!playing && <ExpeditionMenu launch={launch} retry={retry} save={save} error={error} begin={begin} focusMenu={focusMenu.current} />}
+    {!playing && <ExpeditionMenu launch={launch} retry={retry} save={save} error={error} readSave={readSave} begin={begin} focusMenu={focusMenu.current} />}
   </>
 }
 
-function ExpeditionMenu({ launch, retry, save, error, begin, focusMenu }: {
+function ExpeditionMenu({ launch, retry, save, error, readSave, begin, focusMenu }: {
   launch?: Launch
   retry?: Launch
   save: SavedJourney
   error: string
+  readSave(): SavedJourney
   begin: (request: Launch) => void
   focusMenu: boolean
 }) {
   const [dialog, setDialog] = useState<'new' | 'settings' | 'credits'>()
   const [replacement, setReplacement] = useState<string>()
   const exportSave = () => {
-    const current = readSavedJourney()
+    const current = readSave()
     if (!current.available || current.raw === null) return
     const url = URL.createObjectURL(new Blob([current.raw], { type: 'application/octet-stream' }))
     const link = document.createElement('a')

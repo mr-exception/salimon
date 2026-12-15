@@ -19,6 +19,8 @@ interface InventoryRecord {
 
 /** Fresh inventory persistence. This session owns a single atomic record.
  * Browser callers supply exclusive access and a dedicated storage location. */
+export type ItemStorageSession = ReturnType<typeof openItemStorage>
+
 export function openItemStorage({ catalogId, definitions, locations, store }: Options) {
   if (!catalogId) throw Error('Missing catalog revision')
   const catalog = new ItemCatalog(definitions)
@@ -44,9 +46,10 @@ export function openItemStorage({ catalogId, definitions, locations, store }: Op
   return {
     catalog,
     snapshot: load,
-    transfer(principal: string, source: string, destination: string, selection: Selection, revision: number) {
+    transfer(principal: string, source: string, destination: string, selection: Selection, revision: number, authorize?: () => void) {
       const command = structuredClone(selection)
       return store.exclusive(() => {
+        authorize?.()
         const saved = load()
         if (saved.revision !== revision) throw Error('Stale inventory revision')
         integer(revision + 1, 1)

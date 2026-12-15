@@ -12,9 +12,9 @@ function fixture() {
       instances: [{ id: 'suit', itemId: 'suit:basic', condition: '3/2' }] },
     { ...auth, id: 'cabinet', capacity: { grams: 2000, slots: 2 }, counts: [], instances: [] },
   ]
-  const open = (catalogId = 'fixture-v1') => openItemStorage({
+  const open = (catalogId = 'fixture-v1', unitGrams = 1000) => openItemStorage({
     catalogId, locations, definitions: [
-      { id: 'mineral', unitGrams: 1000, stackLimit: 2, unique: false },
+      { id: 'mineral', unitGrams, stackLimit: 2, unique: false },
       { id: 'suit:basic', unitGrams: 1000, stackLimit: 1, unique: true },
     ], store: {
       read: () => raw, write: value => { if (fail) throw Error('Synthetic write failed'); raw = value },
@@ -51,4 +51,19 @@ test('capacity, permission and persistence failures do not publish any inventory
   await assert.rejects(session.transfer('pilot', 'cabinet', 'player', { itemId: 'mineral', count: 1 }, 1), /write failed/)
   assert.deepEqual(open().snapshot(), before)
   assert.equal(read(), bytes)
+})
+
+test('catalog admission and commit-time access reject without writing', async () => {
+  const { open, read } = fixture()
+  assert.throws(() => open('fixture-v1', 0), /Invalid integer/)
+  const session = open()
+  const command = { itemId: 'mineral', count: 1 }
+  await assert.rejects(session.transfer('pilot', 'player', 'cabinet', command, 0, () => {
+    throw Error('Access ended before commit')
+  }), /Access ended/)
+  assert.equal(read(), null)
+  await session.transfer('pilot', 'player', 'cabinet', command, 0)
+  const exact = read()
+  assert.throws(() => open('fixture-v1', 900).snapshot(), /catalog or storage policy changed/)
+  assert.equal(read(), exact)
 })

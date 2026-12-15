@@ -59,8 +59,12 @@ export class ItemCatalog {
     }
   }
 
+  find(id: string): Readonly<ItemDefinition> | undefined {
+    return this.#items.get(id)
+  }
+
   get(id: string): Readonly<ItemDefinition> {
-    const item = this.#items.get(id)
+    const item = this.find(id)
     if (!item) throw new Error('Unknown item')
     return item
   }

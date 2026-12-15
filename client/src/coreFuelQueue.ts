@@ -80,8 +80,8 @@ export function generateCoreFuel(catalog: ItemCatalog, queue: CoreFuelQueue, max
   return { queue: next, generatedJ60, completed }
 }
 
-/** Report whole input mass separately from the energy fraction while the active-item
- * physical mass policy is pending. Completed inputs have already left the queue.
+/** Report whole input mass independently of delivered energy.
+ * Completed inputs have already left the queue.
  */
 export function coreFuelMass(catalog: ItemCatalog, queue: CoreFuelQueue) {
   validateCoreFuelQueue(catalog, queue)

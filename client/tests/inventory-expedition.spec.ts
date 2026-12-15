@@ -233,7 +233,7 @@ test('normal New journey gathers the starter locker, repair, and tool recipes', 
   }), contentType: 'application/json' })
 })
 
-test('fresh New journey loads counted Core fuel and resumes the locked active position', async ({ page }, info) => {
+test('fresh New journey resumes counted Core fuel and powers direct Fabricator crafting', async ({ page }, info) => {
   test.setTimeout(120_000)
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -288,8 +288,10 @@ test('fresh New journey loads counted Core fuel and resumes the locked active po
   await expect(core.getByRole('progressbar', { name: 'Position 1 conversion' })).toBeVisible()
   expect((await saved(page)).core.reserveJ60).toBeGreaterThanOrEqual(partial.core.reserveJ60)
   await page.keyboard.press('Escape')
-  await page.locator('[data-entity="scout:fabricator"]').click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Use Fabricator', exact: true }).click()
+  for (const target of [[0, 2], [0, 3.9], [-.7, 3.9]]) await walkTo(page, target, 'ship:scout', true)
+  await page.clock.runFor(50)
+  await expect(page.locator('[data-prompt]')).toContainText('Fabricator')
+  await page.keyboard.press('e')
   const fab = page.getByRole('dialog', { name: 'Fabricator', exact: true })
   await expect.poll(async () => { await page.clock.runFor(50); return fab.isVisible() }).toBe(true)
   await expect(fab.getByText('1 × Banded mineral across carried inventory and authorized Scout storage')).toBeVisible()

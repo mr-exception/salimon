@@ -294,7 +294,7 @@ test('fresh New journey powers the Fabricator and crafts a Tier 1 module with co
   await page.keyboard.press('e')
   const fab = page.getByRole('dialog', { name: 'Fabricator', exact: true })
   await expect.poll(async () => { await page.clock.runFor(50); return fab.isVisible() }).toBe(true)
-  await expect(fab.getByText('1 × Banded mineral across carried inventory and authorized Scout storage')).toBeVisible()
+  await expect(fab.getByText('2 × Banded mineral across carried inventory and authorized Scout storage')).toBeVisible()
   await fab.getByRole('button', { name: 'Start fabrication' }).click()
   const funded = await saved(page)
   expect(funded.inventory.items.mineral).toBe(1)

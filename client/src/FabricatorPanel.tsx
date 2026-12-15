@@ -45,9 +45,9 @@ export function FabricatorPanel({ session, operations, onClose }: { session: Res
     <section className="fabricator-readout" aria-label="Recipe and job">
       <StatusMessage label="Fabricator operating status" priority={session.error || job?.powerPaused ? 'error' : 'status'}>{state}</StatusMessage>
       <h3>{kit.name}</h3>
-      <p>{FABRICATOR_GRAMS.toLocaleString('en-US')} g Banded mineral → 1 kit · {kit.gramsPerItem.toLocaleString('en-US')} g · 1 slot</p>
+      <p>{direct ? '1 ×' : `${FABRICATOR_GRAMS.toLocaleString('en-US')} g`} Banded mineral → 1 kit · {kit.gramsPerItem.toLocaleString('en-US')} g · 1 slot</p>
       <small>{FABRICATOR_TICKS / 60} s at {FABRICATOR_WATTS.toLocaleString('en-US')} W · {((FABRICATOR_TICKS / 60) * FABRICATOR_WATTS).toLocaleString('en-US')} J</small>
-      {missing > 0 && !job && !tray && <p>{direct ? 'Requires one Banded mineral in carried inventory or Scout Storage.' : `Missing ${missing} g Banded mineral in the ingredient buffer.`}</p>}
+      {missing > 0 && !job && !tray && <p>{direct ? 'Requires one Banded mineral in carried inventory or authorized Scout storage.' : `Missing ${missing} g Banded mineral in the ingredient buffer.`}</p>}
       {job ? <><Progress label="Fabrication progress" value={FABRICATOR_TICKS - job.remainingTicks} max={FABRICATOR_TICKS} unit="ticks" />
         <p data-fabricator-job>Job #{job.id} · {job.remainingTicks} ticks remaining ({(job.remainingTicks / 60).toFixed(2)} s) · {reserved} g reserved</p></>
         : <p>Queue: 0 / 1 active</p>}
@@ -56,7 +56,7 @@ export function FabricatorPanel({ session, operations, onClose }: { session: Res
     </section>
     {direct ? <section className="fabricator-readout" aria-label="Available ingredients">
       <h3>Available ingredients</h3>
-      <p>{available} × Banded mineral across carried inventory and Scout Storage</p>
+      <p>{available} × Banded mineral across carried inventory and authorized Scout storage</p>
       {job && <p>{reserved} g committed to the active job</p>}
     </section> : input && <section className="fabricator-readout" aria-label="Ingredient reserve">
       <h3>Ingredient reserve</h3>

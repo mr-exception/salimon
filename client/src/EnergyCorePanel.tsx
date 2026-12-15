@@ -137,7 +137,7 @@ function CoreInventory({ session }: { session: ResourceSession }) {
     <small>{used.slots} / {inventory.capacitySlots} slots · {kg(inventory.capacityGrams - used.grams)} kg free</small>
     <h3>Eligible fuel</h3>
     <ul className="core-materials">{fuelTypes.map(([id, item]) => <li key={id}><span>{item.name}</span>
-      <span data-carried-raw={id}>{kg(session.materialGrams(id))} kg</span></li>)}</ul>
+      <span data-carried-raw={id}>{session.snapshot.coreFuel ? `${inventory.items[id] ?? 0} items` : `${kg(session.materialGrams(id))} kg`}</span></li>)}</ul>
     <h3>Other cargo <small>· not fuel</small></h3>
     <ul className="core-materials">
       {Object.entries(RESOURCE_CATALOG).filter(([id]) => !Object.hasOwn(CORE_YIELD_J, id) && session.materialGrams(id))

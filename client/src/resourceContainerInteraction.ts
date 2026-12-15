@@ -67,7 +67,7 @@ export class ResourceContainerInteraction {
   get startBlocked(): string | undefined {
     const { fabricator, stores } = this.session.snapshot
     return this.machineBlocked || (fabricator.job ? 'One job is already active.' : fabricator.tray ? 'Claim the output tray before starting another job.' :
-      this.session.usesDirectCrafting ? this.session.availableCraftingItems('mineral') < 1 ? 'Requires one Banded mineral in carried inventory or Scout Storage.' : undefined :
+      this.session.usesDirectCrafting ? this.session.availableCraftingItems('mineral') < 1 ? 'Requires one Banded mineral in carried inventory or authorized Scout storage.' : undefined :
       (stores[FABRICATOR_INPUT_ID]?.quantities.mineral ?? 0) < FABRICATOR_GRAMS ? 'Requires 1,000 g of unreserved mineral in the input buffer.' : undefined)
   }
   private machineAction(kind: 'start' | 'claim'): boolean {

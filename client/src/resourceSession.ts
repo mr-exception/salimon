@@ -343,7 +343,7 @@ export class ResourceSession {
   reserveCraftingCounts(counts: CraftingIngredients, revision: number) {
     if (!this.usesDirectCrafting) throw Error('Direct crafting is unavailable')
     const player = this.world.entities.find(entity => entity.id === PLAYER_ID)
-    if (player?.anchor.frame !== this.world.frames.ship.id || this.world.cockpit.view !== 'world') throw Error('Enter Scout to craft')
+    if (player?.anchor.frame !== this.world.frames.ship.id || this.world.cockpit.view !== 'world' || this.world.scoutLocation.ship.mode === 'destroyed') throw Error('Enter Scout to craft')
     return reserveCraftingIngredients(this.snapshot, revision, this.storeDefinitions, this.craftingAccess,
       counts, RESOURCE_CATALOG, this.itemCatalog)
   }
@@ -394,7 +394,7 @@ export class ResourceSession {
       const player = this.world.entities.find(entity => entity.id === PLAYER_ID)
       const core = this.world.entities.find(entity => entity.id === 'scout:core')
       const queue = this.snapshot.coreFuel
-      if (!queue || this.error || !survivalPolicy(this.survival).canWork || !player || !core ||
+      if (!queue || this.error || this.world.scoutLocation.ship.mode === 'destroyed' || !survivalPolicy(this.survival).canWork || !player || !core ||
         player.anchor.frame !== this.world.frames.ship.id || this.world.cockpit.view !== 'world' ||
         this.world.player.mode === 'seated' || !interactionInReach(player.anchor, core, this.world.frames)) {
         throw Error('Approach the Energy Core inside Scout')

@@ -101,7 +101,7 @@ test('direct Gear Bench accepts only exact existing recipes and retains the exis
 
 
 test('counted machines keep paid Fabricator work paused until queued Core fuel delivers energy', () => {
-  const { live, gather, storage, open } = fixture(false, true)
+  const { gather, storage, open } = fixture(false, true)
   assert.ok(gather(2000))
   const seed = JSON.parse(storage.getItem()!)
   seed.core.spentJ60 = seed.core.reserveJ60

@@ -244,7 +244,7 @@ test('R1 direct Fabricator takes carried material first and keeps the output tra
   const dialog = page.getByRole('dialog', { name: 'Fabricator', exact: true })
   await expect.poll(async () => { await page.clock.runFor(32); return dialog.isVisible() }).toBe(true)
   await expect(dialog.getByRole('region', { name: 'Your Inventory' })).toBeVisible()
-  await expect(dialog.getByText('2 × Banded mineral across carried inventory and Scout Storage')).toBeVisible()
+  await expect(dialog.getByText('2 × Banded mineral across carried inventory and authorized Scout storage')).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Review deposit' })).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Start fabrication' }).click()
   const started = await read()

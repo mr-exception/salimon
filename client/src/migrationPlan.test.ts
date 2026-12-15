@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ItemCatalog, type ItemDefinition } from './itemInventory/ledger.ts'
 import { matchesLegacyInventorySource, planLegacyInventory } from './itemInventory/migrationPlan.ts'
+import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID } from './scoutFabricator.ts'
 import { ResourceSession } from './resourceSession.ts'
 import { createTopDownState } from './topDownRuntime.ts'
 
@@ -51,7 +52,7 @@ test('real v19 save produces separate exact stock projections and retains the so
 
   const [player] = plan.locations
   assert.equal(player!.grams, 2350n)
-  assert.equal(player!.slots, 2n)
+  assert.equal(player!.wholeItemSlots, 2n)
   assert.deepEqual(player!.balances[0], {
     material: 'mineral', originalGrams: 2350n, projection: { unitGrams: 900n, stackLimit: 1n, wholeUnits: 2n, remainderGrams: 550n },
   })
@@ -83,7 +84,7 @@ test('stocked storage without a slot contract, too many stacks, and six fuel ite
   for (const id of ['scout:storage', 'scout:core:fuel']) {
     assert.ok(plan.blockers.some(issue => issue.reason === 'slot-capacity' && issue.id === id))
   }
-  assert.equal(plan.locations.find(location => location.id === 'scout:core:fuel')?.slots, 6n)
+  assert.equal(plan.locations.find(location => location.id === 'scout:core:fuel')?.wholeItemSlots, 6n)
   assert.equal(raw(), original)
   assert.throws(() => planLegacyInventory(original, world(), catalog, -1), /Invalid integer/)
 })
@@ -137,8 +138,23 @@ test('unmapped stock remains exact and a nonfuel definition cannot project into 
   const missing = planLegacyInventory(raw(), world(), new ItemCatalog([biomass, ...gear]))
   assert.ok(missing.blockers.some(issue => issue.reason === 'missing-item' && issue.scope === 'player'))
   assert.equal(missing.locations[0]!.grams, 900n)
-  assert.equal(missing.locations[0]!.slots, null)
+  assert.equal(missing.locations[0]!.wholeItemSlots, null)
   const noYield = planLegacyInventory(raw(), world(), new ItemCatalog([{ ...mineral, yieldJoules: undefined }, biomass, ...gear]))
   assert.ok(noYield.blockers.some(issue => issue.reason === 'not-fuel' && issue.id === 'scout:core:fuel'))
   assert.equal(noYield.locations.find(location => location.id === 'scout:core:fuel')?.balances[0]?.projection, null)
+})
+
+test('pending Fabricator ingredients and reserved work remain in legacy custody', () => {
+  const { session, collect, raw } = fixture()
+  collect(1900)
+  assert.ok(session.depositFabricatorInput('mineral', 1900, session.snapshot.revision))
+  assert.ok(session.startFabricator(FABRICATOR_RECIPE_ID, session.snapshot.revision))
+  const original = raw()
+  const plan = planLegacyInventory(original, world(), catalog, 12)
+  assert.deepEqual(plan.legacy.fabricator.job, session.snapshot.fabricator.job)
+  assert.equal(plan.legacy.fabricator.job?.reservedGrams, 1000)
+  assert.equal(plan.locations.find(location => location.id === FABRICATOR_INPUT_ID)?.grams, 900n)
+  assert.ok(plan.blockers.some(issue => issue.reason === 'legacy-machine-stock' && issue.id === FABRICATOR_INPUT_ID))
+  assert.ok(plan.blockers.some(issue => issue.reason === 'machine-work' && issue.id === FABRICATOR_INPUT_ID))
+  assert.equal(raw(), original)
 })

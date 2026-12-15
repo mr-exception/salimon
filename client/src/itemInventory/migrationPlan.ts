@@ -85,8 +85,8 @@ export function planLegacyInventory(raw: string, world: TopDownState, catalog: I
       const originalGrams = BigInt(quantity)
       grams += originalGrams
       const item = catalog.find(material)
-      const reason = !item ? 'missing-item' : item.unique ? 'not-stackable' :
-        id === SCOUT_CORE_FUEL_ID && item.yieldJoules === undefined ? 'not-fuel' : undefined
+      const reason = item?.unique ? 'not-stackable' :
+        item && id === SCOUT_CORE_FUEL_ID && item.yieldJoules === undefined ? 'not-fuel' : undefined
       if (reason || !item) {
         // A depleted source still preserves its material identity but has no stock to allocate.
         if (originalGrams) {
@@ -105,7 +105,9 @@ export function planLegacyInventory(raw: string, world: TopDownState, catalog: I
     })
     if (gramsMax !== undefined && grams > BigInt(gramsMax)) blockers.push({ reason: 'weight-capacity', scope, id })
     if (slotsMax !== undefined && slots > BigInt(slotsMax)) blockers.push({ reason: 'slot-capacity', scope, id })
-    return { scope, id, shipId, balances, grams, slots: scope === 'source' || !complete ? null : slots }
+    // Slot use covers projected whole items and existing carried items.
+    // Remainder disposition and any resulting capacity cost are undecided.
+    return { scope, id, shipId, balances, grams, wholeItemSlots: scope === 'source' || !complete ? null : slots }
   })
   return { source: { original: raw, revision: legacy.revision }, legacy, locations, blockers }
 }

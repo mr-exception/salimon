@@ -17,8 +17,8 @@ function fixture(atBench = false, countedMachines = false) {
   const initial = createTopDownState('interior', true)
   const world = { ...initial, entities: initial.entities.map(e => e.id === PLAYER_ID
     ? { ...e, anchor: { frame: 'ship:scout' as const, point: atBench ? point2(.8, 1.1) : point2(-.65, 3.9) } } : e) }
-  const live = new ResourceSession(storage, world, undefined, undefined, () => 0, { expectedSave: null, wholeCargo: true, countedMachines }, true)
-  const open = () => new ResourceSession(storage, world, undefined, undefined, () => 0, undefined, true)
+  const live = new ResourceSession(storage, world, undefined, undefined, () => 0, { expectedSave: null, wholeCargo: true, countedMachines }, undefined, true)
+  const open = () => new ResourceSession(storage, world, undefined, undefined, () => 0, undefined, undefined, true)
   const gather = (grams: number) => live.transfer({ revision: live.snapshot.revision, resourceId: 'mineral', grams,
     from: { kind: 'source', id: ore }, to: { kind: 'player' } })
   return { live, open, storage, gather, fail: (value: boolean) => { failing = value } }

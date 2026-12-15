@@ -77,7 +77,7 @@ export function ExpeditionShell({ direct }: { direct: boolean }) {
     {(playing || launch) && <div inert={!playing} aria-hidden={!playing || undefined}>
       <TopDownView gameplay guidedEntry={Boolean(launch && playing)} onStartup={launch && startup} onReturnToMenu={returnToMenu}
         createResourceSession={launch?.kind === 'new'
-          ? (storage, world) => new ResourceSession(storage, world, undefined, undefined, undefined, { expectedSave: launch.expectedSave, wholeCargo: true, countedMachines: true })
+          ? (storage, world) => new ResourceSession(storage, world, undefined, undefined, undefined, { expectedSave: launch.expectedSave, wholeCargo: true, lockerPlaytest: true, countedMachines: true })
           : undefined} />
     </div>}
     {!playing && <ExpeditionMenu launch={launch} retry={retry} save={save} error={error} begin={begin} focusMenu={focusMenu.current} />}

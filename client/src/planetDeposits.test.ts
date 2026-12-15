@@ -19,7 +19,7 @@ const definition = geologicalDefinition('vesper-moon')
 const origin = surfaceRegion({ bodyId: definition.bodyId, radialM: [definition.radiusM + 5, 0, 0] }, definition)
 const regionAt = (i: number) => surfaceRegion(localToSurface(origin, [i * 64, 0]), definition)
 const ticks = (session: ResourceSession, n: number) => { for (let i = 0; i < n; i++) session.advance(stepTopDown(session.world, [0, 0])) }
-function fixture(index = 1, items = ITEM_CATALOG) {
+function fixture(index = 1, items = ITEM_CATALOG, wholeCargo = false) {
   const region = regionAt(index), deposit = regionDeposits(region)[0]!, [x, y] = deposit.entity.anchor.point.offsetM
   const address = { ...localToSurface(origin, [22528, 1000]), yaw: 0, definition: { bodyId: definition.bodyId, version: definition.version, digest: definition.digest } }
   const site = resolveSurface(address), location = surfaceScoutLocation(address), base = createTopDownState()
@@ -28,7 +28,7 @@ function fixture(index = 1, items = ITEM_CATALOG) {
     camera: { ...base.camera, anchor }, entities: [...base.entities.filter(e => e.layer !== 'terrain').map(e => e.id === PLAYER_ID ? { ...e, anchor } : e), ...siteEntities(site)] }
   let raw: string | null = null, fail = false
   const storage = { getItem: () => raw, setItem: (_: string, value: string) => { if (fail) throw Error('quota'); raw = value } }
-  const session = new ResourceSession(storage, world, undefined, items, () => 0)
+  const session = new ResourceSession(storage, world, undefined, items, () => 0, wholeCargo ? { expectedSave: null, wholeCargo } : undefined)
   assert.equal(session.error, '')
   return { session, storage, deposit, world, fail: () => { fail = true }, raw: () => raw }
 }
@@ -85,6 +85,55 @@ test('P05 production work is atomic, source bound, partial-capacity, interrupted
     assert.equal(loaded.source(id)!.remainingGrams, deposit.initial.remainingGrams - 1000)
     assert.deepEqual(Object.fromEntries(Object.keys(RESOURCE_SOURCES).map(id=>[id,loaded.snapshot.sources[id]])),RESOURCE_SOURCES)
   }
+})
+
+test('fresh counted deposit persists partial work, depletes exactly, and rejects a failed item credit', () => {
+  const { session, storage, deposit, world, fail, raw } = fixture(0, ITEM_CATALOG, true)
+  const id = deposit.initial.id
+  const count = session.source(id)!.remainingCount!
+  assert.ok(count > 1 && count < 10)
+  session.toggleTool()
+  session.start(id)
+  ticks(session, 59)
+  session.cancel()
+  assert.equal(session.snapshot.miningWork[id], 59 * 16)
+  assert.equal(session.snapshot.inventory.items.mineral, undefined)
+  assert.equal(JSON.parse(raw()!).sources[id].remainingCount, count)
+  assert.equal(Object.hasOwn(JSON.parse(raw()!).sources[id], 'remainingGrams'), false)
+
+  const restored = new ResourceSession(storage, world, undefined, undefined, () => 0)
+  assert.equal(restored.error, '')
+  restored.toggleTool()
+  restored.start(id)
+  ticks(restored, 1 + (count - 2) * 60 + 59)
+  restored.cancel()
+  assert.equal(restored.snapshot.inventory.items.mineral, count - 1)
+  assert.equal(restored.snapshot.sources[id]!.remainingCount, 1)
+  assert.equal(restored.snapshot.miningWork[id], 59 * 16)
+  const before = raw()
+  restored.start(id)
+  fail()
+  ticks(restored, 1)
+  assert.match(restored.error, /Saving failed/)
+  assert.equal(raw(), before)
+  assert.equal(restored.snapshot.sources[id]!.remainingCount, 1)
+  assert.equal(restored.snapshot.inventory.items.mineral, count - 1)
+
+  let recoveredBytes = before
+  const recovered = new ResourceSession({
+    getItem: () => recoveredBytes,
+    setItem: (_key, value) => { recoveredBytes = value },
+  }, world, undefined, undefined, () => 0)
+  assert.equal(recovered.error, '')
+  recovered.toggleTool()
+  recovered.start(id)
+  ticks(recovered, 1)
+  assert.equal(recovered.source(id)!.remainingCount, 0)
+  assert.equal(recovered.snapshot.inventory.items.mineral, count)
+  assert.equal(recovered.sourceDeltas()[id], count * 1000)
+  assert.equal(recovered.snapshot.miningWork[id], undefined)
+  assert.equal(recovered.activeSourceId, null)
+  assert.match(recovered.feedback, /depleted/)
 })
 
 test('P05 partial source tail and storage failure cannot duplicate or lose grams', () => {

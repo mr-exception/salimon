@@ -45,8 +45,8 @@ function conserve(save: ResourceSave) {
     const products = (save.inventory.items[MARKER_KIT_ID] ?? 0) + (save.fabricator.tray?.count ?? 0) + save.deployedMarkers.length
     const fabricator = resource === 'mineral' ? products * FABRICATOR_GRAMS + (save.fabricator.job?.reservedGrams ?? 0) : 0
     const gatheredDeposit = resource === 'mineral' && save.sources[depositId] !== undefined
-      ? depositFromId(depositId).initial.remainingGrams - save.sources[depositId]!.remainingGrams : 0
-    expect(save.sources[source]!.remainingGrams + (save.inventory.quantities[resource] ?? 0) + stored
+      ? depositFromId(depositId).initial.remainingGrams - save.sources[depositId]!.remainingGrams! : 0
+    expect(save.sources[source]!.remainingGrams! + (save.inventory.quantities[resource] ?? 0) + stored
       + (fuel[resource] ?? 0) + manufactured + (reserved?.[resource] ?? 0) + fabricator
       + (resource === 'mineral' ? repairs : 0)).toBe(initial + gatheredDeposit)
   }

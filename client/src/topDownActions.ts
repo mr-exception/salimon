@@ -1,13 +1,13 @@
+import { LOCKER_CARGO_ID, LOCKER_MOUNT_ID } from './scoutConstructionPlaytest.ts'
 import { isCockpitTarget, LOCAL_PLAYER } from './cockpit.ts'
 import { BOARDING_DOOR_ID, doorDenial } from './scoutDoor.ts'
-import { RESOURCE_CATALOG, type ResourceSession } from './resourceSession.ts'
-import { resourceInventoryUsage } from './resourceInventory.ts'
+import type { ResourceSession } from './resourceSession.ts'
 import { survivalPolicy } from './survival.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { drawList, PLAYER_ID, type TopDownState } from './topDownRuntime.ts'
 import type { Anchor } from './topDownFrames.ts'
 
-export type ObjectActionId = 'inspect' | 'gather' | 'container' | 'core' | 'fabricator' | 'bench' | 'equipment' | 'cockpit' | 'door'
+export type ObjectActionId = 'inspect' | 'gather' | 'container' | 'core' | 'fabricator' | 'bench' | 'construction' | 'equipment' | 'cockpit' | 'door'
 export interface ActionContext { world: TopDownState; session?: ResourceSession | null; paused: boolean; phase?: 'selection' | 'approach' | 'execution' }
 export interface ObjectAction {
   id: ObjectActionId
@@ -47,14 +47,14 @@ export function objectActions(context: ActionContext, id: string): ObjectAction[
   const work = session && !survivalPolicy(session.survival).canWork ? 'Too exhausted to work.' : null
   if (id === BOARDING_DOOR_ID) actions.push(action('door', world.scoutLocation.boardingDoor === 'open' ? 'Close door' : 'Open door', nearby || doorDenial(world, executing, context.phase !== 'approach'), true, ['door unlocked', 'doorway clear']))
   else if (isCockpitTarget(id) && world.cockpit.enabled) actions.push(action('cockpit', 'Use cockpit', nearby || (!world.cockpit.powered ? 'Cockpit has no power.' : world.cockpit.ownerId !== LOCAL_PLAYER || world.cockpit.occupantId !== null && world.cockpit.occupantId !== LOCAL_PLAYER ? 'Cockpit requires owner control and a free chair.' : executing && player.anchor.frame !== world.frames.ship.id ? 'Enter the Scout first.' : work), true, ['powered', 'owner', 'free chair']))
-  else if (session && ['scout:storage', 'scout:core', 'scout:fabricator', 'scout:gear-bench'].includes(id)) {
+  else if (session && ['scout:storage', 'scout:core', 'scout:fabricator', 'scout:gear-bench', LOCKER_CARGO_ID].includes(id)) {
     if(id==='scout:storage')actions.push(action('equipment','Manage equipment and storage',nearby,true,['inside Scout','storage proximity','explicit confirmation']))
-    const kind = id === 'scout:gear-bench' ? 'bench' : id === 'scout:storage' ? 'container' : id === 'scout:core' ? 'core' : 'fabricator'
+    const kind = id === 'scout:gear-bench' ? 'bench' : (id === 'scout:storage' || id === LOCKER_CARGO_ID) ? 'container' : id === 'scout:core' ? 'core' : 'fabricator'
     actions.push(action(kind, kind === 'bench' ? 'Use Gear Crafting Bench' : kind === 'container' ? 'Transfer' : kind === 'core' ? 'Use Energy Core' : 'Use Fabricator', nearby || (executing && player.anchor.frame !== target.anchor.frame ? 'Enter the Scout first.' : null), true, ['proximity', 'explicit panel confirmation']))
+  } else if (session?.constructionRequirements(id)) {
+    actions.push(action('construction', id === LOCKER_MOUNT_ID && session.lockerState === 'mount' ? 'Plan utility locker' : 'Contribute materials', nearby || work, true, ['reachable construction placeholder', 'carried materials']))
   } else if (session && target.source) {
-    const source = session.source(id), inventory = session.snapshot.inventory
-    const usage = resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)
-    const reason = nearby || work || (!session.equipped ? 'Equip the gathering tool first.' : !source || source.remainingGrams === 0 ? 'Source depleted.' : usage.grams >= inventory.capacityGrams ? 'Inventory full: weight limit.' : !inventory.quantities[source.resourceId] && usage.slots >= inventory.capacitySlots ? 'Inventory full: slot limit.' : null)
+    const reason = nearby || work || (!session.equipped ? 'Equip the gathering tool first.' : session.gatheringBlocked(id))
     actions.push(action('gather', 'Gather / Mine', reason, true, ['equipped tool', 'remaining source', 'inventory capacity', 'work policy']))
   }
   return actions

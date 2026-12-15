@@ -9,6 +9,7 @@ export interface WorldObject {
   readonly id: string
   readonly anchor: Anchor
   readonly footprint?: Footprint
+  readonly nonSolid?: true
   readonly interaction?: Interaction
 }
 export const PLAYER_RADIUS_M = WALK_RADIUS_M
@@ -26,7 +27,7 @@ export function objectAngle(object: WorldObject, frames: WorldFrames): number {
 export function allowedMove(anchor: Anchor, deltaPlanet: Point2, objects: readonly WorldObject[], frames: WorldFrames): number {
   let fraction = 1
   for (const object of objects) {
-    if (!object.footprint || frames.ship.parent === null && object.anchor.frame !== anchor.frame) continue
+    if (!object.footprint || object.nonSolid || frames.ship.parent === null && object.anchor.frame !== anchor.frame) continue
     const angle = -objectAngle(object, frames)
     const origin = rotate2(relativeAnchor(anchor, object.anchor, frames), angle)
     const result = samplePhysicalSurface({ x: origin[0], y: origin[1], radiusM: PLAYER_RADIUS_M, motion: rotate2(deltaPlanet, angle) }, [

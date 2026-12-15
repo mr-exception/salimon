@@ -1,4 +1,5 @@
 import { stepCountedFuel } from './scoutCountedFuel.ts'
+import { LOCKER_BUILD, LOCKER_MOUNT_ID, lockerClear, lockerFunded } from './scoutConstructionPlaytest.ts'
 import * as q from './exact.ts'
 import { benchTickCost, stepBench, type BenchState } from './gearBench.ts'
 import { functioningEquipment, GEAR_DEFINITIONS, validateEquipment } from './equipment.ts'
@@ -8,6 +9,7 @@ import { hazardRates, stepHazards, type HazardSource } from './hazards.ts'
 import { advanceSurvival, survivalPolicy } from './survival.ts'
 import { SCOUT_CORE_FUEL_ID, stepCoreEnergy, type CorePowerRequest } from './scoutEnergyCore.ts'
 import { leaveCockpit } from './cockpit.ts'
+import { BASE_MINING_WORK } from './resourceGathering.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { synchronizeScout, PLAYER_ID, type TopDownState } from './topDownRuntime.ts'
@@ -79,7 +81,7 @@ export interface ResourceTickControl {
 }
 
 /** Sole-clock ordering, rollback, gathering and checkpoint orchestration. */
-export function advanceResourceSession(session: Pick<ResourceSession, 'activeSourceId' | 'advance' | 'cancel' | 'checkpoint' | 'corePower' | 'corePowerTick' | 'currentEnvironment' | 'environmentDamageHpPerSecond' | 'error' | 'extractionTicks' | 'feedback' | 'hazardEvents' | 'hazards' | 'itemCatalog' | 'snapshot' | 'survival' | 'transfer' | 'walkingFix' | 'wholeCargo' | 'world'>, control: ResourceTickControl, next: TopDownState, power: CorePowerRequest): TopDownState {
+export function advanceResourceSession(session: Pick<ResourceSession, 'activeSourceId' | 'advance' | 'cancel' | 'checkpoint' | 'corePower' | 'corePowerTick' | 'currentEnvironment' | 'environmentDamageHpPerSecond' | 'error' | 'extractionTicks' | 'feedback' | 'hazardEvents' | 'hazards' | 'itemCatalog' | 'miningWorkUnits' | 'snapshot' | 'survival' | 'transfer' | 'walkingFix' | 'wholeCargo' | 'world'>, control: ResourceTickControl, next: TopDownState, power: CorePowerRequest): TopDownState {
   session.corePowerTick = null
   session.corePower = { status: 'idle', consumer: 'idle', drawnJ60: 0, generatedJ: 0, convertedGrams: {} }
 
@@ -92,7 +94,7 @@ export function advanceResourceSession(session: Pick<ResourceSession, 'activeSou
     return session.world
   }
   const { machine, fabricator, bench } = stepResourceMachines(session.snapshot, elapsed, next.tick, power)
-  const workUnits = survivalPolicy(session.survival).miningUnits
+  const workUnits = session.miningWorkUnits
   const previousWorld = session.world
   const environment = session.currentEnvironment(next)
   const { inventory, needsHazards } = advanceResourceHazards(session, control.sources(), environment, elapsed, bench)
@@ -114,12 +116,16 @@ export function advanceResourceSession(session: Pick<ResourceSession, 'activeSou
   }
   // Publish hazard progress only after the whole health/exposure/budget transaction is durable.
   const machineChanged = machine && (machine.result.generatedJ > 0 || machine.core.spentJ60 !== session.snapshot.core.spentJ60 || machine.core.reserveJ60 !== session.snapshot.core.reserveJ60 || machine.core.conversionBudgetJ60 !== session.snapshot.core.conversionBudgetJ60)
-  if (elapsed > 0 && (needsHazards || machineChanged || touchdown || JSON.stringify(bench) !== JSON.stringify(session.snapshot.bench) || JSON.stringify(fabricator) !== JSON.stringify(session.snapshot.fabricator))) {
+  const build = session.snapshot.lockerBuild
+  const assembling = session.world.scoutLocation.ship.mode !== 'destroyed' && build?.placed && build.completedTicks < LOCKER_BUILD.ticks && lockerFunded(session.snapshot.stores[LOCKER_MOUNT_ID]!)
+  const canAdvanceBuild = assembling && build && (build.completedTicks + 1 < LOCKER_BUILD.ticks || lockerClear(session.world))
+  const lockerBuild = canAdvanceBuild ? { ...build, completedTicks: build.completedTicks + 1 } : build
+  if (elapsed > 0 && (canAdvanceBuild || needsHazards || machineChanged || touchdown || JSON.stringify(bench) !== JSON.stringify(session.snapshot.bench) || JSON.stringify(fabricator) !== JSON.stringify(session.snapshot.fabricator))) {
     const convertedGrams = { ...session.snapshot.convertedGrams }
     for (const [id, grams] of Object.entries(machine?.result.convertedGrams ?? {})) convertedGrams[id] = (convertedGrams[id] ?? 0) + grams
     const fuel = session.snapshot.stores[SCOUT_CORE_FUEL_ID]
     const machines = machine ? { core: machine.core, convertedGrams, ...('queue' in machine ? { coreFuel: machine.queue } : {}), ...(fuel ? { stores: { ...session.snapshot.stores, [SCOUT_CORE_FUEL_ID]: { ...fuel, quantities: machine.quantities } } } : {}) } : {}
-    if (!control.commit({ ...session.snapshot, ...machines, fabricator, bench, inventory, survival: session.survival, hazards: session.hazards })) { session.world = previousWorld; return session.world }
+    if (!control.commit({ ...session.snapshot, ...machines, ...(lockerBuild ? { lockerBuild } : {}), fabricator, bench, inventory, survival: session.survival, hazards: session.hazards })) { session.world = previousWorld; return session.world }
   }
   if(elapsed>0)session.environmentDamageHpPerSecond=q.number(session.hazardEvents.reduce((total,e)=>q.add(total,q.mul(q.decode(e.damage),q.decimal(60))),q.ZERO))
   if (machine) { session.corePower = machine.result; session.corePowerTick = next.tick }
@@ -132,18 +138,19 @@ export function advanceResourceSession(session: Pick<ResourceSession, 'activeSou
   if (id) {
     const target = next.entities.find(e => e.id === id), player = next.entities.find(e => e.id === PLAYER_ID)!
     if (!target || next.player.mode !== 'interacting' || next.player.targetId !== id || next.cockpit.view !== 'world' || !interactionInReach(player.anchor, target, next.frames)) session.cancel('Gathering interrupted. Partial work saved for this source.')
+    else if (session.wholeCargo && control.blocked(id)) session.cancel(control.blocked(id))
     else {
       if (elapsed > 0) control.miningWork()[id] = (control.miningWork()[id] ?? 0) + elapsed * workUnits
-      const required = session.extractionTicks * 16
+      const required = session.extractionTicks * BASE_MINING_WORK
       while (session.activeSourceId && (control.miningWork()[id] ?? 0) >= required) {
         const source = session.snapshot.sources[id]!, inventory = session.snapshot.inventory
         const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)
         const grams = session.wholeCargo ? control.blocked(id) ? 0 : session.itemCatalog[source.resourceId]!.gramsPerItem
           : inventory.quantities[source.resourceId] || used.slots < inventory.capacitySlots
-          ? Math.min(1000, source.remainingGrams, inventory.capacityGrams - used.grams) : 0
+          ? Math.min(1000, source.remainingGrams!, inventory.capacityGrams - used.grams) : 0
         // Debit work before the same atomic replacement that credits grams.
         control.miningWork()[id] -= required
-        if (!control.miningWork()[id]) delete control.miningWork()[id]
+        if (!control.miningWork()[id] || source.remainingCount === 1) delete control.miningWork()[id]
         if (grams && session.transfer({ revision: session.snapshot.revision, from: { kind: 'source', id }, to: { kind: 'player' }, resourceId: source.resourceId, grams })) {
           session.feedback = `Gathered ${session.wholeCargo ? '1 item' : `${grams / 1000} kg`} · ${RESOURCE_CATALOG[source.resourceId as keyof typeof RESOURCE_CATALOG].name}. Saved.`
         } else if (grams) session.cancel('Gathering transaction rejected.')

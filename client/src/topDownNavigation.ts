@@ -49,7 +49,7 @@ export function movementFraction(state: TopDownState, anchor: Anchor, delta: Poi
 }
 export function groundPositionClear(state: TopDownState, anchor: Anchor, margin = 0): boolean {
   for (const object of state.entities) {
-    if (!object.footprint || state.frames.ship.parent === null && object.anchor.frame !== anchor.frame) continue
+    if (!object.footprint || object.nonSolid || state.frames.ship.parent === null && object.anchor.frame !== anchor.frame) continue
     const [x, y] = rotate2(relativeAnchor(anchor, object.anchor, state.frames), -objectAngle(object, state.frames))
     if (Math.abs(x) < object.footprint.halfWidth + PLAYER_RADIUS_M + margin && Math.abs(y) < object.footprint.halfHeight + PLAYER_RADIUS_M + margin) return false
   }
@@ -91,7 +91,7 @@ export function planGroundRoute(state: TopDownState, destination: Anchor): reado
   if (edgeClear(state, start, destination, budget)) return [destination]
   const nodes: Anchor[] = [start, destination]
   for (const object of [...state.entities].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
-    if (!object.footprint || state.frames.ship.parent === null && object.anchor.frame !== frame) continue
+    if (!object.footprint || object.nonSolid || state.frames.ship.parent === null && object.anchor.frame !== frame) continue
     const centre = state.frames.ship.parent === null ? object.anchor : convertAnchor(object.anchor, frame, state.frames)
     const offset = relativeAnchor(centre, start, state.frames)
     if (offset.some((n, i) => n < Math.min(0, delta[i]!) - 8 || n > Math.max(0, delta[i]!) + 8)) continue

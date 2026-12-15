@@ -24,12 +24,13 @@ export function ExpeditionCargoPanel({ session, interaction, onChange, onClose }
 }) {
   const [feedback, setFeedback] = useState('')
   const { revision, inventory, stores } = session.snapshot
-  const store = stores[SCOUT_RESOURCE_CONTAINER_ID]!
+  const store = stores[interaction?.storeId ?? SCOUT_RESOURCE_CONTAINER_ID]!
+  const mainCabinet = store.id === SCOUT_RESOURCE_CONTAINER_ID
   const gear = inventory.equipment!.instances
   const mount = (id: string, grams: number, slots: number, items: Readonly<Record<string, number>>, player: boolean): Location => ({
     id, capacity: { grams, slots }, depositors: [], withdrawers: [],
     counts: Object.entries(items).map(([itemId, count]) => ({ itemId, count })),
-    instances: gear.filter(g => player ? g.location.kind === 'inventory' : g.location.kind === 'drawer' || g.location.kind === 'module-storage')
+    instances: (mainCabinet ? gear : []).filter(g => player ? g.location.kind === 'inventory' : g.location.kind === 'drawer' || g.location.kind === 'module-storage')
       .map(g => ({ id: g.id, itemId: g.definitionId, condition: g.remaining })),
   })
   const player = mount('player', inventory.capacityGrams, inventory.capacitySlots, inventory.items, true)
@@ -37,8 +38,8 @@ export function ExpeditionCargoPanel({ session, interaction, onChange, onClose }
   const carried = resourceInventoryUsage(inventory, RESOURCE_CATALOG, session.itemCatalog)
   const { attachedGrams } = scoutStoredGear(inventory.equipment)
 
-  return <WholeItemStorageDialog mode={interaction ? 'transfer' : 'inspect'} title="Scout Storage" eyebrow="Scout / Cargo cabinet"
-    catalog={catalog} player={player} cabinet={cabinet} playerUsage={carried} cabinetAttachedGrams={attachedGrams}
+  return <WholeItemStorageDialog mode={interaction ? 'transfer' : 'inspect'} title={mainCabinet ? "Scout Storage" : interaction!.title} eyebrow={mainCabinet ? "Scout / Cargo cabinet" : "Scout / Cabin"}
+    catalog={catalog} player={player} cabinet={cabinet} playerUsage={carried} cabinetAttachedGrams={mainCabinet ? attachedGrams : 0}
     confirmTransfers feedback={session.error || feedback} onDismiss={onClose}
     onTransfer={(source, destination, selection) => {
       if (source === destination || !interaction) return

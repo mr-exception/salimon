@@ -15,6 +15,7 @@
 .resource-container th:first-child { text-align:left; }
 .resource-container thead { font-size:var(--ui-small); color:var(--ui-muted); }
 .resource-container .container-fields { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.resource-container .construction-contribution { align-items:end; }
 .resource-container .container-fields label { display:flex; flex-direction:column; gap:8px; color:var(--ui-muted); }
 .resource-container input,.resource-container select { box-sizing:border-box; min-width:0; min-height:44px; width:100%; font:inherit; color:var(--ui-text); background:var(--ui-void); border:1px solid var(--ui-muted); padding:8px 12px; border-radius:var(--ui-radius); transition:border-color var(--ui-hover-time); }
 .resource-container input:hover,.resource-container select:hover { border-color:var(--ui-active); }

@@ -67,6 +67,31 @@ test('connected and disconnected use the same ticks, exact whole-item energy and
   t.diagnostic('online/offline position, velocity, queue, outcomes and energy matched exactly across 8 ticks')
 })
 
+test('funded thruster wear and cutoff match across separate connected and offline clock owners', async t => {
+  const { initialize, open } = await fixture(t)
+  const publication: OfflinePublication = { ...vacuum, thruster: {
+    id: 'fixture-thruster', kind: 'thruster', baseDurability: '3/2', wearPerUnit: '1/600',
+  } }
+  await initialize('wear-online', publication)
+  await initialize('wear-offline', publication)
+  const clock = { ms: 0 }
+  const online = await open('wear-online', clock, publication), offline = await open('wear-offline', clock, publication)
+  for (let tick = 1; tick <= 5; tick++) {
+    clock.ms = Math.ceil(tick * 1000 / 60)
+    const a = await online.pulse(true), b = await offline.pulse(false)
+    assert.equal(a.kind, 'committed')
+    assert.deepEqual(a, b)
+    assert.equal(a.state.authority.thruster?.durability, tick === 1 ? '3/2' : tick === 2 ? '1/2' : '0/1')
+  }
+  const stored = await offline.reconnect()
+  assert.equal(stored.kind, 'current')
+  assert.equal(stored.state.authority.queue[0]?.interrupted, true)
+  assert.equal(stored.state.events.filter(event => event.kind === 'interrupted').length, 1)
+  assert.equal(stored.state.spentQ, 900 + 600) // funded propulsion and the existing fabrication fixture
+  assert.equal(total(stored.state.authority.power), 2400 + stored.state.generatedQ - stored.state.spentQ)
+  assert.deepEqual(await offline.pulse(false), stored)
+})
+
 test('unauthorized disconnect coasts, and power shortage records one interruption without silent restart', async t => {
   const { initialize, open } = await fixture(t)
   const local = { ...vacuum, offlineAuthorized: false }

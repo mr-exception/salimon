@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Collection, Db, MongoClient } from 'mongodb'
 import type { QualificationRegion } from '../../src/checkpoint-qualification/region.ts'
 import { createFlightKernel, type FlightState, type Source, type SourceRef } from '../../../client/src/flightPhysics/kernel.ts'
+import { freshModule, type ModuleDefinition } from '../../../client/src/moduleProgression.ts'
 import { dt } from './rotation.mts'
 import { FlightProgramAuthority, type AuthorityState, type Program } from './authority.mts'
 
@@ -20,6 +21,7 @@ export interface OfflinePublication {
   readonly expected: SourceRef
   readonly lethalBodyId?: string
   readonly offlineAuthorized: boolean
+  readonly thruster?: ModuleDefinition
 }
 
 interface Event {
@@ -98,7 +100,8 @@ export async function seedOfflineShip(db: Db, id: string, publication: OfflinePu
   const authority = new FlightProgramAuthority(owner, kernel, { tick: 0,
     flight: { frameId: publication.expected.frameId, epochS: 0, positionM: [0, 0, 0], velocityMps: options.velocityMps, massKg: 100 },
     power: { version: 1, revision: 0, capacityQ: 8000, safetyTargetQ: 0, safetyQ: 0, freeQ: options.reserveQ, reservations: [] },
-  })
+    ...(publication.thruster ? { thruster: freshModule(publication.thruster) } : {}),
+  }, undefined, publication.thruster)
   const program = options.program
   if (program && authority.dispatch({ actor: owner, requestId: 'program-1', expectedRevision: 0,
     intent: { kind: 'enqueue', program: program.value, budgetQ: program.budgetQ, startTick: program.startTick },
@@ -186,7 +189,7 @@ export class OfflineFlightFixture {
     const allowProgram = this.publication.offlineAuthorized || connected && !old.requiresAuthorization
     const requiresAuthorization = old.requiresAuthorization || !allowProgram && old.authority.queue.length > 0
     const fuel = fuelUnit(old)
-    const authority = FlightProgramAuthority.resumeVerified(owner, this.kernel, old.authority)
+    const authority = FlightProgramAuthority.resumeVerified(owner, this.kernel, old.authority, this.publication.thruster)
     let receipt
     try {
       receipt = authority.advance({ kind: 'active', tick: String(tick) }, {

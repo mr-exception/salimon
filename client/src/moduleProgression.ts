@@ -105,8 +105,9 @@ export function moduleCondition(definition: ModuleDefinition, state: ModuleState
   restoreModule(definition, state)
   const remaining = state.durability === null ? null : q.decode(state.durability)
   const fraction = remaining === null ? q.ONE : q.div(remaining, maxDurability(definition, state))
-  const warning = q.cmp(fraction, q.ZERO) === 0 ? 'broken' : q.cmp(fraction, q.ratio(1n, 10n)) <= 0 ? 'critical'
-    : q.cmp(fraction, q.ratio(1n, 4n)) <= 0 ? 'warning' : 'normal'
+  const warning = q.cmp(fraction, q.ZERO) === 0 ? 'broken'
+    : definition.kind === 'thruster' && q.cmp(fraction, q.ratio(1n, 10n)) <= 0 ? 'critical'
+    : definition.kind === 'thruster' && q.cmp(fraction, q.ratio(1n, 4n)) <= 0 ? 'warning' : 'normal'
   return { warning, operational: state.commissioning === null && warning !== 'broken' } as const
 }
 

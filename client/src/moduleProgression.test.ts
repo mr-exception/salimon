@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { advanceModuleUpgrade, beginModuleUpgrade, freshModule, moduleCondition, moduleFactor, moduleUseLimit,
   repairModule, restoreModule, settleModuleUse, type ModuleDefinition, type ModuleMaintenanceState } from './moduleProgression.ts'
 import { ratio } from './exact.ts'
+import { allocatePowerTick, type PowerLedger } from './flightPhysics/powerLedger.ts'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from './resourceCatalog.ts'
 
 const items = { mineral: 2, biomass: 2 }
@@ -23,6 +24,8 @@ test('exact funded energy reaches inclusive warnings then zero, without charging
   const reduced = settleModuleUse(thruster, initial, use(23n))
   assert.equal(reduced.durability, '7/3')
   assert.equal(moduleCondition(thruster, reduced).warning, 'warning')
+  assert.equal(moduleCondition(thruster, { ...initial, durability: '5/2' }).warning, 'warning')
+  assert.equal(moduleCondition(thruster, { ...initial, durability: '251/100' }).warning, 'normal')
   const threshold = settleModuleUse(thruster, reduced, use(4n))
   assert.deepEqual(moduleCondition(thruster, threshold), { warning: 'critical', operational: true })
   assert.deepEqual(moduleUseLimit(thruster, threshold), [3n, 1n])
@@ -33,6 +36,20 @@ test('exact funded energy reaches inclusive warnings then zero, without charging
   assert.throws(() => settleModuleUse(thruster, exhausted, use(1n)), /wear budget/)
   assert.throws(() => settleModuleUse(thruster, initial, { kind: 'work', amount: ratio(1n) }), /wear budget/)
   assert.throws(() => restoreModule(thruster, { ...initial, durability: '11/1' }), /durability/)
+})
+
+test('Core wear follows actual generated quanta and full reserve takes no durability', () => {
+  const initial = freshModule(core)
+  const reserve: PowerLedger = { version: 1, revision: 0, capacityQ: 100, safetyTargetQ: 0,
+    safetyQ: 0, freeQ: 98, reservations: [] }
+  const offer = { maxWatts: 30, availableQ: 30 }
+  const partial = allocatePowerTick(reserve, 0, [], offer)
+  assert.equal(partial.generatedQ, 2)
+  const worn = settleModuleUse(core, initial, use(BigInt(partial.generatedQ)))
+  assert.equal(worn.durability, '28/3')
+  const full = allocatePowerTick(partial.state, 1, [], offer)
+  assert.equal(full.generatedQ, 0)
+  assert.equal(settleModuleUse(core, worn, use(BigInt(full.generatedQ))), worn)
 })
 
 test('passive cargo has no wear and the Fabricator requires actual configured active work', () => {
@@ -52,6 +69,7 @@ test('an ordinary upgrade debits all whole inputs and pauses disabled until paid
   const start = (state = initial, approved = access, revision = 4) => beginModuleUpgrade(thruster, state,
     { revision, property: 'aheadPower' }, approved, RESOURCE_CATALOG, catalog)
   const before = structuredClone(initial)
+  assert.throws(() => start(initial, { ...access, permitted: false }), /unavailable/)
   assert.throws(() => start(initial, { ...access, safetyLocked: true }), /unavailable/)
   assert.throws(() => start(initial, { ...access, blueprints: new Set() }), /blueprint/)
   assert.throws(() => start({ ...initial, inventory: { ...inventory, items: { mineral: 1 } } }), /Insufficient/)

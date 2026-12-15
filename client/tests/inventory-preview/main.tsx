@@ -70,7 +70,7 @@ function InventoryPreview() {
     <Dialog open={open === 'inspect'} title="Scout Storage" onDismiss={() => setOpen(null)}>
       {panel(cabinet!)}
     </Dialog>
-    <EquipmentTransferDialog open={open === 'transfer'} title="Scout Storage" eyebrow="Scout / Cargo cabinet"
+    <EquipmentTransferDialog children={null} open={open === 'transfer'} title="Scout Storage" eyebrow="Scout / Cargo cabinet"
       onDismiss={() => setOpen(null)} feedback={<span role="status">{message}</span>}
       moduleContent={panel(cabinet!, player!)} inventoryContent={panel(player!, cabinet!)} />
   </main>

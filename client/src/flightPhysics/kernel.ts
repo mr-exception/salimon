@@ -55,6 +55,8 @@ const idOrder = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 const positive = (n: number) => Number.isFinite(n) && n > 0
 const validId = (value: string) => typeof value === 'string' && /^[A-Za-z0-9_.:-]+$/.test(value)
 
+export class FlightSourceEpochError extends RangeError {}
+
 export function createFlightKernel(input: Source, expected: SourceRef, maxGravitySources = 4) {
   if (!input || !expected || input.schemaVersion !== 1 || !validId(input.id) || !validId(input.frameId) ||
       !Number.isSafeInteger(input.revision) || input.revision < 1 ||
@@ -83,7 +85,7 @@ export function createFlightKernel(input: Source, expected: SourceRef, maxGravit
 
   function checkEpoch(epoch: number) {
     if (!Number.isFinite(epoch) || epoch < source.validFromS || epoch > source.validThroughS) {
-      throw new RangeError('Flight source does not cover epoch')
+      throw new FlightSourceEpochError('Flight source does not cover epoch')
     }
   }
 

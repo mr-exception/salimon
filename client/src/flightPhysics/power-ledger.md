@@ -27,8 +27,9 @@ It is independent of the browser Core, resource inventory, save schema and fligh
   the original snapshot. Replay from the same JSON snapshot and same inputs
   gives the same receipts. An integrating authority would commit state and
   receipts together and must bind eligibility, budgets and command revisions.
-  This fixture does not implement persistence, command authority, clocks,
-  owner changes to the safety allocation, or canonical Scout thresholds.
+  The owner command adapter may raise or lower the safety target on that
+  revision. The change only redistributes free and protected charge. The ledger
+  itself does not implement persistence, clocks, or canonical Scout thresholds.
 
 Run `node --experimental-strip-types --test src/shipPowerLedger.test.ts`
 from `client/`.

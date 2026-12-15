@@ -24,10 +24,12 @@ type Operations = {
 
 export function FabricatorPanel({ session, operations, onClose }: { session: ResourceSession; operations?: Operations; onClose: () => void }) {
   const { core, fabricator: { job, tray }, stores } = session.snapshot
-  const input = stores[FABRICATOR_INPUT_ID]!
+  const input = stores[FABRICATOR_INPUT_ID]
+  const direct = session.usesDirectCrafting
+  const available = direct ? session.availableCraftingItems('mineral') : 0
   const reserved = job?.reservedGrams ?? 0
-  const used = resourceStoreMass(input, RESOURCE_CATALOG) + reserved
-  const missing = Math.max(0, FABRICATOR_GRAMS - (input.quantities.mineral ?? 0))
+  const used = (input ? resourceStoreMass(input, RESOURCE_CATALOG) : 0) + reserved
+  const missing = Math.max(0, FABRICATOR_GRAMS - (direct ? available * session.itemCatalog.mineral!.gramsPerItem : input?.quantities.mineral ?? 0))
   const blockedClaim = tray ? fabricatorClaimCapacityError(session) : undefined
   const state = session.error ? 'Saving blocked · processing stopped'
     : tray ? 'Complete · output ready to collect'
@@ -45,14 +47,18 @@ export function FabricatorPanel({ session, operations, onClose }: { session: Res
       <h3>{kit.name}</h3>
       <p>{FABRICATOR_GRAMS.toLocaleString('en-US')} g Banded mineral → 1 kit · {kit.gramsPerItem.toLocaleString('en-US')} g · 1 slot</p>
       <small>{FABRICATOR_TICKS / 60} s at {FABRICATOR_WATTS.toLocaleString('en-US')} W · {((FABRICATOR_TICKS / 60) * FABRICATOR_WATTS).toLocaleString('en-US')} J</small>
-      {missing > 0 && !job && !tray && <p>Missing {missing} g Banded mineral in the ingredient buffer.</p>}
+      {missing > 0 && !job && !tray && <p>{direct ? 'Requires one Banded mineral in carried inventory or Scout Storage.' : `Missing ${missing} g Banded mineral in the ingredient buffer.`}</p>}
       {job ? <><Progress label="Fabrication progress" value={FABRICATOR_TICKS - job.remainingTicks} max={FABRICATOR_TICKS} unit="ticks" />
         <p data-fabricator-job>Job #{job.id} · {job.remainingTicks} ticks remaining ({(job.remainingTicks / 60).toFixed(2)} s) · {reserved} g reserved</p></>
         : <p>Queue: 0 / 1 active</p>}
       <small data-fabricator-power>Core reserve: {core.reserveJ60 / 60} J · job draw: {session.corePowerTick === null ? '— W · awaiting simulation tick' : `${session.corePower.drawnJ60} W · last committed tick`}</small>
       {start}
     </section>
-    <section className="fabricator-readout" aria-label="Ingredient reserve">
+    {direct ? <section className="fabricator-readout" aria-label="Available ingredients">
+      <h3>Available ingredients</h3>
+      <p>{available} × Banded mineral across carried inventory and Scout Storage</p>
+      {job && <p>{reserved} g committed to the active job</p>}
+    </section> : input && <section className="fabricator-readout" aria-label="Ingredient reserve">
       <h3>Ingredient reserve</h3>
       <strong data-container-capacity>{kg(used)} / {kg(input.capacityGrams)} kg</strong>
       <progress aria-label="Ingredient reserve weight" value={used} max={input.capacityGrams}
@@ -61,7 +67,7 @@ export function FabricatorPanel({ session, operations, onClose }: { session: Res
       <ul className="fabricator-materials">{Object.entries(RESOURCE_CATALOG).map(([id, item]) => <li key={id}>
         <span>{item.name}</span><span data-container-raw={id}>{input.quantities[id] ?? 0} g / {kg(input.quantities[id] ?? 0)} kg unused</span>
       </li>)}</ul>
-    </section>
+    </section>}
     <section className="fabricator-readout" aria-label="Output tray">
       <h3>Output tray</h3>
       <p data-fabricator-tray>{tray ? `${tray.count} ${kit.name} · ${kit.gramsPerItem.toLocaleString('en-US')} g · job #${tray.jobId}` : 'Empty · 0 / 1'}</p>
@@ -83,7 +89,7 @@ export function FabricatorPanel({ session, operations, onClose }: { session: Res
   return <div className="expedition-ui resource-container fabricator-console">
     <EquipmentTransferDialog {...props} moduleContent={card} inventoryContent={<FabricatorInventory session={session} />}
       feedback={<StatusMessage label="Container feedback" priority={tone === 'neutral' ? 'status' : tone}>{session.error || interaction.message}</StatusMessage>}>
-      <IngredientTransfer operations={operations} />
+      {!direct && <IngredientTransfer operations={operations} />}
     </EquipmentTransferDialog>
   </div>
 }

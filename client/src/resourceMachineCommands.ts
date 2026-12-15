@@ -8,7 +8,7 @@ import { PLAYER_ID } from './topDownRuntime.ts'
 import { RESOURCE_CATALOG, type ResourceSave } from './resourceCatalog.ts'
 import type { ResourceSession } from './resourceSession.ts'
 type CommitResourceSave = (next: ResourceSave) => boolean
-type SessionState = Pick<ResourceSession, 'error' | 'feedback' | 'itemCatalog' | 'snapshot' | 'survival' | 'transfer' | 'world'>
+type SessionState = Pick<ResourceSession, 'error' | 'feedback' | 'usesDirectCrafting' | 'reserveCrafting' | 'itemCatalog' | 'snapshot' | 'survival' | 'transfer' | 'world'>
 
 function benchAdmission(session: SessionState, revision:number): void {
   if(session.error||!survivalPolicy(session.survival).canWork)throw Error(session.error||'Unable to work')
@@ -31,6 +31,11 @@ export function startBench(session: SessionState, commit: CommitResourceSave, re
     const b=session.snapshot.bench,r=Object.hasOwn(GEAR_RECIPES,recipeId)?GEAR_RECIPES[recipeId]:null,input=session.snapshot.stores[BENCH_INPUT_ID]!
     if(!r)throw Error('Unknown bench recipe')
     if(b.job||b.tray)throw Error('Bench job or output tray occupied')
+    if (session.usesDirectCrafting) {
+      const { inventory, stores } = session.reserveCrafting({ mineral: r.mineral, biomass: r.biomass }, revision)
+      return commit({ ...session.snapshot, inventory, stores, bench: { ...b, started: b.started + 1,
+        job: { id: b.started + 1, recipeId, remainingTicks: r.ticks, powerPaused: false } } })
+    }
     const quantities={...input.quantities}
     for(const id of ['mineral','biomass'] as const){if((quantities[id]??0)<r[id])throw Error('Insufficient bench ingredients');const n=(quantities[id]??0)-r[id];if(n)quantities[id]=n;else delete quantities[id]}
     return commit({...session.snapshot,stores:{...session.snapshot.stores,[BENCH_INPUT_ID]:{...input,quantities}},bench:{...b,started:b.started+1,job:{id:b.started+1,recipeId,remainingTicks:r.ticks,powerPaused:false}}})
@@ -44,7 +49,9 @@ export function startSuitRepair(session: SessionState, commit: CommitResourceSav
     if(b.job||b.tray)throw Error('Bench job or output tray occupied')
     if(!suit||GEAR_DEFINITIONS[suit.definitionId]!.kind!=='suit'||suit.location.kind!=='inventory')throw Error('Carry an unequipped suit to the bench')
     const repair={suitId,amount,initial:suit.remaining};validateRepair(repair)
-    const input=session.snapshot.stores[BENCH_INPUT_ID]!,grams=repairGrams(repair),quantities={...input.quantities}
+    const input = session.snapshot.stores[BENCH_INPUT_ID]
+    if (!input) throw Error('Counted suit repair is pending the #1101 recipe')
+    const grams = repairGrams(repair), quantities = { ...input.quantities }
     if((quantities.mineral??0)<grams)throw Error('Insufficient unreserved mineral for repair')
     quantities.mineral=(quantities.mineral??0)-grams;if(!quantities.mineral)delete quantities.mineral
     const equipment=validateEquipment({...e,instances:e.instances.map(g=>g.id===suitId?{...g,location:{kind:'bench'}}:g)})
@@ -86,6 +93,17 @@ export function startFabricator(session: SessionState, commit: CommitResourceSav
     const item = session.itemCatalog[MARKER_KIT_ID]
     if (recipeId !== FABRICATOR_RECIPE_ID || !item || item.gramsPerItem !== FABRICATOR_GRAMS || item.stackSize !== 1) throw Error('Unknown Fabricator recipe')
     if (f.job || f.tray) throw Error('Fabricator job or tray occupied')
+    if (session.usesDirectCrafting) {
+      const target = session.world.entities.find(entity => entity.id === 'scout:fabricator')
+      const player = session.world.entities.find(entity => entity.id === PLAYER_ID)
+      if (!target || !player || session.world.player.mode === 'seated' || !interactionInReach(player.anchor, target, session.world.frames)) {
+        throw Error('Approach the Fabricator inside Scout')
+      }
+      const { inventory, stores, reservedGrams } = session.reserveCrafting({ mineral: FABRICATOR_GRAMS }, revision)
+      const id = f.started + 1
+      return commit({ ...session.snapshot, inventory, stores, fabricator: { ...f, started: id,
+        job: { id, recipeId, reservedGrams, remainingTicks: FABRICATOR_TICKS, powerPaused: false } } })
+    }
     if (!input || (input.quantities.mineral ?? 0) < FABRICATOR_GRAMS) throw Error('Insufficient Fabricator ingredients')
     const quantities: Record<string, number> = { ...input.quantities, mineral: input.quantities.mineral! - FABRICATOR_GRAMS }
     if (!quantities.mineral) delete quantities.mineral

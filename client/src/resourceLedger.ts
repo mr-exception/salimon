@@ -127,7 +127,7 @@ export function validateResourceLedger(
     if (ledger.deployedMarkers !== undefined && (!Array.isArray(ledger.deployedMarkers) || ledger.deployedMarkers.length > 256)) throw Error('Invalid deployed marker receipts')
     if ((ledger.inventory.items[MARKER_KIT_ID] ?? 0) + Object.values(ledger.stores).reduce((n, store) => sum(n, store.items?.[MARKER_KIT_ID] ?? 0), 0) + (ledger.deployedMarkers?.length ?? 0) !== f.claimed) throw Error('Fabricator item conservation failed')
     const input = ledger.stores[FABRICATOR_INPUT_ID]
-    if ((f.started || input) && (!input || resourceStoreMass(input, resources) + (f.job?.reservedGrams ?? 0) > input.capacityGrams)) throw Error('Fabricator reservation exceeds buffer')
+    if (input && resourceStoreMass(input, resources) + (f.job?.reservedGrams ?? 0) > input.capacityGrams) throw Error('Fabricator reservation exceeds buffer')
   }
   if (ledger.bench) {
     const b=validateBench(ledger.bench), reserved=benchReserved(b)

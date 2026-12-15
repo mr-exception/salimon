@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { RESOURCE_SAVE_KEY } from '../src/resourceSession.ts'
 import { FABRICATOR_INPUT_ID, MARKER_KIT_ID } from '../src/scoutFabricator.ts'
 import { compareImages, POLICY } from '../scripts/visual-comparison.ts'
-import { boot } from './worldJourney'
+import { boot, walkBatchedTicks } from './worldJourney'
 import { origin, panel, saved, seed, transfer, fixture } from './fabricatorFixtures'
 
 test.use({ trace: { mode: 'on', snapshots: false, screenshots: true, sources: true } })
@@ -233,4 +233,27 @@ test('LIGHT-958 production exhausted Core emits no machine light', async ({ page
   await expect(page.locator('[data-machine-light]')).toHaveCount(0)
   expect((await saved(page)).core.reserveJ60).toBe(0)
   await page.screenshot({ path: info.outputPath('core-unpowered.png') })
+})
+
+test('R1 direct Fabricator takes carried material first and keeps the output tray', async ({ page }, info) => {
+  const key = 'salimon:direct-crafting-qualification'
+  const read = () => page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key)
+  await boot(page, '/tests/direct-crafting.html')
+  await page.locator('[data-entity="scout:fabricator"]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Use Fabricator' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Fabricator', exact: true })
+  await expect.poll(async () => { await page.clock.runFor(32); return dialog.isVisible() }).toBe(true)
+  await expect(dialog.getByRole('region', { name: 'Your Inventory' })).toBeVisible()
+  await expect(dialog.getByText('2 × Banded mineral across carried inventory and Scout Storage')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Review deposit' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Start fabrication' }).click()
+  const started = await read()
+  expect(started.inventory.items.mineral).toBeUndefined()
+  expect(started.stores['scout:storage'].items.mineral).toBe(1)
+  expect(started.stores[FABRICATOR_INPUT_ID]).toBeUndefined()
+  expect(started.fabricator.job.reservedGrams).toBe(1000)
+  await page.screenshot({ path: info.outputPath('direct-fabricator.png'), animations: 'disabled' })
+  await walkBatchedTicks(page, [], 1200)
+  await dialog.getByRole('button', { name: 'Claim output' }).click()
+  expect((await read()).inventory.items[MARKER_KIT_ID]).toBe(1)
 })

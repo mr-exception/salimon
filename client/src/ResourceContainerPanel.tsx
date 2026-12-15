@@ -1,3 +1,5 @@
+import { exactCraftingCounts } from './craftingSources.ts'
+import { EquipmentTransferDialog } from './ui/EquipmentTransferDialog.tsx'
 import * as q from './exact.ts'
 import { gearName } from './equipment.ts'
 import { GEAR_RECIPES, BENCH_WATTS } from './gearBench.ts'
@@ -15,12 +17,20 @@ export function ResourceContainerPanel({ interaction, onClose, onChange, onCue }
   const { session, pending } = interaction, inventory = session.snapshot.inventory
   const bench = interaction.equipment === 'bench'
   const title = interaction.title
-  const store = session.snapshot.stores[interaction.storeId]!
-  const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, interaction.session.itemCatalog), stored = interaction.bufferGrams
+  const store = session.snapshot.stores[interaction.storeId]
+  const used = resourceInventoryUsage(inventory, RESOURCE_CATALOG, interaction.session.itemCatalog)
   const report = (accepted: boolean, cue: InterfaceCue = 'uiConfirm') => { onCue(accepted ? cue : 'uiReject'); onChange() }
   const review = (direction: 'deposit' | 'withdraw') => report(interaction.review(direction, resourceId, amount))
   const blockedReason = session.error ? 'Saving is blocked. Close and reload to inspect the saved expedition.' : undefined
   const tone = interaction.failed || session.error ? 'error' : pending ? 'pending' : interaction.message ? 'confirmation' : 'neutral'
+  if (!store) return <div className="expedition-ui resource-container">
+    <EquipmentTransferDialog children={null} open title={title} eyebrow="Scout / Engineering" onDismiss={onClose}
+      moduleContent={<BenchTelemetry interaction={interaction} report={report} />}
+      inventoryContent={<ul>{Object.entries(inventory.items).map(([id, count]) =>
+        <li key={id}>{count} × {session.itemCatalog[id]?.name ?? id}</li>)}</ul>}
+      feedback={<StatusMessage priority={tone === 'error' ? 'error' : 'status'}>{session.error || interaction.message}</StatusMessage>} />
+  </div>
+  const stored = interaction.bufferGrams
   return <div className="expedition-ui resource-container">
     <EquipmentDialog open title={title} eyebrow={bench ? "Scout / Engineering" : "Scout / Cargo bay"} onDismiss={onClose}
       status={<p className={`container-state container-state--${tone}`}>{tone === 'error' ? session.error ? 'Saving blocked · nothing moved' : bench ? 'Action rejected · nothing moved' : 'Transfer rejected · nothing moved' : pending ? 'Pending review · not committed' : tone === 'confirmation' ? bench ? 'Action committed' : 'Transfer committed' : bench ? 'Input transfer · ready' : 'Raw storage · ready'}</p>}
@@ -47,20 +57,32 @@ function BenchTelemetry({interaction,report}:{interaction:ResourceContainerInter
  const [recipe,setRecipe]=useState('suit:basic'), [suitId,setSuitId]=useState(''), [repairHp,setRepairHp]=useState('1')
  const {bench:b}=interaction.session.snapshot,r=GEAR_RECIPES[recipe]!,job=b.job
  const suits=interaction.session.snapshot.inventory.equipment!.instances.filter(g=>g.definitionId==='suit:basic'&&g.location.kind==='inventory')
+ const session = interaction.session
+ const direct = session.usesDirectCrafting
+ let recipeReason: string | undefined
+ let counts: Readonly<Record<string, number>> | undefined
+ if (direct) {
+   try {
+     counts = exactCraftingCounts({ mineral: r.mineral, biomass: r.biomass }, session.itemCatalog)
+     if (Object.entries(counts).some(([id, count]) => session.availableCraftingItems(id) < count)) recipeReason = 'Insufficient carried and stored ingredients.'
+   } catch { recipeReason = 'This recipe needs an approved whole-item cost.' }
+ }
  const reason=interaction.machineBlocked||(job?'One bench job is active.':b.tray?'Claim the output tray first.':undefined)
  return <section aria-label="Gear bench job and output">
   <label>Equipment recipe<select value={recipe} onChange={e=>setRecipe(e.target.value)}>{Object.keys(GEAR_RECIPES).map(id=><option key={id} value={id}>{gearName(id)}</option>)}</select></label>
-  <p>{r.mineral} g mineral + {r.biomass} g biomass · {r.ticks/60} s at {BENCH_WATTS} W</p>
+  {direct ? counts && <ul>{Object.entries(counts).map(([id, count]) => <li key={id}>
+    {session.itemCatalog[id]?.name ?? id}: {count} required, {session.availableCraftingItems(id)} available
+  </li>)}</ul> : <p>{r.mineral} g mineral + {r.biomass} g biomass · {r.ticks/60} s at {BENCH_WATTS} W</p>}
   <p>Recipe input minus equipment mass is consumed without byproducts.</p>
   <p data-bench-status>{b.tray?'Complete · output ready':job?job.powerPaused?'Paused · insufficient power':'Powered · crafting':'Ready'}</p>
   {job&&<><Progress label="Gear crafting progress" value={(job.repair?Math.ceil(q.number(q.decode(job.repair.amount))*3):GEAR_RECIPES[job.recipeId]!.ticks)-job.remainingTicks} max={job.repair?Math.ceil(q.number(q.decode(job.repair.amount))*3):GEAR_RECIPES[job.recipeId]!.ticks} unit="ticks"/><p>{job.remainingTicks} paid ticks remaining · {job.repair?'Suit repair':gearName(job.recipeId)}</p></>}
-  <Button disabledReason={reason} onClick={()=>report(interaction.startBench(recipe))}>Start gear crafting</Button>
-  <fieldset><legend>Repair a carried unequipped spacesuit</legend>
+  <Button disabledReason={reason || recipeReason} onClick={()=>report(interaction.startBench(recipe))}>Start gear crafting</Button>
+  {!direct && <fieldset><legend>Repair a carried unequipped spacesuit</legend>
     <label>Spacesuit to repair<select value={suitId} onChange={e=>setSuitId(e.target.value)}><option value="">Choose a suit</option>{suits.map((g,i)=><option key={g.id} value={g.id}>Suit {i+1} · {q.number(q.decode(g.remaining))} / 1000 HP · {g.location.kind}</option>)}</select></label>
     <label>HP to restore<input value={repairHp} onChange={e=>setRepairHp(e.target.value)} inputMode="decimal" /></label>
     <p>1 g mineral per HP, rounded up · 20 HP/s at 2 kW. Modules stay attached unchanged.</p>
     <Button disabledReason={reason||(!suitId?'Choose an unequipped suit.':undefined)} onClick={()=>{try{const amount=repairHp.includes('/')?q.encode(q.decode(repairHp)):q.encode(q.decimal(Number(repairHp)));report(interaction.repairSuit(suitId,amount))}catch{interaction.failed=true;interaction.message='Enter a positive HP amount or exact fraction.';report(false)}}}>Start suit repair</Button>
-  </fieldset>
+  </fieldset>}
   <p data-bench-tray>Output tray: {b.tray?b.tray.repair?'Repaired spacesuit':gearName(b.tray.recipeId):'Empty'}</p>
   {b.tray&&<Button disabledReason={interaction.machineBlocked} onClick={()=>report(interaction.claimBench())}>Claim equipment</Button>}
  </section>

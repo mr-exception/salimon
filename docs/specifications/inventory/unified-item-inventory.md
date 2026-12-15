@@ -24,6 +24,12 @@ Replace 50 kg fuel buffer with five individual unstacked item positions includin
 
 Remove independent raw input buffers and user-managed reserved storage. At job start source recipe counts from initiating player's inventory first, then authorized containers aboard the same ship, deterministically across multiple containers; show available totals and reject insufficient materials atomically. No cross-ship or unauthorized sourcing. Deduct all inputs once on start; committed ingredients are job-internal mass-bearing state, not accessible inventory or a deposit buffer. Preserve one active job and existing output tray/explicit claim, pause on power shortage, resume without duplicating progress, powered jobs continue offline in authoritative target. Existing cancellation policy remains unless separately changed. Apply same sourcing to Gear Crafting Bench; preserve its equipment/repair-specific requirements. Container sourcing must validate permissions, revision and ship identity at commit.
 
+### #1102 prototype and remaining decisions
+
+The isolated Core queue prototype accepts a supplied catalog, uses five stable positions, and carries exact sixtieth-joule progress across snapshots. Waiting mass and the active input's original mass are reported separately. Connecting that mass to ship payload requires the active-item policy above. Synthetic yields are qualification inputs and establish no production yields.
+
+The isolated browser crafting prototype uses whole-item costs only where the signed-off recipes divide exactly into the current item units. It draws carried stock first, then same-ship containers authorized by the session, in stable location order. The Fab and Bench preserve paid work and tray claims. Their input stores are absent in the prototype. The normal game still uses the existing machine rules. Counted suit repair integration follows [#1101](https://github.com/mr-exception/salimon/issues/1101). Gear recipes without an exact whole-item equivalent remain subject to balancing rather than silent rounding.
+
 ## Validation
 
 Validate backend/client compatibility and concurrent transfers, crafting, source depletion, mixed stacks, queue conversion/withdrawal, partial conversion, power interruption, offline replay, mass and energy conservation. Derive equivalent unit yields for the chosen catalog and validate progression before using predecessor J/kg or J/g ratings as a tuning input. Final catalog balance remains open. The fresh playtest values below were approved for initial use.

@@ -1,3 +1,6 @@
+import { BENCH_INPUT_ID } from './gearBench.ts'
+import { craftingAvailable, exactCraftingCounts, reserveCraftingIngredients, type CraftingIngredients } from './craftingSources.ts'
+import { FABRICATOR_INPUT_ID } from './scoutFabricator.ts'
 import * as resourceInventoryCommands from './resourceInventoryCommands.ts'
 import { synchronizeDeposits } from './resourceDeposits.ts'
 import { advanceResourceSession, type ResourceTickControl } from './resourceTick.ts'
@@ -71,8 +74,10 @@ export class ResourceSession {
   private readonly storeDefinitions: ResourceStoreCatalog
   private readonly now: () => number
   readonly itemCatalog: CountItemCatalog
-  constructor(storage: ResourceStorage, world: TopDownState, storeDefinitions: ResourceStoreCatalog = SCOUT_RESOURCE_STORES, itemDefinitions: CountItemCatalog = ITEM_CATALOG, now: () => number = () => Math.floor(Date.now()), newJourney?: { expectedSave: string | null; wholeCargo?: boolean }) {
+  private readonly directCraftingFixture: boolean
+  constructor(storage: ResourceStorage, world: TopDownState, storeDefinitions: ResourceStoreCatalog = SCOUT_RESOURCE_STORES, itemDefinitions: CountItemCatalog = ITEM_CATALOG, now: () => number = () => Math.floor(Date.now()), newJourney?: { expectedSave: string | null; wholeCargo?: boolean }, directCraftingFixture = false) {
     this.now = now
+    this.directCraftingFixture = directCraftingFixture
     this.survival = freshSurvival(now())
     this.itemCatalog = registerCountItems(itemDefinitions)
     this.storeDefinitions = structuredClone(storeDefinitions)
@@ -93,7 +98,12 @@ export class ResourceSession {
       }
       if (newJourney?.wholeCargo || !newJourney && this.persisted !== null && JSON.parse(this.persisted)?.catalogVersion === WHOLE_CARGO_VERSION) {
         this.itemCatalog = WHOLE_ITEM_CATALOG
-        this.storeDefinitions = WHOLE_RESOURCE_STORES
+        const definitions: Record<string, ResourceStoreCatalog[string]> = { ...WHOLE_RESOURCE_STORES }
+        if (this.directCraftingFixture) {
+          delete definitions[FABRICATOR_INPUT_ID]
+          delete definitions[BENCH_INPUT_ID]
+        }
+        this.storeDefinitions = definitions
         this.snapshot = freshResourceSave(world, this.storeDefinitions, this.itemCatalog, this.survival, this.hazards, WHOLE_CARGO_VERSION)
       }
       if (!newJourney && this.persisted !== null) {
@@ -235,6 +245,20 @@ export class ResourceSession {
   }
   withdrawBenchInput(resourceId:string, grams:number, revision:number): boolean {
     return resourceMachineCommands.withdrawBenchInput(this, resourceId, grams, revision)
+  }
+  get usesDirectCrafting(): boolean { return this.wholeCargo && this.directCraftingFixture }
+  private get craftingAccess() {
+    return { shipId: this.world.frames.ship.id, authorizedContainerIds: new Set([SCOUT_RESOURCE_CONTAINER_ID]) }
+  }
+  availableCraftingItems(id: string): number {
+    return craftingAvailable(this.snapshot, this.storeDefinitions, this.craftingAccess, id)
+  }
+  reserveCrafting(grams: CraftingIngredients, revision: number) {
+    if (!this.usesDirectCrafting) throw Error('Direct crafting is unavailable')
+    const player = this.world.entities.find(entity => entity.id === PLAYER_ID)
+    if (player?.anchor.frame !== this.world.frames.ship.id || this.world.cockpit.view !== 'world') throw Error('Enter Scout to craft')
+    return reserveCraftingIngredients(this.snapshot, revision, this.storeDefinitions, this.craftingAccess,
+      exactCraftingCounts(grams, this.itemCatalog), RESOURCE_CATALOG, this.itemCatalog)
   }
   startBench(recipeId:string, revision:number): boolean {
     return resourceMachineCommands.startBench(this, next => this.commit(next), recipeId, revision)

@@ -3,7 +3,7 @@ import { allocatePowerTick, releaseFlight, reserveFlight, type Generation, type 
 import { createFlightKernel, type FlightState } from '../../../client/src/flightPhysics/kernel.ts'
 import { add, dot, length, normal, scale, sub, type Vec3 } from '../../../client/src/math.ts'
 import { moduleFactor, moduleUseLimit, restoreModule, settleModuleUse, type ModuleDefinition, type ModuleState } from '../../../client/src/moduleProgression.ts'
-import { ratio } from '../../../client/src/exact.ts'
+import { decode, div, ratio } from '../../../client/src/exact.ts'
 import { alignmentTolerance, applyRotation, brakeRotation, coastRotation, dt, rotateToward, turnAction,
   type AngularAction, type Rotation, type Turn } from './rotation.mts'
 
@@ -128,6 +128,10 @@ export class FlightProgramAuthority {
       if (!state.thruster || thrusterDefinition?.kind !== 'thruster') throw Error('Missing trusted thruster definition or state')
       this.thrusterDefinition = structuredClone(thrusterDefinition)
       restoreModule(this.thrusterDefinition, state.thruster)
+      // The power ledger settles whole quanta. Reject a publication or restore
+      // that could strand positive durability below its last payable quantum.
+      const [, denominator] = div(decode(state.thruster.durability), decode(this.thrusterDefinition.wearPerUnit))
+      if (denominator !== 1n) throw Error('Thruster durability must settle in whole power quanta')
     }
     this.state = { ...structuredClone(state), revision: 0, acceptedIds: [], queue: [],
       rotation: { heading: [1, 0, 0], up: [0, 1, 0], omega: zero } }

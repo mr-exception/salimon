@@ -55,6 +55,9 @@ test('paid propulsion wears the installed thruster and reload preserves the exac
   assert.equal(authority.snapshot().thruster?.durability, '1500/1')
   assert.equal(enqueue(authority, 'reverse', { kind: 'burn', mode: 'reverse', percent: 100, ticks: 2 }, 6000).kind, 'accepted')
   const saved = JSON.parse(JSON.stringify(authority.snapshot()))
+  assert.throws(() => FlightProgramAuthority.resumeVerified(owner, kernel, {
+    ...saved, thruster: { ...saved.thruster, durability: '1/2' },
+  }, definition), /whole power quanta/)
   const resumed = FlightProgramAuthority.resumeVerified(owner, kernel, saved, definition)
   assert.equal(resumed.advance({ kind: 'suspended' }), undefined)
   assert.equal(resumed.advance({ kind: 'active', tick: String(saved.tick) }), undefined)

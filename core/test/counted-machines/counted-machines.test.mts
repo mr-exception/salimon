@@ -131,10 +131,16 @@ test('fenced counted machines reconcile verified elapsed ticks, rollback and res
   time.ms = 2150
   const continued = await restarted.pulse()
   // A caller that missed the first reply reconnects through a fresh owner and client.
-  time.ms = 4250
+  time.ms = 32_500
+  await assert.rejects(restarted.pulse(benchClaim), /Machine clock suspended: stale/)
+  assert.deepEqual(await restarted.read(), continued)
+  assert.equal(await operations.countDocuments(), 2)
   const recoveredClock = new QualificationRegion(db, 'disconnected', () => time.ms)
-  assert.equal((await recoveredClock.recover()).kind, 'active')
+  const recoverySample = await recoveredClock.recover()
+  assert.equal(recoverySample.kind, 'active')
+  assert.equal(recoverySample.tick, '0') // The region reanchors; durable machine custody remains at tick 3.
   const recovered = new CountedMachineFixture(db, 'disconnected', recoveredClock, profile)
+  await assert.rejects(recovered.publish({ ...recoverySample, tick: '4' }), /fence lost/)
   assert.deepEqual(await recovered.pulse(fabClaim), fab)
   const bench = await recovered.pulse(benchClaim)
   assert.equal(bench.committedRevision, fab.committedRevision + 1)
@@ -144,4 +150,18 @@ test('fenced counted machines reconcile verified elapsed ticks, rollback and res
   assert.deepEqual(await recovered.read(), continued)
   assert.equal(await operations.countDocuments(), 2)
   assert.deepEqual(continued.receipts.map(receipt => [receipt.tick, receipt.generatedQ, receipt.spentQ]), [[3, 0, 0]])
+
+  // A head referencing unverified source data cannot reopen the qualification clock.
+  const head = await db.collection<{ _id: string; head: string }>('qualification_heads').findOne({ _id: 'disconnected' })
+  assert.ok(head)
+  const tampered = await db.collection<{ _id: string; catalog: string }>('qualification_checkpoints')
+    .updateOne({ _id: head.head }, { $set: { catalog: 'unverified-catalog' } })
+  assert.equal(tampered.modifiedCount, 1)
+  time.ms += 2_100
+  const blockedClock = new QualificationRegion(peerDb, 'disconnected', () => time.ms)
+  assert.deepEqual(await blockedClock.recover(), { kind: 'suspended', reason: 'checkpoint' })
+  const blocked = new CountedMachineFixture(peerDb, 'disconnected', blockedClock, profile)
+  await assert.rejects(blocked.pulse(), /Machine clock suspended: inactive/)
+  assert.deepEqual(await blocked.read(), continued)
+  assert.equal(await operations.countDocuments(), 2)
 })

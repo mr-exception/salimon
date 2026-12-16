@@ -151,6 +151,8 @@ Any invalid/unavailable stage -> RECOVERY_BLOCKED (no gameplay admission)
 - **Publication:** privately reconstruct to a consistent current epoch, durably publish a new verified checkpoint and only then enable game commands. Observe whether a ship was destroyed while offline **before** admitting its passenger.
 - **Failure:** return actionable error/health status and preserve existing durable state and previous checkpoint. No automatic reset to a new character or recreated source on recovery error.
 
+**Counted crafting prototype ([owner decision, December 16](https://github.com/mr-exception/salimon/issues/1102#issuecomment-7783507385)).** Pause machine work during an authority outage. Resume from the last committed counted snapshot and reconcile durable claim receipts. Bind the recovered owner and clock anchor before consuming new live ticks. Elapsed server downtime grants no machine work or fuel conversion. Player disconnect alone does not affect eligible jobs while authority is healthy. This provisional exception applies to counted machines only. The future verified epoch catch-up contract above still governs flight and environmental simulation and remains the target for any later elapsed-time machine catch-up. See [R1 qualification](../../specifications/inventory/unified-item-inventory.md#authoritative-offline-qualification-remaining).
+
 Recovery after an **orderly deployment** first stops new command admission, drains/settles pending critical commits, cancels active inputs, writes disconnect anchors as appropriate, publishes a final verified checkpoint, then terminates. Abrupt process loss has no such final-snapshot guarantee.
 
 ## 7. Strict checkpoint freshness and storage failures

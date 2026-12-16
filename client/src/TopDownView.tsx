@@ -417,7 +417,9 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       {canAct && <button onClick={event => { interact(); event.currentTarget.blur() }}>{selected?.id === BOARDING_DOOR_ID ? selected.interaction?.action : selectedContainer ? selectedConstruction ? 'Contribute materials' : selected?.id === 'scout:gear-bench' ? 'Use Gear Crafting Bench' : selected?.id === 'scout:fabricator' ? 'Use Fabricator' : selected?.id === 'scout:core' ? 'Use Energy Core' : 'Transfer' : resourceSession?.activeSourceId ? 'Stop gathering' : selectedSource && resourceSession?.equipped ? 'Gather' : state.player.mode === 'interacting' ? 'Cancel inspection' : cockpitTarget ? 'Use cockpit' : 'Inspect fixture'}</button>}
     </aside>
     {gatherBlocked && <p className="source-summary">{gatherBlocked}</p>}
-    {selectedSource && <p className="source-summary" data-source-summary>{RESOURCE_CATALOG[selectedSource.resourceId as keyof typeof RESOURCE_CATALOG].name} · {selectedSource.remainingCount === undefined ? `${selectedSource.remainingGrams / 1000} kg` : `${selectedSource.remainingCount} item${selectedSource.remainingCount === 1 ? '' : 's'}`} remaining</p>}
+    {selectedSource && <p className="source-summary" data-source-summary>{RESOURCE_CATALOG[selectedSource.resourceId as keyof typeof RESOURCE_CATALOG].name} · {selectedSource.remainingCount === undefined
+      ? <>{selectedSource.remainingGrams / 1000} kg remaining</>
+      : <>{`${selectedSource.remainingCount} item${selectedSource.remainingCount === 1 ? '' : 's'}`} remaining</>}</p>}
     {!!resourceSession?.activeSourceId && <div className="gathering-status">
       <Progress label={resourceSession.wholeCargo ? "Next whole item extraction interval" : "Next kilogram extraction interval"} value={resourceSession.progressTicks} max={resourceSession.extractionTicks} unit="ticks" />
       <p>Mining rate: {resourceSession.wholeCargo ? `${(60 * resourceSession.miningWorkUnits / (BASE_MINING_WORK * resourceSession.extractionTicks)).toFixed(2)} items/s` : `${survivalPolicy(resourceSession.survival).miningUnits / BASE_MINING_WORK} kg/s`} · partial work saved per source</p>

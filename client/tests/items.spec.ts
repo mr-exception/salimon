@@ -78,7 +78,7 @@ test('HUD full-by-slots uses authoritative count items and never advertises Gath
   await expect(page.locator('[data-inventory-weight]')).toHaveText('1.5 / 10 kg')
   await expect(page.locator('[data-inventory-slots]')).toHaveText('12 / 12 slots')
   await expect(page.getByRole('button', { name: 'Gather', exact: true })).toHaveCount(0)
-  await expect(page.locator('.source-summary').first()).toHaveText('Inventory full: slot limit.')
+  await expect(page.locator('.source-summary').first()).toHaveText('Inventory full: slot limit. Remaining material stays in the source.')
   await page.keyboard.press('e')
   await expect(page.getByRole('complementary', { name: 'Nearby interaction' }).getByRole('status')).toContainText('slot limit')
   await expect(page.getByLabel('Resource inventory')).toHaveAttribute('data-gathering', '')

@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
+import { fork } from 'node:child_process'
+import { once } from 'node:events'
+import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import { freshEquipment } from '../../../client/src/equipment.ts'
 import { freshBench } from '../../../client/src/gearBench.ts'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../../client/src/resourceCatalog.ts'
 import { resourceLedgerMass } from '../../../client/src/resourceLedger.ts'
-import { FABRICATOR_RECIPE_ID, FABRICATOR_TICKS, MARKER_KIT_ID, freshFabricator } from '../../../client/src/scoutFabricator.ts'
-import type { CountedMachineSnapshot } from '../../../client/src/countedMachineSettlement.ts'
+import { FABRICATOR_RECIPE_ID, FABRICATOR_TICKS, FABRICATOR_WATTS, MARKER_KIT_ID, freshFabricator } from '../../../client/src/scoutFabricator.ts'
+import { settleCountedMachineTick, type CountedMachineSnapshot } from '../../../client/src/countedMachineSettlement.ts'
 import { CountedMachineFixture, seedCountedMachineFixture } from './counted-machines.mts'
 import { localClient, QualificationRegion, seedQualificationRegion } from '../flight-program/offline-fixture.mts'
 
@@ -42,7 +45,7 @@ async function replicaFixture(t: TestContext) {
   })
   const hello = await db.command({ hello: 1 })
   assert.ok(hello.setName && hello.isWritablePrimary)
-  return { client, db, peerDb }
+  return { name, client, db, peerDb }
 }
 
 test('fenced counted machines reconcile verified elapsed ticks, rollback and restart without duplicate work or claims', async t => {
@@ -95,6 +98,7 @@ test('fenced counted machines reconcile verified elapsed ticks, rollback and res
     if (failClaim) throw Error('Simulated claim failure before Mongo commit')
   })
   await assert.rejects(disconnected.publish(oldSample), /fence lost/)
+  await assert.rejects(disconnected.resume(oldSample), /Unverified counted machine recovery anchor/)
   assert.deepEqual(await restarted.pulse(), replay) // Recovery did not invent ticks during the authority gap.
   time.ms = 2134
   const beforeClaim = await restarted.pulse()
@@ -228,3 +232,76 @@ test('authority outage blocks counted settlement when the recovered region check
   assert.deepEqual(await records.findOne({ _id: region }), stored)
   assert.deepEqual(await operations.find().toArray(), [committed])
 })
+
+for (const aligned of [false, true]) {
+  test(`prototype resumes committed machine custody after a process outage (${aligned ? 'aligned' : 'one-tick gap'})`,
+    { timeout: 15_000 }, async t => {
+      const { name, db } = await replicaFixture(t)
+      const region = 'prototype'
+      await seedQualificationRegion(db, region, 0)
+      await seedCountedMachineFixture(db, region, profile, { ...initial, ledger: { ...initial.ledger,
+        coreFuel: [{ itemId: 'mineral', generatedJ60: 0n }, null, null, null, null],
+        fabricator: { ...initial.ledger.fabricator, job: { ...initial.ledger.fabricator.job!, remainingTicks: FABRICATOR_TICKS } },
+      } })
+      const worker = fork(fileURLToPath(new URL('./resume-crash.mts', import.meta.url)), [], {
+        execArgv: ['--experimental-strip-types'], serialization: 'advanced',
+      })
+      t.after(() => { if (worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL') })
+      const ready = Promise.race([
+        once(worker, 'message').then(([message]) => message),
+        once(worker, 'exit').then(([code]) => { throw Error(`Authority exited before test checkpoint: ${code}`) }),
+      ])
+      worker.send({ name, region, profile, aligned })
+      const { checkpoint, claim, receipt } = await ready
+      const time = { ms: 120_000 } // Deliberately far beyond the old lease and freshness window.
+      const clock = new QualificationRegion(db, region, () => time.ms)
+      let failResume = false
+      const machines = new CountedMachineFixture(db, region, clock, profile, () => {
+        if (failResume) throw Error('Simulated failure before resume commit')
+      })
+      const custody = await machines.read()
+      assert.equal(custody.snapshot.tick, aligned ? 300 : 299)
+      assert.ok(custody.snapshot.ledger.fabricator.job)
+      assert.ok(custody.snapshot.ledger.coreFuel[0])
+      const exited = once(worker, 'exit')
+      assert.ok(worker.kill('SIGKILL'))
+      assert.deepEqual(await exited, [null, 'SIGKILL'])
+      await assert.rejects(machines.pulse(), /Machine clock suspended: inactive/)
+
+      const recovered = await clock.recover()
+      assert.equal(recovered.kind, 'active')
+      assert.equal(recovered.tick, '300')
+      assert.ok(recovered.fence > checkpoint.fence)
+      await assert.rejects(machines.resume(checkpoint), /Unverified counted machine recovery anchor/)
+      if (!aligned) await assert.rejects(machines.publish(recovered), /Unverified machine ticks/)
+      failResume = true
+      await assert.rejects(machines.resume(recovered), /failure before resume commit/)
+      assert.deepEqual(await machines.read(), custody)
+      if (!aligned) await assert.rejects(machines.publish(recovered), /Unverified machine ticks/)
+      failResume = false
+      assert.deepEqual(await machines.resume(recovered), custody)
+      assert.deepEqual(await machines.resume(recovered), custody)
+      assert.deepEqual(await machines.pulse(claim), receipt)
+      assert.deepEqual(await machines.read(), custody)
+
+      // A fresh fixture over the same owner reads the durable binding. No player
+      // connection or command is needed to advance the already reserved job.
+      time.ms += 17
+      const next = new CountedMachineFixture(db, region, clock, profile)
+      const advanced = await next.pulse()
+      const tick = custody.snapshot.tick + 1
+      const expected = settleCountedMachineTick(custody.snapshot, { shipId: custody.snapshot.shipId, tick,
+        expectedRevision: custody.snapshot.ledger.revision, otherRequests: profile.requestsByTick[tick] ?? [] }, profile.config)
+      const { snapshot, ...grant } = expected
+      assert.deepEqual(advanced, { snapshot, receipts: [{ tick, ...grant }] })
+      assert.equal(advanced.snapshot.ledger.fabricator.job?.remainingTicks, custody.snapshot.ledger.fabricator.job!.remainingTicks - 1)
+      assert.equal(grant.spentQ, FABRICATOR_WATTS)
+      assert.ok(grant.generatedQ > 0)
+      assert.equal(grams(advanced.snapshot), grams(custody.snapshot))
+      assert.deepEqual(await next.pulse(), advanced)
+      assert.deepEqual(await next.pulse(claim), receipt)
+      assert.equal(await db.collection('qualification_counted_claim_receipts').countDocuments(), 1)
+      assert.deepEqual(await next.read(), advanced)
+      await assert.rejects(next.resume(recovered), /Unverified counted machine recovery anchor/)
+    })
+}

@@ -34,6 +34,7 @@ interface RecordState {
 interface StoredRecord {
   readonly _id: string
   readonly profile: string
+  readonly fence: ClockSample['fence'] | null
   readonly payload: string
   readonly digest: string
 }
@@ -43,14 +44,14 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 const records = (db: Db) => db.collection<StoredRecord>('qualification_counted_machines', {
   readConcern: { level: 'majority' }, writeConcern: { w: 'majority', journal: true },
 })
-const envelope = (id: string, profile: string, state: RecordState) => {
+const envelope = (id: string, profile: string, fence: StoredRecord['fence'], state: RecordState) => {
   const payload = encode(state)
-  return { _id: id, profile, payload, digest: digest(encode([id, profile, payload])) }
+  return { _id: id, profile, fence, payload, digest: digest(encode([id, profile, fence, payload])) }
 }
 const batchLimit = 60 // At most a second of verified ticks in one fixture transaction.
 
 export async function seedCountedMachineFixture(db: Db, region: string, profile: FixtureProfile, snapshot: CountedMachineSnapshot) {
-  await records(db).insertOne(envelope(region, digest(encode(profile)), { snapshot, receipts: [] }))
+  await records(db).insertOne(envelope(region, digest(encode(profile)), null, { snapshot, receipts: [] }))
 }
 
 /** Exercises real machine transitions under the existing disposable clock fence. */
@@ -72,7 +73,9 @@ export class CountedMachineFixture {
   }
 
   private decode(record: StoredRecord): RecordState {
-    if (record.profile !== this.profileDigest || record.digest !== digest(encode([this.region, record.profile, record.payload]))) {
+    const { fence } = record
+    if ((fence !== null && (!Number.isSafeInteger(fence) || fence < 1)) || record.profile !== this.profileDigest ||
+        record.digest !== digest(encode([this.region, record.profile, record.fence, record.payload]))) {
       throw Error('Unverified counted machine snapshot')
     }
     const state = JSON.parse(record.payload) as RecordState
@@ -137,7 +140,13 @@ export class CountedMachineFixture {
         throw Error('Stale or unsettled machine claim')
       }
       if (!await this.clock.guardFixtureWrite(sample, session)) throw Error('Counted machine fence lost')
-      if (target <= snapshot.tick && !claim) return previous
+      // A new owner must observe the exact committed machine tick before
+      // advancing. Its recovered region head does not attest machine inputs
+      // between that snapshot and the clock's new anchor.
+      if (target > snapshot.tick && record.fence !== sample.fence) {
+        throw Error(`Unverified machine ticks across authority recovery: ${snapshot.tick} to ${target}`)
+      }
+      if (!claim && (target < snapshot.tick || (target === snapshot.tick && record.fence === sample.fence))) return previous
 
       const receipts: TickReceipt[] = []
       while (snapshot.tick < target) {
@@ -161,9 +170,9 @@ export class CountedMachineFixture {
         snapshot = { ...snapshot, ledger: updated }
       }
 
-      const state = { snapshot, receipts: claim ? previous.receipts : receipts }
+      const state = { snapshot, receipts: receipts.length ? receipts : previous.receipts }
       const result = await collection.replaceOne({ _id: this.region, digest: record.digest },
-        envelope(this.region, this.profileDigest, state), { session })
+        envelope(this.region, this.profileDigest, sample.fence, state), { session })
       if (result.modifiedCount !== 1) throw Error('Counted machine snapshot changed')
       if (receipt) await operations.insertOne(receipt, { session })
       this.beforeCommit?.()

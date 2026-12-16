@@ -215,6 +215,14 @@ export class QualificationRegion {
     return result.modifiedCount === 1
   }
 
+  async guardFixtureRecovery(region: string, sample: Extract<RegionResult, { kind: 'active' }>,
+    session: ClientSession): Promise<boolean> {
+    const active = this.active
+    if (region !== this.region || sample.publication !== 'verified' || !active ||
+        active.lastMs !== active.anchorMs || active.tick !== active.anchorTick) return false
+    return this.guardFixtureWrite(sample, session)
+  }
+
   private owned(fence: number, now: number, head: Checkpoint) {
     return { _id: this.region, owner: this.owner, fence, head: head._id, headDigest: head.digest,
       leaseUntilMs: { $gt: now } }

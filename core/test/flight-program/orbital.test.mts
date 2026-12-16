@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createFlightKernel, type FlightState } from '../../../client/src/flightPhysics/kernel.ts'
+import { encode, ratio } from '../../../client/src/exact.ts'
+import { createFlightKernel, type FlightState, type Source } from '../../../client/src/flightPhysics/kernel.ts'
 import type { PowerLedger } from '../../../client/src/flightPhysics/powerLedger.ts'
+import { freshModule, type ModuleDefinition } from '../../../client/src/moduleProgression.ts'
+import { FlightProgramAuthority, ratings } from './authority.mts'
 import { OrbitalQualification, publishedPlanet, planetReference } from './orbital.mts'
+import { dt } from './rotation.mts'
 
 const admission = { actor: 'scout-owner', approved: true, exteriorClosed: true, occupantsInside: true, structureIntact: true }
 const power: PowerLedger = {
@@ -248,4 +252,92 @@ test('cancel and loss of funding preserve physically accrued motion and only set
   assert.equal(failed.power.freeQ + ascentReservedQ, power.freeQ)
   t.diagnostic(JSON.stringify({ mode: 'ascent', outcome: failed.safetyOutcome, inputQ: 0, netQ: 0, peakW: 0,
     freeQ: failed.power.freeQ, reservedQ: ascentReservedQ, protectedQ: failed.power.safetyQ }))
+})
+
+test('Vesper reference gravity brackets a funded radial lift tick at Scout dry mass', t => {
+  // Published inputs: docs/specifications/navigation/flight-physics-and-power.md
+  // at fcdd599, Physical model (Vesper) and N4 approved integration (Scout dry mass).
+  const radiusM = 2_985_359
+  const surfaceGravityMps2 = 4.223197713467944
+  const massKg = 100_000
+  const bodyId = 'vesper-reference-sphere'
+  // Local point-mass reduction for one tick; this does not publish a site or ephemeris.
+  const source: Source = { id: 'vesper-radial-qualification', revision: 1, frameId: 'vesper-local-inertial',
+    schemaVersion: 1, originEpochS: 0, validFromS: 0, validThroughS: dt,
+    bodies: [{ id: bodyId, radiusM, muM3PerS2: surfaceGravityMps2 * radiusM ** 2,
+      centerAtEpochM: [0, 0, 0], velocityMps: [0, 0, 0], terrain: [] }] }
+  const reference = { id: source.id, revision: source.revision, frameId: source.frameId, bodyIds: [bodyId] }
+  const kernel = createFlightKernel(source, reference)
+  // Reuse the synthetic ascent's 2 cm gap to avoid starting in contact with the reference sphere.
+  const start: FlightState = { frameId: reference.frameId, epochS: 0, massKg,
+    positionM: [radiusM + 0.02, 0, 0], velocityMps: [0, 0, 0] }
+  const localGravityMps2 = surfaceGravityMps2 * (radiusM / start.positionM[0]) ** 2
+  const neutralW = massKg * localGravityMps2 // 1 N·s/J; radial thrust just balances weight.
+  const belowW = Math.floor(neutralW)
+  const aboveW = belowW + 1
+  const clock = { kind: 'active', tick: '1' } as const
+  const enqueue = (authority: FlightProgramAuthority, budgetQ: number) => authority.dispatch({
+    actor: admission.actor, requestId: 'radial-burn', expectedRevision: 0,
+    intent: { kind: 'enqueue', startTick: 1, budgetQ, program: { kind: 'burn', mode: 'ahead', percent: 100, ticks: 1 } },
+  })
+  const create = (watts: number, openingPower = power) => {
+    // Use the existing rating multiplier to inject a derived test input,
+    // not a Scout upgrade tier. Give the fixture actuator exactly one tick of wear budget.
+    const definition: ModuleDefinition = { id: 'radial-test-thruster', kind: 'thruster',
+      baseDurability: `${watts}/1`, wearPerUnit: '1/1', upgrades: { aheadPower: [{
+        blueprint: 'fixture', multiplier: encode(ratio(BigInt(watts), BigInt(ratings.ahead))),
+        ingredients: { mineral: 1 }, commissioningQ: 1,
+      }] } }
+    return new FlightProgramAuthority(admission.actor, kernel, { tick: 0, flight: start, power: openingPower,
+      thruster: { ...freshModule(definition), levels: { aheadPower: 1 } } }, undefined, definition)
+  }
+
+  for (const watts of [belowW, aboveW]) {
+    const trial = create(watts)
+    assert.equal(enqueue(trial, watts).kind, 'accepted') // At 60 Hz, one integer watt is one quantum per tick.
+    const staged = trial.snapshot()
+    assert.equal(staged.power.freeQ, power.freeQ - watts)
+    assert.deepEqual(staged.power.reservations, [{ consumerId: 'radial-burn', remainingQ: watts }])
+    const forecast = trial.forecast(1)
+    assert.deepEqual(trial.snapshot(), staged)
+    assert.equal(forecast.spentQ, String(watts))
+    const receipt = trial.advance(clock)
+    assert.ok(receipt)
+    assert.deepEqual(forecast.receipts, [receipt])
+    assert.equal(receipt.status, 'completed')
+    assert.equal(receipt.linearQ, watts)
+    assert.equal(receipt.angularQ + receipt.generatedQ + receipt.releasedQ, 0)
+    assert.deepEqual(receipt.auxiliary, [])
+    // At roughly nanometre displacement near neutral, check velocity against the
+    // initial force balance rather than requiring a sign from rounded position.
+    const radialMps = receipt.flight.velocityMps[0]
+    near(radialMps, (watts / massKg - localGravityMps2) * dt)
+    assert.equal(Math.sign(radialMps), watts === aboveW ? 1 : -1)
+    const end = trial.snapshot()
+    assert.equal(power.freeQ - end.power.freeQ, watts)
+    assert.equal(end.power.safetyQ, power.safetyQ)
+    assert.deepEqual(end.power.reservations, [])
+    t.diagnostic(JSON.stringify({ fixture: reference.id, inputRevision: 'fcdd599', massKg, neutralW,
+      radialMps, inputQ: receipt.linearQ, netQ: power.freeQ - end.power.freeQ, protectedQ: end.power.safetyQ }))
+  }
+
+  const short = create(aboveW, { ...power, freeQ: aboveW - 1 })
+  const opening = short.snapshot()
+  assert.deepEqual(enqueue(short, aboveW), { kind: 'rejected', reason: 'budget' })
+  assert.deepEqual(short.snapshot(), opening)
+  // Enqueue can earmark the available charge, but execution must refuse the short grant.
+  assert.equal(enqueue(short, aboveW - 1).kind, 'accepted')
+  const staged = short.snapshot()
+  const coast = short.advance(clock)
+  assert.ok(coast)
+  assert.equal(coast.status, 'interrupted')
+  assert.equal(coast.linearQ + coast.angularQ + coast.generatedQ + coast.releasedQ, 0)
+  assert.ok(coast.flight.positionM[0] < start.positionM[0])
+  assert.ok(coast.flight.velocityMps[0] < 0)
+  const passive = kernel.step(start, dt)
+  assert.equal(passive.kind, 'advanced')
+  assert.deepEqual(coast.flight, passive.state)
+  const afterCoast = short.snapshot()
+  assert.deepEqual(afterCoast.power, { ...staged.power, revision: staged.power.revision + 1 })
+  assert.deepEqual(afterCoast.thruster, opening.thruster)
 })

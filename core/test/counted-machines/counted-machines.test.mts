@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { freshEquipment } from '../../../client/src/equipment.ts'
 import { freshBench } from '../../../client/src/gearBench.ts'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../../client/src/resourceCatalog.ts'
 import { resourceLedgerMass } from '../../../client/src/resourceLedger.ts'
-import { FABRICATOR_RECIPE_ID, MARKER_KIT_ID, freshFabricator } from '../../../client/src/scoutFabricator.ts'
+import { FABRICATOR_RECIPE_ID, FABRICATOR_TICKS, MARKER_KIT_ID, freshFabricator } from '../../../client/src/scoutFabricator.ts'
 import type { CountedMachineSnapshot } from '../../../client/src/countedMachineSettlement.ts'
 import { CountedMachineFixture, seedCountedMachineFixture } from './counted-machines.mts'
 import { localClient, QualificationRegion, seedQualificationRegion } from '../flight-program/offline-fixture.mts'
@@ -33,15 +33,20 @@ const initial: CountedMachineSnapshot = {
 }
 const grams = (state: CountedMachineSnapshot) => resourceLedgerMass(state.ledger, state.shipId, true, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG).shipGrams
 
-test('fenced counted machines reconcile verified elapsed ticks, rollback and restart without duplicate work or claims', async t => {
+async function replicaFixture(t: TestContext) {
   const client = localClient(), peer = localClient()
   const name = `salimon_counted_machine_${randomUUID().replaceAll('-', '')}`
   const db = client.db(name), peerDb = peer.db(name)
   t.after(async () => {
-    try { await db.dropDatabase() } finally { await Promise.all([client.close(), peer.close()]) }
+    try { await peerDb.dropDatabase() } finally { await Promise.all([client.close(), peer.close()]) }
   })
   const hello = await db.command({ hello: 1 })
   assert.ok(hello.setName && hello.isWritablePrimary)
+  return { client, db, peerDb }
+}
+
+test('fenced counted machines reconcile verified elapsed ticks, rollback and restart without duplicate work or claims', async t => {
+  const { db, peerDb } = await replicaFixture(t)
   for (const region of ['online', 'disconnected']) {
     await seedQualificationRegion(db, region, 0)
     await seedCountedMachineFixture(db, region, profile, initial)
@@ -52,10 +57,13 @@ test('fenced counted machines reconcile verified elapsed ticks, rollback and res
   assert.equal((await onlineClock.recover()).kind, 'active')
   assert.equal((await disconnectedClock.recover()).kind, 'active')
   const online = new CountedMachineFixture(db, 'online', onlineClock, profile)
-  let fail = true
+  let fail = false
   const disconnected = new CountedMachineFixture(db, 'disconnected', disconnectedClock, profile, () => {
     if (fail) throw Error('Simulated failure before Mongo commit')
   })
+  assert.deepEqual(await online.pulse(), { snapshot: initial, receipts: [] })
+  assert.deepEqual(await disconnected.pulse(), { snapshot: initial, receipts: [] })
+  fail = true
   time.ms = 17
   const tick1 = await online.pulse()
   assert.equal(tick1.snapshot.ledger.fabricator.job?.powerPaused, true)
@@ -164,4 +172,59 @@ test('fenced counted machines reconcile verified elapsed ticks, rollback and res
   await assert.rejects(blocked.pulse(), /Machine clock suspended: inactive/)
   assert.deepEqual(await blocked.read(), continued)
   assert.equal(await operations.countDocuments(), 2)
+})
+
+test('authority outage blocks counted settlement when the recovered region checkpoint is ahead', async t => {
+  const { client, db, peerDb } = await replicaFixture(t)
+  const region = 'outage'
+  const time = { ms: 0 }
+  await seedQualificationRegion(db, region, time.ms)
+  await seedCountedMachineFixture(db, region, profile, { ...initial, ledger: { ...initial.ledger,
+    coreFuel: [{ itemId: 'mineral', generatedJ60: 0n }, null, null, null, null],
+    fabricator: { ...initial.ledger.fabricator, job: { ...initial.ledger.fabricator.job!, remainingTicks: FABRICATOR_TICKS } },
+  } })
+  const authority = new QualificationRegion(db, region, () => time.ms)
+  assert.equal((await authority.recover()).kind, 'active')
+  const machines = new CountedMachineFixture(db, region, authority, profile)
+  await machines.pulse() // Bind the original fence at the committed tick.
+  for (const ms of [1000, 2000, 3000, 4000, 4999]) {
+    time.ms = ms
+    await machines.pulse()
+  }
+  const beforeClaim = await machines.read()
+  assert.equal(beforeClaim.snapshot.tick, 299)
+  assert.ok((beforeClaim.snapshot.ledger.coreFuel[0]?.generatedJ60 ?? 0n) > 0n)
+  assert.equal(beforeClaim.snapshot.ledger.fabricator.job?.powerPaused, false)
+  const claim = { operationId: 'claim:bench:1', machine: 'bench', jobId: 1,
+    expectedRevision: beforeClaim.snapshot.ledger.revision } as const
+  const committed = await machines.pulse(claim)
+  const beforeOutage = await machines.read()
+  const records = peerDb.collection<{ _id: string }>('qualification_counted_machines', { readConcern: { level: 'majority' } })
+  const operations = peerDb.collection('qualification_counted_claim_receipts', { readConcern: { level: 'majority' } })
+  const stored = await records.findOne({ _id: region })
+  assert.ok(stored)
+
+  // The region publishes tick 300, then loses its authority connection
+  // before the counted transaction. The one-tick gap fits the live batch limit.
+  time.ms = 5000
+  const checkpoint = await authority.pulse()
+  assert.equal(checkpoint.kind, 'active')
+  assert.equal(checkpoint.publication, 'verified')
+  assert.equal(checkpoint.tick, '300')
+  await client.close()
+
+  time.ms = 7100
+  const successor = new QualificationRegion(peerDb, region, () => time.ms)
+  const recovered = await successor.recover()
+  assert.equal(recovered.kind, 'active')
+  assert.equal(recovered.tick, checkpoint.tick)
+  assert.ok(recovered.fence > checkpoint.fence)
+  const restarted = new CountedMachineFixture(peerDb, region, successor, profile)
+  await assert.rejects(restarted.publish(recovered), /Unverified machine ticks across authority recovery: 299 to 300/)
+  time.ms = 7117
+  await assert.rejects(restarted.pulse(), /Unverified machine ticks across authority recovery: 299 to 301/)
+  assert.deepEqual(await restarted.pulse(claim), committed)
+  assert.deepEqual(await restarted.read(), beforeOutage)
+  assert.deepEqual(await records.findOne({ _id: region }), stored)
+  assert.deepEqual(await operations.find().toArray(), [committed])
 })

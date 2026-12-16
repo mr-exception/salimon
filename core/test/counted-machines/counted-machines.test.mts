@@ -305,3 +305,62 @@ for (const aligned of [false, true]) {
       await assert.rejects(next.resume(recovered), /Unverified counted machine recovery anchor/)
     })
 }
+
+test('equal numeric fences cannot authorize a different region’s machine settlement or claim', async t => {
+  const { db, peerDb } = await replicaFixture(t)
+  const time = { ms: 0 }
+  for (const region of ['home', 'other']) await seedQualificationRegion(db, region, time.ms)
+  await seedCountedMachineFixture(db, 'home', profile, initial)
+  await seedCountedMachineFixture(db, 'other', profile, initial)
+  const firstHome = new QualificationRegion(db, 'home', () => time.ms)
+  const firstOther = new QualificationRegion(peerDb, 'other', () => time.ms)
+  assert.equal((await firstHome.recover()).kind, 'active')
+  assert.equal((await firstOther.recover()).kind, 'active')
+  const original = new CountedMachineFixture(db, 'home', firstHome, profile)
+  await original.pulse()
+  time.ms = 34
+  const ready = await original.pulse()
+  const claim = { operationId: 'claim:fab:1', machine: 'fabricator', jobId: 1,
+    expectedRevision: ready.snapshot.ledger.revision } as const
+  const receipt = await original.pulse(claim)
+
+  time.ms = 2200
+  const home = new QualificationRegion(db, 'home', () => time.ms)
+  const other = new QualificationRegion(peerDb, 'other', () => time.ms)
+  const homeAnchor = await home.recover()
+  const otherAnchor = await other.recover()
+  assert.equal(homeAnchor.kind, 'active')
+  assert.equal(otherAnchor.kind, 'active')
+  assert.equal(homeAnchor.fence, otherAnchor.fence)
+  assert.equal(homeAnchor.tick, otherAnchor.tick)
+  const correct = new CountedMachineFixture(db, 'home', home, profile)
+  const foreign = new CountedMachineFixture(db, 'home', other, profile)
+  const otherMachines = new CountedMachineFixture(peerDb, 'other', other, profile)
+  await assert.rejects(foreign.resume(otherAnchor), /Unverified counted machine recovery anchor/)
+  const custody = await correct.resume(homeAnchor)
+  assert.equal(custody.snapshot.tick, 2)
+  assert.equal(homeAnchor.tick, '0')
+  assert.deepEqual(await correct.publish(homeAnchor, claim), receipt)
+  const collection = db.collection<{ _id: string }>('qualification_counted_machines')
+  const recordsBefore = await collection.find().sort({ _id: 1 }).toArray()
+  const operations = db.collection('qualification_counted_claim_receipts')
+  const heads = db.collection('qualification_heads')
+
+  await assert.rejects(foreign.publish(otherAnchor, claim), /clock region mismatch/)
+  await assert.rejects(foreign.publish(otherAnchor, { operationId: 'claim:bench:1', machine: 'bench',
+    jobId: 1, expectedRevision: custody.snapshot.ledger.revision }), /clock region mismatch/)
+  time.ms += 17
+  const foreignTick = await other.pulse()
+  assert.equal(foreignTick.kind, 'active')
+  assert.equal(foreignTick.tick, '1')
+  const headsBefore = await heads.find().sort({ _id: 1 }).toArray()
+  await assert.rejects(foreign.publish(foreignTick), /clock region mismatch/)
+  assert.deepEqual(await heads.find().sort({ _id: 1 }).toArray(), headsBefore)
+  assert.deepEqual(await collection.find().sort({ _id: 1 }).toArray(), recordsBefore)
+  assert.deepEqual(await operations.find().toArray(), [receipt])
+  assert.deepEqual(await otherMachines.read(), { snapshot: initial, receipts: [] })
+
+  const next = await correct.pulse()
+  assert.equal(next.snapshot.tick, custody.snapshot.tick + 1)
+  assert.deepEqual(await correct.pulse(claim), receipt)
+})

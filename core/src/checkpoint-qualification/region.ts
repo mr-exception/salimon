@@ -202,11 +202,16 @@ export class QualificationRegion {
     })
   }
 
+  matchesFixtureRegion(region: string): boolean {
+    return region === this.region
+  }
+
   // A dependent qualification fixture can lock the same authority record
   // in its transaction. A snapshot read alone would not fence a head swap.
-  async guardFixtureWrite(sample: Extract<RegionResult, { kind: 'active' }>, session: ClientSession): Promise<boolean> {
+  async guardFixtureWrite(region: string, sample: Extract<RegionResult, { kind: 'active' }>,
+    session: ClientSession): Promise<boolean> {
     const active = this.active
-    if (!active || active.fence !== sample.fence || active.tick.toString() !== sample.tick ||
+    if (!this.matchesFixtureRegion(region) || !active || active.fence !== sample.fence || active.tick.toString() !== sample.tick ||
         active.checkpoint.capturedMs !== sample.verifiedAtMs) return false
     const now = this.time()
     if (now < active.lastMs || now - sample.verifiedAtMs >= freshnessMs) return false
@@ -218,9 +223,9 @@ export class QualificationRegion {
   async guardFixtureRecovery(region: string, sample: Extract<RegionResult, { kind: 'active' }>,
     session: ClientSession): Promise<boolean> {
     const active = this.active
-    if (region !== this.region || sample.publication !== 'verified' || !active ||
+    if (sample.publication !== 'verified' || !active ||
         active.lastMs !== active.anchorMs || active.tick !== active.anchorTick) return false
-    return this.guardFixtureWrite(sample, session)
+    return this.guardFixtureWrite(region, sample, session)
   }
 
   private owned(fence: number, now: number, head: Checkpoint) {

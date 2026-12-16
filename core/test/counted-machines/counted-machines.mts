@@ -132,6 +132,7 @@ export class CountedMachineFixture {
   async publish(sample: ClockSample, request?: Claim): Promise<RecordState | ClaimReceipt> {
     const claim = request && { ...request }
     return this.db.client.withSession(session => session.withTransaction(async () => {
+      if (!this.clock.matchesFixtureRegion(this.region)) throw Error('Counted machine clock region mismatch')
       const collection = records(this.db)
       const record = await collection.findOne({ _id: this.region }, { session })
       if (!record) throw Error('Missing counted machine snapshot')
@@ -165,7 +166,7 @@ export class CountedMachineFixture {
       if (claim && (target !== snapshot.tick || claim.expectedRevision !== snapshot.ledger.revision)) {
         throw Error('Stale or unsettled machine claim')
       }
-      if (!await this.clock.guardFixtureWrite(sample, session)) throw Error('Counted machine fence lost')
+      if (!await this.clock.guardFixtureWrite(this.region, sample, session)) throw Error('Counted machine fence lost')
       // A new owner must observe the exact committed machine tick before
       // advancing. Its recovered region head does not attest machine inputs
       // between that snapshot and the clock's new anchor.

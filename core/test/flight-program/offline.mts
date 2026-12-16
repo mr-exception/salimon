@@ -169,7 +169,7 @@ export class OfflineFlightFixture {
         // committed ship state. It cannot replay its ticks or its events.
         if (old.terminal || nowTick <= old.tick) return { kind: 'current', state: old }
         const state = this.transition(old, connected)
-        if (!await this.clock.guardFixtureWrite(sample, session)) throw new LostFence()
+        if (!await this.clock.guardFixtureWrite(this.region, sample, session)) throw new LostFence()
         const next = envelop(this.region, this.key, state)
         const result = await this.records.replaceOne({ _id: this.region, digest: stored.digest }, next, { session })
         if (result.modifiedCount !== 1) throw new LostFence()

@@ -13,7 +13,15 @@ import { validateResourceLedger } from '../../../client/src/resourceLedger.ts'
 type ClockSample = Extract<RegionResult, { kind: 'active' }>
 type TickResult = ReturnType<typeof settleCountedMachineTick>
 type TickReceipt = Omit<TickResult, 'snapshot'> & { readonly tick: number }
-type Claim = { readonly machine: 'fabricator' | 'bench'; readonly jobId: number; readonly expectedRevision: number }
+type Claim = { readonly operationId: string; readonly machine: 'fabricator' | 'bench'; readonly jobId: number; readonly expectedRevision: number }
+
+interface ClaimReceipt {
+  readonly _id: string
+  readonly intent: string
+  readonly tick: number
+  readonly fence: ClockSample['fence']
+  readonly committedRevision: number
+}
 
 interface FixtureProfile {
   readonly config: Parameters<typeof settleCountedMachineTick>[2]
@@ -81,20 +89,41 @@ export class CountedMachineFixture {
     return this.decode(record)
   }
 
+  async pulse(): Promise<RecordState>
+  async pulse(claim: Claim): Promise<ClaimReceipt>
   async pulse(claim?: Claim) {
+    const intent = claim && { ...claim }
     const sample = await this.clock.pulse()
     if (sample.kind !== 'active') throw Error(`Machine clock suspended: ${sample.reason}`)
-    return this.publish(sample, claim)
+    return intent ? this.publish(sample, intent) : this.publish(sample)
   }
 
   // Accepts only a live sample from this fixture's clock. The transaction checks it again before publication.
-  async publish(sample: ClockSample, claim?: Claim): Promise<RecordState> {
+  async publish(sample: ClockSample): Promise<RecordState>
+  async publish(sample: ClockSample, claim: Claim): Promise<ClaimReceipt>
+  async publish(sample: ClockSample, request?: Claim): Promise<RecordState | ClaimReceipt> {
+    const claim = request && { ...request }
     return this.db.client.withSession(session => session.withTransaction(async () => {
       const collection = records(this.db)
       const record = await collection.findOne({ _id: this.region }, { session })
       if (!record) throw Error('Missing counted machine snapshot')
       const previous = this.decode(record)
       let { snapshot } = previous
+      const operations = this.db.collection<ClaimReceipt>('qualification_counted_claim_receipts')
+      let receipt: ClaimReceipt | undefined
+      if (claim) {
+        if (!/^[A-Za-z0-9:_-]{1,128}$/.test(claim.operationId)) throw Error('Invalid claim operation ID')
+        const _id = encode([this.region, snapshot.shipId, claim.operationId])
+        const intent = encode(['tray-claim', claim.machine, claim.jobId, claim.expectedRevision])
+        const committed = await operations.findOne({ _id }, { session })
+        if (committed) {
+          if (committed.intent !== intent) throw Error('Claim operation ID conflicts with committed intent')
+          // Reconciliation reads a committed result without publishing under an old owner.
+          return committed
+        }
+        receipt = { _id, intent, tick: snapshot.tick, fence: sample.fence,
+          committedRevision: snapshot.ledger.revision + 1 }
+      }
       const target = Number(sample.tick)
       if (!Number.isSafeInteger(target) || target < 0 || target - snapshot.tick > batchLimit) throw Error('Unqualified machine tick gap')
       if (claim && (target !== snapshot.tick || claim.expectedRevision !== snapshot.ledger.revision)) {
@@ -129,8 +158,9 @@ export class CountedMachineFixture {
       const result = await collection.replaceOne({ _id: this.region, digest: record.digest },
         envelope(this.region, this.profileDigest, state), { session })
       if (result.modifiedCount !== 1) throw Error('Counted machine snapshot changed')
+      if (receipt) await operations.insertOne(receipt, { session })
       this.beforeCommit?.()
-      return state
+      return receipt ?? state
     }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority', journal: true } }))
   }
 }

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { boot, positionIn, walkTicks } from './worldJourney'
+import { boot, positionIn, waitForWorldCapture, walkTicks } from './worldJourney'
 import { compareImages } from '../scripts/visual-comparison.ts'
 const source = 'source:landing:mineral:01'
 const command = (page: Page) => page.locator('[data-command-status]')
@@ -34,11 +34,15 @@ test('COMMAND-893 built remote mine → confirmed deposit → cockpit journey wi
   expect(await positionIn(page, 'planet:fixture')).not.toEqual(initial)
   await walkTicks(page, [], 60)
   await expect(page.locator('[data-inventory-weight]')).toHaveText('1 / 10 kg')
+  await expect(page.locator(`[data-entity="${source}"]`)).toHaveAttribute('data-surface-stage', 'worked')
+  // The worked sprite rasterizes asynchronously even while the gameplay clock is stopped.
+  await waitForWorldCapture(page)
   const original = await page.screenshot({ path: info.outputPath('mining.png') })
   const repeat = await page.screenshot({ path: info.outputPath('mining-repeat.png') })
   const pixels = compareImages(original, repeat)
-  expect(pixels.pass).toBe(true); expect(compareImages(before, original).pass).toBe(false)
   await info.attach('repeat-diff.png', { body: pixels.diff, contentType: 'image/png' })
+  expect(pixels.pass, `Mining original/repeat: ${pixels.changedPixels} pixels exceeded tolerance`).toBe(true)
+  expect(compareImages(before, original).pass, 'Mining must differ from the before-command reference').toBe(false)
   await choose(page, 'scout:storage', 'Transfer')
   await expect(page.getByLabel('Resource inventory')).toHaveAttribute('data-gathering', '')
   await completed(page)

@@ -210,14 +210,25 @@ export class QualificationRegion {
   // in its transaction. A snapshot read alone would not fence a head swap.
   async guardFixtureWrite(region: string, sample: Extract<RegionResult, { kind: 'active' }>,
     session: ClientSession): Promise<boolean> {
+    const filter = this.fixtureOwner(region, sample)
+    if (!filter) return false
+    const result = await this.heads.updateOne(filter, { $set: { fixtureWrite: randomUUID() } }, { session })
+    return result.modifiedCount === 1
+  }
+
+  async verifyFixtureRead(region: string, sample: Extract<RegionResult, { kind: 'active' }>,
+    session: ClientSession): Promise<boolean> {
+    const filter = this.fixtureOwner(region, sample)
+    return !!filter && !!await this.heads.findOne(filter, { session })
+  }
+
+  private fixtureOwner(region: string, sample: Extract<RegionResult, { kind: 'active' }>) {
     const active = this.active
     if (!this.matchesFixtureRegion(region) || !active || active.fence !== sample.fence || active.tick.toString() !== sample.tick ||
-        active.checkpoint.capturedMs !== sample.verifiedAtMs) return false
+        active.checkpoint.capturedMs !== sample.verifiedAtMs) return undefined
     const now = this.time()
-    if (now < active.lastMs || now - sample.verifiedAtMs >= freshnessMs) return false
-    const result = await this.heads.updateOne(this.owned(active.fence, now, active.checkpoint),
-      { $set: { fixtureWrite: randomUUID() } }, { session })
-    return result.modifiedCount === 1
+    if (now < active.lastMs || now - sample.verifiedAtMs >= freshnessMs) return undefined
+    return this.owned(active.fence, now, active.checkpoint)
   }
 
   async guardFixtureRecovery(region: string, sample: Extract<RegionResult, { kind: 'active' }>,

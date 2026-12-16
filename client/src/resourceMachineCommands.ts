@@ -1,9 +1,8 @@
 import { takeIngredients } from './countedMaintenance.ts'
-import { BENCH_ID, BENCH_INPUT_ID, BENCH_WATTS, COUNTED_GEAR_INGREDIENTS, repairCost, repairGrams, repairIngredients, validateRepair, GEAR_RECIPES } from './gearBench.ts'
+import { BENCH_ID, BENCH_INPUT_ID, BENCH_WATTS, COUNTED_GEAR_INGREDIENTS, claimBenchOutput, repairCost, repairGrams, repairIngredients, validateRepair, GEAR_RECIPES } from './gearBench.ts'
 import { GEAR_DEFINITIONS, validateEquipment } from './equipment.ts'
-import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, FABRICATOR_GRAMS, FABRICATOR_TICKS, MARKER_KIT_ID } from './scoutFabricator.ts'
+import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, FABRICATOR_GRAMS, FABRICATOR_TICKS, MARKER_KIT_ID, claimFabricatorOutput } from './scoutFabricator.ts'
 import { survivalPolicy } from './survival.ts'
-import { addCountItem, resourceInventoryUsage } from './resourceInventory.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { PLAYER_ID } from './topDownRuntime.ts'
 import { RESOURCE_CATALOG, type ResourceSave } from './resourceCatalog.ts'
@@ -84,17 +83,8 @@ export function upgradeGatheringTool(session: SessionState, commit: CommitResour
 export function claimBench(session: SessionState, commit: CommitResourceSave, jobId:number, revision:number): boolean {
   try{
     benchAdmission(session, revision)
-    const b=session.snapshot.bench,t=b.tray,e=session.snapshot.inventory.equipment!
-    if(!t||jobId!==t.jobId)throw Error('Stale bench claim')
-    if(t.repair){
-      const inventory={...session.snapshot.inventory,equipment:validateEquipment({...e,instances:e.instances.map(g=>g.id===t.repair!.suitId?{...g,location:{kind:'inventory'}}:g)})}
-      resourceInventoryUsage(inventory,RESOURCE_CATALOG,session.itemCatalog)
-      return commit({...session.snapshot,inventory,bench:{...b,tray:null,repairs:b.repairs!.map(r=>r.jobId===jobId?{...r,claimed:true}:r)}})
-    }
-    const gearId=`gear:${e.generation}:bench-${jobId}`
-    const inventory={...session.snapshot.inventory,equipment:validateEquipment({...e,instances:[...e.instances,{id:gearId,definitionId:t.recipeId,remaining:'1000/1',location:{kind:'inventory'}}]})}
-    resourceInventoryUsage(inventory,RESOURCE_CATALOG,session.itemCatalog)
-    return commit({...session.snapshot,inventory,bench:{...b,tray:null,claims:[...b.claims,{jobId,gearId,recipeId:t.recipeId}]}})
+    const { bench, inventory } = session.snapshot
+    return commit({ ...session.snapshot, ...claimBenchOutput(bench, inventory, jobId, RESOURCE_CATALOG, session.itemCatalog) })
   }catch(e){session.feedback=(e as Error).message;return false}
 }
 
@@ -137,9 +127,8 @@ export function startFabricator(session: SessionState, commit: CommitResourceSav
 export function claimFabricator(session: SessionState, commit: CommitResourceSave, jobId: number, revision: number): boolean {
   if (session.error || !survivalPolicy(session.survival).canWork) return false
   try {
-    const f = session.snapshot.fabricator
-    if (!Number.isSafeInteger(revision) || revision !== session.snapshot.revision || !f.tray || f.tray.jobId !== jobId) throw Error('Stale Fabricator claim')
-    const inventory = addCountItem(session.snapshot.inventory, MARKER_KIT_ID, 1, RESOURCE_CATALOG, session.itemCatalog)
-    return commit({ ...session.snapshot, inventory, fabricator: { ...f, claimed: jobId, tray: null } })
+    if (!Number.isSafeInteger(revision) || revision !== session.snapshot.revision) throw Error('Stale Fabricator claim')
+    const { fabricator, inventory } = session.snapshot
+    return commit({ ...session.snapshot, ...claimFabricatorOutput(fabricator, inventory, jobId, RESOURCE_CATALOG, session.itemCatalog) })
   } catch (error) { session.feedback = error instanceof Error ? error.message : 'Invalid Fabricator claim'; return false }
 }

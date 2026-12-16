@@ -1,4 +1,5 @@
 import type { ResourceStoreCatalog } from './resourceLedger.ts'
+import { addCountItem, type CountItemCatalog, type ResourceCatalog, type ResourceInventory } from './resourceInventory.ts'
 
 export const FABRICATOR_INPUT_ID = 'scout:fabricator:input'
 export const MARKER_KIT_ID = 'field-marker-kit:v1'
@@ -66,4 +67,11 @@ export function stepFabricator(s: FabricatorState, drawnJ60: number): Fabricator
   if (!drawnJ60) return { ...s, job: { ...s.job, powerPaused: true } }
   if (s.job.remainingTicks > 1) return { ...s, job: { ...s.job, remainingTicks: s.job.remainingTicks - 1, powerPaused: false } }
   return { ...s, completed: s.completed + 1, job: null, tray: { jobId: s.started, itemId: MARKER_KIT_ID, count: 1 } }
+}
+
+export function claimFabricatorOutput(fabricator: FabricatorState, carried: ResourceInventory, jobId: number,
+  resources: ResourceCatalog, items: CountItemCatalog) {
+  if (!fabricator.tray || fabricator.tray.jobId !== jobId) throw Error('Stale Fabricator claim')
+  return { inventory: addCountItem(carried, MARKER_KIT_ID, 1, resources, items),
+    fabricator: { ...fabricator, claimed: jobId, tray: null } }
 }

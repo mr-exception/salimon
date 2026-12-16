@@ -1,8 +1,8 @@
 import { stepCountedFuel } from './scoutCountedFuel.ts'
 import { LOCKER_BUILD, LOCKER_MOUNT_ID, lockerClear, lockerFunded } from './scoutConstructionPlaytest.ts'
 import * as q from './exact.ts'
-import { benchTickCost, stepBench, type BenchState } from './gearBench.ts'
-import { functioningEquipment, GEAR_DEFINITIONS, validateEquipment } from './equipment.ts'
+import { benchTickCost, settleBenchRepair, stepBench, type BenchState } from './gearBench.ts'
+import { functioningEquipment, GEAR_DEFINITIONS } from './equipment.ts'
 import { FABRICATOR_WATTS, stepFabricator } from './scoutFabricator.ts'
 import { updateWalkingFix } from './exploration.ts'
 import { hazardRates, stepHazards, type HazardSource } from './hazards.ts'
@@ -63,10 +63,8 @@ export function advanceResourceHazards(session: Pick<ResourceSession, 'snapshot'
       const changed = worn.find(m => m.id === g.id)
       return changed ? { ...g, remaining: changed.remaining, location: changed.remaining === '0/1' ? { kind: 'destroyed' as const } : g.location } : g
     }) } } : session.snapshot.inventory
-    if(bench.tray?.repair&&!session.snapshot.bench.tray){
-      const repair=bench.tray.repair
-      inventory={...inventory,equipment:validateEquipment({...inventory.equipment!,instances:inventory.equipment!.instances.map(g=>g.id===repair.suitId?{...g,remaining:q.encode(q.add(q.decode(repair.initial),q.decode(repair.amount)))}:g)})}
-    }
+    const repaired = settleBenchRepair(session.snapshot.bench, bench, inventory.equipment!)
+    if (repaired !== inventory.equipment) inventory = { ...inventory, equipment: repaired }
     return { inventory, needsHazards }
 }
 /** Live access to the writer's private gathering/checkpoint state. */

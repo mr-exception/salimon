@@ -1,0 +1,136 @@
+import { createHash } from 'node:crypto'
+import type { Db } from 'mongodb'
+import type { QualificationRegion, RegionResult } from '../../src/checkpoint-qualification/region.ts'
+import { decodeCoreFuelQueue } from '../../../client/src/coreFuelQueue.ts'
+import { settleCountedMachineTick, type CountedMachineSnapshot } from '../../../client/src/countedMachineSettlement.ts'
+import { claimBenchOutput } from '../../../client/src/gearBench.ts'
+import { RESOURCE_CATALOG } from '../../../client/src/resourceCatalog.ts'
+import { scoutFuelCatalog } from '../../../client/src/scoutCountedFuel.ts'
+import { claimFabricatorOutput } from '../../../client/src/scoutFabricator.ts'
+import type { PowerRequest } from '../../../client/src/flightPhysics/powerLedger.ts'
+import { validateResourceLedger } from '../../../client/src/resourceLedger.ts'
+
+type ClockSample = Extract<RegionResult, { kind: 'active' }>
+type TickResult = ReturnType<typeof settleCountedMachineTick>
+type TickReceipt = Omit<TickResult, 'snapshot'> & { readonly tick: number }
+type Claim = { readonly machine: 'fabricator' | 'bench'; readonly jobId: number; readonly expectedRevision: number }
+
+interface FixtureProfile {
+  readonly config: Parameters<typeof settleCountedMachineTick>[2]
+  readonly requestsByTick: Readonly<Record<number, readonly PowerRequest[]>>
+}
+interface RecordState {
+  readonly snapshot: CountedMachineSnapshot
+  readonly receipts: readonly TickReceipt[]
+}
+interface StoredRecord {
+  readonly _id: string
+  readonly profile: string
+  readonly payload: string
+  readonly digest: string
+}
+
+const encode = (value: unknown) => JSON.stringify(value, (_, field) => typeof field === 'bigint' ? field.toString() : field)
+const digest = (value: string) => createHash('sha256').update(value).digest('hex')
+const records = (db: Db) => db.collection<StoredRecord>('qualification_counted_machines', {
+  readConcern: { level: 'majority' }, writeConcern: { w: 'majority', journal: true },
+})
+const envelope = (id: string, profile: string, state: RecordState) => {
+  const payload = encode(state)
+  return { _id: id, profile, payload, digest: digest(encode([id, profile, payload])) }
+}
+const batchLimit = 60 // At most a second of verified ticks in one fixture transaction.
+
+export async function seedCountedMachineFixture(db: Db, region: string, profile: FixtureProfile, snapshot: CountedMachineSnapshot) {
+  await records(db).insertOne(envelope(region, digest(encode(profile)), { snapshot, receipts: [] }))
+}
+
+/** Exercises real machine transitions under the existing disposable clock fence. */
+export class CountedMachineFixture {
+  private readonly profile: FixtureProfile
+  private readonly profileDigest: string
+  private readonly db: Db
+  private readonly region: string
+  private readonly clock: QualificationRegion
+  private readonly beforeCommit?: () => void
+
+  constructor(db: Db, region: string, clock: QualificationRegion, profile: FixtureProfile, beforeCommit?: () => void) {
+    this.db = db
+    this.region = region
+    this.clock = clock
+    this.beforeCommit = beforeCommit
+    this.profile = structuredClone(profile)
+    this.profileDigest = digest(encode(this.profile))
+  }
+
+  private decode(record: StoredRecord): RecordState {
+    if (record.profile !== this.profileDigest || record.digest !== digest(encode([this.region, record.profile, record.payload]))) {
+      throw Error('Unverified counted machine snapshot')
+    }
+    const state = JSON.parse(record.payload) as RecordState
+    const { items, sources, stores, maintenance } = this.profile.config
+    const ledger = { ...state.snapshot.ledger,
+      coreFuel: decodeCoreFuelQueue(scoutFuelCatalog(items), state.snapshot.ledger.coreFuel) }
+    validateResourceLedger(ledger, sources, stores, RESOURCE_CATALOG, items, maintenance)
+    return { ...state, snapshot: { ...state.snapshot, ledger } }
+  }
+
+  async read(): Promise<RecordState> {
+    const record = await records(this.db).findOne({ _id: this.region })
+    if (!record) throw Error('Missing counted machine snapshot')
+    return this.decode(record)
+  }
+
+  async pulse(claim?: Claim) {
+    const sample = await this.clock.pulse()
+    if (sample.kind !== 'active') throw Error(`Machine clock suspended: ${sample.reason}`)
+    return this.publish(sample, claim)
+  }
+
+  // Accepts only a live sample from this fixture's clock. The transaction checks it again before publication.
+  async publish(sample: ClockSample, claim?: Claim): Promise<RecordState> {
+    return this.db.client.withSession(session => session.withTransaction(async () => {
+      const collection = records(this.db)
+      const record = await collection.findOne({ _id: this.region }, { session })
+      if (!record) throw Error('Missing counted machine snapshot')
+      const previous = this.decode(record)
+      let { snapshot } = previous
+      const target = Number(sample.tick)
+      if (!Number.isSafeInteger(target) || target < 0 || target - snapshot.tick > batchLimit) throw Error('Unqualified machine tick gap')
+      if (claim && (target !== snapshot.tick || claim.expectedRevision !== snapshot.ledger.revision)) {
+        throw Error('Stale or unsettled machine claim')
+      }
+      if (!await this.clock.guardFixtureWrite(sample, session)) throw Error('Counted machine fence lost')
+      if (target <= snapshot.tick && !claim) return previous
+
+      const receipts: TickReceipt[] = []
+      while (snapshot.tick < target) {
+        const tick = snapshot.tick + 1
+        const settled = settleCountedMachineTick(snapshot, { shipId: snapshot.shipId, tick,
+          expectedRevision: snapshot.ledger.revision, otherRequests: this.profile.requestsByTick[tick] ?? [] }, this.profile.config)
+        const { snapshot: candidate, ...receipt } = settled
+        snapshot = candidate
+        receipts.push({ tick, ...receipt })
+      }
+      if (claim) {
+        const { ledger } = snapshot
+        const { items, sources, stores, maintenance } = this.profile.config
+        const candidate = claim.machine === 'bench'
+          ? claimBenchOutput(ledger.bench, ledger.inventory, claim.jobId, RESOURCE_CATALOG, items)
+          : claimFabricatorOutput(ledger.fabricator, ledger.inventory, claim.jobId, RESOURCE_CATALOG, items)
+        const revision = ledger.revision + 1
+        if (!Number.isSafeInteger(revision)) throw Error('Machine revision exhausted')
+        const updated = { ...ledger, ...candidate, revision }
+        validateResourceLedger(updated, sources, stores, RESOURCE_CATALOG, items, maintenance)
+        snapshot = { ...snapshot, ledger: updated }
+      }
+
+      const state = { snapshot, receipts: claim ? previous.receipts : receipts }
+      const result = await collection.replaceOne({ _id: this.region, digest: record.digest },
+        envelope(this.region, this.profileDigest, state), { session })
+      if (result.modifiedCount !== 1) throw Error('Counted machine snapshot changed')
+      this.beforeCommit?.()
+      return state
+    }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority', journal: true } }))
+  }
+}

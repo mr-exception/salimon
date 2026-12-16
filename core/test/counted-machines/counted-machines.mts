@@ -112,7 +112,14 @@ export class CountedMachineFixture {
       const operations = this.db.collection<ClaimReceipt>('qualification_counted_claim_receipts')
       let receipt: ClaimReceipt | undefined
       if (claim) {
-        if (!/^[A-Za-z0-9:_-]{1,128}$/.test(claim.operationId)) throw Error('Invalid claim operation ID')
+        if (typeof claim.operationId !== 'string' || !/^[A-Za-z0-9:_-]{1,128}$/.test(claim.operationId)) {
+          throw Error('Invalid claim operation ID')
+        }
+        if ((claim.machine !== 'bench' && claim.machine !== 'fabricator') ||
+            !Number.isSafeInteger(claim.jobId) || claim.jobId < 1 ||
+            !Number.isSafeInteger(claim.expectedRevision) || claim.expectedRevision < 0) {
+          throw Error('Invalid tray claim intent')
+        }
         const _id = encode([this.region, snapshot.shipId, claim.operationId])
         const intent = encode(['tray-claim', claim.machine, claim.jobId, claim.expectedRevision])
         const committed = await operations.findOne({ _id }, { session })

@@ -91,22 +91,57 @@ test('fenced counted machines reconcile verified elapsed ticks, rollback and res
   time.ms = 2134
   const beforeClaim = await restarted.pulse()
   assert.deepEqual(beforeClaim, replay)
-  const fabClaim = { machine: 'fabricator', jobId: 1, expectedRevision: beforeClaim.snapshot.ledger.revision } as const
+  const operations = db.collection('qualification_counted_claim_receipts')
+  const fabClaim = { operationId: 'claim:fab:1', machine: 'fabricator', jobId: 1, expectedRevision: beforeClaim.snapshot.ledger.revision } as const
   failClaim = true
   await assert.rejects(restarted.pulse(fabClaim), /claim failure/)
   assert.deepEqual(await restarted.read(), beforeClaim)
+  assert.equal(await operations.countDocuments(), 0)
   failClaim = false
-  const fab = await restarted.pulse(fabClaim)
-  await assert.rejects(restarted.pulse(fabClaim), /Stale/)
-  const benchClaim = { machine: 'bench', jobId: 1, expectedRevision: fab.snapshot.ledger.revision } as const
-  const claimed = await restarted.pulse(benchClaim)
-  await assert.rejects(restarted.pulse({ ...benchClaim, expectedRevision: claimed.snapshot.ledger.revision }), /Stale bench claim/)
+  const sample = await successor.pulse()
+  assert.equal(sample.kind, 'active')
+  const [fab, duplicate] = await Promise.all([
+    restarted.publish(sample, fabClaim), restarted.publish(sample, fabClaim),
+  ])
+  assert.deepEqual(fab, duplicate)
+  assert.equal(fab.committedRevision, fabClaim.expectedRevision + 1)
+  assert.equal(await operations.countDocuments(), 1)
+  const afterFab = await restarted.read()
+  await assert.rejects(restarted.pulse({ ...fabClaim, machine: 'bench' }), /conflicts with committed intent/)
+  await assert.rejects(restarted.pulse({ ...fabClaim, operationId: 'new-stale-operation' }), /Stale or unsettled/)
+  assert.deepEqual(await restarted.read(), afterFab)
+  assert.equal(await operations.countDocuments(), 1)
+  const benchClaim = { operationId: 'claim:bench:1', machine: 'bench', jobId: 1,
+    expectedRevision: fab.committedRevision } as const
+  await assert.rejects(disconnected.publish(oldSample, benchClaim), /fence lost/)
+  assert.equal(await operations.countDocuments(), 1)
+  await assert.rejects(async () => {
+    await restarted.pulse(benchClaim)
+    throw Error('Simulated client disconnect before claim response arrived')
+  }, /client disconnect/)
+  const claimed = await restarted.read()
+  await assert.rejects(restarted.pulse({ ...benchClaim, operationId: 'claim:bench:already-taken',
+    expectedRevision: claimed.snapshot.ledger.revision }), /Stale bench claim/)
   assert.deepEqual(await restarted.read(), claimed)
+  assert.equal(await operations.countDocuments(), 2)
   assert.equal(claimed.snapshot.ledger.inventory.items[MARKER_KIT_ID], 1)
   assert.equal(claimed.snapshot.ledger.inventory.equipment?.instances.filter(gear => gear.definitionId === recipeId).length, 1)
   assert.equal(grams(claimed.snapshot), grams(replay.snapshot))
   assert.deepEqual(claimed.snapshot.power, replay.snapshot.power)
   time.ms = 2150
   const continued = await restarted.pulse()
+  // A caller that missed the first reply reconnects through a fresh owner and client.
+  time.ms = 4250
+  const recoveredClock = new QualificationRegion(db, 'disconnected', () => time.ms)
+  assert.equal((await recoveredClock.recover()).kind, 'active')
+  const recovered = new CountedMachineFixture(db, 'disconnected', recoveredClock, profile)
+  assert.deepEqual(await recovered.pulse(fabClaim), fab)
+  const bench = await recovered.pulse(benchClaim)
+  assert.equal(bench.committedRevision, fab.committedRevision + 1)
+  assert.equal(bench.tick, beforeClaim.snapshot.tick)
+  assert.equal(bench.fence, sample.fence)
+  assert.deepEqual(await recovered.pulse(benchClaim), bench)
+  assert.deepEqual(await recovered.read(), continued)
+  assert.equal(await operations.countDocuments(), 2)
   assert.deepEqual(continued.receipts.map(receipt => [receipt.tick, receipt.generatedQ, receipt.spentQ]), [[3, 0, 0]])
 })

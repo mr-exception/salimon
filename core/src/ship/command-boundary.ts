@@ -22,8 +22,8 @@ interface Ship<State extends Document> {
   readonly shipId: string
   readonly revision: number
   readonly watermark: number
-  readonly containers: readonly string[]
-  readonly grants: readonly { readonly actorId: string; readonly containerIds: readonly string[] }[]
+  readonly containers: readonly { readonly id: string; readonly shipId: string }[]
+  readonly craftingGrants: readonly { readonly actorId: string; readonly containerIds: readonly string[] }[]
   readonly state: State
 }
 
@@ -157,8 +157,9 @@ export class ShipCommandBoundary<State extends Document, Tick extends LiveTick> 
     const actor = await this.ports.resolveSession(sessionId, session)
     if (!actor) throw Error('Ship command not authorized')
     const ship = await this.ships.findOne({ _id: key(this.regionId, actor.shipId), regionId: this.regionId, shipId: actor.shipId }, { session })
-    const grant = ship?.grants.find(entry => entry.actorId === actor.actorId)
-    if (!ship || !grant || grant.containerIds.some(id => !ship.containers.includes(id))) throw Error('Ship command not authorized')
+    const grant = ship?.craftingGrants.find(entry => entry.actorId === actor.actorId)
+    if (!ship || !grant || grant.containerIds.some(id => !ship.containers.some(container => container.id === id &&
+      container.shipId === ship.shipId))) throw Error('Ship command not authorized')
     if (!nonnegative(ship.revision) || !nonnegative(ship.watermark)) throw Error('Invalid ship custody')
     return { ship, access: { actorId: actor.actorId, shipId: ship.shipId, authorizedContainerIds: [...grant.containerIds] } }
   }

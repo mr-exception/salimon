@@ -40,7 +40,7 @@ export interface PaidThrust {
   readonly fundedJ: number
 }
 
-interface Contact {
+export interface Contact {
   readonly bodyId: string
   readonly terrainId: string | null
   readonly fraction: number
@@ -108,16 +108,7 @@ export function createFlightKernel(input: Source, expected: SourceRef, maxGravit
       .reduce((sum, force) => add(sum, scale(force.direction, force.acceleration)), zero))
   }
 
-  function firstContact(fromM: Vec3, toM: Vec3, fromS: number, toS: number): Contact | null {
-    finiteVector(fromM)
-    finiteVector(toM)
-    checkEpoch(fromS)
-    checkEpoch(toS)
-    if (toS < fromS) throw new RangeError('Flight sweep reverses epoch')
-    return sweep(fromM, toM, fromS, toS)
-  }
-
-  function sweep(fromM: Vec3, toM: Vec3, fromS: number, toS: number, path?: { linear: Vec3; quadratic: Vec3 }): Contact | null {
+  function sweep(fromM: Vec3, toM: Vec3, fromS: number, toS: number, path?: StepPath): Contact | null {
     let first: Contact | null = null
     for (const body of bodies) {
       const start = relative(fromM, body, fromS), end = relative(toM, body, toS)
@@ -138,8 +129,31 @@ export function createFlightKernel(input: Source, expected: SourceRef, maxGravit
     return first
   }
 
+  return createFlightStepper(source.frameId, checkEpoch, gravity, sweep)
+}
+
+export interface StepPath {
+  readonly linear: Vec3
+  readonly quadratic: Vec3
+}
+
+export function createFlightStepper(
+  frameId: string,
+  checkEpoch: (epochS: number) => void,
+  gravity: (positionM: Vec3, epochS: number) => Vec3,
+  sweep: (fromM: Vec3, toM: Vec3, fromS: number, toS: number, path?: StepPath) => Contact | null,
+) {
+  function firstContact(fromM: Vec3, toM: Vec3, fromS: number, toS: number): Contact | null {
+    finiteVector(fromM)
+    finiteVector(toM)
+    checkEpoch(fromS)
+    checkEpoch(toS)
+    if (toS < fromS) throw new RangeError('Flight sweep reverses epoch')
+    return sweep(fromM, toM, fromS, toS)
+  }
+
   function step(initial: FlightState, seconds: number, thrust?: PaidThrust): StepResult {
-    if (initial.frameId !== source.frameId || !positive(initial.massKg) || !positive(seconds) || seconds > maxStepSeconds) {
+    if (initial.frameId !== frameId || !positive(initial.massKg) || !positive(seconds) || seconds > maxStepSeconds) {
       throw new RangeError('Invalid flight state, frame or step duration')
     }
     finiteVector(initial.positionM)

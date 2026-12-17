@@ -105,12 +105,62 @@ test('ordinary 60 Hz contacts share one represented duration across position, fr
       const elapsed = hit.state.epochS - epochS
       assert.ok(elapsed > 0 && elapsed < seconds)
       assert.equal(hit.contact!.fraction, elapsed / seconds)
-      assert.equal(hit.usedJ, fundedJ * (elapsed / seconds))
+      assert.equal(hit.usedJ, powerW * elapsed)
       assert.equal(hit.unusedJ, fundedJ - hit.usedJ)
       const accelerationY = kernel.gravity(positionM, epochS)[1] - powerW / state.massKg
       const displacementY = -elapsed + 0.5 * accelerationY * elapsed ** 2
       assert.ok(Math.abs(hit.state.positionM[1] - (y + displacementY)) < 1e-9)
       assert.ok(hit.state.positionM[1] >= radius && hit.state.positionM[1] < radius + 0.004)
+    }
+  }
+})
+
+test('split flight rejects an oversized TT cutoff adjustment or a collapsed boundary', async () => {
+  const kernel = await openVesperFlightKernel(world, motion)
+  const state = { frameId: kernel.frameId, epochS: 2e11, positionM: [0, radius + 0.0783, 0] as const,
+    velocityMps: [0, -1_000, 0] as const, massKg: 100 }
+  const thrust = { direction: [0, -1, 0] as const, powerW: 100, fundedJ: 0.0045 }
+  assert.throws(() => kernel.step(state, 1, thrust), /segment exceeds the spatial backoff budget/)
+  assert.throws(() => kernel.step(state, 1, { ...thrust, fundedJ: 0.001 }), /epoch resolution/)
+  const clear = { ...state, positionM: [0, radius + 10, 0] as const, velocityMps: [0, 0, 0] as const }
+  // Both nominal boundaries floor to the same epoch, leaving no represented coast.
+  assert.throws(() => kernel.step(clear, 0.00005, thrust), /segment below epoch resolution/)
+  assert.throws(() => kernel.step(clear, 0.00001), /step below epoch resolution/)
+  const slow = kernel.step(clear, 1, thrust)
+  assert.equal(slow.kind, 'advanced')
+  if (slow.kind === 'advanced') {
+    assert.equal(slow.state.epochS, clear.epochS + 1)
+    assert.equal(slow.usedJ, thrust.powerW * 0.000030517578125)
+    assert.equal(slow.unusedJ, thrust.fundedJ - slow.usedJ)
+    assert.ok(slow.unusedJ > 0)
+  }
+})
+
+test('ordinary split flight uses the represented powered cutoff and coast duration', async () => {
+  const kernel = await openVesperFlightKernel(world, motion)
+  const seconds = 1 / 60
+  const thrust = { direction: [0, -1, 0] as const, powerW: 100, fundedJ: 0.45 }
+  const requestedCutoffS = thrust.fundedJ / thrust.powerW
+  for (const epochS of [-86_400, -60, 60, 86_400]) {
+    for (const [clearanceM, outcome] of [[0.01, 'contact'], [1, 'advanced']] as const) {
+      const initial = { frameId: kernel.frameId, epochS, positionM: [0, radius + clearanceM, 0] as const,
+        velocityMps: [0, -1, 0] as const, massKg: 100 }
+      const powered = kernel.step(initial, requestedCutoffS, thrust)
+      assert.equal(powered.kind, 'advanced')
+      if (powered.kind !== 'advanced') continue
+      const result = kernel.step(initial, seconds, thrust)
+      assert.equal(result.kind, outcome)
+      const actualPoweredS = powered.state.epochS - epochS
+      const actualCoastS = result.state.epochS - powered.state.epochS
+      const totalS = result.state.epochS - epochS
+      assert.ok(actualPoweredS > 0 && actualPoweredS <= requestedCutoffS && actualCoastS > 0 && totalS <= seconds)
+      assert.equal(result.usedJ, thrust.powerW * actualPoweredS)
+      assert.equal(result.unusedJ, thrust.fundedJ - result.usedJ)
+      assert.equal(result.impulseNs[1], -result.usedJ)
+      if (result.contact) assert.equal(result.contact.fraction, totalS / seconds)
+      const coastDisplacementY = powered.state.velocityMps[1] * actualCoastS +
+        0.5 * kernel.gravity(powered.state.positionM, powered.state.epochS)[1] * actualCoastS ** 2
+      assert.ok(Math.abs(result.state.positionM[1] - (powered.state.positionM[1] + coastDisplacementY)) < 1e-9)
     }
   }
 })

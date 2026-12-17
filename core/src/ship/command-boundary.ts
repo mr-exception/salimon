@@ -136,9 +136,7 @@ export class ShipCommandBoundary<State extends Document, Tick extends LiveTick, 
       return await this.db.client.withSession(session => session.withTransaction(async () => {
         await this.verify(tick, session, 'read')
         const { command } = pending
-        const { ship, access, carried } = await this.authorize(pending.sessionId, command, tick, session)
-        if (access.actorId !== pending.actorId || access.shipId !== pending.shipId ||
-            carried?.binding.characterId !== pending.character?.id) throw Error('Ship command binding changed')
+        const { ship, access, carried } = await this.authorize(pending.sessionId, command, tick, session, pending)
         const committed = await this.receipt(ship, access.actorId, carried?.binding.characterId, command, session)
         if (committed) return committed
         if (ship.revision !== command.expectedRevision) throw Error('Stale ship revision')
@@ -182,23 +180,28 @@ export class ShipCommandBoundary<State extends Document, Tick extends LiveTick, 
         !await this.ports.checkTick(this.regionId, tick, session, mode)) throw Error('Unverified ship owner or tick')
   }
 
-  private async authorize(sessionId: string, command: ShipCommand, tick: Tick, session: ClientSession) {
+  private async authorize(sessionId: string, command: ShipCommand, tick: Tick, session: ClientSession, pending?: Pending) {
     const actor = await this.ports.resolveSession(sessionId, session)
     if (!actor) throw Error('Ship command not authorized')
-    let carried: { binding: CharacterBinding; stock: Awaited<ReturnType<CharacterCustody<Inventory>['read']>> } | undefined
-    if (this.ports.characterCustody) {
-      if (!actor.characterId || actor.regionId !== this.regionId || !this.characters) throw Error('Character command not authorized')
-      const binding = { characterId: actor.characterId, actorId: actor.actorId, shipId: actor.shipId, regionId: this.regionId }
-      if (!await this.ports.characterCustody.authorizeInteraction(binding, command.intent, tick, session)) {
-        throw Error('Character interaction not authorized')
-      }
-      carried = { binding, stock: await this.characters.read(binding, session) }
+    const characterId = this.ports.characterCustody ? actor.characterId : undefined
+    if (pending && (actor.actorId !== pending.actorId || actor.shipId !== pending.shipId || characterId !== pending.character?.id)) {
+      throw Error('Ship command binding changed')
     }
+    if (this.ports.characterCustody && (!characterId || actor.regionId !== this.regionId)) throw Error('Character command not authorized')
     const ship = await this.ships.findOne({ _id: key(this.regionId, actor.shipId), regionId: this.regionId, shipId: actor.shipId }, { session })
     const grant = ship?.craftingGrants.find(entry => entry.actorId === actor.actorId)
     if (!ship || !grant || grant.containerIds.some(id => !ship.containers.some(container => container.id === id &&
       container.shipId === ship.shipId))) throw Error('Ship command not authorized')
     if (!nonnegative(ship.revision) || !nonnegative(ship.watermark)) throw Error('Invalid ship custody')
+    let carried: { binding: CharacterBinding; stock: Awaited<ReturnType<CharacterCustody<Inventory>['read']>> } | undefined
+    if (this.ports.characterCustody) {
+      if (!characterId || !this.characters) throw Error('Character command not authorized')
+      const binding = { characterId, actorId: actor.actorId, shipId: ship.shipId, regionId: this.regionId }
+      if (!await this.ports.characterCustody.authorizeInteraction(binding, command.intent, tick, session)) {
+        throw Error('Character interaction not authorized')
+      }
+      carried = { binding, stock: await this.characters.read(binding, session) }
+    }
     return { ship, carried, access: { actorId: actor.actorId, shipId: ship.shipId, authorizedContainerIds: [...grant.containerIds] } }
   }
 

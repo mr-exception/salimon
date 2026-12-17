@@ -17,14 +17,14 @@ const require = createRequire(import.meta.url)
 const { ShipCommandBoundary } =
   require('../../dist/ship/command-boundary.js') as typeof import('../../src/ship/command-boundary.ts')
 
-async function fixture(t: TestContext) {
-  const client = localClient()
+async function fixture(t: TestContext, monitorCommands = false) {
+  const client = localClient(monitorCommands)
   const name = `salimon_ship_boundary_${randomUUID().replaceAll('-', '')}`
   const db = client.db(name)
   t.after(async () => { try { await db.dropDatabase() } finally { await client.close() } })
   assert.ok((await db.command({ hello: 1 })).isWritablePrimary)
   await seed(db, 'home')
-  return { db, name }
+  return { db, name, client }
 }
 
 test('fenced ship commands authorize before admission and publish custody, sequence and receipt once', async t => {
@@ -128,7 +128,7 @@ test('a new process owner reconciles the committed result after a lost reply', {
 })
 
 test('character inventories are isolated and commit or roll back with ship custody', async t => {
-  const { db } = await fixture(t)
+  const { db, client } = await fixture(t, true)
   const regionId = 'home', shipId = 'ship:scout'
   const home = JSON.stringify([regionId, shipId])
   type Ledger = ResourceLedger & Required<Pick<ResourceLedger, 'fabricator'>>
@@ -149,15 +149,32 @@ test('character inventories are isolated and commit or roll back with ship custo
   assert.equal(tick.kind, 'active')
   type Tick = typeof tick
   let reachable = false
-  let bobSession = 'bob'
+  let bobCharacterId = 'bob', bobActorId = 'passenger', bobShipId = shipId
+  let validations = 0
+  const custodyReads: string[] = []
+  client.on('commandStarted', event => {
+    if (event.databaseName !== db.databaseName || event.commandName !== 'find') return
+    const collection = event.command.find
+    if (collection === 'characters' || collection === 'ship_operation_receipts') custodyReads.push(collection)
+  })
+  async function deniedBeforeCustody(run: () => Promise<unknown>, reason: RegExp) {
+    const readsBefore = custodyReads.length, validationsBefore = validations
+    await assert.rejects(run, reason)
+    assert.deepEqual(custodyReads.slice(readsBefore), [])
+    assert.equal(validations, validationsBefore)
+  }
   const boundary = new ShipCommandBoundary<Ledger, Tick, ResourceInventory>(db, regionId, {
-    resolveSession: async id => ({ actorId: id === 'a' ? 'owner' : 'passenger', shipId,
-      regionId: id === 'foreign' ? 'other' : regionId, characterId: id === 'unbound' ? undefined : id === 'a' ? 'alice' : bobSession }),
+    resolveSession: async id => ({ actorId: id === 'a' ? 'owner' : bobActorId,
+      shipId: id === 'a' ? shipId : bobShipId, regionId: id === 'foreign' ? 'other' : regionId,
+      characterId: id === 'unbound' ? undefined : id === 'a' ? 'alice' : bobCharacterId }),
     checkTick: (scope, supplied, session, mode) => mode === 'write'
       ? clock.guardFixtureWrite(scope, supplied, session) : clock.verifyFixtureRead(scope, supplied, session),
     characterCustody: {
       authorizeInteraction: async () => reachable,
-      validateInventory: carried => { resourceInventoryUsage(carried, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG) },
+      validateInventory: carried => {
+        validations++
+        resourceInventoryUsage(carried, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+      },
       transition: (state, carried, intent, access) => {
         if (intent.kind === 'claim') {
           const claimed = claimFabricatorOutput(state.fabricator, carried, intent.jobId, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
@@ -175,12 +192,15 @@ test('character inventories are isolated and commit or roll back with ship custo
     },
   })
   const stored = (id: string) => characters.findOne({ _id: id })
-  await assert.rejects(boundary.admit('a', claim, tick), /interaction not authorized/)
+  await deniedBeforeCustody(() => boundary.admit('a', claim, tick), /interaction not authorized/)
   reachable = true
   await assert.rejects(boundary.admit('unbound', claim, tick), /Character command not authorized/)
   await assert.rejects(boundary.admit('foreign', claim, tick), /Character command not authorized/)
   const bobBefore = await stored('bob')
+  custodyReads.length = 0
   assert.equal(await boundary.admit('a', claim, tick), 'queued')
+  assert.deepEqual(custodyReads, ['characters', 'ship_operation_receipts'])
+  assert.equal(validations, 1)
   const receipt = await boundary.commitNext(tick)
   assert.equal(receipt?.characterId, 'alice')
   assert.deepEqual(await boundary.admit('a', claim, tick), receipt)
@@ -192,12 +212,27 @@ test('character inventories are isolated and commit or roll back with ship custo
   assert.deepEqual((await ships.findOne({ _id: home }))?.state.inventory, inventory)
 
   assert.equal(await boundary.admit('b', start, tick), 'queued')
-  bobSession = 'alice'
-  await assert.rejects(boundary.commitNext(tick), /Character custody/)
-  bobSession = 'bob'
+  bobCharacterId = 'alice'
+  bobActorId = 'owner'
+  await deniedBeforeCustody(() => boundary.commitNext(tick), /binding changed/)
+  bobCharacterId = 'bob'
+  bobActorId = 'passenger'
+  assert.equal(await boundary.admit('b', start, tick), 'queued')
+  bobCharacterId = 'alice'
+  await deniedBeforeCustody(() => boundary.commitNext(tick), /binding changed/)
+  bobCharacterId = 'bob'
+  assert.equal(await boundary.admit('b', start, tick), 'queued')
+  bobShipId = 'ship:foreign'
+  await deniedBeforeCustody(() => boundary.commitNext(tick), /binding changed/)
+  bobShipId = shipId
+  assert.equal(await boundary.admit('b', start, tick), 'queued')
+  await ships.updateOne({ _id: home }, { $pull: { craftingGrants: { actorId: 'passenger' } } })
+  await deniedBeforeCustody(() => boundary.commitNext(tick), /Ship command not authorized/)
+  await deniedBeforeCustody(() => boundary.admit('b', start, tick), /Ship command not authorized/)
+  await ships.updateOne({ _id: home }, { $push: { craftingGrants: { actorId: 'passenger', containerIds: [] } } })
   assert.equal(await boundary.admit('b', start, tick), 'queued')
   reachable = false
-  await assert.rejects(boundary.commitNext(tick), /interaction not authorized/)
+  await deniedBeforeCustody(() => boundary.commitNext(tick), /interaction not authorized/)
   reachable = true
   assert.equal(await boundary.admit('b', start, tick), 'queued')
   await characters.updateOne({ _id: 'bob' }, { $inc: { 'carried.revision': 1 } })

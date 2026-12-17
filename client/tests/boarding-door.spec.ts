@@ -3,9 +3,16 @@ import { PNG } from 'pngjs'
 import { compareImages, POLICY } from '../scripts/visual-comparison.ts'
 import { boot, walkTo, walkTicks, position, waitForWorldCapture } from './worldJourney'
 
+const fullRasterTest = test.extend({
+  launchOptions: [async ({ launchOptions }, use) => {
+    // Repaint the full tile so repeated SVG captures do not depend on dirty-tile history.
+    await use({ ...launchOptions, args: [...(launchOptions.args ?? []), '--disable-partial-raster'] })
+  }, { scope: 'worker' }],
+})
+
 // Production route and built assets; only real keyboard/mouse actions mutate the run.
-test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit journey repeat', async ({browser},info)=>{
- test.setTimeout(300000)
+fullRasterTest('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit journey repeat', async ({browser},info)=>{
+ fullRasterTest.setTimeout(300000)
  const originals = new Map<string, Buffer>()
  const records = []
  for(let replay=0;replay<2;replay++){
@@ -89,7 +96,7 @@ test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit 
    records.push({replay,backend,saved,ship:JSON.parse((await page.locator('main').getAttribute('data-ship'))!),errors})
   }finally{await context.close()}
  }
- await info.attach('door-state.json',{body:JSON.stringify({viewport:{width:1280,height:800},dpr:1,epoch:'2026-11-04T00:00:00Z',records}),contentType:'application/json'})
+ await info.attach('door-state.json',{body:JSON.stringify({browser:browser.version(),viewport:{width:1280,height:800},dpr:1,epoch:'2026-11-04T00:00:00Z',records}),contentType:'application/json'})
 })
 
 test('Scout modular cutaway joins walls, keeps the door readable and fades nearby furniture', async ({ browser }, info) => {

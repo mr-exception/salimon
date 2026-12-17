@@ -137,12 +137,38 @@ export interface StepPath {
   readonly quadratic: Vec3
 }
 
+function previousFloat(value: number): number {
+  if (value === 0) return -Number.MIN_VALUE
+  const bits = new DataView(new ArrayBuffer(8))
+  bits.setFloat64(0, value)
+  bits.setBigUint64(0, bits.getBigUint64(0) + (value > 0 ? -1n : 1n))
+  return bits.getFloat64(0)
+}
+
+function representContact(startS: number, durationS: number, fraction: number, path: StepPath, backoffM: number) {
+  const limitS = durationS * fraction
+  let epochS = startS + limitS
+  // Recover the signed roundoff of the sum, including cancellation around TT zero.
+  const roundedOffset = epochS - startS
+  const sumError = (startS - (epochS - roundedOffset)) + (limitS - roundedOffset)
+  if (sumError < 0 || roundedOffset / durationS > fraction) epochS = previousFloat(epochS)
+  const elapsed = epochS - startS
+  const representedFraction = elapsed / durationS
+  // The norm of the affine path derivative is bounded by its endpoint norms.
+  const maxTravelM = Math.max(length(path.linear), length(add(path.linear, scale(path.quadratic, 2))))
+  if (!(elapsed > 0 && elapsed <= limitS && representedFraction <= fraction &&
+        (fraction - representedFraction) * maxTravelM <= backoffM)) {
+    throw new FlightSourceEpochError('Flight contact cannot be represented within the spatial backoff budget')
+  }
+  return { epochS, elapsed, fraction: representedFraction }
+}
+
 export function createFlightStepper(
   frameId: string,
   checkEpoch: (epochS: number) => void,
   gravity: (positionM: Vec3, epochS: number) => Vec3,
   sweep: (fromM: Vec3, toM: Vec3, fromS: number, toS: number, path?: StepPath) => Contact | null,
-  { requireRepresentableContactTime = false }: { requireRepresentableContactTime?: boolean } = {},
+  { contactBackoffM }: { contactBackoffM?: number } = {},
 ) {
   function firstContact(fromM: Vec3, toM: Vec3, fromS: number, toS: number): Contact | null {
     finiteVector(fromM)
@@ -181,7 +207,7 @@ export function createFlightStepper(
 
     const initialContact = firstContact(initial.positionM, initial.positionM, initial.epochS, initial.epochS)
     if (initialContact) return { kind: 'contact', state: initial, contact: initialContact, usedJ: 0, unusedJ: funding, impulseNs: [...zero] }
-    let state = initial, usedJ = 0, completedSeconds = 0, impulseNs: Vec3 = [...zero]
+    let state = initial, usedJ = 0, impulseNs: Vec3 = [...zero]
     const segments = poweredSeconds > 0 && poweredSeconds < seconds
       ? [{ seconds: poweredSeconds, joules: funding }, { seconds: seconds - poweredSeconds, joules: 0 }]
       : [{ seconds, joules: funding }]
@@ -198,15 +224,11 @@ export function createFlightStepper(
         finiteVector(add(state.positionM, scale(add(linear, scale(quadratic, fraction)), fraction)))
       const candidate = positionAt(1)
       const contact = sweep(state.positionM, candidate, state.epochS, endEpoch, { linear, quadratic })
-      const fraction = contact?.fraction ?? 1
-      const elapsed = part.seconds * fraction
-      const epochS = fraction === 1 ? endEpoch : state.epochS + elapsed
-      // Rounding forward can pass the certified contact bound. Rounding back while
-      // retaining the swept fraction would publish motion and spend at the wrong time.
-      if (contact && requireRepresentableContactTime &&
-          (epochS - state.epochS !== elapsed || epochS - initial.epochS !== completedSeconds + elapsed)) {
-        throw new FlightSourceEpochError('Flight contact time is below epoch precision or would round')
-      }
+      const sweptFraction = contact?.fraction ?? 1
+      const sweptElapsed = part.seconds * sweptFraction
+      const { fraction, elapsed, epochS } = contact && sweptFraction > 0 && contactBackoffM !== undefined
+        ? representContact(state.epochS, part.seconds, sweptFraction, { linear, quadratic }, contactBackoffM)
+        : { fraction: sweptFraction, elapsed: sweptElapsed, epochS: sweptFraction === 1 ? endEpoch : state.epochS + sweptElapsed }
       const positionM = contact ? positionAt(fraction) : candidate
       const b = gravity(positionM, epochS)
       const spent = part.joules * fraction
@@ -220,7 +242,6 @@ export function createFlightStepper(
         return { kind: 'contact', state, contact: { ...contact, fraction: (epochS - initial.epochS) / seconds },
           usedJ, unusedJ: funding - usedJ, impulseNs }
       }
-      completedSeconds += part.seconds
     }
     return { kind: 'advanced', state, contact: null, usedJ, unusedJ: funding - usedJ, impulseNs }
   }

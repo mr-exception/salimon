@@ -62,14 +62,14 @@ test('invalid epochs and unverified precision or search exhaustion fail closed',
     /interval budget/)
 })
 
-test('Vesper contact rejects zero or nonzero epoch rounding before returning spend', async () => {
+test('Vesper contact rejects zero advance or excessive spatial backoff at a distant epoch', async () => {
   const kernel = await openVesperFlightKernel(world, motion)
   const initial = {
     frameId: kernel.frameId, epochS: 2e11, positionM: [0, radius + 0.01, 0] as Vec3,
     velocityMps: [0, -1_000, 0] as Vec3, massKg: 1,
   }
   const thrust = { direction: [0, -1, 0] as Vec3, powerW: 100, fundedJ: 100 }
-  // The selected times previously rounded to zero, down to one ULP, and up to two ULPs.
+  // The first case cannot advance. In the next two, one epoch ULP spans about 30 mm.
   for (const height of [0.01, 0.04, 0.06]) {
     const state = { ...initial, positionM: [0, radius + height, 0] as Vec3 }
     assert.throws(() => kernel.step(state, 1, thrust), FlightSourceEpochError)
@@ -87,4 +87,30 @@ test('Vesper contact rejects zero or nonzero epoch rounding before returning spe
   assert.equal(hit.usedJ, thrust.powerW * elapsed)
   assert.equal(hit.unusedJ + hit.usedJ, thrust.fundedJ)
   assert.equal(hit.impulseNs[1], -hit.usedJ)
+})
+
+test('ordinary 60 Hz contacts share one represented duration across position, fraction and spend', async () => {
+  const kernel = await openVesperFlightKernel(world, motion)
+  const seconds = 1 / 60
+  const powerW = 100
+  const fundedJ = powerW * seconds
+  for (const epochS of [-86_400, -60, -0.007, 60, 86_400]) {
+    for (let heightMm = 2; heightMm <= 15; heightMm++) {
+      const y = radius + heightMm / 1_000
+      const positionM = [0, y, 0] as const
+      const state = { frameId: kernel.frameId, epochS, positionM, velocityMps: [0, -1, 0] as const, massKg: 100 }
+      const hit = kernel.step(state, seconds, { direction: [0, -1, 0], powerW, fundedJ })
+      assert.equal(hit.kind, 'contact', `${epochS}s, ${heightMm}mm`)
+      if (hit.kind !== 'contact') continue
+      const elapsed = hit.state.epochS - epochS
+      assert.ok(elapsed > 0 && elapsed < seconds)
+      assert.equal(hit.contact!.fraction, elapsed / seconds)
+      assert.equal(hit.usedJ, fundedJ * (elapsed / seconds))
+      assert.equal(hit.unusedJ, fundedJ - hit.usedJ)
+      const accelerationY = kernel.gravity(positionM, epochS)[1] - powerW / state.massKg
+      const displacementY = -elapsed + 0.5 * accelerationY * elapsed ** 2
+      assert.ok(Math.abs(hit.state.positionM[1] - (y + displacementY)) < 1e-9)
+      assert.ok(hit.state.positionM[1] >= radius && hit.state.positionM[1] < radius + 0.004)
+    }
+  }
 })

@@ -5,9 +5,11 @@ import { resourceInventoryUsage, type ResourceInventory } from '../crafting/reso
 import { claimFabricatorOutput, FABRICATOR_GRAMS, FABRICATOR_RECIPE_ID, FABRICATOR_INPUT_ID,
   startCountedFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator'
 import { ShipCommandBoundary } from './command-boundary'
+import type { FabricatorFunding } from './fabricator-settlement'
 
 export interface FabricatorCustody {
   readonly shipId: string
+  readonly funding?: FabricatorFunding
   readonly fabricator: FabricatorState
   readonly stores: Readonly<Record<string, CraftingStore>>
 }
@@ -54,7 +56,10 @@ export function openFabricatorBoundary<T extends Tick>(db: Db, regionId: string,
       authorizeInteraction: (binding, intent, tick, session) => binding.shipId === shipId && intent.machine === 'fabricator'
         ? ports.authorizeInteraction(binding, intent, tick, session) : Promise.resolve(false),
       validateInventory: grams,
-      transition: (state, carried, intent, access) => {
+      transition: (state, carried, intent, access, tick) => {
+        if (state.funding && (state.funding.clock?.fence !== tick.fence || state.funding.clock.tick !== tick.tick)) {
+          throw Error('Fabricator command requires the current settled clock')
+        }
         const before = mass(state, carried)
         let nextState: FabricatorCustody
         let inventory: ResourceInventory

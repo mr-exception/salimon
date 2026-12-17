@@ -6,6 +6,8 @@
 !core/src/
 !core/src/crafting/
 !core/src/crafting/**
+!core/src/power/
+!core/src/power/**
 !art/
 !art/sources/
 !art/sources/**

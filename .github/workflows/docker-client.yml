@@ -5,6 +5,7 @@ on:
     paths:
       - 'client/**'
       - 'core/src/crafting/**'
+      - 'core/src/power/**'
       - 'docker/**'
       - 'docker-compose.yml'
       - '.dockerignore'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'client/**'
       - 'core/src/crafting/**'
+      - 'core/src/power/**'
       - 'docker/**'
       - 'docker-compose.yml'
       - '.dockerignore'

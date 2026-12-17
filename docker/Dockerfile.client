@@ -9,6 +9,7 @@ RUN npm ci --no-audit --no-fund
 
 COPY client/ ./
 COPY core/src/crafting/ /app/core/src/crafting/
+COPY core/src/power/ /app/core/src/power/
 COPY art/sources/ /app/art/sources/
 RUN npm run build
 

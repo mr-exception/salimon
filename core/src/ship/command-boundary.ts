@@ -1,5 +1,6 @@
 import type { ClientSession, Db, Document } from 'mongodb'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
+import { commitShipCustody, type Ship, type LiveTick, nonnegative, shipKey as key, shipTransaction as tx, verifyShipTick } from './ship-custody'
 
 type Machine = 'fabricator' | 'bench'
 type Intent =
@@ -10,22 +11,6 @@ export interface ShipCommand {
   readonly operationId: string
   readonly expectedRevision: number
   readonly intent: Intent
-}
-
-interface LiveTick {
-  readonly fence: number
-  readonly tick: string
-}
-
-interface Ship<State extends Document> {
-  readonly _id: string
-  readonly regionId: string
-  readonly shipId: string
-  readonly revision: number
-  readonly watermark: number
-  readonly containers: readonly { readonly id: string; readonly shipId: string }[]
-  readonly craftingGrants: readonly { readonly actorId: string; readonly containerIds: readonly string[] }[]
-  readonly state: State
 }
 
 interface Access {
@@ -77,9 +62,6 @@ interface Pending {
   readonly fence: number
 }
 
-const tx = { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority', journal: true } } as const
-const key = (...ids: string[]) => JSON.stringify(ids)
-const nonnegative = (value: number) => Number.isSafeInteger(value) && value >= 0
 const intentKey = (intent: Intent) => intent.kind === 'start'
   ? key(intent.kind, intent.machine, intent.recipeId)
   : key(intent.kind, intent.machine, String(intent.jobId))
@@ -142,13 +124,6 @@ export class ShipCommandBoundary<State extends Document, Tick extends LiveTick, 
         if (ship.revision !== command.expectedRevision) throw Error('Stale ship revision')
         if (carried?.stock.revision !== pending.character?.revision) throw Error('Stale character inventory revision')
         await this.verify(tick, session, 'write')
-        const sequence = await this.db.collection<{ _id: string; sequence: number }>('ship_operation_sequences')
-          .findOneAndUpdate({ _id: this.regionId, sequence: { $gte: 0, $lt: Number.MAX_SAFE_INTEGER } },
-            { $inc: { sequence: 1 } }, { session, returnDocument: 'after' })
-        const revision = ship.revision + 1
-        if (!sequence || !nonnegative(sequence.sequence) || sequence.sequence <= ship.watermark || !nonnegative(revision)) {
-          throw Error('Invalid ship commit watermark')
-        }
         let state: State
         if (this.ports.characterCustody) {
           if (!carried || !this.characters) throw Error('Character custody is required')
@@ -158,12 +133,10 @@ export class ShipCommandBoundary<State extends Document, Tick extends LiveTick, 
         } else {
           state = this.ports.transition(ship.state, command.intent, access, tick)
         }
-        const replaced = await this.ships.updateOne({ _id: ship._id, regionId: this.regionId, revision: ship.revision,
-          watermark: ship.watermark }, { $set: { state, revision, watermark: sequence.sequence } }, { session })
-        if (replaced.modifiedCount !== 1) throw Error('Ship custody changed')
+        const { revision, sequence } = await commitShipCustody(this.db, ship, state, session)
         const receipt = { _id: key(this.regionId, ship.shipId, command.operationId), actorId: access.actorId,
           ...(carried && { characterId: carried.binding.characterId }), shipId: ship.shipId, regionId: this.regionId, command, tick: tick.tick, fence: tick.fence,
-          revision, sequence: sequence.sequence }
+          revision, sequence }
         await this.operations.insertOne(receipt, { session })
         return receipt
       }, tx))
@@ -176,8 +149,8 @@ export class ShipCommandBoundary<State extends Document, Tick extends LiveTick, 
   private get operations() { return this.db.collection<Receipt>('ship_operation_receipts') }
 
   private async verify(tick: Tick, session: ClientSession, mode: 'read' | 'write') {
-    if (!nonnegative(tick.fence) || tick.fence === 0 || !/^(0|[1-9][0-9]{0,39})$/.test(tick.tick) ||
-        !await this.ports.checkTick(this.regionId, tick, session, mode)) throw Error('Unverified ship owner or tick')
+    verifyShipTick(tick)
+    if (!await this.ports.checkTick(this.regionId, tick, session, mode)) throw Error('Unverified ship owner or tick')
   }
 
   private async authorize(sessionId: string, command: ShipCommand, tick: Tick, session: ClientSession, pending?: Pending) {

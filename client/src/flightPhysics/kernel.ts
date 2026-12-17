@@ -142,6 +142,7 @@ export function createFlightStepper(
   checkEpoch: (epochS: number) => void,
   gravity: (positionM: Vec3, epochS: number) => Vec3,
   sweep: (fromM: Vec3, toM: Vec3, fromS: number, toS: number, path?: StepPath) => Contact | null,
+  { requireRepresentableContactTime = false }: { requireRepresentableContactTime?: boolean } = {},
 ) {
   function firstContact(fromM: Vec3, toM: Vec3, fromS: number, toS: number): Contact | null {
     finiteVector(fromM)
@@ -180,7 +181,7 @@ export function createFlightStepper(
 
     const initialContact = firstContact(initial.positionM, initial.positionM, initial.epochS, initial.epochS)
     if (initialContact) return { kind: 'contact', state: initial, contact: initialContact, usedJ: 0, unusedJ: funding, impulseNs: [...zero] }
-    let state = initial, usedJ = 0, impulseNs: Vec3 = [...zero]
+    let state = initial, usedJ = 0, completedSeconds = 0, impulseNs: Vec3 = [...zero]
     const segments = poweredSeconds > 0 && poweredSeconds < seconds
       ? [{ seconds: poweredSeconds, joules: funding }, { seconds: seconds - poweredSeconds, joules: 0 }]
       : [{ seconds, joules: funding }]
@@ -200,6 +201,12 @@ export function createFlightStepper(
       const fraction = contact?.fraction ?? 1
       const elapsed = part.seconds * fraction
       const epochS = fraction === 1 ? endEpoch : state.epochS + elapsed
+      // Rounding forward can pass the certified contact bound. Rounding back while
+      // retaining the swept fraction would publish motion and spend at the wrong time.
+      if (contact && requireRepresentableContactTime &&
+          (epochS - state.epochS !== elapsed || epochS - initial.epochS !== completedSeconds + elapsed)) {
+        throw new FlightSourceEpochError('Flight contact time is below epoch precision or would round')
+      }
       const positionM = contact ? positionAt(fraction) : candidate
       const b = gravity(positionM, epochS)
       const spent = part.joules * fraction
@@ -213,6 +220,7 @@ export function createFlightStepper(
         return { kind: 'contact', state, contact: { ...contact, fraction: (epochS - initial.epochS) / seconds },
           usedJ, unusedJ: funding - usedJ, impulseNs }
       }
+      completedSeconds += part.seconds
     }
     return { kind: 'advanced', state, contact: null, usedJ, unusedJ: funding - usedJ, impulseNs }
   }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { length, scale, type Vec3 } from './flightPhysics/geometry.ts'
+import { FlightSourceEpochError } from './flightPhysics/kernel.ts'
 import { openVesperFlightKernel, VesperSweepUncertainError } from './flightPhysics/vesperFlightKernel.ts'
 
 const world = readFileSync(new URL('../tests/assets/vesper/starting-world-v1.json', import.meta.url), 'utf8')
@@ -59,4 +60,31 @@ test('invalid epochs and unverified precision or search exhaustion fail closed',
   assert.throws(() => kernel.firstContact(point, [1e15, 0, 0], 0, 1), VesperSweepUncertainError)
   assert.throws(() => kernel.firstContact([-70, radius + 0.005, 0], [70, radius + 0.005, 0], 0, 1),
     /interval budget/)
+})
+
+test('Vesper contact rejects zero or nonzero epoch rounding before returning spend', async () => {
+  const kernel = await openVesperFlightKernel(world, motion)
+  const initial = {
+    frameId: kernel.frameId, epochS: 2e11, positionM: [0, radius + 0.01, 0] as Vec3,
+    velocityMps: [0, -1_000, 0] as Vec3, massKg: 1,
+  }
+  const thrust = { direction: [0, -1, 0] as Vec3, powerW: 100, fundedJ: 100 }
+  // The selected times previously rounded to zero, down to one ULP, and up to two ULPs.
+  for (const height of [0.01, 0.04, 0.06]) {
+    const state = { ...initial, positionM: [0, radius + height, 0] as Vec3 }
+    assert.throws(() => kernel.step(state, 1, thrust), FlightSourceEpochError)
+    assert.deepEqual(state.positionM, [0, radius + height, 0])
+    assert.equal(state.epochS, initial.epochS)
+    assert.equal(thrust.fundedJ, 100)
+  }
+
+  const hit = kernel.step({ ...initial, positionM: [0, radius + 0.1, 0], velocityMps: [0, -8, 0] }, 1, thrust)
+  assert.equal(hit.kind, 'contact')
+  if (hit.kind !== 'contact') return
+  const elapsed = hit.state.epochS - initial.epochS
+  assert.ok(elapsed > 0)
+  assert.equal(hit.contact!.fraction, elapsed)
+  assert.equal(hit.usedJ, thrust.powerW * elapsed)
+  assert.equal(hit.unusedJ + hit.usedJ, thrust.fundedJ)
+  assert.equal(hit.impulseNs[1], -hit.usedJ)
 })

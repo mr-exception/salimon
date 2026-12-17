@@ -63,6 +63,6 @@ export async function openVesperFlightKernel(worldBytes: string, motionBytes: st
       // the translating origin, so the kernel polynomial is already body-local.
       const fraction = sweepTerrain(source.terrain, fromM, path ?? { linear: subtract(toM, fromM), quadratic: [0, 0, 0] })
       return fraction === null ? null : { bodyId: source.arrival.bodyId, terrainId: 'vesper-v1-radial', fraction }
-    })
+    }, { requireRepresentableContactTime: true })
   return { ...kernel, frameId: vesperTtFrameId, referenceEpoch: source.referenceEpoch }
 }

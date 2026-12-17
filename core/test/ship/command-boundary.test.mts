@@ -12,7 +12,7 @@ import { resourceInventoryUsage, startingResourceInventory, type ResourceInvento
 import type { ResourceLedger } from '../../../client/src/resourceLedger.ts'
 import { LOCKER_MOUNT_ID, PLAYTEST_CONSTRUCTION_STORES } from '../../../client/src/scoutConstructionPlaytest.ts'
 import { localClient } from '../flight-program/offline-fixture.mts'
-import { claim, open, seed, start } from './command-fixture.mts'
+import { claim, open, openFundedFabricator, seed, start } from './command-fixture.mts'
 
 const require = createRequire(import.meta.url)
 const { ShipCommandBoundary } =
@@ -355,4 +355,108 @@ test('compiled counted Fabricator debits and claims across two characters withou
   assert.equal(await boundary.admit('bob', operation(6, 'shortage'), tick), 'queued')
   await assert.rejects(boundary.commitNext(tick), /Insufficient crafting stock/)
   assert.deepEqual(await snapshot(), empty)
+})
+
+test('fenced Fabricator settles paid live work across process loss without a connected player', { timeout: 120_000 }, async t => {
+  const { db, name } = await fixture(t)
+  const shipId = 'ship:scout', regionId = 'home'
+  const home = JSON.stringify([regionId, shipId])
+  type State = import('../../src/ship/fabricator-boundary.ts').FabricatorCustody
+  const ships = db.collection<{ _id: string; revision: number; watermark: number; state: State }>('ship_custody')
+  const initial = (await ships.findOne({ _id: home }))!
+  const initialQ = FABRICATOR_WATTS * FABRICATOR_TICKS
+  await ships.updateOne({ _id: home }, { $set: { state: { shipId, fabricator: freshFabricator(),
+    stores: { cabinet: initial.state.stores.cabinet! },
+    funding: { clock: null, power: { version: 1, revision: 0, freeQ: initialQ,
+      capacityQ: initialQ + 4000, safetyTargetQ: 1000, safetyQ: 1000,
+      reservations: [{ consumerId: 'flight', remainingQ: 3000 }] } } } } })
+  const characters = db.collection<{ _id: string; actorId: string; status: string;
+    carried: { regionId: string; shipId: string; revision: number; inventory: ResourceInventory } }>('characters')
+  await characters.insertOne({ _id: 'pilot', actorId: 'owner', status: 'alive',
+    carried: { regionId, shipId, revision: 0, inventory: { ...startingResourceInventory(), items: { mineral: 1 } } } })
+  const child = fork(fileURLToPath(new URL('./command-crash.mts', import.meta.url)), [name, 'funded-fabricator'],
+    { execArgv: ['--experimental-strip-types'] })
+  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') })
+  const exited = once(child, 'exit')
+  const first = await Promise.race([once(child, 'message'), exited])
+  assert.deepEqual(first, ['funded', undefined])
+  child.kill('SIGKILL')
+  assert.deepEqual(await exited, [null, 'SIGKILL'])
+
+  const ship = async () => (await ships.findOne({ _id: home }))!
+  const stopped = await ship()
+  assert.equal(stopped.state.fabricator.job?.remainingTicks, FABRICATOR_TICKS - 1)
+  assert.equal(stopped.state.funding?.power.freeQ, initialQ - FABRICATOR_WATTS)
+  assert.equal(stopped.state.funding?.clock?.tick, '1')
+  const time = { ms: 120_000, connected: false }
+  const { clock, commands, settlement } = openFundedFabricator(db, time)
+  const recovered = await clock.recover()
+  assert.equal(recovered.kind, 'active')
+  assert.equal(recovered.tick, '0')
+  await assert.rejects(settlement.settle(recovered, stopped.revision), /anchor required/)
+  await settlement.resume(recovered)
+  await settlement.resume(recovered)
+  const anchored = await ship()
+  assert.equal(anchored.revision, stopped.revision + 1)
+  assert.deepEqual(anchored.state.fabricator, stopped.state.fabricator)
+  assert.deepEqual(anchored.state.funding?.power, stopped.state.funding?.power)
+  await assert.rejects(settlement.settle(recovered, anchored.revision), /nonconsecutive/)
+
+  time.ms += 17
+  const next = await clock.pulse()
+  assert.equal(next.kind, 'active')
+  await assert.rejects(settlement.resume(next), /recovery anchor/)
+  const beforeFailure = await db.collection('ship_operation_sequences').findOne({})
+  await db.command({ collMod: 'ship_custody', validator: { 'state.funding.clock.last.tick': { $ne: '1' } } })
+  await assert.rejects(settlement.settle(next, anchored.revision), { code: 121 })
+  assert.deepEqual(await ship(), anchored)
+  assert.deepEqual(await db.collection('ship_operation_sequences').findOne({}), beforeFailure)
+  await db.command({ collMod: 'ship_custody', validator: {} })
+  const receipt = await settlement.settle(next, anchored.revision)
+  assert.equal(receipt.fundedQ, FABRICATOR_WATTS)
+  assert.deepEqual(await settlement.settle(next, anchored.revision), receipt)
+  await assert.rejects(settlement.settle(next, receipt.revision), /Conflicting/)
+  assert.equal((await ship()).revision, receipt.revision)
+  assert.equal((await ship()).state.fabricator.job?.remainingTicks, FABRICATOR_TICKS - 2)
+
+  let current = next
+  let revision = receipt.revision
+  for (let index = 2; index < FABRICATOR_TICKS; index++) {
+    time.ms = 120_000 + Math.ceil(index * 1000 / 60)
+    const sample = await clock.pulse()
+    assert.equal(sample.kind, 'active')
+    current = sample
+    revision = (await settlement.settle(sample, revision)).revision
+  }
+  await assert.rejects(settlement.settle(next, revision), /Unverified live/)
+  const completed = await ship()
+  assert.equal(completed.state.fabricator.tray?.jobId, 1)
+  assert.equal(completed.state.funding?.power.freeQ, 0)
+  assert.equal(completed.state.funding?.power.revision, FABRICATOR_TICKS)
+  assert.equal(completed.state.funding?.power.safetyQ, 1000)
+  assert.deepEqual(completed.state.funding?.power.reservations, [{ consumerId: 'flight', remainingQ: 3000 }])
+  const take = { ...claim, expectedRevision: revision }
+  await assert.rejects(commands.admit('owner-session', take, current), /not authorized/)
+  time.connected = true
+  assert.equal(await commands.admit('owner-session', take, current), 'queued')
+  const claimed = await commands.commitNext(current)
+  assert.equal(claimed?.characterId, 'pilot')
+  assert.deepEqual(await commands.admit('owner-session', take, current), claimed)
+  assert.deepEqual((await characters.findOne({ _id: 'pilot' }))?.carried.inventory.items, { [MARKER_KIT_ID]: 1 })
+  assert.equal(await commands.admit('owner-session', { ...start, operationId: 'second-job', expectedRevision: claimed!.revision }, current), 'queued')
+  const second = (await commands.commitNext(current))!
+  time.connected = false
+  time.ms = 120_000 + Math.ceil(FABRICATOR_TICKS * 1000 / 60)
+  const paused = await clock.pulse()
+  assert.equal(paused.kind, 'active')
+  assert.equal((await settlement.settle(paused, second.revision)).fundedQ, 0)
+  assert.deepEqual((await ship()).state.fabricator.job, { id: 2, recipeId: MARKER_KIT_ID,
+    reservedGrams: FABRICATOR_GRAMS, remainingTicks: FABRICATOR_TICKS, powerPaused: true })
+  assert.deepEqual((await characters.findOne({ _id: 'pilot' }))?.carried.inventory.items, { [MARKER_KIT_ID]: 1 })
+  const beforeGap = await ship()
+  time.ms += 34
+  const gap = await clock.pulse()
+  assert.equal(gap.kind, 'active')
+  await assert.rejects(settlement.settle(gap, beforeGap.revision), /nonconsecutive/)
+  assert.deepEqual(await ship(), beforeGap)
 })

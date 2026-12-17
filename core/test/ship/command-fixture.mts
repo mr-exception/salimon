@@ -79,3 +79,26 @@ export function open(db: Db, region: string, time: { ms: number }) {
   })
   return { clock, boundary }
 }
+
+const { openFabricatorBoundary } =
+  require('../../dist/ship/fabricator-boundary.js') as typeof import('../../src/ship/fabricator-boundary.ts')
+const { openFabricatorSettlement } =
+  require('../../dist/ship/fabricator-settlement.js') as typeof import('../../src/ship/fabricator-settlement.ts')
+
+export function openFundedFabricator(db: Db, time: { ms: number; connected: boolean }) {
+  const region = 'home'
+  const clock = new QualificationRegion(db, region, () => time.ms)
+  const commands = openFabricatorBoundary<Tick>(db, region, shipId, { cabinet: stores.cabinet! }, {
+    resolveSession: async id => time.connected && id === 'owner-session'
+      ? { actorId: 'owner', characterId: 'pilot', shipId, regionId: region } : null,
+    authorizeInteraction: async () => time.connected,
+    checkTick: (scope, tick, session, mode) => mode === 'write'
+      ? clock.guardFixtureWrite(scope, tick, session) : clock.verifyFixtureRead(scope, tick, session),
+  })
+  const settlement = openFabricatorSettlement<Tick>(db, region, shipId, 1, {
+    guardLive: (scope, sample, session) => clock.guardFixtureWrite(scope, sample, session),
+    guardRecovery: (scope, sample, session) => clock.guardFixtureRecovery(scope, sample, session),
+    otherRequests: async () => [],
+  })
+  return { clock, commands, settlement }
+}

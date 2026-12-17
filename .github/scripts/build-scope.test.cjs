@@ -8,6 +8,7 @@ test('Core, Client, shared, mixed and documentation scope stay independent', () 
   for (const [files, client, core] of [
     [['core/src/main.ts'], false, true],
     [['core/src/crafting/scoutFabricator.ts'], true, true],
+    [['core/src/power/powerLedger.ts'], true, true],
     [['.github/workflows/core-full.yml'], false, true],
     [['client/src/index.ts'], true, false],
     [['automation/propr/check.cjs'], true, false],

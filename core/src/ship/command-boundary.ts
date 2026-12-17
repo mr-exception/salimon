@@ -1,4 +1,5 @@
 import type { ClientSession, Db, Document } from 'mongodb'
+import { CharacterCustody, type CharacterBinding } from './character-custody'
 
 type Machine = 'fabricator' | 'bench'
 type Intent =
@@ -36,6 +37,7 @@ interface Access {
 interface Receipt {
   readonly _id: string
   readonly actorId: string
+  readonly characterId?: string
   readonly shipId: string
   readonly regionId: string
   readonly command: ShipCommand
@@ -45,19 +47,31 @@ interface Receipt {
   readonly sequence: number
 }
 
-interface OwnerPorts<State extends Document, Tick extends LiveTick> {
+type OwnerPorts<State extends Document, Tick extends LiveTick, Inventory extends Document> = {
   // Resolve a server session in the transaction. The provider must fence mutable admission facts.
   readonly resolveSession: (sessionId: string, session: ClientSession) =>
-    Promise<{ readonly actorId: string; readonly shipId: string } | null>
+    Promise<{ readonly actorId: string; readonly shipId: string; readonly characterId?: string; readonly regionId?: string } | null>
   // Both checks use the same authoritative head. The write form must participate in this transaction.
   readonly checkTick: (regionId: string, tick: Tick, session: ClientSession, mode: 'read' | 'write') => Promise<boolean>
+} & ({
+  readonly characterCustody?: never
   // Pure trusted handler. Mongo can retry the transaction, so the handler cannot publish or perform I/O.
   readonly transition: (state: Readonly<State>, intent: Intent, access: Access, tick: Tick) => State
-}
+} | {
+  readonly transition?: never
+  readonly characterCustody: {
+    readonly validateInventory: (inventory: Readonly<Inventory>) => void
+    // The trusted owner validates live reach and fences mutable presence/session facts.
+    readonly authorizeInteraction: (binding: CharacterBinding, intent: Intent, tick: Tick, session: ClientSession) => Promise<boolean>
+    readonly transition: (state: Readonly<State>, inventory: Readonly<Inventory>, intent: Intent,
+      access: Access, tick: Tick) => { readonly state: State; readonly inventory: Inventory }
+  }
+})
 
 interface Pending {
   readonly sessionId: string
   readonly actorId: string
+  readonly character?: { readonly id: string; readonly revision: number }
   readonly shipId: string
   readonly command: ShipCommand
   readonly fence: number
@@ -83,21 +97,26 @@ function prepare(command: ShipCommand): ShipCommand {
 }
 
 /** Internal fixed-step owner boundary. No scheduler, transport or public admission is installed here. */
-export class ShipCommandBoundary<State extends Document, Tick extends LiveTick> {
+export class ShipCommandBoundary<State extends Document, Tick extends LiveTick, Inventory extends Document = Document> {
   private readonly pending: Pending[] = []
   private processing = false
 
-  constructor(private readonly db: Db, private readonly regionId: string, private readonly ports: OwnerPorts<State, Tick>) {}
+  private readonly characters?: CharacterCustody<Inventory>
+
+  constructor(private readonly db: Db, private readonly regionId: string, private readonly ports: OwnerPorts<State, Tick, Inventory>) {
+    if (ports.characterCustody) this.characters = new CharacterCustody(db, ports.characterCustody.validateInventory)
+  }
 
   async admit(sessionId: string, requested: ShipCommand, supplied: Tick): Promise<'queued' | Receipt> {
     const command = prepare(requested), tick = structuredClone(supplied)
     const result = await this.db.client.withSession(session => session.withTransaction(async () => {
       await this.verify(tick, session, 'read')
-      const { ship, access } = await this.authorize(sessionId, session)
-      const receipt = await this.receipt(ship, access.actorId, command, session)
+      const { ship, access, carried } = await this.authorize(sessionId, command, tick, session)
+      const receipt = await this.receipt(ship, access.actorId, carried?.binding.characterId, command, session)
       if (receipt) return receipt
       if (ship.revision !== command.expectedRevision) throw Error('Stale ship revision')
-      return { sessionId, actorId: access.actorId, shipId: access.shipId, command, fence: tick.fence }
+      return { sessionId, actorId: access.actorId, shipId: access.shipId, command, fence: tick.fence,
+        character: carried && { id: carried.binding.characterId, revision: carried.stock.revision } }
     }, tx))
     if ('sequence' in result) return result
     if (this.pending.length >= 64) throw Error('Ship command queue full')
@@ -116,12 +135,12 @@ export class ShipCommandBoundary<State extends Document, Tick extends LiveTick> 
       if (pending.fence !== tick.fence) throw Error('Ship command owner fence changed')
       return await this.db.client.withSession(session => session.withTransaction(async () => {
         await this.verify(tick, session, 'read')
-        const { ship, access } = await this.authorize(pending.sessionId, session)
-        if (access.actorId !== pending.actorId || access.shipId !== pending.shipId) throw Error('Ship command binding changed')
         const { command } = pending
-        const committed = await this.receipt(ship, access.actorId, command, session)
+        const { ship, access, carried } = await this.authorize(pending.sessionId, command, tick, session, pending)
+        const committed = await this.receipt(ship, access.actorId, carried?.binding.characterId, command, session)
         if (committed) return committed
         if (ship.revision !== command.expectedRevision) throw Error('Stale ship revision')
+        if (carried?.stock.revision !== pending.character?.revision) throw Error('Stale character inventory revision')
         await this.verify(tick, session, 'write')
         const sequence = await this.db.collection<{ _id: string; sequence: number }>('ship_operation_sequences')
           .findOneAndUpdate({ _id: this.regionId, sequence: { $gte: 0, $lt: Number.MAX_SAFE_INTEGER } },
@@ -130,12 +149,20 @@ export class ShipCommandBoundary<State extends Document, Tick extends LiveTick> 
         if (!sequence || !nonnegative(sequence.sequence) || sequence.sequence <= ship.watermark || !nonnegative(revision)) {
           throw Error('Invalid ship commit watermark')
         }
-        const state = this.ports.transition(ship.state, command.intent, access, tick)
+        let state: State
+        if (this.ports.characterCustody) {
+          if (!carried || !this.characters) throw Error('Character custody is required')
+          const proposal = this.ports.characterCustody.transition(ship.state, carried.stock.inventory, command.intent, access, tick)
+          await this.characters.replace(carried.binding, carried.stock.revision, proposal.inventory, session)
+          state = proposal.state
+        } else {
+          state = this.ports.transition(ship.state, command.intent, access, tick)
+        }
         const replaced = await this.ships.updateOne({ _id: ship._id, regionId: this.regionId, revision: ship.revision,
           watermark: ship.watermark }, { $set: { state, revision, watermark: sequence.sequence } }, { session })
         if (replaced.modifiedCount !== 1) throw Error('Ship custody changed')
         const receipt = { _id: key(this.regionId, ship.shipId, command.operationId), actorId: access.actorId,
-          shipId: ship.shipId, regionId: this.regionId, command, tick: tick.tick, fence: tick.fence,
+          ...(carried && { characterId: carried.binding.characterId }), shipId: ship.shipId, regionId: this.regionId, command, tick: tick.tick, fence: tick.fence,
           revision, sequence: sequence.sequence }
         await this.operations.insertOne(receipt, { session })
         return receipt
@@ -153,20 +180,34 @@ export class ShipCommandBoundary<State extends Document, Tick extends LiveTick> 
         !await this.ports.checkTick(this.regionId, tick, session, mode)) throw Error('Unverified ship owner or tick')
   }
 
-  private async authorize(sessionId: string, session: ClientSession) {
+  private async authorize(sessionId: string, command: ShipCommand, tick: Tick, session: ClientSession, pending?: Pending) {
     const actor = await this.ports.resolveSession(sessionId, session)
     if (!actor) throw Error('Ship command not authorized')
+    const characterId = this.ports.characterCustody ? actor.characterId : undefined
+    if (pending && (actor.actorId !== pending.actorId || actor.shipId !== pending.shipId || characterId !== pending.character?.id)) {
+      throw Error('Ship command binding changed')
+    }
+    if (this.ports.characterCustody && (!characterId || actor.regionId !== this.regionId)) throw Error('Character command not authorized')
     const ship = await this.ships.findOne({ _id: key(this.regionId, actor.shipId), regionId: this.regionId, shipId: actor.shipId }, { session })
     const grant = ship?.craftingGrants.find(entry => entry.actorId === actor.actorId)
     if (!ship || !grant || grant.containerIds.some(id => !ship.containers.some(container => container.id === id &&
       container.shipId === ship.shipId))) throw Error('Ship command not authorized')
     if (!nonnegative(ship.revision) || !nonnegative(ship.watermark)) throw Error('Invalid ship custody')
-    return { ship, access: { actorId: actor.actorId, shipId: ship.shipId, authorizedContainerIds: [...grant.containerIds] } }
+    let carried: { binding: CharacterBinding; stock: Awaited<ReturnType<CharacterCustody<Inventory>['read']>> } | undefined
+    if (this.ports.characterCustody) {
+      if (!characterId || !this.characters) throw Error('Character command not authorized')
+      const binding = { characterId, actorId: actor.actorId, shipId: ship.shipId, regionId: this.regionId }
+      if (!await this.ports.characterCustody.authorizeInteraction(binding, command.intent, tick, session)) {
+        throw Error('Character interaction not authorized')
+      }
+      carried = { binding, stock: await this.characters.read(binding, session) }
+    }
+    return { ship, carried, access: { actorId: actor.actorId, shipId: ship.shipId, authorizedContainerIds: [...grant.containerIds] } }
   }
 
-  private async receipt(ship: Ship<State>, actorId: string, command: ShipCommand, session: ClientSession) {
+  private async receipt(ship: Ship<State>, actorId: string, characterId: string | undefined, command: ShipCommand, session: ClientSession) {
     const found = await this.operations.findOne({ _id: key(this.regionId, ship.shipId, command.operationId) }, { session })
-    if (found && (found.actorId !== actorId || found.command.expectedRevision !== command.expectedRevision ||
+    if (found && (found.actorId !== actorId || found.characterId !== characterId || found.command.expectedRevision !== command.expectedRevision ||
         intentKey(found.command.intent) !== intentKey(command.intent))) throw Error('Ship operation ID conflicts with committed intent')
     if (found && (found.regionId !== this.regionId || found.shipId !== ship.shipId ||
         found.sequence > ship.watermark || found.revision > ship.revision)) throw Error('Unverified ship operation receipt')

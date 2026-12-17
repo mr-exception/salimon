@@ -9,12 +9,12 @@ export const { QualificationRegion, seedQualificationRegion } =
 
 export const uri = process.env.CORE_TEST_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'
 
-export function localClient() {
+export function localClient(monitorCommands = false) {
   const address = new URL(uri)
   if (address.protocol !== 'mongodb:' || !['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname)) {
     throw new Error('Offline fixture requires loopback MongoDB')
   }
-  return new MongoClient(uri, { serverSelectionTimeoutMS: 1000, readPreference: 'primary', directConnection: true })
+  return new MongoClient(uri, { serverSelectionTimeoutMS: 1000, readPreference: 'primary', directConnection: true, monitorCommands })
 }
 
 export const vacuum: OfflinePublication = {

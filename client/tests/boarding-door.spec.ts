@@ -6,7 +6,7 @@ import { boot, walkTo, walkTicks, position, waitForWorldCapture } from './worldJ
 // Production route and built assets; only real keyboard/mouse actions mutate the run.
 test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit journey repeat', async ({browser},info)=>{
  test.setTimeout(300000)
- const originals = new Map<string, { tick: number; png: Buffer }>()
+ const originals = new Map<string, Buffer>()
  const records = []
  for(let replay=0;replay<2;replay++){
   const context=await browser.newContext({viewport:{width:1280,height:800},deviceScaleFactor:1,colorScheme:'dark',locale:'en-US',timezoneId:'UTC',reducedMotion:'reduce'})
@@ -15,13 +15,12 @@ test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit 
    await boot(page,'','http://127.0.0.1:4175')
    const door=page.locator('[data-entity="scout:entry"]'),player=page.locator('[data-entity="person:player"]')
    const shipTick = async () => JSON.parse((await page.locator('main').getAttribute('data-ship'))!).tick as number
-   const capture = async (name: string) => {
+   const capture = async (name: string, tick: number) => {
     await page.mouse.move(0, 0)
     const original = originals.get(name)
     const currentTick = await shipTick()
-    // Daylight and shadows use the ship clock. Preserve five seconds for
-    // settling and give reload/startup a one-second margin between replays.
-    const tick = original?.tick ?? currentTick + 360
+    // Daylight and shadows use the ship clock. Keep each full-viewport
+    // capture at a fixed tick away from the HUD's hunger display changes.
     expect(tick - currentTick, `${name} idle ticks before capture`).toBeGreaterThanOrEqual(300)
     await walkTicks(page, [], tick - currentTick)
     await waitForWorldCapture(page)
@@ -35,10 +34,10 @@ test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit 
       expect([...image.data.subarray(pixel, pixel + 3)]).toEqual([178, 129, 81])
     }
     if (!original) {
-      originals.set(name, { tick, png })
+      originals.set(name, png)
       return
     }
-    const { pass, changedPixels, rawChangedPixels, diff } = compareImages(original.png, png)
+    const { pass, changedPixels, rawChangedPixels, diff } = compareImages(original, png)
     await info.attach(`${name}-repeat.json`, {
       body: JSON.stringify({ tick, pass, changedPixels, rawChangedPixels, policy: POLICY }),
       contentType: 'application/json',
@@ -50,12 +49,12 @@ test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit 
    await expect(door.locator('[data-scout-module="boarding-door"]')).toHaveAttribute('data-fixture-rotation','0')
    for(const p of [[-2,3],[-2,7]])await walkTo(page,p,'planet:fixture',true)
    for(const p of [[0,7],[0,4.7]])await walkTo(page,p,'ship:scout',true)
-   await capture('door-open')
+   await capture('door-open', 730)
    await page.keyboard.press('e');await page.clock.runFor(32)
    await expect(door).toHaveAttribute('data-door-state','closed')
    await expect(door.locator('[data-scout-door-leaf]')).toBeVisible()
    await expect(page.getByRole('button',{name:'Open door',exact:true})).toBeVisible()
-   await capture('door-closed')
+   await capture('door-closed', 1040)
    await walkTicks(page,'s',35)
    expect((await position(page))[1]).toBeLessThanOrEqual(4.89+1e-6)
    await expect(player).toHaveAttribute('data-frame','ship:scout')
@@ -75,13 +74,13 @@ test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit 
    await page.keyboard.press('e');await page.clock.runFor(32)
    await expect(page.getByRole('status').filter({hasText:/doorway occupied/})).toBeVisible()
    await expect(door).toHaveAttribute('data-door-state','open')
-   await capture('door-occupied-denial')
+   await capture('door-occupied-denial', 1550)
    await walkTo(page,[0,4.7],'ship:scout',true);await page.keyboard.press('e');await page.clock.runFor(32)
    await expect(door).toHaveAttribute('data-door-state','closed')
    for(const p of [[0,2],[0,.45],[1.35,.45],[1.35,-1.65],[0,-1.65],[0,-3.1]])await walkTo(page,p,'ship:scout',true)
    await expect(page.locator('[data-scout-fixture="seat"]')).toHaveAttribute('data-fixture-state','vacant')
    await expect(page.locator('[data-scout-fixture="desk"]')).toHaveAttribute('data-fixture-state','powered')
-   await capture('physical-cockpit')
+   await capture('physical-cockpit', 2350)
    await page.keyboard.press('e');await page.clock.runFor(64)
    await expect(page.locator('.panoramic')).toBeVisible()
    await expect(page.locator('[data-boarding-door-status]')).toHaveText('Aft door: closed')

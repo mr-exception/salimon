@@ -23,7 +23,7 @@ interface SettlementPorts<Tick extends LiveTick> {
   readonly guardLive: (regionId: string, tick: Tick, session: ClientSession) => Promise<boolean>
   /** Locks a freshly recovered, verified checkpoint anchor. Ordinary pulses must fail this check. */
   readonly guardRecovery: (regionId: string, tick: Tick, session: ClientSession) => Promise<boolean>
-  /** Other authorized loads for exactly this ship/tick, read consistently with the owner fence. */
+  /** Read-only disclosure of competing loads. This boundary accepts only an empty list. */
   readonly otherRequests: (shipId: string, tick: Tick, session: ClientSession) => Promise<readonly PowerRequest[]>
 }
 
@@ -48,7 +48,7 @@ export function openFabricatorSettlement<Tick extends LiveTick>(
       if (last && (last.fence !== clock.fence || last.tick !== clock.tick || !nonnegative(last.previousRevision) ||
           !nonnegative(last.revision) || last.revision !== last.previousRevision + 1 || last.revision > ship.revision ||
           !nonnegative(last.powerRevision) || last.powerRevision > funding.power.revision || !nonnegative(last.spentQ) ||
-          (last.fundedQ !== 0 && last.fundedQ !== FABRICATOR_WATTS) || last.fundedQ > last.spentQ)) {
+          (last.fundedQ !== 0 && last.fundedQ !== FABRICATOR_WATTS) || last.fundedQ !== last.spentQ)) {
         throw Error('Invalid committed Fabricator tick receipt')
       }
     }
@@ -74,6 +74,8 @@ export function openFabricatorSettlement<Tick extends LiveTick>(
       verifyShipTick(tick)
       if (!nonnegative(expectedRevision)) throw Error('Invalid Fabricator settlement revision')
       return db.client.withSession(session => session.withTransaction(async () => {
+        const otherRequests = await ports.otherRequests(shipId, tick, session)
+        if (!Array.isArray(otherRequests) || otherRequests.length !== 0) throw Error('Fabricator settlement does not support other power requests')
         if (!await ports.guardLive(regionId, tick, session)) throw Error('Unverified live Fabricator tick')
         const { ship, funding } = await read(session)
         const { clock, power } = funding
@@ -86,8 +88,7 @@ export function openFabricatorSettlement<Tick extends LiveTick>(
           throw Error('Stale or nonconsecutive Fabricator tick')
         }
         const opening = ship.state.fabricator
-        const requests = [...await ports.otherRequests(shipId, tick, session)]
-        if (requests.some(request => request.consumerId === 'fabricator')) throw Error('Fabricator consumer ID is reserved')
+        const requests: PowerRequest[] = []
         if (opening.job) requests.push({ consumerId: 'fabricator', eligibility: 'ordinary', priority, watts: FABRICATOR_WATTS, shortage: 'pause' })
         const allocation = allocatePowerTick(power, power.revision, requests, { maxWatts: 0, availableQ: 0 })
         const fundedQ = allocation.grants.find(grant => grant.consumerId === 'fabricator')?.fundedQ ?? 0

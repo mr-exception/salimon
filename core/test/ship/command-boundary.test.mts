@@ -10,6 +10,7 @@ import { reserveCraftingIngredients } from '../../../client/src/craftingSources.
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../../client/src/resourceCatalog.ts'
 import { resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../client/src/resourceInventory.ts'
 import type { ResourceLedger } from '../../../client/src/resourceLedger.ts'
+import type { PowerRequest } from '../../src/power/powerLedger.ts'
 import { LOCKER_MOUNT_ID, PLAYTEST_CONSTRUCTION_STORES } from '../../../client/src/scoutConstructionPlaytest.ts'
 import { localClient } from '../flight-program/offline-fixture.mts'
 import { claim, open, openFundedFabricator, seed, start } from './command-fixture.mts'
@@ -388,7 +389,7 @@ test('fenced Fabricator settles paid live work across process loss without a con
   assert.equal(stopped.state.fabricator.job?.remainingTicks, FABRICATOR_TICKS - 1)
   assert.equal(stopped.state.funding?.power.freeQ, initialQ - FABRICATOR_WATTS)
   assert.equal(stopped.state.funding?.clock?.tick, '1')
-  const time = { ms: 120_000, connected: false }
+  const time = { ms: 120_000, connected: false, otherRequests: [] as PowerRequest[] }
   const { clock, commands, settlement } = openFundedFabricator(db, time)
   const recovered = await clock.recover()
   assert.equal(recovered.kind, 'active')
@@ -406,6 +407,17 @@ test('fenced Fabricator settles paid live work across process loss without a con
   const next = await clock.pulse()
   assert.equal(next.kind, 'active')
   await assert.rejects(settlement.resume(next), /recovery anchor/)
+  const custody = async () => ({ ship: await ship(), sequence: await db.collection('ship_operation_sequences').findOne({}),
+    owner: await db.collection('qualification_heads').findOne({}), receipts: await db.collection('ship_operation_receipts').find({}).toArray() })
+  const firstCritical = { consumerId: 'control-a', eligibility: 'critical', priority: 0, watts: 5000, shortage: 'pause' } as const
+  const secondCritical = { ...firstCritical, consumerId: 'control-b' }
+  const beforeUnsupported = await custody()
+  for (const request of [firstCritical, secondCritical]) {
+    time.otherRequests = [request]
+    await assert.rejects(settlement.settle(next, anchored.revision), /does not support other power requests/)
+    assert.deepEqual(await custody(), beforeUnsupported)
+  }
+  time.otherRequests = []
   const beforeFailure = await db.collection('ship_operation_sequences').findOne({})
   await db.command({ collMod: 'ship_custody', validator: { 'state.funding.clock.last.tick': { $ne: '1' } } })
   await assert.rejects(settlement.settle(next, anchored.revision), { code: 121 })
@@ -414,6 +426,12 @@ test('fenced Fabricator settles paid live work across process loss without a con
   await db.command({ collMod: 'ship_custody', validator: {} })
   const receipt = await settlement.settle(next, anchored.revision)
   assert.equal(receipt.fundedQ, FABRICATOR_WATTS)
+  assert.equal(receipt.spentQ, FABRICATOR_WATTS)
+  const beforeRejectedReplay = await custody()
+  time.otherRequests = [firstCritical, secondCritical]
+  await assert.rejects(settlement.settle(next, anchored.revision), /does not support other power requests/)
+  assert.deepEqual(await custody(), beforeRejectedReplay)
+  time.otherRequests = []
   assert.deepEqual(await settlement.settle(next, anchored.revision), receipt)
   await assert.rejects(settlement.settle(next, receipt.revision), /Conflicting/)
   assert.equal((await ship()).revision, receipt.revision)

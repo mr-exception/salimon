@@ -34,6 +34,27 @@ gameplay modules. Account registration creates no gameplay entities.
 
 ## Operations and staging handoff (#1064)
 
+Use [the staging Compose definition](compose.staging.yml) as the isolated
+Coolify service. Route the staging HTTPS hostname to Core's internal port 3000.
+Supply the image revision, HTTPS origins and staging database settings through
+Coolify. Keep the existing client and MongoDB outside this Compose project.
+The image exposes health and readiness. Keep Swagger and public authentication
+closed during this rollout.
+
+Run `npm run build && bash scripts/test-staging-compose.sh` from `core/` to
+validate the Compose contract against the production configuration parser
+using fixture values. This command renders the configuration without starting
+containers or contacting providers.
+
+For the owner's live acceptance, record the deployed image revision and the
+previous known-good revision. Verify HTTPS, readiness, restricted access,
+client availability, provider smoke tests, quota and billing notifications,
+and backup restoration into a disposable database. Rehearse rollback by
+redeploying the prior Core image, then check Core readiness and the existing
+client independently. Use the provider handover checklist above for credentials
+and provider-specific evidence. Record any database migration order alongside
+the image revisions before attempting rollback.
+
 1. Use an isolated staging-only composition with explicit auth options and its
    own account database, secrets, provider identities and allowed HTTPS
    origins. The current loopback composition is only for local fixtures.

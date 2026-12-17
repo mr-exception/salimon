@@ -1,0 +1,22 @@
+services:
+  core:
+    image: ${CORE_STAGING_IMAGE:?Set the isolated Core image revision}
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      API_PUBLIC_URL: ${CORE_STAGING_API_URL:?Set the staging HTTPS origin}
+      CLIENT_PUBLIC_URL: ${CORE_STAGING_CLIENT_URL:?Set the trusted client HTTPS origin}
+      CORS_ALLOWED_ORIGINS: ${CORE_STAGING_CLIENT_URL:?Set the trusted client HTTPS origin}
+      MONGODB_URI: ${CORE_STAGING_MONGODB_URI:?Set the restricted staging MongoDB URI}
+      MONGODB_DATABASE: ${CORE_STAGING_MONGODB_DATABASE:?Set the isolated staging database}
+      OPENAPI_ENABLED: "false"
+    expose:
+      - "3000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s

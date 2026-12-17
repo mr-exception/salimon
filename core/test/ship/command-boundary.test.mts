@@ -10,6 +10,7 @@ import { reserveCraftingIngredients } from '../../../client/src/craftingSources.
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../../client/src/resourceCatalog.ts'
 import { resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../client/src/resourceInventory.ts'
 import type { ResourceLedger } from '../../../client/src/resourceLedger.ts'
+import { LOCKER_MOUNT_ID, PLAYTEST_CONSTRUCTION_STORES } from '../../../client/src/scoutConstructionPlaytest.ts'
 import { localClient } from '../flight-program/offline-fixture.mts'
 import { claim, open, seed, start } from './command-fixture.mts'
 
@@ -272,11 +273,14 @@ test('compiled counted Fabricator debits and claims across two characters withou
   const receipts = db.collection('ship_operation_receipts')
   const counters = db.collection('ship_operation_sequences')
   const definition = { shipId, capacityGrams: 50_000, capacitySlots: 12 }
-  const definitions = { cabinet: definition, locked: definition }
+  const definitions = { cabinet: definition, locked: definition, [LOCKER_MOUNT_ID]: PLAYTEST_CONSTRUCTION_STORES[LOCKER_MOUNT_ID] }
   const stores = Object.fromEntries(Object.entries(definitions).map(([id, meta]) =>
-    [id, { id, ...meta, quantities: {}, items: { mineral: 1 } }]))
+    [id, { id, shipId: meta.shipId, capacityGrams: meta.capacityGrams, capacitySlots: meta.capacitySlots,
+      quantities: {}, items: { mineral: 1 } }]))
   await ships.updateOne({ _id: home }, { $set: { state: { shipId, stores, fabricator: freshFabricator() },
-    craftingGrants: [{ actorId: 'alice', containerIds: ['cabinet'] }, { actorId: 'bob', containerIds: ['cabinet'] }] } })
+    craftingGrants: [{ actorId: 'alice', containerIds: ['cabinet'] },
+      { actorId: 'bob', containerIds: ['cabinet', LOCKER_MOUNT_ID] }] },
+    $push: { containers: { id: LOCKER_MOUNT_ID, shipId } } })
   await characters.insertMany(['alice', 'bob'].map(id => {
     const items: ResourceInventory['items'] = id === 'alice' ? { mineral: 1 } : {}
     return { _id: id, actorId: id, status: 'alive',
@@ -337,6 +341,7 @@ test('compiled counted Fabricator debits and claims across two characters withou
   await boundary.commitNext(tick)
   assert.deepEqual((await ship())?.state.stores.cabinet?.items, {})
   assert.deepEqual((await ship())?.state.stores.locked?.items, { mineral: 1 })
+  assert.deepEqual((await ship())?.state.stores[LOCKER_MOUNT_ID], stores[LOCKER_MOUNT_ID])
   await completeWithPaidTicks()
   assert.equal(await boundary.admit('bob', tray(5, 2), tick), 'queued')
   assert.equal((await boundary.commitNext(tick))?.characterId, 'bob')
@@ -346,6 +351,7 @@ test('compiled counted Fabricator debits and claims across two characters withou
   assert.equal((await ship())?.state.fabricator.tray, null)
   assert.equal(Object.hasOwn((await ship())!.state, 'inventory'), false)
   const empty = await snapshot()
+  // The granted placeholder still has a mineral, but Bob has exhausted eligible stock.
   assert.equal(await boundary.admit('bob', operation(6, 'shortage'), tick), 'queued')
   await assert.rejects(boundary.commitNext(tick), /Insufficient crafting stock/)
   assert.deepEqual(await snapshot(), empty)

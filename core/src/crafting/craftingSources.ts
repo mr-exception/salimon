@@ -3,8 +3,10 @@ export interface CraftingStoreDefinition {
   readonly shipId: string
   readonly capacityGrams: number
   readonly capacitySlots?: number
+  /** Project contributions stay in custody even when the project ID is granted. */
+  readonly constructionRequirements?: Readonly<Record<string, number>>
 }
-export interface CraftingStore extends CraftingStoreDefinition {
+export interface CraftingStore extends Omit<CraftingStoreDefinition, 'constructionRequirements'> {
   readonly id: string
   readonly items?: Readonly<Record<string, number>>
   readonly quantities: Readonly<Record<string, number>>
@@ -31,7 +33,8 @@ function craftingContainers(ledger: Pick<ResourceLedger, 'stores'>, definitions:
   return [...access.authorizedContainerIds].sort().flatMap(id => {
     const declared = Object.hasOwn(definitions, id) ? definitions[id] : undefined
     const store = Object.hasOwn(ledger.stores, id) ? ledger.stores[id] : undefined
-    if (!store?.items || declared?.capacitySlots === undefined || store.shipId !== access.shipId || declared.shipId !== access.shipId) return []
+    if (!store?.items || declared?.capacitySlots === undefined || Object.hasOwn(declared, 'constructionRequirements') ||
+        Object.hasOwn(store, 'constructionRequirements') || store.shipId !== access.shipId || declared.shipId !== access.shipId) return []
     return [store]
   })
 }

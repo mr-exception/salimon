@@ -112,6 +112,33 @@ export async function openVesperMotionSource(worldBytes: string, motionBytes: st
   const [axisX, axisZ] = motion.axes
   const angular = 2 * Math.PI / motion.period_seconds
   const radius = motion.semi_major_axis_meters
+  // Seconds relative to the pinned TT reference, in the translating zero-spin axes.
+  function sampleOffset(epochS: number) {
+    const remainder = epochS % motion.period_seconds
+    const phase = (remainder < 0 ? remainder + motion.period_seconds : remainder) / motion.period_seconds * (2 * Math.PI)
+    const cosine = Math.cos(phase), sine = Math.sin(phase)
+    const originM = add(scale(axisX, radius * cosine), scale(axisZ, radius * sine))
+    const originVelocityMps = add(scale(axisX, -radius * angular * sine), scale(axisZ, radius * angular * cosine))
+    return {
+      // System-local inertial origin and transport terms, as in the native translating axes.
+      originM,
+      originVelocityMps,
+      originAccelerationMps2: scale(originM, -angular * angular),
+      bodies: [
+        { id: world.planet.id, centerM: [0, 0, 0] as Vec3, radiusM: motion.planet_radius_meters,
+          muM3PerS2: G * motion.planet_mass_kg },
+        { id: world.star.id, centerM: scale(originM, -1), radiusM: motion.star_radius_meters,
+          muM3PerS2: G * motion.star_mass_kg },
+      ],
+    }
+  }
+  function checkTtOffsetS(epochS: number) {
+    const fromMidnightS = epochS + reference.nanos * 1e-9
+    if (!Number.isFinite(epochS) || fromMidnightS < (-3_000_000 - reference.day) * 86_400 ||
+        fromMidnightS >= (3_000_001 - reference.day) * 86_400) {
+      throw new RangeError('Invalid Vesper TT offset')
+    }
+  }
   return {
     worldRevision: world.revision,
     worldDigest,
@@ -133,23 +160,12 @@ export async function openVesperMotionSource(worldBytes: string, motionBytes: st
         throw new RangeError('Invalid Vesper TT epoch')
       }
       const elapsedNs = BigInt(epoch.day - reference.day) * BigInt(dayNanos) + BigInt(epoch.nanos - reference.nanos)
-      const remainder = Number(elapsedNs) * 1e-9 % motion.period_seconds
-      const phase = (remainder < 0 ? remainder + motion.period_seconds : remainder) / motion.period_seconds * (2 * Math.PI)
-      const cosine = Math.cos(phase), sine = Math.sin(phase)
-      const originM = add(scale(axisX, radius * cosine), scale(axisZ, radius * sine))
-      const originVelocityMps = add(scale(axisX, -radius * angular * sine), scale(axisZ, radius * angular * cosine))
-      return {
-        // System-local inertial origin and transport terms, as in the native translating axes.
-        originM,
-        originVelocityMps,
-        originAccelerationMps2: scale(originM, -angular * angular),
-        bodies: [
-          { id: world.planet.id, centerM: [0, 0, 0] as Vec3, radiusM: motion.planet_radius_meters,
-            muM3PerS2: G * motion.planet_mass_kg },
-          { id: world.star.id, centerM: scale(originM, -1), radiusM: motion.star_radius_meters,
-            muM3PerS2: G * motion.star_mass_kg },
-        ],
-      }
+      return sampleOffset(Number(elapsedNs) * 1e-9)
+    },
+    checkTtOffsetS,
+    sampleTtOffsetS(epochS: number) {
+      checkTtOffsetS(epochS)
+      return sampleOffset(epochS)
     },
   }
 }

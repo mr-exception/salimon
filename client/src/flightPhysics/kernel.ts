@@ -40,7 +40,7 @@ export interface PaidThrust {
   readonly fundedJ: number
 }
 
-interface Contact {
+export interface Contact {
   readonly bodyId: string
   readonly terrainId: string | null
   readonly fraction: number
@@ -108,16 +108,7 @@ export function createFlightKernel(input: Source, expected: SourceRef, maxGravit
       .reduce((sum, force) => add(sum, scale(force.direction, force.acceleration)), zero))
   }
 
-  function firstContact(fromM: Vec3, toM: Vec3, fromS: number, toS: number): Contact | null {
-    finiteVector(fromM)
-    finiteVector(toM)
-    checkEpoch(fromS)
-    checkEpoch(toS)
-    if (toS < fromS) throw new RangeError('Flight sweep reverses epoch')
-    return sweep(fromM, toM, fromS, toS)
-  }
-
-  function sweep(fromM: Vec3, toM: Vec3, fromS: number, toS: number, path?: { linear: Vec3; quadratic: Vec3 }): Contact | null {
+  function sweep(fromM: Vec3, toM: Vec3, fromS: number, toS: number, path?: StepPath): Contact | null {
     let first: Contact | null = null
     for (const body of bodies) {
       const start = relative(fromM, body, fromS), end = relative(toM, body, toS)
@@ -138,13 +129,69 @@ export function createFlightKernel(input: Source, expected: SourceRef, maxGravit
     return first
   }
 
+  return createFlightStepper(source.frameId, checkEpoch, gravity, sweep)
+}
+
+export interface StepPath {
+  readonly linear: Vec3
+  readonly quadratic: Vec3
+}
+
+function previousFloat(value: number): number {
+  if (value === 0) return -Number.MIN_VALUE
+  const bits = new DataView(new ArrayBuffer(8))
+  bits.setFloat64(0, value)
+  bits.setBigUint64(0, bits.getBigUint64(0) + (value > 0 ? -1n : 1n))
+  return bits.getFloat64(0)
+}
+
+function epochAtOrBefore(startS: number, limitS: number): number {
+  let epochS = startS + limitS
+  // Recover the signed roundoff of the sum, including cancellation around TT zero.
+  const roundedOffset = epochS - startS
+  const sumError = (startS - (epochS - roundedOffset)) + (limitS - roundedOffset)
+  if (sumError < 0 || roundedOffset > limitS) epochS = previousFloat(epochS)
+  return epochS
+}
+
+function representContact(startS: number, durationS: number, fraction: number, path: StepPath, backoffM: number) {
+  const limitS = durationS * fraction
+  let epochS = epochAtOrBefore(startS, limitS)
+  if ((epochS - startS) / durationS > fraction) epochS = previousFloat(epochS)
+  const elapsed = epochS - startS
+  const representedFraction = elapsed / durationS
+  // The norm of the affine path derivative is bounded by its endpoint norms.
+  const maxTravelM = Math.max(length(path.linear), length(add(path.linear, scale(path.quadratic, 2))))
+  if (!(elapsed > 0 && elapsed <= limitS && representedFraction <= fraction &&
+        (fraction - representedFraction) * maxTravelM <= backoffM)) {
+    throw new FlightSourceEpochError('Flight contact cannot be represented within the spatial backoff budget')
+  }
+  return { epochS, elapsed, fraction: representedFraction }
+}
+
+export function createFlightStepper(
+  frameId: string,
+  checkEpoch: (epochS: number) => void,
+  gravity: (positionM: Vec3, epochS: number) => Vec3,
+  sweep: (fromM: Vec3, toM: Vec3, fromS: number, toS: number, path?: StepPath) => Contact | null,
+  { contactBackoffM }: { contactBackoffM?: number } = {},
+) {
+  function firstContact(fromM: Vec3, toM: Vec3, fromS: number, toS: number): Contact | null {
+    finiteVector(fromM)
+    finiteVector(toM)
+    checkEpoch(fromS)
+    checkEpoch(toS)
+    if (toS < fromS) throw new RangeError('Flight sweep reverses epoch')
+    return sweep(fromM, toM, fromS, toS)
+  }
+
   function step(initial: FlightState, seconds: number, thrust?: PaidThrust): StepResult {
-    if (initial.frameId !== source.frameId || !positive(initial.massKg) || !positive(seconds) || seconds > maxStepSeconds) {
+    if (initial.frameId !== frameId || !positive(initial.massKg) || !positive(seconds) || seconds > maxStepSeconds) {
       throw new RangeError('Invalid flight state, frame or step duration')
     }
     finiteVector(initial.positionM)
     finiteVector(initial.velocityMps)
-    const finalEpoch = initial.epochS + seconds
+    const finalEpoch = contactBackoffM === undefined ? initial.epochS + seconds : epochAtOrBefore(initial.epochS, seconds)
     checkEpoch(initial.epochS)
     checkEpoch(finalEpoch)
     if (!(finalEpoch > initial.epochS)) throw new RangeError('Flight step below epoch resolution')
@@ -170,25 +217,40 @@ export function createFlightKernel(input: Source, expected: SourceRef, maxGravit
     const segments = poweredSeconds > 0 && poweredSeconds < seconds
       ? [{ seconds: poweredSeconds, joules: funding }, { seconds: seconds - poweredSeconds, joules: 0 }]
       : [{ seconds, joules: funding }]
+    let backoffM = contactBackoffM
     for (const [index, part] of segments.entries()) {
-      const endEpoch = index === segments.length - 1 ? finalEpoch : state.epochS + part.seconds
+      const endEpoch = index === segments.length - 1 ? finalEpoch : (
+        backoffM === undefined ? state.epochS + part.seconds : epochAtOrBefore(state.epochS, part.seconds)
+      )
       if (!(endEpoch > state.epochS)) throw new RangeError('Flight segment below epoch resolution')
+      const durationS = backoffM === undefined ? part.seconds : endEpoch - state.epochS
+      const powerW = part.joules > 0 ? thrust!.powerW : 0
+      const joules = backoffM === undefined ? part.joules : Math.min(part.joules, powerW * durationS)
       const a = gravity(state.positionM, state.epochS)
-      const dv = scale(direction, jouleToImpulse * part.joules / state.massKg)
-      const drift = finiteVector(add(state.velocityMps, scale(add(scale(a, part.seconds), dv), 0.5)))
+      if (backoffM !== undefined) {
+        // Budget each boundary adjustment before sweeping or spending the segment.
+        const speedBound = length(state.velocityMps) +
+          (length(a) + jouleToImpulse * powerW / state.massKg) * Math.max(durationS, part.seconds)
+        backoffM -= speedBound * Math.abs(durationS - part.seconds)
+        if (!(backoffM >= 0)) throw new FlightSourceEpochError('Flight segment exceeds the spatial backoff budget')
+      }
+      const dv = scale(direction, jouleToImpulse * joules / state.massKg)
+      const drift = finiteVector(add(state.velocityMps, scale(add(scale(a, durationS), dv), 0.5)))
       if (length(drift) >= lightSpeedMps) return rejected
-      const linear = finiteVector(scale(state.velocityMps, part.seconds))
-      const quadratic = finiteVector(scale(add(scale(a, part.seconds), dv), 0.5 * part.seconds))
+      const linear = finiteVector(scale(state.velocityMps, durationS))
+      const quadratic = finiteVector(scale(add(scale(a, durationS), dv), 0.5 * durationS))
       const positionAt = (fraction: number) =>
         finiteVector(add(state.positionM, scale(add(linear, scale(quadratic, fraction)), fraction)))
       const candidate = positionAt(1)
       const contact = sweep(state.positionM, candidate, state.epochS, endEpoch, { linear, quadratic })
-      const fraction = contact?.fraction ?? 1
-      const elapsed = part.seconds * fraction
-      const epochS = fraction === 1 ? endEpoch : state.epochS + elapsed
+      const sweptFraction = contact?.fraction ?? 1
+      const sweptElapsed = durationS * sweptFraction
+      const { fraction, elapsed, epochS } = contact && sweptFraction > 0 && sweptFraction < 1 && backoffM !== undefined
+        ? representContact(state.epochS, durationS, sweptFraction, { linear, quadratic }, backoffM)
+        : { fraction: sweptFraction, elapsed: sweptElapsed, epochS: sweptFraction === 1 ? endEpoch : state.epochS + sweptElapsed }
       const positionM = contact ? positionAt(fraction) : candidate
       const b = gravity(positionM, epochS)
-      const spent = part.joules * fraction
+      const spent = backoffM === undefined ? joules * fraction : Math.min(joules, powerW * elapsed)
       const poweredDelta = contact ? scale(direction, jouleToImpulse * spent / state.massKg) : dv
       const velocityMps = finiteVector(add(add(state.velocityMps, scale(add(a, b), 0.5 * elapsed)), poweredDelta))
       if (length(velocityMps) >= lightSpeedMps) return rejected

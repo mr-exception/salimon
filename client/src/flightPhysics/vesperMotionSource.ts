@@ -28,12 +28,19 @@ interface WorldPublication {
   readonly revision: string
   readonly planet: { readonly id: string }
   readonly star: { readonly id: string }
+  readonly physical: { readonly radius_meters: number }
   readonly arrival: {
     readonly ship_tangent_xz_meters: readonly [number, number]
     readonly traveler_tangent_xz_meters: readonly [number, number]
     readonly ship_clearance_radius_meters: number
   }
-  readonly terrain: { readonly landing_cap_radius_meters: number }
+  readonly terrain: {
+    readonly algorithm_version: number
+    readonly ridge_height_meters: number
+    readonly ridge_frequency: number
+    readonly landing_cap_radius_meters: number
+    readonly transition_width_meters: number
+  }
 }
 
 async function readPinned<T>(bytes: string, expected: string): Promise<T> {
@@ -45,7 +52,58 @@ async function readPinned<T>(bytes: string, expected: string): Promise<T> {
   return JSON.parse(content) as T
 }
 
-/** Read-only analytic kinematics and gravity-source inputs. Terrain and swept contact require a separate adapter. */
+function normalizeTerrainDirection([x, y, z]: Vec3): Vec3 {
+  const max = Math.max(Math.abs(x), Math.abs(y), Math.abs(z))
+  if (!Number.isFinite(max) || max === 0) throw new RangeError('Invalid Vesper terrain direction')
+  const a = x / max, b = y / max, c = z / max
+  const norm = Math.sqrt((a * a + b * b) + c * c)
+  return [a / norm, b / norm, c / norm]
+}
+
+function vesperTerrain(world: WorldPublication, verifiedBytes: string) {
+  const terrain = world.terrain
+  // The pinned v1 JSON encodes this u64 as an unquoted decimal. Never use JSON.parse's rounded value.
+  const seedDigits = /"terrain":\{"algorithm_version":1,"seed":(0|[1-9]\d{0,19}),/.exec(verifiedBytes)?.[1]
+  if (terrain.algorithm_version !== 1 || seedDigits === undefined) throw new Error('Unsupported Vesper terrain publication')
+  const seed = BigInt(seedDigits)
+  if (seed > 0xffff_ffff_ffff_ffffn) throw new Error('Invalid Vesper terrain seed')
+
+  const radiusM = world.physical.radius_meters
+  const ridgeHeightM = terrain.ridge_height_meters
+  const frequency = terrain.ridge_frequency
+  const widthM = terrain.transition_width_meters
+  const phase = Number(seed >> 32n) / 4_294_967_296
+
+  // Archived U11 starting_system.rs height and surface_point in body-local +X/+Y north/+Z axes.
+  function elevationM(direction: Vec3): number {
+    const [x, y, z] = normalizeTerrainDirection(direction)
+    const northOffset = y - 1
+    const chord = radiusM * Math.sqrt((x * x + z * z) + northOffset * northOffset)
+    const taper = Math.max(0, Math.min(1, (chord - terrain.landing_cap_radius_meters) / widthM))
+    const smooth = (taper * taper) * (3 - 2 * taper)
+    const remainder = ((x + 0.5 * z) * frequency + phase) % 1
+    const wave = 1 - Math.abs(2 * (remainder < 0 ? remainder + 1 : remainder) - 1)
+    return (ridgeHeightM * wave) * smooth
+  }
+
+  return {
+    seed,
+    radiusM,
+    elevationBoundsM: [0, ridgeHeightM] as const,
+    // Native collision.rs bound for radial clearance in the uncertain shell at radius >= radiusM.
+    radialClearanceLipschitz: 1 + ridgeHeightM * (2 * frequency * Math.sqrt(1.25) / radiusM + 1.5 / widthM),
+    elevationM,
+    surfacePointM([x, z]: readonly [number, number]): Vec3 {
+      if (!Number.isFinite(x) || !Number.isFinite(z) || Math.hypot(x, z) > 1_000) {
+        throw new RangeError('Outside Vesper north-pole terrain chart')
+      }
+      const direction = normalizeTerrainDirection([x, radiusM, z])
+      return scale(direction, radiusM + elevationM(direction))
+    },
+  }
+}
+
+/** Read-only analytic gravity, motion and radial terrain inputs. */
 export async function openVesperMotionSource(worldBytes: string, motionBytes: string) {
   const [world, motion] = await Promise.all([
     readPinned<WorldPublication>(worldBytes, worldDigest), readPinned<MotionPublication>(motionBytes, motionDigest),
@@ -58,6 +116,7 @@ export async function openVesperMotionSource(worldBytes: string, motionBytes: st
     worldRevision: world.revision,
     worldDigest,
     motionDigest,
+    terrain: vesperTerrain(world, worldBytes),
     referenceEpoch: { ...reference },
     axialSpinRadPerS: [...motion.axial_spin_rps],
     surfacePressurePa: motion.surface_pressure_pascals,

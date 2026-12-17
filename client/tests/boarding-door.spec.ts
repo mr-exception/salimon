@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { PNG } from 'pngjs'
 import { compareImages, POLICY } from '../scripts/visual-comparison.ts'
-import { boot, walkTo, walkTicks, position } from './worldJourney'
+import { boot, walkTo, walkTicks, position, waitForWorldCapture } from './worldJourney'
 
 // Production route and built assets; only real keyboard/mouse actions mutate the run.
 test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit journey repeat', async ({browser},info)=>{
@@ -15,8 +15,8 @@ test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit 
    const door=page.locator('[data-entity="scout:entry"]'),player=page.locator('[data-entity="person:player"]')
    const capture=async(name:string)=>{
     await page.mouse.move(0,0);await page.clock.runFor(5000)
-    await expect(page.locator('.top-down-scene')).toHaveAttribute('data-render-ready','true')
-    const png=await page.screenshot({path:info.outputPath(`${name}-${replay}.png`)})
+    await waitForWorldCapture(page)
+    const png=await page.screenshot({animations:'disabled',path:info.outputPath(`${name}-${replay}.png`)})
     if (name === 'door-closed') {
       const leaf = (await door.locator('[data-scout-door-leaf] rect').first().boundingBox())!
       const image = PNG.sync.read(png)

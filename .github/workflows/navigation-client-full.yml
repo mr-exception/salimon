@@ -50,7 +50,9 @@ jobs:
     name: Full regression / ${{ matrix.group }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # World has reached the old 45-minute job limit with tests still queued.
+    # Reserve time after its browser step for the always-run evidence upload.
+    timeout-minutes: ${{ matrix.group == 'world' && 70 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +88,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Full browser group
         working-directory: client
+        timeout-minutes: ${{ matrix.group == 'world' && 60 || 45 }}
         env:
           SALIMON_EVIDENCE_DIR: test-results/full-${{ matrix.group }}
         run: npm run test:browser -- ${{ matrix.projects }}

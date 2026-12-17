@@ -6,6 +6,7 @@ import { createTopDownState, PLAYER_ID, stepTopDown } from './topDownRuntime.ts'
 import { point2 } from './topDownFrames.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, FABRICATOR_TICKS, MARKER_KIT_ID } from './scoutFabricator.ts'
+import { LOCKER_CARGO_ID, LOCKER_MOUNT_ID, PLAYTEST_CONSTRUCTION_STORES } from './scoutConstructionPlaytest.ts'
 
 const ore = 'source:landing:mineral:01'
 const biomass = 'source:landing:biology:01'
@@ -78,6 +79,24 @@ test('competing Fabricator sessions cannot reuse stock at the same saved revisio
   assert.equal(restored.snapshot.stores[SCOUT_RESOURCE_CONTAINER_ID]!.items?.mineral, undefined)
   assert.equal(restored.startFabricator(FABRICATOR_RECIPE_ID, commonRevision), false)
   assert.equal(storage.getItem(), saved)
+})
+
+test('a crafting grant cannot make locker project contributions available', () => {
+  const { live } = fixture()
+  const defs = PLAYTEST_CONSTRUCTION_STORES
+  const { shipId, capacityGrams, capacitySlots } = defs[LOCKER_MOUNT_ID]
+  const mount = { id: LOCKER_MOUNT_ID, shipId, capacityGrams, capacitySlots, items: { mineral: 1 }, quantities: {} }
+  const locker = { id: LOCKER_CARGO_ID, ...defs[LOCKER_CARGO_ID], items: { mineral: 1 }, quantities: {} }
+  const ledger = { ...live.snapshot, stores: { [LOCKER_MOUNT_ID]: mount, [LOCKER_CARGO_ID]: locker } }
+  const access = { shipId: 'ship:scout', authorizedContainerIds: new Set([LOCKER_MOUNT_ID, LOCKER_CARGO_ID]) }
+  const reserve = (count: number) => reserveCraftingIngredients(ledger, ledger.revision, defs, access,
+    { mineral: count }, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+  assert.equal(craftingAvailable(ledger, defs, access, 'mineral'), 1)
+  assert.throws(() => reserve(2), /Insufficient crafting stock/)
+  const candidate = reserve(1)
+  assert.equal(candidate.reservedGrams, 1000)
+  assert.deepEqual(candidate.stores[LOCKER_MOUNT_ID]?.items, { mineral: 1 })
+  assert.deepEqual(candidate.stores[LOCKER_CARGO_ID]?.items, {})
 })
 
 test('direct Fabricator reserves once, restores job after reload, advances through paid ticks and claims once', () => {

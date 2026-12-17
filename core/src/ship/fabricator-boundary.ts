@@ -1,0 +1,78 @@
+import type { Db } from 'mongodb'
+import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { exactCraftingCounts, reserveCraftingStock, type CraftingStore, type CraftingStoreDefinition } from '../crafting/craftingSources'
+import { resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory'
+import { claimFabricatorOutput, FABRICATOR_GRAMS, FABRICATOR_RECIPE_ID, FABRICATOR_INPUT_ID,
+  startCountedFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator'
+import { ShipCommandBoundary } from './command-boundary'
+
+export interface FabricatorCustody {
+  readonly shipId: string
+  readonly fabricator: FabricatorState
+  readonly stores: Readonly<Record<string, CraftingStore>>
+}
+
+type Tick = { readonly fence: number; readonly tick: string }
+type Ports<T extends Tick> = Extract<ConstructorParameters<typeof ShipCommandBoundary<FabricatorCustody, T, ResourceInventory>>[2],
+  { characterCustody: unknown }>
+
+/** Internal counted command composition. Verified ticking and reach are supplied by the owner. */
+export function openFabricatorBoundary<T extends Tick>(db: Db, regionId: string, shipId: string,
+  definitions: Readonly<Record<string, CraftingStoreDefinition>>,
+  ports: Pick<Ports<T>, 'resolveSession' | 'checkTick'> & Pick<Ports<T>['characterCustody'], 'authorizeInteraction'>,
+) {
+  const stores = structuredClone(definitions)
+  if (Object.hasOwn(stores, FABRICATOR_INPUT_ID) ||
+      Object.values(stores).some(store => store.shipId !== shipId || store.capacitySlots === undefined)) {
+    throw Error('Invalid counted Fabricator store definitions')
+  }
+  const materials = exactCraftingCounts({ mineral: FABRICATOR_GRAMS }, WHOLE_ITEM_CATALOG)
+  function grams(inventory: ResourceInventory) {
+    if (Object.keys(inventory.quantities).length) throw Error('Fabricator custody requires counted stock')
+    return resourceInventoryUsage(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG).grams
+  }
+  // Only the acting character, these ship stores, and the Fabricator can change.
+  function mass(state: FabricatorCustody, inventory: ResourceInventory) {
+    const f = validateFabricator(state.fabricator)
+    if (state.shipId !== shipId || Object.keys(state.stores).length !== Object.keys(stores).length) {
+      throw Error('Invalid Fabricator ship custody')
+    }
+    let total = grams(inventory) + (f.job?.reservedGrams ?? 0) + (f.tray ? FABRICATOR_GRAMS * f.tray.count : 0)
+    for (const [id, definition] of Object.entries(stores)) {
+      const saved = Object.hasOwn(state.stores, id) ? state.stores[id] : undefined
+      if (!saved?.items || saved.id !== id || saved.shipId !== shipId || saved.capacityGrams !== definition.capacityGrams ||
+          saved.capacitySlots !== definition.capacitySlots) throw Error('Invalid Fabricator store custody')
+      total += grams({ ...saved, items: saved.items, capacitySlots: definition.capacitySlots! })
+    }
+    if (!Number.isSafeInteger(total)) throw Error('Invalid Fabricator custody mass')
+    return total
+  }
+  return new ShipCommandBoundary<FabricatorCustody, T, ResourceInventory>(db, regionId, {
+    resolveSession: ports.resolveSession,
+    checkTick: ports.checkTick,
+    characterCustody: {
+      authorizeInteraction: (binding, intent, tick, session) => binding.shipId === shipId && intent.machine === 'fabricator'
+        ? ports.authorizeInteraction(binding, intent, tick, session) : Promise.resolve(false),
+      validateInventory: grams,
+      transition: (state, carried, intent, access) => {
+        const before = mass(state, carried)
+        let nextState: FabricatorCustody
+        let inventory: ResourceInventory
+        if (intent.kind === 'claim') {
+          const claimed = claimFabricatorOutput(state.fabricator, carried, intent.jobId, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+          inventory = claimed.inventory
+          nextState = { ...state, fabricator: claimed.fabricator }
+        } else {
+          if (intent.recipeId !== FABRICATOR_RECIPE_ID) throw Error('Unknown Fabricator recipe')
+          const reserved = reserveCraftingStock({ inventory: carried, stores: state.stores }, stores,
+            { shipId, authorizedContainerIds: new Set(access.authorizedContainerIds) }, materials, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+          inventory = reserved.inventory
+          nextState = { ...state, stores: reserved.stores,
+            fabricator: startCountedFabricator(state.fabricator, intent.recipeId, reserved.reservedGrams) }
+        }
+        if (mass(nextState, inventory) !== before) throw Error('Fabricator custody mass changed')
+        return { state: nextState, inventory }
+      },
+    },
+  })
+}

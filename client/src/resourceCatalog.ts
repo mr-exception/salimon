@@ -18,18 +18,10 @@ export const RESOURCE_SAVE_KEY = 'salimon:expedition:v1'
 export const RESOURCE_CATALOG_VERSION = 'landing-resources:v2'
 export const WHOLE_CARGO_VERSION = 'landing-resources:r1-playtest-v2'
 
-export const RESOURCE_CATALOG = {
-  mineral: { name: 'Banded mineral' },
-  biomass: { name: 'Plate biomass' },
-} as const
+export { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../core/src/crafting/catalog.ts'
 
 // Trusted manufactured starter item; deployment is an atomic E07 transaction.
 export const ITEM_CATALOG = registerCountItems(FABRICATOR_ITEMS)
-export const WHOLE_ITEM_CATALOG = registerCountItems({
-  ...FABRICATOR_ITEMS,
-  mineral: { name: RESOURCE_CATALOG.mineral.name, gramsPerItem: 1_000, stackSize: 5 },
-  biomass: { name: RESOURCE_CATALOG.biomass.name, gramsPerItem: 500, stackSize: 10 },
-})
 
 export const RESOURCE_SOURCES: Readonly<Record<string, ResourceSource>> = {
   'source:landing:mineral:01': { id: 'source:landing:mineral:01', resourceId: 'mineral', remainingGrams: 60_000 },

@@ -16,6 +16,10 @@ import { claim, open, seed, start } from './command-fixture.mts'
 const require = createRequire(import.meta.url)
 const { ShipCommandBoundary } =
   require('../../dist/ship/command-boundary.js') as typeof import('../../src/ship/command-boundary.ts')
+const { openFabricatorBoundary } =
+  require('../../dist/ship/fabricator-boundary.js') as typeof import('../../src/ship/fabricator-boundary.ts')
+const { freshFabricator, stepFabricator, FABRICATOR_WATTS } =
+  require('../../dist/crafting/scoutFabricator.js') as typeof import('../../src/crafting/scoutFabricator.ts')
 
 async function fixture(t: TestContext, monitorCommands = false) {
   const client = localClient(monitorCommands)
@@ -255,4 +259,94 @@ test('character inventories are isolated and commit or roll back with ship custo
   assert.deepEqual((await stored('bob'))?.carried.inventory.items, { mineral: 1 })
   assert.deepEqual(await stored('alice'), aliceAfter)
   assert.deepEqual((await ships.findOne({ _id: home }))?.state.inventory, inventory)
+})
+
+test('compiled counted Fabricator debits and claims across two characters without copying carried stock onto the ship', async t => {
+  const { db } = await fixture(t)
+  const regionId = 'home', shipId = 'ship:scout'
+  const home = JSON.stringify([regionId, shipId])
+  type State = import('../../src/ship/fabricator-boundary.ts').FabricatorCustody
+  const ships = db.collection<{ _id: string; revision: number; watermark: number; state: State }>('ship_custody')
+  const characters = db.collection<{ _id: string; actorId: string; status: string;
+    carried: { regionId: string; shipId: string; revision: number; inventory: ResourceInventory } }>('characters')
+  const receipts = db.collection('ship_operation_receipts')
+  const counters = db.collection('ship_operation_sequences')
+  const definition = { shipId, capacityGrams: 50_000, capacitySlots: 12 }
+  const definitions = { cabinet: definition, locked: definition }
+  const stores = Object.fromEntries(Object.entries(definitions).map(([id, meta]) =>
+    [id, { id, ...meta, quantities: {}, items: { mineral: 1 } }]))
+  await ships.updateOne({ _id: home }, { $set: { state: { shipId, stores, fabricator: freshFabricator() },
+    craftingGrants: [{ actorId: 'alice', containerIds: ['cabinet'] }, { actorId: 'bob', containerIds: ['cabinet'] }] } })
+  await characters.insertMany(['alice', 'bob'].map(id => {
+    const items: ResourceInventory['items'] = id === 'alice' ? { mineral: 1 } : {}
+    return { _id: id, actorId: id, status: 'alive',
+      carried: { regionId, shipId, revision: 0, inventory: { ...startingResourceInventory(), items } } }
+  }))
+  const { clock } = open(db, regionId, { ms: 0 })
+  const tick = await clock.recover()
+  assert.equal(tick.kind, 'active')
+  let reachable = false
+  const boundary = openFabricatorBoundary<typeof tick>(db, regionId, shipId, definitions, {
+    resolveSession: async id => ['alice', 'bob'].includes(id) ? { characterId: id, actorId: id, shipId, regionId } : null,
+    authorizeInteraction: async () => reachable, // Disposable owner supplies reach.
+    checkTick: (scope, supplied, session, mode) => mode === 'write'
+      ? clock.guardFixtureWrite(scope, supplied, session) : clock.verifyFixtureRead(scope, supplied, session),
+  })
+  const ship = () => ships.findOne({ _id: home })
+  const stock = async (id: string) => (await characters.findOne({ _id: id }))!.carried.inventory.items
+  const operation = (revision: number, operationId: string) => ({ ...start, expectedRevision: revision, operationId })
+  const tray = (revision: number, jobId: number) => ({ ...claim, expectedRevision: revision, operationId: 'claim-' + jobId,
+    intent: { ...claim.intent, jobId } })
+  async function completeWithPaidTicks() {
+    // Command execution never supplies power. Model a separately funded completion using the compiled tick transition.
+    const opening = (await ship())!
+    assert.equal(opening.state.fabricator.job?.remainingTicks, FABRICATOR_TICKS)
+    let candidate = opening.state.fabricator
+    assert.equal(stepFabricator(candidate, 0).job?.remainingTicks, FABRICATOR_TICKS)
+    assert.equal(candidate.tray, null)
+    for (let i = 0; i < FABRICATOR_TICKS; i++) candidate = stepFabricator(candidate, FABRICATOR_WATTS)
+    await ships.updateOne({ _id: home, revision: opening.revision },
+      { $set: { 'state.fabricator': candidate }, $inc: { revision: 1 } })
+  }
+
+  await assert.rejects(boundary.admit('alice', operation(0, 'alice-start'), tick), /interaction not authorized/)
+  reachable = true
+  await assert.rejects(boundary.admit('alice', { ...start, intent: { ...start.intent, machine: 'bench' } }, tick), /interaction not authorized/)
+  assert.equal(await boundary.admit('alice', operation(0, 'alice-start'), tick), 'queued')
+  assert.equal((await boundary.commitNext(tick))?.characterId, 'alice')
+  assert.deepEqual(await stock('alice'), {})
+  assert.deepEqual((await ship())?.state.stores.cabinet?.items, { mineral: 1 })
+  assert.equal((await ship())?.state.fabricator.job?.reservedGrams, FABRICATOR_GRAMS)
+  await completeWithPaidTicks()
+  assert.equal(await boundary.admit('alice', tray(2, 1), tick), 'queued')
+  const awarded = await boundary.commitNext(tick)
+  assert.deepEqual(await boundary.admit('alice', tray(2, 1), tick), awarded)
+  await assert.rejects(boundary.admit('bob', tray(2, 1), tick), /conflicts/)
+  await assert.rejects(boundary.admit('alice', { ...tray(2, 2), operationId: 'claim-1' }, tick), /conflicts/)
+  assert.deepEqual(await stock('alice'), { [MARKER_KIT_ID]: 1 })
+  assert.deepEqual(await stock('bob'), {})
+
+  await db.command({ collMod: 'ship_operation_receipts', validator: { 'command.operationId': { $ne: 'bob-rollback' } } })
+  const snapshot = async () => ({ ship: await ship(), characters: await characters.find({}).sort({ _id: 1 }).toArray(),
+    sequence: await counters.findOne({}), receipts: await receipts.countDocuments() })
+  const before = await snapshot()
+  assert.equal(await boundary.admit('bob', operation(3, 'bob-rollback'), tick), 'queued')
+  await assert.rejects(boundary.commitNext(tick), { code: 121 })
+  assert.deepEqual(await snapshot(), before)
+  assert.equal(await boundary.admit('bob', operation(3, 'bob-start'), tick), 'queued')
+  await boundary.commitNext(tick)
+  assert.deepEqual((await ship())?.state.stores.cabinet?.items, {})
+  assert.deepEqual((await ship())?.state.stores.locked?.items, { mineral: 1 })
+  await completeWithPaidTicks()
+  assert.equal(await boundary.admit('bob', tray(5, 2), tick), 'queued')
+  assert.equal((await boundary.commitNext(tick))?.characterId, 'bob')
+  assert.deepEqual(await stock('alice'), { [MARKER_KIT_ID]: 1 })
+  assert.deepEqual(await stock('bob'), { [MARKER_KIT_ID]: 1 })
+  assert.equal((await ship())?.state.fabricator.claimed, 2)
+  assert.equal((await ship())?.state.fabricator.tray, null)
+  assert.equal(Object.hasOwn((await ship())!.state, 'inventory'), false)
+  const empty = await snapshot()
+  assert.equal(await boundary.admit('bob', operation(6, 'shortage'), tick), 'queued')
+  await assert.rejects(boundary.commitNext(tick), /Insufficient crafting stock/)
+  assert.deepEqual(await snapshot(), empty)
 })

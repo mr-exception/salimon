@@ -1,7 +1,7 @@
 import { takeIngredients } from './countedMaintenance.ts'
 import { BENCH_ID, BENCH_INPUT_ID, BENCH_WATTS, COUNTED_GEAR_INGREDIENTS, claimBenchOutput, repairCost, repairGrams, repairIngredients, validateRepair, GEAR_RECIPES } from './gearBench.ts'
 import { GEAR_DEFINITIONS, validateEquipment } from './equipment.ts'
-import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, FABRICATOR_GRAMS, FABRICATOR_TICKS, MARKER_KIT_ID, claimFabricatorOutput } from './scoutFabricator.ts'
+import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, FABRICATOR_GRAMS, FABRICATOR_TICKS, MARKER_KIT_ID, claimFabricatorOutput, startCountedFabricator } from './scoutFabricator.ts'
 import { survivalPolicy } from './survival.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { PLAYER_ID } from './topDownRuntime.ts'
@@ -112,9 +112,7 @@ export function startFabricator(session: SessionState, commit: CommitResourceSav
         throw Error('Approach the Fabricator inside Scout')
       }
       const { inventory, stores, reservedGrams } = session.reserveCrafting({ mineral: FABRICATOR_GRAMS }, revision)
-      const id = f.started + 1
-      return commit({ ...session.snapshot, inventory, stores, fabricator: { ...f, started: id,
-        job: { id, recipeId, reservedGrams, remainingTicks: FABRICATOR_TICKS, powerPaused: false } } })
+      return commit({ ...session.snapshot, inventory, stores, fabricator: startCountedFabricator(f, recipeId, reservedGrams) })
     }
     if (!input || (input.quantities.mineral ?? 0) < FABRICATOR_GRAMS) throw Error('Insufficient Fabricator ingredients')
     const quantities: Record<string, number> = { ...input.quantities, mineral: input.quantities.mineral! - FABRICATOR_GRAMS }

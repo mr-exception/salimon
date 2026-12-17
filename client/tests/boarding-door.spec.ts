@@ -6,17 +6,27 @@ import { boot, walkTo, walkTicks, position, waitForWorldCapture } from './worldJ
 // Production route and built assets; only real keyboard/mouse actions mutate the run.
 test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit journey repeat', async ({browser},info)=>{
  test.setTimeout(300000)
- const originals: Record<string,Buffer>={}, records=[]
+ const originals = new Map<string, { tick: number; png: Buffer }>()
+ const records = []
  for(let replay=0;replay<2;replay++){
   const context=await browser.newContext({viewport:{width:1280,height:800},deviceScaleFactor:1,colorScheme:'dark',locale:'en-US',timezoneId:'UTC',reducedMotion:'reduce'})
   const page=await context.newPage(),errors:string[]=[];page.on('pageerror',e=>errors.push(e.message))
   try {
    await boot(page,'','http://127.0.0.1:4175')
    const door=page.locator('[data-entity="scout:entry"]'),player=page.locator('[data-entity="person:player"]')
-   const capture=async(name:string)=>{
-    await page.mouse.move(0,0);await page.clock.runFor(5000)
+   const shipTick = async () => JSON.parse((await page.locator('main').getAttribute('data-ship'))!).tick as number
+   const capture = async (name: string) => {
+    await page.mouse.move(0, 0)
+    const original = originals.get(name)
+    const currentTick = await shipTick()
+    // Daylight and shadows use the ship clock. Preserve five seconds for
+    // settling and give reload/startup a one-second margin between replays.
+    const tick = original?.tick ?? currentTick + 360
+    expect(tick - currentTick, `${name} idle ticks before capture`).toBeGreaterThanOrEqual(300)
+    await walkTicks(page, [], tick - currentTick)
     await waitForWorldCapture(page)
-    const png=await page.screenshot({animations:'disabled',path:info.outputPath(`${name}-${replay}.png`)})
+    expect(await shipTick(), `${name} ship tick at capture`).toBe(tick)
+    const png = await page.screenshot({ animations: 'disabled', path: info.outputPath(`${name}-${replay}.png`) })
     if (name === 'door-closed') {
       const leaf = (await door.locator('[data-scout-door-leaf] rect').first().boundingBox())!
       const image = PNG.sync.read(png)
@@ -24,8 +34,17 @@ test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit 
       const pixel = (y * image.width + x) * 4
       expect([...image.data.subarray(pixel, pixel + 3)]).toEqual([178, 129, 81])
     }
-    if(!replay)originals[name]=png
-    else {const r=compareImages(originals[name]!,png);await info.attach(`${name}-repeat.json`,{body:JSON.stringify({pass:r.pass,changedPixels:r.changedPixels,rawChangedPixels:r.rawChangedPixels,policy:POLICY}),contentType:'application/json'});await info.attach(`${name}-diff.png`,{body:r.diff,contentType:'image/png'});expect(r.pass,name).toBe(true)}
+    if (!original) {
+      originals.set(name, { tick, png })
+      return
+    }
+    const { pass, changedPixels, rawChangedPixels, diff } = compareImages(original.png, png)
+    await info.attach(`${name}-repeat.json`, {
+      body: JSON.stringify({ tick, pass, changedPixels, rawChangedPixels, policy: POLICY }),
+      contentType: 'application/json',
+    })
+    await info.attach(`${name}-diff.png`, { body: diff, contentType: 'image/png' })
+    expect(pass, name).toBe(true)
    }
    await expect(door).toHaveAttribute('data-door-state','open')
    await expect(door.locator('[data-scout-module="boarding-door"]')).toHaveAttribute('data-fixture-rotation','0')

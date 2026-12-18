@@ -11,7 +11,7 @@ import { surfaceScoutLocation } from '../src/scoutLocation.ts'
 import { startingSurface, type SurfaceAddress } from '../src/surfaceSite.ts'
 import { point2 } from '../src/topDownFrames.ts'
 import { compareImages } from '../scripts/visual-comparison.ts'
-import { boot, walkTo, walkTicks } from './worldJourney'
+import { boot, waitForWorldCapture, walkTo, walkTicks } from './worldJourney'
 
 // Synthetic interplanetary approaches use the actual authorized domain planner.
 // Save the admitted trajectory shortly before automatic touchdown; browser input
@@ -53,11 +53,14 @@ test('SURFACE-842 production interior, moon/Caligo exterior, relaunch and author
   const ship = async () => JSON.parse((await main.getAttribute('data-ship'))!)
   const saved = async () => { await page.evaluate(() => window.dispatchEvent(new Event('pagehide'))); return page.evaluate(key => localStorage.getItem(key)!, RESOURCE_SAVE_KEY) }
   const capture = async (name: string) => {
+    // The cockpit exit mounts a fresh cabin sprite set. Wait for rasterization
+    // and decoding while the simulation clock stays paused for both captures.
+    await waitForWorldCapture(page)
     const a = await page.screenshot({ path: info.outputPath(`${name}.png`) }), b = await page.screenshot({ path: info.outputPath(`${name}-repeat.png`) })
     const result = compareImages(a, b)
     await info.attach(`${name}-repeat.json`, { body: JSON.stringify({ ...result, diff: undefined }), contentType: 'application/json' })
     await info.attach(`${name}-diff.png`, { body: result.diff, contentType: 'image/png' })
-    expect(result.pass).toBe(true)
+    expect(result.pass, `${name} repeat: ${result.changedPixels} changed pixels`).toBe(true)
     captures[name] = JSON.parse(await saved())
   }
   const moon: SurfaceAddress = { bodyId: 'vesper-moon', radialM: [physicalRadiusM(SAMPLE_BODIES[2]!), 0, 0], yaw: -.12 }

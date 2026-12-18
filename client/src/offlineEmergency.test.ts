@@ -74,6 +74,29 @@ test('a verified single-body capture needs paid impulse and enters the qualified
   assert(state.navigation.jump.power.safetyQ < approach.navigation.jump.power.safetyQ)
 })
 
+test('reconnect ends an active offline maneuver without a second debit or alert replay', () => {
+  const configured = configureEmergency(ship([20, 0, 0]), 'owner', {
+    recovery: 'brake', allowProtected: true, cancelDependentJumps: false, sendDistress: false,
+  })
+  const braking = drive.advance(configured, pulse(1))
+  assert.equal(braking.active?.alertId, 'loss-of-guidance')
+  assert(braking.navigation.jump.power.safetyQ < configured.navigation.jump.power.safetyQ)
+  const stored = JSON.parse(JSON.stringify(braking)) as OfflineShip
+  const restored = { ...stored, journal: restoreShipJournal(stored.journal, known) }
+
+  const reconnected = drive.advance(restored, { ...pulse(2), offline: false })
+  assert.equal(reconnected.active, null)
+  assert.deepEqual(reconnected.flight.velocityMps, braking.flight.velocityMps)
+  assert.equal(reconnected.navigation.jump.power.safetyQ, braking.navigation.jump.power.safetyQ)
+  assert.deepEqual(reconnected.journal.events.at(-1), {
+    id: 'offline-end:loss-of-guidance', tick: 2, kind: 'offline', result: 'authority-ended', chargeQ: 0,
+  })
+  const replay = drive.advance(reconnected, pulse(3))
+  assert.equal(replay.active, null)
+  assert.equal(replay.navigation.jump.power.safetyQ, braking.navigation.jump.power.safetyQ)
+  assert.strictEqual(replay.journal, reconnected.journal)
+})
+
 test('distress is a paid one-shot boundary and never changes pod or passenger custody', () => {
   const initial = ship([0, 0, 0])
   const state = configureEmergency({ ...initial, navigation: { ...initial.navigation, jump: { ...initial.navigation.jump,

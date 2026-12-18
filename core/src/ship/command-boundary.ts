@@ -1,11 +1,18 @@
 import type { ClientSession, Db, Document } from 'mongodb'
+import { CORE_FUEL_POSITIONS } from '../power/coreFuelQueue'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
 import { commitShipCustody, type Ship, type LiveTick, nonnegative, shipKey as key, shipTransaction as tx, verifyShipTick } from './ship-custody'
 
 type Machine = 'fabricator' | 'bench'
-type Intent =
+export type CoreFuelIntent =
+  | { readonly kind: 'load'; readonly machine: 'core'; readonly slot: number; readonly itemId: string }
+  | { readonly kind: 'take'; readonly machine: 'core'; readonly slot: number }
+
+type CraftingIntent =
   | { readonly kind: 'start'; readonly machine: Machine; readonly recipeId: string }
   | { readonly kind: 'claim'; readonly machine: Machine; readonly jobId: number }
+
+type Intent = CoreFuelIntent | CraftingIntent
 
 export interface ShipCommand {
   readonly operationId: string
@@ -62,20 +69,34 @@ interface Pending {
   readonly fence: number
 }
 
-const intentKey = (intent: Intent) => intent.kind === 'start'
-  ? key(intent.kind, intent.machine, intent.recipeId)
-  : key(intent.kind, intent.machine, String(intent.jobId))
+function intentKey(intent: Intent) {
+  if (intent.machine === 'core') return key(intent.kind, intent.machine, String(intent.slot),
+    ...(intent.kind === 'load' ? [intent.itemId] : []))
+  return key(intent.kind, intent.machine, intent.kind === 'start' ? intent.recipeId : String(intent.jobId))
+}
 
 function prepare(command: ShipCommand): ShipCommand {
   const { operationId, expectedRevision, intent } = command
-  if (typeof operationId !== 'string' || !/^[A-Za-z0-9:_-]{1,128}$/.test(operationId) || !nonnegative(expectedRevision) ||
-      !intent || (intent.machine !== 'fabricator' && intent.machine !== 'bench') ||
-      !(intent.kind === 'start' && typeof intent.recipeId === 'string' && intent.recipeId.length > 0 && intent.recipeId.length <= 128 ||
-        intent.kind === 'claim' && Number.isSafeInteger(intent.jobId) && intent.jobId > 0)) throw Error('Invalid ship command')
+  if (typeof operationId !== 'string' || !/^[A-Za-z0-9:_-]{1,128}$/.test(operationId) || !nonnegative(expectedRevision) || !intent) {
+    throw Error('Invalid ship command')
+  }
   const { kind, machine } = intent
-  return { operationId, expectedRevision, intent: kind === 'start'
-    ? { kind, machine, recipeId: intent.recipeId }
-    : { kind, machine, jobId: intent.jobId } }
+  if (machine === 'core') {
+    const { slot } = intent
+    if (!nonnegative(slot) || slot >= CORE_FUEL_POSITIONS) throw Error('Invalid Core fuel slot')
+    if (kind === 'take') return { operationId, expectedRevision, intent: { kind, machine, slot } }
+    if (kind === 'load' && typeof intent.itemId === 'string' && /^[A-Za-z0-9:_-]{1,128}$/.test(intent.itemId)) {
+      return { operationId, expectedRevision, intent: { kind, machine, slot, itemId: intent.itemId } }
+    }
+  } else if (machine === 'fabricator' || machine === 'bench') {
+    if (kind === 'start' && typeof intent.recipeId === 'string' && intent.recipeId.length > 0 && intent.recipeId.length <= 128) {
+      return { operationId, expectedRevision, intent: { kind, machine, recipeId: intent.recipeId } }
+    }
+    if (kind === 'claim' && Number.isSafeInteger(intent.jobId) && intent.jobId > 0) {
+      return { operationId, expectedRevision, intent: { kind, machine, jobId: intent.jobId } }
+    }
+  }
+  throw Error('Invalid ship command')
 }
 
 /** Internal fixed-step owner boundary. No scheduler, transport or public admission is installed here. */
@@ -154,6 +175,7 @@ export class ShipCommandBoundary<State extends Document, Tick extends LiveTick, 
   }
 
   private async authorize(sessionId: string, command: ShipCommand, tick: Tick, session: ClientSession, pending?: Pending) {
+    if (command.intent.machine === 'core' && !this.ports.characterCustody) throw Error('Core fuel requires character custody')
     const actor = await this.ports.resolveSession(sessionId, session)
     if (!actor) throw Error('Ship command not authorized')
     const characterId = this.ports.characterCustody ? actor.characterId : undefined

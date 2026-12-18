@@ -38,7 +38,7 @@ test('physical admission and whole inputs precede independent paid upgrades', ()
 test('scheduled discovered navigation pays for orientation and survives loading interruption', () => {
   let state = installed()
   const opening = state.jump.power.freeQ
-  const intent = { kind: 'discovered', targetId: 'Survey beacon' } as const
+  const intent = { kind: 'discovered', targetId: 'survey-beacon' } as const
   assert.throws(() => scheduleJump(state, 'guest', 'beacon', 5, intent, qualification.environment), /owner/)
   state = scheduleJump(state, 'owner', 'beacon', 5, intent, qualification.environment)
   assert(!advance(state, 4, qualification).jump.pending)

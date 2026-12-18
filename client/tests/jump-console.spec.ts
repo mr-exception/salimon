@@ -31,5 +31,8 @@ test('fit, fund, quote, and restore one staged jump in the control panel', async
   await expect(status).toHaveText('Arrival committed.')
   await click('Verify destination')
   await expect(status).toHaveText('Arrival committed.')
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Ship journal' }).getByText('arrival', { exact: true })).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Ship journal' }).getByText('departure', { exact: true })).toHaveCount(1)
   expect(errors).toEqual([])
 })

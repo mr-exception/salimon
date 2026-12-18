@@ -43,3 +43,27 @@ Owner-approved 2026-12-14 (D1.1–D1.7). Future design, not shipped. This contra
 ## Implementation and acceptance
 - Use R1 integer item counts and stable instances, trusted unit mass, exact conservation; historical raw-gram balances only through explicit migration. Atomic/idempotent binding, transfer, loot, power/durability terminal outcomes, code consumption and death receipts. Race tests: concurrent claims, offline reassignment/unassignment, power restoration after death, multiple pods, grace reconnection/expiry, pod loss during grace with and without prior avatar death, server failure, combat/expired/changed target transfers, host confirmation, suitless arrival, primary-item loss and stale checkpoints. Never resurrect from checkpoint or duplicate loot; verify 10-day energy and durability forecasts.
 - D2 loot geometry/ownership/decay/wreck recovery, D3 salvage, D4 partition/recovery budgets, exact spawn geometry, rate-limit thresholds and numerical balancing remain open. No new gameplay implementation or issue creation authorized by this documentation change.
+
+### Internal pod power implementation
+
+Core uses the shared 60 Hz ledger to settle distinct occupied-pod life-support
+requests with access to protected reserve. Flight reservations stay isolated.
+Only fully funded operation incurs wear. The transaction candidate includes
+the exact grant and first simulated offline failure intent. The owning tick
+must persist the intent with the committed outcome before acknowledging
+success. A paused or missing simulation tick produces no progress or failure.
+The module can use different efficiency and maximum-durability ratings.
+Repair restores explicit durability, while an upgrade does not fill it.
+
+The forecast uses known load phases, competing pods and stored power. It
+reports remaining funded ticks, the modeled low point of protected reserve
+and uncertainty after the supplied horizon. Its stored-charge projection
+assumes no future generation.
+
+With the approved browser resource-slice Core at 2 MJ, no generation and no
+competing loads, each candidate integer request of 1 or 2 W has enough stored
+energy for ten days at 60 Hz. At one durability unit of wear per funded tick,
+the qualification uses 51,840,001 initial units so the pod remains operational
+after 51,840,000 ticks. These bounds qualify candidate profiles. Pod wattage,
+durability scale, wear rate, reserve-warning threshold and end-to-end starter
+Core balance remain owner decisions; there is no production profile installed.

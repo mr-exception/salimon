@@ -189,9 +189,9 @@ The future [Stasis Pod contract](../../specifications/characters/stasis-pod-and-
 
 - **Safe exit** requires a committed interaction with the character's assigned functional pod; preserve ordinary carried belongings, suit and gear, then remove avatar and cancel interactions.
 - **Unsafe exit** must debit each ordinary inventory/equipped instance and credit **one recoverable physical loot record** at a validated departure frame in an idempotent transaction. Explicit unique/unobtainable **primary items** are exempt from unsafe exit and transfer loss, if ever defined; they are permanently lost on character death under D1.
-- **Transfer:** one-hour, single-use code belongs to living character/run; friend submits at an unassigned functional pod; online owner approves; server prepares safe destination, atomically commits loot/equipment drop, old/new pod binding, character location frame, code consumption and receipt; publish new 2D spawn only after durable success.
+- **Transfer:** one-hour, single-use code belongs to living character/run; host submits at an accessible functional pod; the online invitee approves and the host confirms any offline occupant's permanent death. The server verifies the destination and atomically drops loot and equipment, switches the binding, settles any confirmed death, updates the frame, consumes the code and writes a receipt. Publish the new 2D spawn after durable success.
 - **Pod loss:** destroyed/dismantled assigned pod while offline causes irreversible death, not a rescue state. While online it invalidates binding but current play remains; absent reassignment by next login, restart the run. Friend must create an available pod and request a **new living character's** transfer after restart.
-- Uncertain logout commit recovery, departure loot whose support ship later disappears, precise safe pod-local spawn and cross-region movement remain **TBD**, not permission to fabricate inventory, deaths or locations.
+- Recovery uses the journaled outcome for uncertain logout or transfer. Loot whose support ship later disappears, precise pod-local spawn geometry and distributed region handoff remain open.
 
 All operations must be idempotent with owner fencing. A checkpoint older than confirmed pod/binding/death/loot changes **must not overwrite them**. Verified checkpoints target **5 seconds** and gameplay suspends at **30 seconds** verified staleness.
 
@@ -364,3 +364,21 @@ Proposals reserve no pod. Expiry, rejection and changed facts invalidate the
 proposal while the code remains usable until revoked, expired or consumed.
 The gate exposes transaction-scoped revalidation and consumption. Issuance
 and approval alone do not modify character custody or location.
+
+The internal Stasis Transfer service composes this gate with the D1 custody and
+presence transaction. It validates the latest departure proof and a clear,
+habitable ship-local destination within current related-region authority. The
+same commit releases any previous binding, credits departure loot, settles any
+explicitly approved offline death, assigns the destination, relocates the
+suitless run and consumes the code. Ship title and ship cargo stay under their
+existing owners. The arrival outcome provides a revisioned control cleanup and
+unsafe-exit warning. The current pod interior can recheck that warning without
+blocking a voluntary exit.
+
+Personal inventory remains available, and the internal nearby-equipment
+operation validates a consented, reachable offer against both sessions and both
+carried revisions. It moves the packed gear instance and installed modules
+through the existing capacity and ownership validation, preserving condition
+and instance identity. B3–B8 still own the public journey, physical rules and
+hazards, combat and reach providers, world projection, socket events and UI.
+The internal validation includes two regions under one verified authority.

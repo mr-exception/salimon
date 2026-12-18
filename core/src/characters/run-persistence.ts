@@ -44,13 +44,13 @@ export interface SpawnBinding {
   readonly active: boolean
 }
 
-export type DeathCause = 'reassigned' | 'unassigned' | 'destroyed' | 'dismantled' | 'power' | 'wear'
+export type DeathCause = 'reassigned' | 'unassigned' | 'destroyed' | 'dismantled' | 'power' | 'wear' | 'unsafe-logout'
 
 export interface TerminalOutcome {
   readonly _id: string
   readonly version: 1
   readonly cause: DeathCause
-  readonly podId: string
+  readonly podId?: string
   readonly tick: LiveTick
   readonly revision: number
   readonly lootId?: string
@@ -200,7 +200,13 @@ export class RunTransaction<Inventory extends Document> {
 
   async setFrame(run: CharacterRun<Inventory>, frame: LifecycleFrame) {
     await this.verifyFrame(frame, true)
-    return this.advanceRun(run, undefined, frame)
+    return this.advanceRun(run, { frame })
+  }
+
+  async replaceCarried(run: CharacterRun<Inventory>, inventory: Inventory, frame: LifecycleFrame) {
+    this.validateInventory(inventory)
+    await this.verifyFrame(frame, true)
+    return this.advanceRun(run, { inventory, frame })
   }
 
   async createRun(input: { id: string; ownedShipId: string; frame: LifecycleFrame; inventory: Inventory }) {
@@ -270,14 +276,23 @@ export class RunTransaction<Inventory extends Document> {
 
   async terminate(run: CharacterRun<Inventory>, binding: SpawnBinding, pod: PodModule, cause: DeathCause,
     inventory: Inventory, lootId?: string) {
-    if (lootId !== undefined) requireLifecycleIds(lootId)
-    this.validateInventory(inventory)
     const released = await this.release(run, binding, pod)
-    const { revision } = await this.advanceRun(released.run, { inventory })
-    const outcome: TerminalOutcome = { _id: run._id, version: 1, cause, podId: pod._id,
+    const outcome = await this.commitTerminal(released.run, cause, inventory, lootId, pod._id)
+    return { outcome, pod: released.pod }
+  }
+
+  async commitTerminal(run: CharacterRun<Inventory>, cause: DeathCause, inventory: Inventory,
+    lootId?: string, podId?: string, frame?: LifecycleFrame) {
+    if (lootId !== undefined) requireLifecycleIds(lootId)
+    if (podId !== undefined) requireLifecycleIds(podId)
+    if (await this.bindingForRun(run._id)) throw Error('Terminal run still has an active binding')
+    this.validateInventory(inventory)
+    if (frame) await this.verifyFrame(frame, true)
+    const { revision } = await this.advanceRun(run, { inventory, frame, terminal: true })
+    const outcome: TerminalOutcome = { _id: run._id, version: 1, cause, ...(podId === undefined ? {} : { podId }),
       tick: this.command.tick, revision, ...(lootId === undefined ? {} : { lootId }) }
     await this.db.collection<TerminalOutcome>('character_terminal_outcomes').insertOne(outcome, { session: this.session })
-    return { outcome, pod: released.pod }
+    return outcome
   }
 
   private async verifyRegion(regionId: string) {
@@ -287,14 +302,17 @@ export class RunTransaction<Inventory extends Document> {
     }
   }
 
-  private async advanceRun(run: CharacterRun<Inventory>, terminal?: { inventory: Inventory }, frame = run.frame) {
+  private async advanceRun(run: CharacterRun<Inventory>,
+    { inventory, terminal = false, frame = run.frame }: { inventory?: Inventory; terminal?: boolean; frame?: LifecycleFrame } = {}) {
     const revision = nextRevision(run.revision)
     const status = terminal ? 'dead' : 'alive'
-    const carried = terminal ? { ...run.carried, inventory: terminal.inventory, revision: nextRevision(run.carried.revision) } : run.carried
+    const movesCarried = inventory !== undefined || frame.regionId !== run.carried.regionId
+    const carried = movesCarried ? { ...run.carried, regionId: frame.regionId,
+      inventory: inventory ?? run.carried.inventory, revision: nextRevision(run.carried.revision) } : run.carried
     const result = await this.runs.updateOne({ _id: run._id, version: 1, accountId: run.accountId,
       actorId: run.actorId, status: 'alive', revision: run.revision,
-      ...(terminal && { 'carried.revision': run.carried.revision }) },
-    { $set: { status, revision, frame, ...(terminal && { carried, primaryItems: [] }) } }, { session: this.session })
+      ...(movesCarried && { 'carried.revision': run.carried.revision }) },
+    { $set: { status, revision, frame, ...(movesCarried && { carried }), ...(terminal && { primaryItems: [] }) } }, { session: this.session })
     if (result.modifiedCount !== 1) throw Error('Living run revision changed')
     return { ...run, status, revision, frame, carried, ...(terminal && { primaryItems: [] }) } as CharacterRun<Inventory>
   }

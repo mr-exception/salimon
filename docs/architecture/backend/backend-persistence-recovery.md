@@ -325,3 +325,13 @@ avatar removal and control release by run and presence revision. Recovery must
 read canonical run and presence before applying any receipt or older checkpoint.
 Socket transport, reach, destination geometry, and runtime projection are
 injected or deferred to their B6/world owners.
+
+Intentional unsafe logout requires a live session and an authoritative
+departure proof at the command tick. Its shared settlement commits carried
+debit and the recoverable `character_loot_outcomes` record with presence and
+the account-scoped receipt. A functional assignment keeps the run and its
+primary items. Otherwise terminal settlement removes protected instances
+without crediting them to loot. The cache keeps counted stock and the original
+equipment graph, departure support, authorizing operation and tick. Invalid
+support, missing related authority or failed writes leave custody in place.
+D2 owns materialization and access to the recovered cache.

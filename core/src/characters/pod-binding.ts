@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { ClientSession, Db } from 'mongodb'
-import { PRIMARY_ITEM_CATALOG, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
-import { resolvePossessions, type PrimaryItemCatalog } from '../crafting/primaryItems'
+import { PRIMARY_ITEM_CATALOG } from '../crafting/catalog'
+import type { PrimaryItemCatalog } from '../crafting/primaryItems'
+import { stageLoot, type Loot, type LootAnchor } from './loot-custody'
 import type { ResourceInventory } from '../crafting/resourceInventory'
 import { nonnegative, type LiveTick } from '../ship/ship-custody'
 import { validatePodPower, type PodFailure, type PodPowerState } from './pod-power'
 import { validateCarriedStock } from './provisioning'
 import { requireLifecycleIds, RunPersistence, type CharacterRun, type DeathCause, type LifecycleAuthority,
-  type LifecycleCommand, type LifecycleFrame, type PodModule, type RunTransaction, type SpawnBinding } from './run-persistence'
+  type LifecycleCommand, type PodModule, type RunTransaction, type SpawnBinding } from './run-persistence'
 
 type Run = CharacterRun<ResourceInventory>
 type Records = RunTransaction<ResourceInventory>
@@ -29,7 +30,6 @@ interface Interaction {
 }
 
 type PowerTickOutcome = { readonly pod: PodPowerState; readonly failure?: PodFailure }
-type Loot = NonNullable<ReturnType<typeof resolvePossessions>['loot']>
 
 interface BindingPorts extends LifecycleAuthority {
   /** Fence the current presence revision against reconnects and logout in this same transaction. */
@@ -48,7 +48,7 @@ interface BindingPorts extends LifecycleAuthority {
     tick: LiveTick, session: ClientSession) => Promise<PowerTickOutcome | null>
   /** Resolve a physically recoverable anchor and fence its support. Physical loot geometry belongs to D2. */
   readonly validateLoot: (run: Run, loot: Loot, tick: LiveTick, session: ClientSession) =>
-    Promise<{ readonly frame: LifecycleFrame; readonly proofId: string } | null>
+    Promise<LootAnchor | null>
 }
 
 interface Confirmation {
@@ -57,17 +57,6 @@ interface Confirmation {
   readonly actorId: string
   readonly regionId: string
   readonly fingerprint: string
-}
-
-interface LootOutcome extends Loot {
-  readonly _id: string
-  readonly version: 1
-  readonly runId: string
-  readonly cause: DeathCause
-  readonly podId: string
-  readonly tick: LiveTick
-  readonly frame: LifecycleFrame
-  readonly proofId: string
 }
 
 type Context = Omit<LifecycleCommand<never>, 'intent'>
@@ -139,20 +128,9 @@ export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItem
   }
 
   async function terminate(records: Records, run: Run, binding: SpawnBinding, pod: PodModule, cause: DeathCause) {
-    const { retained, loot } = resolvePossessions(run._id, { inventory: run.carried.inventory, primary: run.primaryItems ?? [] },
-      'death', RESOURCE_CATALOG, WHOLE_ITEM_CATALOG, primary)
-    let lootId: string | undefined
-    if (loot && (Object.keys(loot.items).length || loot.equipment.length)) {
-      const validated = await ports.validateLoot(run, loot, records.command.tick, records.session)
-      if (!validated) throw Error('Recoverable loot outcome unavailable')
-      requireLifecycleIds(validated.proofId)
-      await records.verifyFrame(validated.frame, true)
-      lootId = run._id
-      await db.collection<LootOutcome>('character_loot_outcomes').insertOne({
-        _id: lootId, version: 1, runId: run._id, cause, podId: pod._id, tick: records.command.tick, ...validated, ...loot,
-      }, { session: records.session })
-    }
-    return records.terminate(run, binding, pod, cause, retained.inventory, lootId)
+    const { inventory, lootId } = await stageLoot(records, run, { reason: 'death', cause, podId: pod._id },
+      loot => ports.validateLoot(run, loot, records.command.tick, records.session), primary)
+    return records.terminate(run, binding, pod, cause, inventory, lootId)
   }
 
   return {

@@ -98,3 +98,23 @@ attempt with a larger charge exercises the same route with an empty fuel
 queue. The reference tracker assumes instantaneous commanded point-thrust
 direction. Hull clearance, attitude and torque, the gameplay landing
 handoff and final numerical balance remain separate qualification.
+
+### Internal D2.6 relative-flight qualification
+
+The [relative flight kernel](../../../client/src/flightPhysics/relativeFlight.ts)
+compares the ship with a tick-bound target ephemeris in the same inertial
+frame. It accounts for linear motion and rotation of the target-relative
+offset. Position, velocity, attitude, clearance, trajectory and estimated
+energy come from read-only simulation of the execution step. The controller
+uses signed Ahead/Reverse thrust, hull/target clearance and paid torque.
+One reservation funds each whole actuator tick, and actual granted energy
+settles wear. Unfunded or infeasible maneuvers and stale or terminal targets
+leave physical coasting and an explicit outcome. Contact remains a physical
+outcome for the composing owner to settle.
+
+The [focused qualification](../../../core/test/flight-program/rendezvous.test.mts)
+uses injected ephemerides, limits and controller gains with the shared
+ledger, dynamics and wear rules. It covers aligned and misaligned approach,
+Reverse, moving-frame velocity match, rotating hold and attitude, collision
+and lost capabilities. It does not configure a Scout flight envelope, bind a
+public runtime, or attach a ship to a target.

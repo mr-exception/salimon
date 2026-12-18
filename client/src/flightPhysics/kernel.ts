@@ -203,7 +203,10 @@ export function createFlightStepper(
       const heading = length(finiteVector(thrust.direction))
       if (!positive(heading)) throw new RangeError('Invalid flight thrust direction')
       direction = [thrust.direction[0] / heading, thrust.direction[1] / heading, thrust.direction[2] / heading]
-      if (funding > 0) poweredSeconds = Math.min(seconds, funding / thrust.powerW)
+      if (funding > 0) {
+        // Division can round a fully funded segment below its exact step duration.
+        poweredSeconds = funding === thrust.powerW * seconds ? seconds : Math.min(seconds, funding / thrust.powerW)
+      }
       if (funding > 0 && !(initial.epochS + poweredSeconds > initial.epochS)) {
         throw new RangeError('Funded duration below epoch resolution')
       }

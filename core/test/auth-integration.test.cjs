@@ -171,6 +171,9 @@ test('composed B1 account flow survives key rollover and preserves authority thr
   assert.equal(absent.status, 401)
   assert.deepEqual(await bad.json(), await absent.json())
   const loggedIn = await jar(await call('login', { body: { identifier: originalAddress, password } }))
+  const authDb = accounts.db.db
+  assert.equal(await authDb.collection('characters').countDocuments(), 0)
+  assert.equal(await authDb.collection('ship_custody').countDocuments(), 0)
   assert.equal(jwt.decode(loggedIn.access, { complete: true }).header.kid, 'previous')
   assert.equal((await call('request-email-change', { body: { email: newAddress }, jar: loggedIn, source: 'http://outside.example' })).status, 403)
   assert.equal((await call('request-email-change', { body: { email: newAddress }, jar: { ...loggedIn, csrf: 'wrong' } })).status, 403)

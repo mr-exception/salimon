@@ -1,0 +1,267 @@
+import { isDeepStrictEqual } from 'node:util'
+import type { ClientSession, Db, Document } from 'mongodb'
+import { nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick } from '../ship/ship-custody'
+
+export interface LifecycleFrame {
+  readonly version: 1
+  readonly kind: 'planet-fixed' | 'ship-local'
+  readonly regionId: string
+  readonly supportId: string
+  readonly position: readonly [number, number, number]
+}
+
+export interface CharacterRun<Inventory extends Document> {
+  readonly _id: string
+  readonly version: 1
+  readonly accountId: string
+  readonly actorId: string
+  readonly ownedShipId: string
+  readonly status: 'alive' | 'dead'
+  readonly revision: number
+  readonly frame: LifecycleFrame
+  readonly carried: { readonly regionId: string; readonly shipId: string; readonly revision: number; readonly inventory: Inventory }
+}
+
+export interface PodModule {
+  readonly _id: string
+  readonly version: 1
+  readonly shipId: string
+  readonly frame: LifecycleFrame
+  readonly status: 'functional' | 'disabled' | 'destroyed'
+  readonly revision: number
+}
+
+export interface SpawnBinding {
+  readonly _id: string
+  readonly version: 1
+  readonly runId: string
+  readonly podId: string
+  readonly revision: number
+  readonly active: boolean
+}
+
+export type DeathCause = 'reassigned' | 'unassigned' | 'destroyed' | 'dismantled' | 'power' | 'wear'
+
+export interface TerminalOutcome {
+  readonly _id: string
+  readonly version: 1
+  readonly cause: DeathCause
+  readonly podId: string
+  readonly tick: LiveTick
+  readonly revision: number
+  readonly lootId?: string
+}
+
+export interface LifecycleCommand<Intent extends Document> {
+  readonly operationId: string
+  readonly accountId: string
+  readonly actorId: string
+  readonly regionId: string
+  readonly tick: LiveTick
+  readonly intent: Intent
+}
+
+interface Receipt<Intent extends Document, Result extends Document> {
+  readonly _id: string
+  readonly version: 1
+  readonly command: LifecycleCommand<Intent>
+  readonly result: Result
+}
+
+interface ShipOwnership {
+  readonly _id: string
+  readonly version: 1
+  readonly runId: string
+}
+
+export interface LifecycleAuthority {
+  // Resolve the authenticated actor and lock mutable owner/session facts using this transaction.
+  authorize(command: LifecycleCommand<Document>, session: ClientSession): Promise<boolean>
+  validateFrame(frame: LifecycleFrame, tick: LiveTick, session: ClientSession): Promise<boolean>
+}
+
+const schemaId = 'character-lifecycle-v1'
+
+export async function applyLifecycleIndexes(db: Db) {
+  await db.collection('characters').createIndexes([
+    { key: { accountId: 1 }, name: 'v1_living_account', unique: true,
+      partialFilterExpression: { version: 1, status: 'alive' } },
+    { key: { accountId: 1, status: 1 }, name: 'v1_run_history' },
+  ])
+  await db.collection('spawn_bindings').createIndexes([
+    { key: { runId: 1 }, name: 'v1_active_run', unique: true, partialFilterExpression: { active: true } },
+    { key: { podId: 1 }, name: 'v1_active_pod', unique: true, partialFilterExpression: { active: true } },
+  ])
+  await db.collection('character_ship_ownership').createIndex({ runId: 1 }, { name: 'v1_owned_ship', unique: true })
+  await db.collection('stasis_pods').createIndex({ shipId: 1 }, { name: 'v1_ship_modules' })
+  for (const name of ['character_terminal_outcomes', 'character_operation_receipts']) {
+    await db.createCollection(name)
+  }
+  await db.collection<{ _id: string }>('lifecycle_schema').updateOne({ _id: schemaId },
+    { $setOnInsert: { _id: schemaId } }, { upsert: true, writeConcern: shipTransaction.writeConcern })
+}
+
+export function requireLifecycleIds(...ids: string[]) {
+  if (ids.some(id => typeof id !== 'string' || !/^[A-Za-z0-9:_-]{1,128}$/.test(id))) {
+    throw Error('Invalid lifecycle identity')
+  }
+}
+
+function nextRevision(revision: number) {
+  if (!nonnegative(revision) || revision === Number.MAX_SAFE_INTEGER) throw Error('Invalid lifecycle revision')
+  return revision + 1
+}
+
+export class RunPersistence<Inventory extends Document> {
+  constructor(private readonly db: Db, private readonly authority: LifecycleAuthority,
+    private readonly validateInventory: (inventory: Readonly<Inventory>) => void) {}
+
+  history(accountId: string) {
+    requireLifecycleIds(accountId)
+    return this.db.collection<CharacterRun<Inventory>>('characters').find({ version: 1, accountId }).toArray()
+  }
+
+  historicalShip(runId: string) {
+    requireLifecycleIds(runId)
+    return this.db.collection<ShipOwnership>('character_ship_ownership').findOne({ runId })
+  }
+
+  /**
+   * The caller is an internal lifecycle owner. Work can be retried by MongoDB and may only perform
+   * transactional writes. Return the canonical result after majority-journaled acknowledgement.
+   */
+  execute<Intent extends Document, Result extends Document>(requested: LifecycleCommand<Intent>,
+    work: (records: RunTransaction<Inventory>, command: LifecycleCommand<Intent>) => Promise<Result>) {
+    const command = structuredClone(requested)
+    requireLifecycleIds(command.accountId, command.actorId, command.regionId, command.operationId)
+    verifyShipTick(command.tick)
+    const id = shipKey(command.accountId, command.operationId)
+    return this.db.client.withSession(session => session.withTransaction(async () => {
+      if (!await this.db.collection<{ _id: string }>('lifecycle_schema').findOne({ _id: schemaId }, { session })) {
+        throw Error('Character lifecycle indexes require migration')
+      }
+      if (!await this.authority.authorize(command, session)) throw Error('Lifecycle operation not authorized')
+      const receipts = this.db.collection<Receipt<Intent, Result>>('character_operation_receipts')
+      const previous = await receipts.findOne({ _id: id }, { session })
+      if (previous) {
+        const saved = previous.command
+        if (saved.actorId !== command.actorId || saved.regionId !== command.regionId ||
+            !isDeepStrictEqual(saved.intent, command.intent)) throw Error('Lifecycle operation ID conflicts with committed intent')
+        return previous.result
+      }
+      const records = new RunTransaction(this.db, session, command, this.authority, this.validateInventory)
+      const result = await work(records, command)
+      await receipts.insertOne({ _id: id, version: 1, command, result }, { session })
+      return result
+    }, shipTransaction))
+  }
+}
+
+export class RunTransaction<Inventory extends Document> {
+  constructor(readonly db: Db, private readonly transaction: ClientSession, readonly command: LifecycleCommand<Document>,
+    private readonly authority: LifecycleAuthority, private readonly validateInventory: (inventory: Readonly<Inventory>) => void) {}
+
+  get session() {
+    if (!this.transaction.inTransaction()) throw Error('Character lifecycle requires a transaction')
+    return this.transaction
+  }
+
+  private get runs() { return this.db.collection<CharacterRun<Inventory>>('characters') }
+  private get pods() { return this.db.collection<PodModule>('stasis_pods') }
+  private get bindings() { return this.db.collection<SpawnBinding>('spawn_bindings') }
+
+  async verifyFrame(frame: LifecycleFrame) {
+    if (!frame || frame.version !== 1 || frame.regionId !== this.command.regionId ||
+        (frame.kind !== 'planet-fixed' && frame.kind !== 'ship-local') ||
+        !Array.isArray(frame.position) || frame.position.length !== 3 ||
+        ![...frame.position].every(Number.isFinite)) throw Error('Invalid lifecycle frame')
+    requireLifecycleIds(frame.supportId)
+    if (!await this.authority.validateFrame(frame, this.command.tick, this.session)) throw Error('Unverified lifecycle frame')
+  }
+
+  run(id: string) { return this.runs.findOne({ _id: id, version: 1 }, { session: this.session }) }
+  pod(id: string) { return this.pods.findOne({ _id: id, version: 1 }, { session: this.session }) }
+  activeRun(accountId: string) { return this.runs.findOne({ accountId, version: 1, status: 'alive' }, { session: this.session }) }
+  bindingForRun(runId: string) { return this.bindings.findOne({ runId, active: true }, { session: this.session }) }
+  bindingForPod(podId: string) { return this.bindings.findOne({ podId, active: true }, { session: this.session }) }
+
+  async createRun(input: { id: string; ownedShipId: string; frame: LifecycleFrame; inventory: Inventory }) {
+    const { accountId, actorId, regionId } = this.command
+    const { id, ownedShipId, frame, inventory } = input
+    requireLifecycleIds(id, ownedShipId)
+    if (new Set([id, accountId, ownedShipId]).size !== 3) throw Error('Run, account and ship identities must be distinct')
+    await this.verifyFrame(frame)
+    this.validateInventory(inventory)
+    if (await this.activeRun(accountId)) throw Error('Account already has a living run')
+    const run: CharacterRun<Inventory> = { _id: id, version: 1, accountId, actorId, ownedShipId, status: 'alive', revision: 0,
+      frame, carried: { shipId: ownedShipId, regionId, inventory, revision: 0 } }
+    await this.runs.insertOne(run, { session: this.session })
+    await this.db.collection<ShipOwnership>('character_ship_ownership').insertOne(
+      { _id: ownedShipId, version: 1, runId: id }, { session: this.session })
+    return run
+  }
+
+  async createPod(id: string, shipId: string, frame: LifecycleFrame) {
+    requireLifecycleIds(id, shipId)
+    await this.verifyFrame(frame)
+    if (frame.kind !== 'ship-local' || frame.supportId !== shipId || id === shipId) throw Error('Invalid pod support')
+    const pod: PodModule = { _id: id, version: 1, shipId, frame, status: 'functional', revision: 0 }
+    await this.pods.insertOne(pod, { session: this.session })
+    return pod
+  }
+
+  async changePod(pod: PodModule, status: PodModule['status']) {
+    if (pod.status === 'destroyed' || pod.frame.regionId !== this.command.regionId) throw Error('Pod is terminal or out of region')
+    const revision = nextRevision(pod.revision)
+    const result = await this.pods.updateOne({ _id: pod._id, version: 1, revision: pod.revision, status: pod.status },
+      { $set: { status, revision } }, { session: this.session })
+    if (result.modifiedCount !== 1) throw Error('Pod revision changed')
+    return { ...pod, status, revision }
+  }
+
+  async release(run: CharacterRun<Inventory>, binding: SpawnBinding, pod: PodModule) {
+    if (binding.runId !== run._id || binding.podId !== pod._id) throw Error('Binding subject changed')
+    const advanced = await this.advanceRun(run)
+    const revision = nextRevision(binding.revision)
+    const changed = await this.bindings.updateOne({ _id: binding._id, version: 1, revision: binding.revision,
+      runId: run._id, podId: pod._id, active: true }, { $set: { active: false, revision } }, { session: this.session })
+    if (!changed.modifiedCount) throw Error('Binding revision changed')
+    return { run: advanced, pod: await this.changePod(pod, pod.status) }
+  }
+
+  async bind(run: CharacterRun<Inventory>, pod: PodModule) {
+    if (run.accountId !== this.command.accountId || run.actorId !== this.command.actorId) throw Error('Wrong lifecycle actor')
+    if (pod.status !== 'functional') throw Error('Pod is not functional')
+    if (await this.bindingForRun(run._id) || await this.bindingForPod(pod._id)) throw Error('Active binding already exists')
+    const advanced = await this.advanceRun(run)
+    await this.changePod(pod, pod.status)
+    const binding: SpawnBinding = { _id: shipKey(run._id, String(advanced.revision)), version: 1,
+      runId: run._id, podId: pod._id, revision: 0, active: true }
+    await this.bindings.insertOne(binding, { session: this.session })
+    return binding
+  }
+
+  async terminate(run: CharacterRun<Inventory>, binding: SpawnBinding, pod: PodModule, cause: DeathCause,
+    inventory: Inventory, lootId?: string) {
+    if (lootId !== undefined) requireLifecycleIds(lootId)
+    this.validateInventory(inventory)
+    const released = await this.release(run, binding, pod)
+    const { revision } = await this.advanceRun(released.run, { inventory })
+    const outcome: TerminalOutcome = { _id: run._id, version: 1, cause, podId: pod._id,
+      tick: this.command.tick, revision, ...(lootId === undefined ? {} : { lootId }) }
+    await this.db.collection<TerminalOutcome>('character_terminal_outcomes').insertOne(outcome, { session: this.session })
+    return { outcome, pod: released.pod }
+  }
+
+  private async advanceRun(run: CharacterRun<Inventory>, terminal?: { inventory: Inventory }) {
+    const revision = nextRevision(run.revision)
+    const status = terminal ? 'dead' : 'alive'
+    const carried = terminal ? { ...run.carried, inventory: terminal.inventory, revision: nextRevision(run.carried.revision) } : run.carried
+    const result = await this.runs.updateOne({ _id: run._id, version: 1, accountId: run.accountId,
+      actorId: run.actorId, status: 'alive', revision: run.revision,
+      ...(terminal && { 'carried.revision': run.carried.revision }) },
+    { $set: { status, revision, ...(terminal && { carried }) } }, { session: this.session })
+    if (result.modifiedCount !== 1) throw Error('Living run revision changed')
+    return { ...run, status, revision, carried } as CharacterRun<Inventory>
+  }
+}

@@ -79,3 +79,20 @@ shared tick, measured from the original departure. It checks the current
 revision, policy, content and frame in the same transaction and retains expired
 contents as terminal provenance. Unresolved data and protected grades remain
 ineligible. Record and mass pressure are read-only regional measurements.
+
+[Internal terminal conversion](../../../core/src/wrecks/terminal-conversion.ts)
+requires the region owner's verified ship-wide terminal event, actual source
+assembly, damage classifications and physical storage anchors. Core writes a
+wreck and a sequence-bound terminal outcome while removing active ship
+custody. In the same transaction, it applies the D1 consequences to assigned
+pods on that ship, retains valid locker contents, releases only physically
+anchored stock and attaches existing ship-local loot to the wreck without
+copying custody. Archived or truly lost material stays traceable to the
+terminal event. Occupants with a pod elsewhere are governed by ordinary D1
+survival and retain that pod binding.
+
+A physically admitted inspector can see remaining parts, public storage
+handles and their current D2 valuation. The wreck's original creation tick
+continues to govern its age. Wreck-contained stock uses normal recovery
+transactions, and whole-wreck expiration, structural disassembly and recovery
+of machine-internal material require further policy and implementation.

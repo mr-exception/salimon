@@ -119,6 +119,22 @@ function fingerprint(action: Action, target: Target) {
     target.assigned?._id, target.assigned?.revision, target.occupant?.state, target.occupant?.revision])
 }
 
+async function terminateBinding(records: Records, run: Run, binding: SpawnBinding, pod: PodModule, cause: DeathCause,
+  ports: BindingPorts, primary: PrimaryItemCatalog) {
+  const { inventory, lootId } = await stageLoot(records, run, { reason: 'death', cause, podId: pod._id },
+    loot => ports.validateLoot(run, loot, records.command.tick, records.session), primary)
+  return records.terminate(run, binding, pod, cause, inventory, lootId)
+}
+
+async function destroyPod(records: Records, action: Action, ports: BindingPorts, primary: PrimaryItemCatalog) {
+  const { binding, assigned, fatal, pod } = await readTarget(records, action, ports)
+  const released = binding && assigned ? fatal
+    ? await terminateBinding(records, assigned, binding, pod, 'destroyed', ports, primary)
+    : await records.release(assigned, binding, pod) : { pod }
+  const changed = await records.changePod(released.pod, 'destroyed')
+  return { podRevision: changed.revision, terminalRunId: fatal ? assigned!._id : null }
+}
+
 export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItemCatalog = PRIMARY_ITEM_CATALOG) {
   const runs = new RunPersistence(db, ports, validateCarriedStock)
   const confirmations = db.collection<Confirmation>('pod_loss_confirmations')
@@ -128,13 +144,11 @@ export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItem
     return { _id: id, accountId: context.accountId, actorId: context.actorId, regionId: context.regionId }
   }
 
-  async function terminate(records: Records, run: Run, binding: SpawnBinding, pod: PodModule, cause: DeathCause) {
-    const { inventory, lootId } = await stageLoot(records, run, { reason: 'death', cause, podId: pod._id },
-      loot => ports.validateLoot(run, loot, records.command.tick, records.session), primary)
-    return records.terminate(run, binding, pod, cause, inventory, lootId)
-  }
-
   return {
+    /** Use within a bounded terminal ship settlement whose owner already fences the causal event. */
+    stageDestruction(records: Records, requested: Omit<Action, 'kind'>) {
+      return destroyPod(records, prepareAction({ ...requested, kind: 'destroyed' }), ports, primary)
+    },
     prepare(context: Context, requested: Action) {
       const action = prepareAction(requested)
       if (!isDeliberate(action.kind)) throw Error('Only deliberate interactions can request confirmation')
@@ -162,6 +176,10 @@ export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItem
       const action = prepareAction(requested)
       const scope = confirmationId === undefined ? undefined : confirmationScope(context, confirmationId)
       return runs.execute({ ...context, intent: { phase: 'commit', action, ...(scope && { confirmationId }) } }, async records => {
+        if (action.kind === 'destroyed') {
+          if (scope) throw Error('Fresh explicit confirmation of offline death required')
+          return destroyPod(records, action, ports, primary)
+        }
         const target = await readTarget(records, action, ports)
         const { binding, assigned, actor, previous, previousPod, occupant } = target
         let { pod } = target
@@ -187,7 +205,7 @@ export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItem
             throw Error('Invalid simulated pod failure')
           }
           if (planned && binding && assigned) {
-            pod = (await terminate(records, assigned, binding, pod, planned.cause)).pod
+            pod = (await terminateBinding(records, assigned, binding, pod, planned.cause, ports, primary)).pod
           }
           const changed = await records.changePod(pod, result.pod.operational ? 'functional' : 'disabled', result.pod)
           return { podRevision: changed.revision, terminalRunId: planned?.runId ?? null }
@@ -198,8 +216,8 @@ export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItem
         if (binding && assigned) {
           if (target.fatal) {
             const cause = action.kind === 'claim' ? 'reassigned' : action.kind === 'dismantle' ? 'dismantled' :
-              action.kind === 'destroyed' ? 'destroyed' : 'unassigned'
-            pod = (await terminate(records, assigned, binding, pod, cause)).pod
+              'unassigned'
+            pod = (await terminateBinding(records, assigned, binding, pod, cause, ports, primary)).pod
           } else {
             pod = (await records.release(assigned, binding, pod)).pod
           }
@@ -211,7 +229,7 @@ export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItem
           const committed = await records.bind(claimant, pod)
           return { bindingId: committed._id, podRevision: pod.revision + 1, terminalRunId }
         }
-        if (action.kind === 'destroyed' || action.kind === 'dismantle') pod = await records.changePod(pod, 'destroyed')
+        if (action.kind === 'dismantle') pod = await records.changePod(pod, 'destroyed')
         return { podRevision: pod.revision, terminalRunId }
       })
     },

@@ -25,7 +25,7 @@ export function openLootRetention(db: Db, policy: LootRetention, authority: Life
       if (!nonnegative(request.revision) || request.policyDigest !== policy.digest) throw Error('Stale retention request')
       return runs.execute({ ...context, intent: { kind: 'expire-loot', ...request } }, async (records, command) => {
         const row = await collection.findOne({ _id: command.intent.lootId, version: 1 }, { session: records.session })
-        if (!row || row.frame.regionId !== command.regionId || (row.recovery && row.recovery.status !== 'public')) {
+        if (!row || row.frame.regionId !== command.regionId || row.frame.kind === 'wreck-local' || (row.recovery && row.recovery.status !== 'public')) {
           throw Error('Public loot unavailable for expiry')
         }
         const revision = row.recovery?.revision ?? 0
@@ -55,7 +55,7 @@ export function openLootRetention(db: Db, policy: LootRetention, authority: Life
       return db.client.withSession(session => session.withTransaction(async () => {
         let records = 0, grams = 0, protectedRecords = 0, unresolved = 0
         const grades: Record<string, number> = Object.create(null)
-        const rows = collection.find({ version: 1, 'frame.regionId': regionId,
+        const rows = collection.find({ version: 1, 'frame.regionId': regionId, 'frame.kind': { $ne: 'wreck-local' },
           $or: [{ recovery: { $exists: false } }, { 'recovery.status': 'public' }] }, { session })
         for await (const row of rows) {
           assertLifecycleFrame(row.frame)

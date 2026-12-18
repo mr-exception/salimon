@@ -347,3 +347,20 @@ credit. Reconnect strictly before expiry revalidates the live avatar's current
 frame and replaces the session. At expiry the owner reuses the unsafe-exit
 transaction after checking current binding, pose and terminal state. Socket
 routing, avatar updates and checkpoint publication remain runtime integrations.
+
+Core's internal Stasis Transfer invitation gate issues a run-bound one-hour
+code with a keyed verifier. Supply a deployment-owned secret of at least 32
+bytes when composing the service. Only the original issuance response returns
+plaintext. An acknowledged retry without that response can regenerate a new
+code. The default guess limit is five failures per host account per 60 seconds,
+configurable from one to 100 failures and a one-second to one-hour window.
+Choose the deployment limits before enabling a public endpoint.
+
+The invitee sees a host and ship display name, the loss warning and a deadline
+capped by code expiry. A separate affirmative host confirmation is bound to
+any offline occupant's permanent death. Confirmations recheck canonical
+presence, physical access, pod and inventory revisions and recent damage.
+Proposals reserve no pod. Expiry, rejection and changed facts invalidate the
+proposal while the code remains usable until revoked, expired or consumed.
+The gate exposes transaction-scoped revalidation and consumption. Issuance
+and approval alone do not modify character custody or location.

@@ -43,3 +43,12 @@ All routes below under /api/v1; names are proposed stable contract to refine in 
 
 ## Delivery and acceptance
 Independent core Docker/Coolify service api.salimon.net, health/readiness, structured redacted logs, OpenAPI (restricted/disabled production), environment validation, secrets injected externally, no Redis/microservices. Unit and API integration (real isolated MongoDB replica set) on PRs; full E2E nightly only. Mock OIDC/email/Turnstile, staging real SES/OIDC/CAPTCHA smoke tests when supplied; concurrency, replay, expiry boundaries, authorization bypass, state transitions, deletion races, outbox restart, privacy and revocation tests. Existing client regression and independent deployment required. External service credentials do not block initial coding; real staging checks remain gated on owner handover. MFA/passkeys, additional providers, moderation UI, player/ship implementation and frontend integration deferred.
+
+### B2.1 internal run records
+
+Account registration and authentication remain independent of run creation. The
+internal character repository stores one current living run per account in
+`characters` alongside the existing carried inventory. It records historic
+ship ownership separately from the active pod binding. See the [durable lifecycle
+records](backend-persistence-recovery.md#internal-character-lifecycle-records)
+for the schema and migration.

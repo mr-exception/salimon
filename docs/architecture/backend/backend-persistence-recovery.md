@@ -266,3 +266,23 @@ Test with a real MongoDB replica-set fixture, transaction fault injection, actua
 - Time source selection and clock health policy for server-wide epoch/offline catch-up; no guessing ephemeris coverage.
 - Precise safe Stasis Pod spawn geometry and exact departure-loot anchor fallback; session grace follows D1.
 - Detailed multi-region ownership/lease handoff; phase one deliberately does not run >1 active owner.
+
+## Internal character lifecycle records
+
+The B2.1 Core repository uses versioned documents in `characters`, `stasis_pods`,
+`spawn_bindings`, `character_ship_ownership`, `character_terminal_outcomes`
+and `character_operation_receipts`. Apply its additive indexes with
+`cd core && npm run build && npm run migrate:characters` before composing an
+internal lifecycle service. Existing custody-only character records keep
+their existing schema and remain readable by CharacterCustody. The account
+schema and authentication entry points do not create or migrate those records.
+
+An active-binding change revisions the run and the pod but does not move the
+avatar, carried custody, ownership or control rights. Terminal commits
+invalidate the active binding and close carried custody through the existing
+living-record guard. Recovery reads the authoritative lifecycle records and
+overlays them onto physical checkpoints. The repository has no checkpoint
+write path that can restore a dead run. Trusted region/session and frame
+providers must fence authority in the same journaled transaction. Retry
+receipts are scoped to account and operation ID and verify actor, region and
+intent before returning acknowledged results.

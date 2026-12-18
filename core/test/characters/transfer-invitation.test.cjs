@@ -98,3 +98,18 @@ test('offline occupant confirmation must be explicit, fresh, and consumed only w
   assert.equal((await db.collection('transfer_invitations').findOne({ _id: 'run-a' })).status, 'consumed')
   await assert.rejects(attempt('reuse', async () => ({})), /Approved transfer unavailable/)
 })
+
+test('a clear pod can be proposed when its assigned character is online elsewhere', async t => {
+  const { db, invitations: service, seed, flags } = await setupTransfer(t)
+  await seed('c')
+  const { code } = await invite(service)
+  flags.physical = 'run-c'
+  assert.equal((await submit(service, code, 'occupied', 'pod-c')).kind, 'unavailable')
+  flags.physical = null
+  const clear = await submit(service, code, 'clear', 'pod-c')
+  assert.equal(clear.kind, 'pending')
+  assert.equal(clear.offlineDeath, null)
+  assert.equal((await review(service, clear.request, 'approve', 'approve-clear')).kind, 'approved')
+  assert.equal(await db.collection('spawn_bindings').countDocuments({ runId: 'run-c', podId: 'pod-c', active: true }), 1)
+  assert.equal(await db.collection('character_terminal_outcomes').countDocuments(), 0)
+})

@@ -125,16 +125,17 @@ export function openTransferInvitations(db: Db, ports: TransferInvitationPorts, 
     if (previous?.pod._id === podId) return null
     const occupant = destinationBinding && await records.run(destinationBinding.runId)
     if (destinationBinding && occupant?.status !== 'alive') return null
-    const offline = occupant && await presence.lock(occupant, records.session)
-    if (occupant && (!offline || offline.state !== 'offline')) return null
+    const occupantPresence = occupant && await presence.lock(occupant, records.session)
+    if (occupant && !occupantPresence) return null
+    const offlineOccupant = occupantPresence?.state === 'offline' ? occupant : null
     const hostName = displayName(access.hostName)
     const shipName = displayName(access.shipName)
     const fingerprint = JSON.stringify([host._id, host.revision, hostPresence.revision, hostPresence.sessionId,
       invitee._id, invitee.revision, invitee.carried.revision, inviteePresence.revision, inviteePresence.sessionId,
       podId, pod.revision, pod.frame.regionId, access.revision, hostName, shipName, previous?.binding._id,
       previous?.binding.revision, previous?.pod.revision, destinationBinding?._id, destinationBinding?.revision,
-      occupant?._id, occupant?.revision, offline?.revision])
-    return { invitee, host, pod, previous, destinationBinding, occupant, offline, inviteePresence, hostPresence,
+      occupant?._id, occupant?.revision, occupantPresence?.state, occupantPresence?.revision])
+    return { invitee, host, pod, previous, destinationBinding, occupant, offlineOccupant, inviteePresence, hostPresence,
       hostName, shipName, fingerprint }
   }
 
@@ -225,11 +226,11 @@ export function openTransferInvitations(db: Db, ports: TransferInvitationPorts, 
         const expiresAt = new Date(Math.min(now.getTime() + approvalMs, invitation.expiresAt.getTime()))
         const proposal: Proposal = { id, hostRunId, hostSessionId: context.sessionId,
           inviteeSessionId: target.inviteePresence.sessionId,
-          podId, expiresAt, fingerprint: target.fingerprint, inviteeApproved: false, hostApproved: !target.occupant }
+          podId, expiresAt, fingerprint: target.fingerprint, inviteeApproved: false, hostApproved: !target.offlineOccupant }
         await codes.updateOne({ _id: invitation._id, issuanceId: invitation.issuanceId },
           { $set: { proposal } }, { session: records.session })
         return { kind: 'pending' as const, request: { runId: invitation._id, proposalId: id },
-          expiresAt, offlineDeath: target.occupant?._id ?? null }
+          expiresAt, offlineDeath: target.offlineOccupant?._id ?? null }
       })
     },
 
@@ -274,7 +275,7 @@ export function openTransferInvitations(db: Db, ports: TransferInvitationPorts, 
         const invitee = await records.run(request.runId)
         const target = invitee && await validate(records, found.proposal, invitee, now)
         const filter = proposalFilter(request.runId, found.proposal.id)
-        if (!target || target.occupant?._id !== offlineRunId) {
+        if (target?.offlineOccupant?._id !== offlineRunId) {
           await codes.updateOne(filter, { $unset: { proposal: '' } }, { session: records.session })
           return unknown()
         }

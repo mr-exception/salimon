@@ -1,10 +1,13 @@
-import type { Db } from 'mongodb'
+import type { ClientSession, Db } from 'mongodb'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { exactCraftingCounts, reserveCraftingStock, type CraftingStore, type CraftingStoreDefinition } from '../crafting/craftingSources'
-import { resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory'
+import { addCountItem, removeCountItem, resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory'
 import { claimFabricatorOutput, FABRICATOR_GRAMS, FABRICATOR_RECIPE_ID, FABRICATOR_INPUT_ID,
   startCountedFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator'
-import { ShipCommandBoundary } from './command-boundary'
+import { coreFuelMass, decodeCoreFuelQueue, encodeCoreFuelQueue, loadCoreFuel, takeWaitingCoreFuel } from '../power/coreFuelQueue'
+import { SCOUT_FUEL_CATALOG_VERSION, scoutCountedFuelCatalog } from '../power/scoutFuelCatalog'
+import type { CharacterBinding } from './character-custody'
+import { ShipCommandBoundary, type CoreFuelIntent } from './command-boundary'
 import type { FabricatorFunding } from './fabricator-settlement'
 
 export interface FabricatorCustody {
@@ -21,7 +24,9 @@ type Ports<T extends Tick> = Extract<ConstructorParameters<typeof ShipCommandBou
 /** Internal counted command composition. Verified ticking and reach are supplied by the owner. */
 export function openFabricatorBoundary<T extends Tick>(db: Db, regionId: string, shipId: string,
   definitions: Readonly<Record<string, CraftingStoreDefinition>>,
-  ports: Pick<Ports<T>, 'resolveSession' | 'checkTick'> & Pick<Ports<T>['characterCustody'], 'authorizeInteraction'>,
+  ports: Pick<Ports<T>, 'resolveSession' | 'checkTick'> & Pick<Ports<T>['characterCustody'], 'authorizeInteraction'> & {
+    readonly authorizeFuelInteraction?: (binding: CharacterBinding, intent: CoreFuelIntent, tick: T, session: ClientSession) => Promise<boolean>
+  },
 ) {
   const stores = structuredClone(definitions)
   if (Object.hasOwn(stores, FABRICATOR_INPUT_ID) ||
@@ -53,12 +58,31 @@ export function openFabricatorBoundary<T extends Tick>(db: Db, regionId: string,
     resolveSession: ports.resolveSession,
     checkTick: ports.checkTick,
     characterCustody: {
-      authorizeInteraction: (binding, intent, tick, session) => binding.shipId === shipId && intent.machine === 'fabricator'
-        ? ports.authorizeInteraction(binding, intent, tick, session) : Promise.resolve(false),
+      authorizeInteraction: (binding, intent, tick, session) => {
+        if (binding.shipId !== shipId) return Promise.resolve(false)
+        if (intent.machine === 'core') return ports.authorizeFuelInteraction?.(binding, intent, tick, session) ?? Promise.resolve(false)
+        return intent.machine === 'fabricator' ? ports.authorizeInteraction(binding, intent, tick, session) : Promise.resolve(false)
+      },
       validateInventory: grams,
       transition: (state, carried, intent, access, tick) => {
         if (state.funding && (state.funding.clock?.fence !== tick.fence || state.funding.clock.tick !== tick.tick)) {
-          throw Error('Fabricator command requires the current settled clock')
+          throw Error('Counted machine command requires the current settled clock')
+        }
+        if (intent.machine === 'core') {
+          const funding = state.funding
+          const fuel = funding?.fuel
+          if (!funding || fuel?.catalogVersion !== SCOUT_FUEL_CATALOG_VERSION) throw Error('Counted Core not provisioned')
+          const queue = decodeCoreFuelQueue(scoutCountedFuelCatalog, fuel.queue)
+          const taken = intent.kind === 'take' ? takeWaitingCoreFuel(scoutCountedFuelCatalog, queue, intent.slot) : undefined
+          const next = intent.kind === 'load' ? loadCoreFuel(scoutCountedFuelCatalog, queue, intent.slot, intent.itemId) : taken!.queue
+          const inventory = intent.kind === 'load'
+            ? removeCountItem(carried, intent.itemId, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+            : addCountItem(carried, taken!.itemId, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+          const openingMass = coreFuelMass(scoutCountedFuelCatalog, queue)
+          const closingMass = coreFuelMass(scoutCountedFuelCatalog, next)
+          if (BigInt(grams(carried)) + openingMass.waitingGrams !== BigInt(grams(inventory)) + closingMass.waitingGrams ||
+              openingMass.activeInputGrams !== closingMass.activeInputGrams) throw Error('Core fuel transfer mass changed')
+          return { state: { ...state, funding: { ...funding, fuel: { ...fuel, queue: encodeCoreFuelQueue(next) } } }, inventory }
         }
         const before = mass(state, carried)
         let nextState: FabricatorCustody

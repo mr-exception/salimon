@@ -100,6 +100,8 @@ export async function ownedRun(records: Records, runId: string) {
 
 export async function assignedPod(records: Records, run: Run) {
   const binding = await records.bindingForRun(run._id)
-  const pod = binding && await records.pod(binding.podId)
-  return binding && pod ? { binding, pod } : null
+  if (!binding) return null
+  const pod = await records.pod(binding.podId)
+  if (!pod) throw Error('Assigned pod state unavailable')
+  return { binding, pod }
 }

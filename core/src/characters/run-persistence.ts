@@ -107,6 +107,11 @@ export async function applyLifecycleIndexes(db: Db) {
     await db.createCollection(name)
   }
   await db.collection('safe_logout_confirmations').createIndex({ runId: 1 }, { name: 'v1_logout_run' })
+  await db.collection('transfer_invitations').createIndexes([
+    { key: { verifier: 1 }, name: 'v1_transfer_verifier', unique: true },
+    { key: { 'proposal.hostRunId': 1, 'proposal.expiresAt': 1 }, name: 'v1_transfer_host_proposals' },
+  ])
+  await db.createCollection('transfer_guess_limits')
   await db.collection<{ _id: string }>('lifecycle_schema').updateOne({ _id: schemaId },
     { $setOnInsert: { _id: schemaId } }, { upsert: true, writeConcern: shipTransaction.writeConcern })
 }

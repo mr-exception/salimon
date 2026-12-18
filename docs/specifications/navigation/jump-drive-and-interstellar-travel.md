@@ -128,6 +128,8 @@ Surface/atmospheric departure prohibited; stable orbit departure allowed with cl
 
 The [local J1 transaction domain](../../../client/src/jumpDrive.ts) prepares an origin-bound reservation and commits the snapshot with position, charged power, wear and the unique outcome together. Callers must publish each candidate with a revision compare-and-swap. Tests restore the staged snapshot before committing and cover cancellation, revalidation, chart admission and retained passenger and cargo identities. The environment supplies current covered hazard bounds, stable-orbit classification and a qualified speed and clearance profile. The local fixture values are provisional.
 
+The [local J1 controls qualification](../../../client/tests/jump-console.html) uses the [navigation workflow](../../../client/src/jumpNavigation.ts) for one-item mounting contributions, commissioning, independent paid upgrades, owner scheduling and shared paid orientation. Each fixture tick rechecks admission and destination readiness; the panel displays reserved energy during transition and restores the stage or its committed outcome after reload. The fixture's mount, recipes, rates and tolerances exercise those contracts without selecting production values.
+
 ## J2–J4 integration
 
 See [module progression, economy and expeditions](../spaceships/module-progression-and-expeditions.md) for approved durability, repair, economy, protected emergency reserve, forecasts, offline recovery and ship journal. These are future target contracts, not shipped behavior.

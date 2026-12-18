@@ -86,11 +86,15 @@ export function podPowerRequests(loads: readonly PodLoad[]): PowerRequest[] {
   })
 }
 
-function applyGrants(loads: readonly PodLoad[], grants: readonly Grant[], tick: string) {
+function applyGrants(loads: readonly PodLoad[], grants: readonly Grant[], tick: string, remainingEligibleQ: number) {
   const byId = new Map(grants.map(grant => [grant.consumerId, grant]))
   return loads.map(load => {
     const { pod, occupant } = load
-    if (!occupant) return { load, fundedQ: 0 }
+    if (!occupant) {
+      // Readiness for entry is a check against remaining charge, with no idle draw or wear.
+      const operational = pod.durability > 0 && remainingEligibleQ >= pod.rating.watts
+      return { load: { occupant, pod: { ...pod, operational } }, fundedQ: 0 }
+    }
     const previousFailure = pod.failure?.runId === occupant.runId ? pod.failure : undefined
     const grant = byId.get(loadId(pod.podId))
     const fundedQ = grant?.fundedQ ?? 0
@@ -115,7 +119,8 @@ export function settlePodPowerTick(power: PowerLedger, loads: readonly PodLoad[]
   if (other.some(request => request.consumerId.startsWith('stasis-pod-'))) throw Error('Reserved pod consumer ID')
   const requests = podPowerRequests(loads)
   const allocation = allocatePowerTick(power, power.revision, [...other, ...requests], generation)
-  return { kind: 'settled' as const, allocation, outcomes: applyGrants(loads, allocation.grants, clock.tick) }
+  const { freeQ, safetyQ } = allocation.state
+  return { kind: 'settled' as const, allocation, outcomes: applyGrants(loads, allocation.grants, clock.tick, freeQ + safetyQ) }
 }
 
 export interface PodForecastPhase {

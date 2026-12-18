@@ -293,3 +293,18 @@ carried inventory, the pod module and active binding, and the original receipt
 in one transaction. Retry returns the committed identities before asking for
 another site. Fixture ratings exercise the contract until starter balancing
 and canonical placement providers are ready.
+
+Pod-loss confirmations are scoped to the current account, actor, region and
+observed revisions. Binding transitions lock mutable presence through the
+owner port, update the affected run and pod revisions, and consume the
+confirmation in the same journaled transaction. A previous binding or loot
+anchor in another region requires the related owner to fence that region
+before the transition can proceed.
+
+Terminal loss uses the shared item policy. Protected instances are removed.
+Ordinary stock and equipment move into a unique durable
+`character_loot_outcomes` record with exact mass and a validated recoverable
+frame and proof reference. If recoverable ordinary possessions exist and the
+owner cannot validate their anchor, the transaction aborts. D2 owns the
+physical loot object and recovery behavior. Online reconnect, safe logout
+and physical interaction still require their owning B6/runtime adapters.

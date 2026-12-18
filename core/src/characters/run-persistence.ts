@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db, Document } from 'mongodb'
+import type { PrimaryItemInstance } from '../crafting/primaryItems'
 import { validatePodPower, type PodPowerState } from './pod-power'
 import { nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick } from '../ship/ship-custody'
 
@@ -20,6 +21,7 @@ export interface CharacterRun<Inventory extends Document> {
   readonly status: 'alive' | 'dead'
   readonly revision: number
   readonly frame: LifecycleFrame
+  readonly primaryItems?: readonly PrimaryItemInstance[]
   readonly carried: { readonly regionId: string; readonly shipId: string; readonly revision: number; readonly inventory: Inventory }
 }
 
@@ -79,6 +81,8 @@ interface ShipOwnership {
 export interface LifecycleAuthority {
   // Resolve the authenticated actor and lock mutable owner/session facts using this transaction.
   authorize(command: LifecycleCommand<Document>, session: ClientSession): Promise<boolean>
+  // Optional owner coordination for a previous binding or recoverable anchor in another region.
+  authorizeRelatedRegion?(regionId: string, command: LifecycleCommand<Document>, session: ClientSession): Promise<boolean>
   validateFrame(frame: LifecycleFrame, tick: LiveTick, session: ClientSession): Promise<boolean>
 }
 
@@ -95,8 +99,9 @@ export async function applyLifecycleIndexes(db: Db) {
     { key: { podId: 1 }, name: 'v1_active_pod', unique: true, partialFilterExpression: { active: true } },
   ])
   await db.collection('character_ship_ownership').createIndex({ runId: 1 }, { name: 'v1_owned_ship', unique: true })
+  await db.collection('pod_loss_confirmations').createIndex({ accountId: 1, actorId: 1 }, { name: 'v1_confirmation_owner' })
   await db.collection('stasis_pods').createIndex({ shipId: 1 }, { name: 'v1_ship_modules' })
-  for (const name of ['character_terminal_outcomes', 'character_operation_receipts']) {
+  for (const name of ['character_terminal_outcomes', 'character_operation_receipts', 'character_loot_outcomes']) {
     await db.createCollection(name)
   }
   await db.collection<{ _id: string }>('lifecycle_schema').updateOne({ _id: schemaId },
@@ -172,12 +177,13 @@ export class RunTransaction<Inventory extends Document> {
   private get pods() { return this.db.collection<PodModule>('stasis_pods') }
   private get bindings() { return this.db.collection<SpawnBinding>('spawn_bindings') }
 
-  async verifyFrame(frame: LifecycleFrame) {
-    if (!frame || frame.version !== 1 || frame.regionId !== this.command.regionId ||
+  async verifyFrame(frame: LifecycleFrame, allowRelatedRegion = false) {
+    if (!frame || frame.version !== 1 || (!allowRelatedRegion && frame.regionId !== this.command.regionId) ||
         (frame.kind !== 'planet-fixed' && frame.kind !== 'ship-local') ||
         !Array.isArray(frame.position) || frame.position.length !== 3 ||
         ![...frame.position].every(Number.isFinite)) throw Error('Invalid lifecycle frame')
-    requireLifecycleIds(frame.supportId)
+    requireLifecycleIds(frame.supportId, frame.regionId)
+    await this.verifyRegion(frame.regionId)
     if (!await this.authority.validateFrame(frame, this.command.tick, this.session)) throw Error('Unverified lifecycle frame')
   }
 
@@ -216,13 +222,18 @@ export class RunTransaction<Inventory extends Document> {
     return pod
   }
 
-  async changePod(pod: PodModule, status: PodModule['status']) {
-    if (pod.status === 'destroyed' || pod.frame.regionId !== this.command.regionId) throw Error('Pod is terminal or out of region')
+  async changePod(pod: PodModule, status: PodModule['status'], power?: PodPowerState) {
+    if (pod.status === 'destroyed') throw Error('Pod is terminal')
+    await this.verifyRegion(pod.frame.regionId)
+    if (power) {
+      validatePodPower(power)
+      if (power.podId !== pod._id) throw Error('Invalid pod power identity')
+    }
     const revision = nextRevision(pod.revision)
     const result = await this.pods.updateOne({ _id: pod._id, version: 1, revision: pod.revision, status: pod.status },
-      { $set: { status, revision } }, { session: this.session })
+      { $set: { status, revision, ...(power && { power }) } }, { session: this.session })
     if (result.modifiedCount !== 1) throw Error('Pod revision changed')
-    return { ...pod, status, revision }
+    return { ...pod, status, revision, ...(power && { power }) }
   }
 
   async release(run: CharacterRun<Inventory>, binding: SpawnBinding, pod: PodModule) {
@@ -259,6 +270,13 @@ export class RunTransaction<Inventory extends Document> {
     return { outcome, pod: released.pod }
   }
 
+  private async verifyRegion(regionId: string) {
+    if (regionId !== this.command.regionId &&
+        !await this.authority.authorizeRelatedRegion?.(regionId, this.command, this.session)) {
+      throw Error('Related region owner not authorized')
+    }
+  }
+
   private async advanceRun(run: CharacterRun<Inventory>, terminal?: { inventory: Inventory }) {
     const revision = nextRevision(run.revision)
     const status = terminal ? 'dead' : 'alive'
@@ -266,8 +284,8 @@ export class RunTransaction<Inventory extends Document> {
     const result = await this.runs.updateOne({ _id: run._id, version: 1, accountId: run.accountId,
       actorId: run.actorId, status: 'alive', revision: run.revision,
       ...(terminal && { 'carried.revision': run.carried.revision }) },
-    { $set: { status, revision, ...(terminal && { carried }) } }, { session: this.session })
+    { $set: { status, revision, ...(terminal && { carried, primaryItems: [] }) } }, { session: this.session })
     if (result.modifiedCount !== 1) throw Error('Living run revision changed')
-    return { ...run, status, revision, carried } as CharacterRun<Inventory>
+    return { ...run, status, revision, carried, ...(terminal && { primaryItems: [] }) } as CharacterRun<Inventory>
   }
 }

@@ -67,3 +67,20 @@ the qualification uses 51,840,001 initial units so the pod remains operational
 after 51,840,000 ticks. These bounds qualify candidate profiles. Pod wattage,
 durability scale, wear rate, reserve-warning threshold and end-to-end starter
 Core balance remain owner decisions; there is no production profile installed.
+
+### Internal pod assignment and loss implementation
+
+The Core owner boundary resolves reach, occupancy, current presence and the
+pod revision inside the lifecycle transaction. A deliberate action that
+would kill an offline occupant requires an explicit confirmation bound to
+the actor, previous binding, target pod and occupant revisions. Cancellation,
+reconnection and changed assignments cannot reuse that confirmation. A claim
+only changes assignment. Safe logout remains a separate future operation.
+
+Confirmed claims and pod loss can commit terminal custody, loot and the
+affected bindings in one durable operation. Online destruction, dismantling
+or unassignment removes the binding. Online power or wear interruption
+keeps it. The verified simulation owner supplies the same tick's power
+outcome. Infrastructure pauses provide no such outcome. An unoccupied pod
+can report readiness from remaining eligible charge without drawing energy
+or incurring wear.

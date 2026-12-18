@@ -15,11 +15,12 @@ interface PanelProps {
   readonly state: JumpNavigation
   readonly fixture: NavigationFixture
   readonly actor: string
+  readonly targetLabels?: ReadonlyMap<string, string>
   readonly submit: (intent: JumpIntent, tick: number) => void
   readonly cancel: (id: string) => void
 }
 
-export function JumpDrivePanel({ state, fixture, actor, submit, cancel }: PanelProps) {
+export function JumpDrivePanel({ state, fixture, actor, targetLabels, submit, cancel }: PanelProps) {
   const [fields, setFields] = useState(initialFields)
   const [target, setTarget] = useState('')
   const [delay, setDelay] = useState(0)
@@ -52,7 +53,7 @@ export function JumpDrivePanel({ state, fixture, actor, submit, cancel }: PanelP
     {jump.drive?.commissioning && <p>Upgrade commissioning in progress.</p>}
     <label>Discovered destination<select value={target} onChange={event => setTarget(event.currentTarget.value)}>
       <option value="">Current heading</option>
-      {[...environment.chart.keys()].map(id => <option key={id} value={id}>{id}</option>)}
+      {[...environment.chart.keys()].map(id => <option key={id} value={id}>{targetLabels?.get(id) ?? id}</option>)}
     </select></label>
     <fieldset disabled={!!target}>
       <legend>Light-travel distance</legend>
@@ -76,7 +77,7 @@ export function JumpDrivePanel({ state, fixture, actor, submit, cancel }: PanelP
     }}>{delay ? 'Schedule jump' : 'Begin jump'}</button>
     {(error || submitError) && <p role="alert">{error || submitError}</p>}
     {state.queue.length > 0 && <ul aria-label="Scheduled jumps">{state.queue.map(entry => <li key={entry.id}>
-      {entry.intent.kind === 'discovered' ? entry.intent.targetId : 'Current heading'} <span>{entry.turn ? 'Aligning' : 'Queued'}</span>
+      {entry.intent.kind === 'discovered' ? targetLabels?.get(entry.intent.targetId) ?? entry.intent.targetId : 'Current heading'} <span>{entry.turn ? 'Aligning' : 'Queued'}</span>
       {actor === jump.ownerId && <button onClick={() => cancel(entry.id)}>Cancel jump</button>}</li>)}</ul>}
     {latest === 'arrived' ? <p role="status">Arrival committed.</p>
       : latest && <p role="status">Jump {latest === 'unsafe' ? 'rejected' : latest}.</p>}

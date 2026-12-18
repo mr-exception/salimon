@@ -5,7 +5,7 @@ export const qualification: NavigationFixture = {
   constructionTicks: 2, commissioningWatts: 1000, constructionInputs: { mineral: 2 },
   mount: { id: 'fixture-mount', fits: true, reachable: true },
   environment: { phase: 'space', verified: () => true, destinationReady: false, hazards: [],
-    chart: new Map([['Survey beacon', [1_000, 150, 0]]]), maximumSpeedMps: 10_000,
+    chart: new Map([['survey-beacon', [1_000, 150, 0]]]), maximumSpeedMps: 10_000,
     minimumDurability: '1/1', clearanceM: 10, alignmentToleranceM: 0.001,
     definition: { id: 'fixture-drive', kind: 'jumpDrive', baseDurability: '100/1', wearPerUnit: '1/1000000000', upgrades: {
       n: [{ blueprint: 'n-tier', multiplier: '1/2', ingredients: { mineral: 1 }, commissioningQ: 2000 }],

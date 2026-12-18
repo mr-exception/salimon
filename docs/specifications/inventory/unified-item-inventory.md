@@ -100,6 +100,10 @@ equipment graph, so they contribute no carry slots or mass. The shared lifecycle
 partition validates the owning run and unique identities and preserves counts,
 equipment edges and exact recoverable mass. Safe logout keeps both groups.
 Unsafe logout and transfer retain only the protected instances with the
-character. Death discards them without marking them as recoverable loot. The
-production primary catalog is empty. D1 still requires a durable lifecycle
+character. Death discards them without marking them as recoverable loot.
+The production primary catalog is empty. D1 still requires a durable lifecycle
 owner before these transitions affect live gameplay.
+
+[D2](../characters/loot-wreck-recovery-d2.md) governs public recovery of
+ordinary dropped items and wreck contents. Apply the recipient's R1 stack,
+slot and mass limits to each recovery transaction.

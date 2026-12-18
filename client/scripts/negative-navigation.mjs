@@ -1,10 +1,11 @@
 // Run controlled source regressions in disposable copies. The working tree and
 // approved baselines are never edited. A crash/timeout is not a detected defect.
-import {cp,mkdtemp,mkdir,readFile,writeFile,symlink,rm} from 'node:fs/promises'
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises'
 import {spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
-import {join,resolve,basename} from 'node:path'
+import {join,resolve} from 'node:path'
 import {createHash} from 'node:crypto'
+import {copyBrowserFixture} from './copy-browser-fixture.mjs'
 
 const root=process.cwd(),output=resolve(process.env.SALIMON_NEGATIVE_DIR??'test-results/negative')
 await mkdir(output,{recursive:true})
@@ -21,12 +22,8 @@ const selected=mutations.filter(m=>!process.env.SALIMON_MUTATION||m.id===process
 if(!selected.length)throw Error('Unknown SALIMON_MUTATION; no regression was tested')
 for(const mutation of selected) {
  const workspace=await mkdtemp(join(tmpdir(),'salimon-negative-'))
- const scratch=join(workspace,'client')
  try {
-  await cp(root,scratch,{recursive:true,filter:path=>!['node_modules','test-results','playwright-report','.git'].includes(basename(path))})
-  await symlink(join(root,'node_modules'),join(scratch,'node_modules'),'dir')
-  // The production asset packager reads authoring input from the sibling art directory.
-  if(mutation.build)await symlink(resolve(root,'../art'),join(workspace,'art'),'dir')
+  const scratch=await copyBrowserFixture(root,workspace)
   const target=join(scratch,mutation.file),original=await readFile(target,'utf8')
   if(original.split(mutation.before).length!==2)throw Error(`Mutation no longer matches exactly once: ${mutation.id}`)
   const changed=original.replace(mutation.before,mutation.after)

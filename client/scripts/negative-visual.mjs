@@ -1,15 +1,15 @@
 // Test a real CSS defect through the running App and screenshot comparator.
-import {cp,mkdtemp,mkdir,readFile,writeFile,symlink,rm} from 'node:fs/promises'
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises'
 import {spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
-import {join,resolve,basename} from 'node:path'
+import {join,resolve} from 'node:path'
 import {createHash} from 'node:crypto'
+import {copyBrowserFixture} from './copy-browser-fixture.mjs'
 const root=process.cwd(),output=resolve(process.env.SALIMON_VISUAL_NEGATIVE_DIR??'test-results/visual-negative')
-const scratch=await mkdtemp(join(tmpdir(),'salimon-visual-negative-'))
+const workspace=await mkdtemp(join(tmpdir(),'salimon-visual-negative-'))
 const hash=s=>createHash('sha256').update(s).digest('hex')
 try {
- await cp(root,scratch,{recursive:true,filter:path=>!['node_modules','test-results','playwright-report','.git'].includes(basename(path))})
- await symlink(join(root,'node_modules'),join(scratch,'node_modules'),'dir')
+ const scratch=await copyBrowserFixture(root,workspace)
  // Preserve revision metadata without making the copy a mutable repository.
  const git=await readFile(join(root,'.revision-for-negative'),'utf8').catch(()=>null)
  const source=git??spawnSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).stdout.trim()
@@ -31,4 +31,4 @@ try {
  await writeFile(join(output,'mutation-summary.json'),JSON.stringify({status:detected?'PASS':'INVALID_DEMONSTRATION',source,file:'src/styles.css',original_sha256:hash(original),mutated_sha256:hash(changed),mutation:{before,after},exit:child.status,comparison:summary},null,2)+'\n')
  if(!detected)throw Error(`Visual defect did not fail only the intended comparisons: ${output}`)
  console.log('VIS-1 PASS: red velocity fails two real browser screenshots; six unchanged screens pass; originals/diffs/trace retained')
-} finally {await rm(scratch,{recursive:true,force:true})}
+} finally {await rm(workspace,{recursive:true,force:true})}

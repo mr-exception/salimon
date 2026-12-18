@@ -2,18 +2,18 @@
 // Run the first two optical captures only: the full PANO-VIS reference matrix
 // already runs twice in CI, while live HUD telemetry can advance by one frame
 // independently of the intentional telescope-baseline defect.
-import { cp, mkdtemp, mkdir, readFile, writeFile, symlink, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join, resolve, basename } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import { PNG } from 'pngjs'
+import { copyBrowserFixture } from './copy-browser-fixture.mjs'
 const root = process.cwd(), output = resolve(process.env.SALIMON_PANORAMIC_NEGATIVE_DIR ?? 'test-results/panoramic-negative')
-const scratch = await mkdtemp(join(tmpdir(), 'salimon-panoramic-negative-'))
+const workspace = await mkdtemp(join(tmpdir(), 'salimon-panoramic-negative-'))
 const hash = v => createHash('sha256').update(v).digest('hex')
 try {
- await cp(root, scratch, { recursive: true, filter: p => !['node_modules', 'test-results', 'playwright-report', '.git'].includes(basename(p)) })
- await symlink(join(root, 'node_modules'), join(scratch, 'node_modules'), 'dir')
+ const scratch = await copyBrowserFixture(root, workspace)
  const source = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim()
  await writeFile(join(scratch, '.revision-for-negative'), source)
  const name = 'panoramic-telescope.png', path = join(scratch, 'tests/navigation-baselines', name)
@@ -43,4 +43,4 @@ try {
  await writeFile(join(output, 'mutation-summary.json'), JSON.stringify({ status: valid ? 'PASS' : 'INVALID_DEMONSTRATION', source, name, original: hash(original), mutated: hash(changed), exit: child.status, summary }, null, 2))
  if (!valid) throw Error(`Expected telescope screenshot failure was not isolated: ${output}`)
  console.log('PASS: mutated expected telescope fails its pixel assertion; wide reference passes; full matrix remains covered separately; diff and trace retained')
-} finally { await rm(scratch, { recursive: true, force: true }) }
+} finally { await rm(workspace, { recursive: true, force: true }) }

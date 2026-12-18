@@ -1,0 +1,12 @@
+.jump-console { color: #eaf3f8; background: #10232c; border: 1px solid #406071; border-radius: 12px; padding: 1.25rem; max-width: 46rem; font: 1rem system-ui; }
+.jump-console h1 { margin: 0 0 1rem; }
+.jump-console label { display: flex; flex-direction: column; gap: .25rem; margin-block: .4rem; }
+.jump-console fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: .5rem; border: 1px solid #608496; }
+.jump-console input, .jump-console select, .jump-console button { padding: .5rem; border: 1px solid #608496; border-radius: .3rem; background: #142f3a; color: inherit; font: inherit; }
+.jump-console input { width: 100%; box-sizing: border-box; }
+.jump-console button { background: #a4ffea; color: #09251f; cursor: pointer; margin-block: .4rem; }
+.jump-console button:disabled { opacity: .48; cursor: default; }
+.jump-console dl div { display: flex; justify-content: space-between; gap: 1rem; margin-block: .35rem; }
+.jump-console dd { font-variant-numeric: tabular-nums; text-align: end; }
+.jump-console li button { margin-inline-start: .5rem; }
+.jump-staging { margin-top: .75rem; border: 1px solid #a69bfc; padding: 1.25rem; border-radius: .5rem; background: radial-gradient(ellipse at 80% 30%, #493c84, #141937 75%); }

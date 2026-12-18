@@ -38,6 +38,8 @@ Core depletion or broken thruster stops powered operation; gravity/momentum pers
 
 Durable ship journal: departure/arrival, maneuver outcomes, energy/wear, repair/upgrades, discoveries (respect secrecy), emergencies and offline events.
 
+The [local J4 qualification](../../../client/src/offlineEmergency.ts) applies owner-selected policies on verified fixture ticks. A qualified maneuver pays the shared ledger for angular and linear thrust, settles exact thruster wear, and can cancel the named dependent jumps and release their reservations. Orbit capture checks a local single-primary safety envelope. A distress receipt records one funded transmission from ordinary charge; a recipient, rescue or running service is outside the fixture. The [ship journal](../../../client/src/shipJournal.ts) validates versioned travel, maintenance, discovery and offline receipts. The local browser qualification saves travel and journal together and verifies the unique arrival after reload. Contact stops this fixture's flight advancement for lifecycle handling by its existing owner.
+
 ## Validation and dependencies
 
 Build on N1–N4 authoritative physics, power, queue, checkpoint and offline contracts. Verify exact funded wear, zero-power wear, failure boundaries, partial repairs and upgrade damage preservation, atomic energy/repair transactions, queue admission, safe offline reconnect, protected reserve accounting and journal idempotency. Validate economy using canonical starting planet and representative interstellar distances. Exact repair costs, module thresholds, upgrade caps, numeric precision, rescue and insurance specifications remain open. No runtime or balance completion claim.

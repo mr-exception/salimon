@@ -14,7 +14,7 @@ interface FramePosition {
 }
 
 export type LifecycleFrame = FramePosition & (
-  { readonly kind: 'planet-fixed' | 'ship-local' } |
+  { readonly kind: 'planet-fixed' | 'ship-local' | 'wreck-local' } |
   { readonly kind: 'open-space'; readonly velocity: Vector3; readonly angularVelocity: Vector3;
     readonly orientation: readonly [number, number, number, number]; readonly gravityModelId: string }
 )
@@ -26,7 +26,7 @@ function finiteVector(value: unknown, length: number): value is readonly number[
 export function assertLifecycleFrame(frame: LifecycleFrame) {
   if (!frame || frame.version !== 1 || !finiteVector(frame.position, 3)) throw Error('Invalid lifecycle frame')
   requireLifecycleIds(frame.supportId, frame.regionId)
-  if (frame.kind === 'planet-fixed' || frame.kind === 'ship-local') return
+  if (frame.kind === 'planet-fixed' || frame.kind === 'ship-local' || frame.kind === 'wreck-local') return
   if (frame.kind !== 'open-space' || !finiteVector(frame.velocity, 3) ||
       !finiteVector(frame.angularVelocity, 3) || !finiteVector(frame.orientation, 4) ||
       Math.abs(Math.hypot(...frame.orientation) - 1) > 1e-10) throw Error('Invalid lifecycle frame')
@@ -124,7 +124,7 @@ export async function applyLifecycleIndexes(db: Db) {
   await db.collection('pod_loss_confirmations').createIndex({ accountId: 1, actorId: 1 }, { name: 'v1_confirmation_owner' })
   await db.collection('stasis_pods').createIndex({ shipId: 1 }, { name: 'v1_ship_modules' })
   for (const name of ['character_terminal_outcomes', 'character_operation_receipts', 'character_loot_outcomes',
-    'presence_records']) {
+    'presence_records', 'ship_terminal_outcomes', 'wreck_custody']) {
     await db.createCollection(name)
   }
   await db.collection('safe_logout_confirmations').createIndex({ runId: 1 }, { name: 'v1_logout_run' })

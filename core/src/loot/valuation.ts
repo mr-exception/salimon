@@ -34,6 +34,7 @@ interface Subject {
   readonly count: number
   readonly instanceId?: string
   readonly conditionPermille?: number
+  readonly upgradeRank?: number
 }
 
 export interface Valuation {
@@ -57,7 +58,7 @@ function fields(value: object, ...expected: string[]) {
       Object.keys(value).sort().join(',') !== expected.sort().join(',')) throw Error('Invalid retention configuration fields')
 }
 
-export function compileLootRetention(input: RetentionConfig) {
+export function compileLootRetention(input: RetentionConfig, additionalDefinitions: readonly string[] = []) {
   const config = structuredClone(input)
   fields(config, 'version', 'items', 'rarityWeights', 'upgradeWeight', 'conditionFloorPermille', 'grades', 'pressure')
   requireLifecycleIds(config.version)
@@ -72,10 +73,12 @@ export function compileLootRetention(input: RetentionConfig) {
     requireLifecycleIds(id)
     if (!positive(weight)) throw Error('Invalid rarity weight')
   }
+  const extra = new Set(additionalDefinitions)
+  requireLifecycleIds(...extra)
   const definitions = Object.entries(config.items).sort(([a], [b]) => order(a, b))
   for (const [id, value] of definitions) {
     fields(value, 'base', 'rarity', 'upgradeRank', 'specialWeight')
-    if (!known(id) || !nonnegative(value.base) || !Object.hasOwn(config.rarityWeights, value.rarity) ||
+    if ((!known(id) && !extra.has(id)) || !nonnegative(value.base) || !Object.hasOwn(config.rarityWeights, value.rarity) ||
         !nonnegative(value.upgradeRank) || !positive(value.specialWeight)) throw Error('Invalid loot valuation definition')
   }
   if (!Array.isArray(config.grades) || !config.grades.length || config.grades[0]?.minimumScore !== '0') {
@@ -124,11 +127,13 @@ export function compileLootRetention(input: RetentionConfig) {
         const rarityWeight = config.rarityWeights[value.rarity]!
         const floor = BigInt(config.conditionFloorPermille)
         const condition = floor * 1000n + (1000n - floor) * BigInt(conditionPermille)
-        const upgrade = 1000n + BigInt(config.upgradeWeight) * BigInt(value.upgradeRank)
+        const upgradeRank = subject.upgradeRank ?? value.upgradeRank
+        if (!nonnegative(upgradeRank)) throw Error('Invalid valuation upgrade rank')
+        const upgrade = 1000n + BigInt(config.upgradeWeight) * BigInt(upgradeRank)
         const contribution = BigInt(value.base) * BigInt(rarityWeight) * BigInt(count) *
           condition * upgrade * BigInt(value.specialWeight) / 1_000_000_000n
         score += contribution
-        return { ...subject, ...value, rarityWeight, contribution: String(contribution) }
+        return { ...subject, ...value, upgradeRank, rarityWeight, contribution: String(contribution) }
       })
       const grade = subjects.length && !unknown.size ?
         descendingGrades.find(candidate => score >= BigInt(candidate.minimumScore)) : undefined

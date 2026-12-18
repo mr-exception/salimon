@@ -394,3 +394,15 @@ a second copy under the same ID. Open-space departure includes the verified
 inertial frame, pose, velocity, angular velocity and gravity-model identity.
 The region owner supplies current support transforms, motion and access
 evidence for the active tick.
+
+### Internal terminal ship and wreck records
+
+The [terminal conversion owner boundary](../../../core/src/wrecks/terminal-conversion.ts)
+records the terminal event, ship-operation sequence, source revision,
+verified trajectory and historical ship ID in one committed transition.
+Checkpoint reconciliation can read the durable outcome by ship ID before
+publishing older physical state. The live ship custody row is removed, so
+subsequent machine commands cannot mutate it. The canonical D1 pod loss
+transition runs in the same transaction. The wreck references revisioned
+physical storage and former ship-local loot. Expiry of loose public loot
+cannot erase wreck-contained custody or the wreck itself.

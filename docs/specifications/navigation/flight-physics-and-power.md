@@ -77,3 +77,22 @@ The same source exposes the archived Vesper v1 radial height evaluator and the b
 The [opt-in Vesper point-flight kernel](../../../client/src/flightPhysics/vesperFlightKernel.ts) reuses the shared funded step. Its epoch is SI seconds relative to the pinned TT reference. Gravity samples both published sources and subtracts the translating origin’s acceleration. Vesper is the sole solid body in the archived local world and remains at the zero-spin frame’s origin. Each powered or coasting segment is swept along the exact quadratic used by the shared step, with the native clearance bound applied outside the base sphere. The search conservatively reports the start of the first unresolved interval within the archived 1 mm travel resolution and rejects if the 4,096-interval budget or numeric precision is exhausted. The step rounds the powered cutoff, step end, and positive contact time back to representable TT epochs when needed. It splits the 1 mm travel budget equally between sweep subdivision and cumulative time rounding, and rejects when a required segment cannot advance or the rounding exceeds its share. Represented durations drive motion, contact fraction and funded spend. Funding left after rounding a powered interval back is returned as unused. This is point contact on the numerical step path. Hull geometry, contact normals, trajectory convergence and a landing handoff require further qualification. The kernel has no browser caller. [Focused checks](../../../client/src/vesperFlightKernel.test.ts)
 
 This check starts at rest 2 cm above the nominal reference sphere in a local point-mass model. That gap, frame, and protected charge are fixture inputs. No canonical site, terrain, rotation/orbital transport, drag, payload, auxiliary draws or generation are modeled. The orbital fixture's staged burns and approach and orbit limits are tied to its 100 m sphere; swapping in Vesper cannot qualify takeoff, capture or landing. The starting-world envelope still requires a selected site and trajectory, actual mass and loads, canonical resource availability, and independently validated tolerances. Representative whole-item yields, conversion and endurance qualification remain gated on [#1102](https://github.com/mr-exception/salimon/issues/1102).
+
+The [Vesper lifecycle qualification fixture](../../../client/src/vesperLifecycleQualification.test.ts)
+flies one paid point-mass trajectory from the published ship-arrival site into
+a 100 km orbit, coasts, and returns to contact at the same site. Vertical
+departure and approach clear the archived ridges before the trajectory turns.
+The fixture uses the provisional Scout ratings with a declared 5 GJ protected
+reserve and 110 kW auxiliary load. Its explicit three-item fuel stock uses
+the interim R1 playtest yields and the shared whole-item Core queue. The next
+physical step uses the mass remaining after whole-item retirement. The fuel
+stock is a fixture input. Canonical resource availability and final
+authoritative integration remain owner qualification through #1102.
+
+The local checks compare two step sizes, balance propulsion, auxiliary
+draw and generation against reserve, and measure orbit drift and contact.
+A shortage interrupts thrust and preserves physical coasting. A new
+attempt with a larger charge exercises the same route with an empty fuel
+queue. The reference tracker assumes instantaneous commanded point-thrust
+direction. Hull clearance, attitude and torque, the gameplay landing
+handoff and final numerical balance remain separate qualification.

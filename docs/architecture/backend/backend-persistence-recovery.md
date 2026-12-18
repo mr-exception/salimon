@@ -382,3 +382,15 @@ through the existing capacity and ownership validation, preserving condition
 and instance identity. B3–B8 still own the public journey, physical rules and
 hazards, combat and reach providers, world projection, socket events and UI.
 The internal validation includes two regions under one verified authority.
+
+### Internal public loot recovery
+
+The [D2.1 service](../../../core/src/loot/physical-recovery.ts) projects
+`character_loot_outcomes` directly. An original outcome without a recovery
+revision begins at revision zero. Recovery keeps the original custody as
+provenance and uses the committed remainder for future interactions. An empty
+remainder is durable and hides the container. A checkpoint cannot materialize
+a second copy under the same ID. Open-space departure includes the verified
+inertial frame, pose, velocity, angular velocity and gravity-model identity.
+The region owner supplies current support transforms, motion and access
+evidence for the active tick.

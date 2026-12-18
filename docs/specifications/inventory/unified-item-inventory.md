@@ -91,3 +91,15 @@ The normal **New journey** menu starts with the [trusted whole-item catalog](../
 [Expedition transactions](../../../client/src/resourceLedger.ts) commit both cargo locations, source depletion and machine material accounting with the same revision. Gathering awards one whole item per work cycle without fractional credit. The provisional work catalog keeps the existing 60 base ticks per mineral and 30 per biomass independently of unit mass. Work remains source-bound between attempts. Fresh authored deposits start with 60 mineral or 30 biomass. Fresh procedural deposits take the whole-item portion of the provisional generator distribution, with the same canonical placement and identity. The count is the initial stock and remaining counts are persisted. Derive grams only for mass accounting and existing render/machine boundaries. Source counts, cycle times, tool progression and recipe balance remain open. The [built browser check](../../../client/tests/inventory-expedition.spec.ts) starts from the real menu, gathers, walks to Scout Storage, transfers between its separate surfaces and verifies failed-write behavior and reload.
 
 Earlier saves retain the predecessor machine paths. Fresh journeys use the [counted machine playtest](#1102-browser-machine-playtest). Final energy balance and authoritative offline work have their own qualification. This playtest does not introduce legacy-save conversion.
+
+### D1 protected possessions in the shared domain
+
+Explicitly registered primary definitions use a separate catalog and
+character-bound instance records. They never enter counted stock or the
+equipment graph, so they contribute no carry slots or mass. The shared lifecycle
+partition validates the owning run and unique identities and preserves counts,
+equipment edges and exact recoverable mass. Safe logout keeps both groups.
+Unsafe logout and transfer retain only the protected instances with the
+character. Death discards them without marking them as recoverable loot. The
+production primary catalog is empty. D1 still requires a durable lifecycle
+owner before these transitions affect live gameplay.

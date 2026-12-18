@@ -1,4 +1,4 @@
-import { removeCountItem, wholeMaterialCount, type CountItemCatalog, type ResourceCatalog, type ResourceInventory } from './resourceInventory.ts'
+import { countItemDefinition, removeCountItem, wholeMaterialCount, type CountItemCatalog, type ResourceCatalog, type ResourceInventory } from './resourceInventory.ts'
 export interface CraftingStoreDefinition {
   readonly shipId: string
   readonly capacityGrams: number
@@ -48,8 +48,7 @@ export function craftingAvailable(ledger: ResourceLedger, definitions: ResourceS
 
 export function exactCraftingCounts(grams: CraftingIngredients, items: CountItemCatalog): CraftingIngredients {
   return Object.fromEntries(Object.entries(grams).filter(([, amount]) => amount !== 0).map(([id, amount]) => {
-    if (!Object.hasOwn(items, id)) throw Error('Unknown crafting ingredient')
-    return [id, wholeMaterialCount(amount, items[id]!)]
+    return [id, wholeMaterialCount(amount, countItemDefinition(items, id))]
   }))
 }
 
@@ -73,8 +72,8 @@ export function reserveCraftingStock(
   const ingredients = Object.entries(recipe)
   if (!ingredients.length) throw Error('Empty crafting recipe')
   for (const [id, count] of ingredients) {
-    if (!Object.hasOwn(items, id) || !Number.isSafeInteger(count) || count < 1) throw Error('Invalid crafting ingredient')
-    reservedGrams += count * items[id]!.gramsPerItem
+    if (!Number.isSafeInteger(count) || count < 1) throw Error('Invalid crafting ingredient')
+    reservedGrams += count * countItemDefinition(items, id).gramsPerItem
     if (!Number.isSafeInteger(reservedGrams)) throw Error('Crafting mass exceeds exact range')
     const carried = Math.min(count, inventory.items[id] ?? 0)
     if (carried) inventory = removeCountItem(inventory, id, carried, resources, items)

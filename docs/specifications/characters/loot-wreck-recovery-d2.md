@@ -56,3 +56,15 @@ Rendezvous, velocity match, relative position hold and orientation match use the
 ## D2.6.1 — Remote Stabilization Module
 
 Deploy a limited number of upgradeable thruster units onto wrecks, ships or stations. They can stop, match, align or maintain rotation using finite Core-funded energy. Units have durability and use limits and can be damaged or destroyed. The target's own thrusters can counteract them. Deployment range, power, count, lifetime, durability and hostile-target permissions or PvP rules remain open.
+
+## Internal Core delivery
+
+The [D2.1 recovery service](../../../core/src/loot/physical-recovery.ts) uses
+the existing D1 outcome ID as the physical container ID. Original departure
+custody and its frame remain the provenance record. A revisioned remainder
+and empty state control current custody. A withdrawal checks the active
+session, owner fence, current reach and recipient capacity, then commits the
+remainder, recipient inventory and operation receipt together. Inspection
+reads a snapshot without committing a receipt or changing custody. Core
+requires the simulation owner's current frame and access proof. It has no
+public runtime binding or built-in geometry, fallback or retention policy.

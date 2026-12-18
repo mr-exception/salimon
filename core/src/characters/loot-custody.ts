@@ -15,7 +15,7 @@ type LootEvent =
   | { readonly reason: 'unsafe-logout' | 'stasis-transfer' }
   | { readonly reason: 'death'; readonly cause: DeathCause; readonly podId?: string }
 
-interface LootOutcome extends Loot, LootAnchor {
+export interface LootOutcome extends Loot, LootAnchor {
   readonly _id: string
   readonly version: 1
   readonly runId: string
@@ -24,6 +24,7 @@ interface LootOutcome extends Loot, LootAnchor {
   readonly podId?: string
   readonly operationId: string
   readonly tick: LiveTick
+  readonly recovery?: { readonly revision: number; readonly remaining: Loot; readonly status: 'public' | 'empty' }
 }
 
 /** Only an authoritative lifecycle transaction may debit its run and credit this cache. */

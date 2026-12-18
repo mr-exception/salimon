@@ -4,12 +4,33 @@ import type { PrimaryItemInstance } from '../crafting/primaryItems'
 import { validatePodPower, type PodPowerState } from './pod-power'
 import { nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick } from '../ship/ship-custody'
 
-export interface LifecycleFrame {
+type Vector3 = readonly [number, number, number]
+
+interface FramePosition {
   readonly version: 1
-  readonly kind: 'planet-fixed' | 'ship-local'
   readonly regionId: string
   readonly supportId: string
-  readonly position: readonly [number, number, number]
+  readonly position: Vector3
+}
+
+export type LifecycleFrame = FramePosition & (
+  { readonly kind: 'planet-fixed' | 'ship-local' } |
+  { readonly kind: 'open-space'; readonly velocity: Vector3; readonly angularVelocity: Vector3;
+    readonly orientation: readonly [number, number, number, number]; readonly gravityModelId: string }
+)
+
+function finiteVector(value: unknown, length: number): value is readonly number[] {
+  return Array.isArray(value) && value.length === length && [...value].every(Number.isFinite)
+}
+
+export function assertLifecycleFrame(frame: LifecycleFrame) {
+  if (!frame || frame.version !== 1 || !finiteVector(frame.position, 3)) throw Error('Invalid lifecycle frame')
+  requireLifecycleIds(frame.supportId, frame.regionId)
+  if (frame.kind === 'planet-fixed' || frame.kind === 'ship-local') return
+  if (frame.kind !== 'open-space' || !finiteVector(frame.velocity, 3) ||
+      !finiteVector(frame.angularVelocity, 3) || !finiteVector(frame.orientation, 4) ||
+      Math.abs(Math.hypot(...frame.orientation) - 1) > 1e-10) throw Error('Invalid lifecycle frame')
+  requireLifecycleIds(frame.gravityModelId)
 }
 
 export interface CharacterRun<Inventory extends Document> {
@@ -186,11 +207,8 @@ export class RunTransaction<Inventory extends Document> {
   private get bindings() { return this.db.collection<SpawnBinding>('spawn_bindings') }
 
   async verifyFrame(frame: LifecycleFrame, allowRelatedRegion = false) {
-    if (!frame || frame.version !== 1 || (!allowRelatedRegion && frame.regionId !== this.command.regionId) ||
-        (frame.kind !== 'planet-fixed' && frame.kind !== 'ship-local') ||
-        !Array.isArray(frame.position) || frame.position.length !== 3 ||
-        ![...frame.position].every(Number.isFinite)) throw Error('Invalid lifecycle frame')
-    requireLifecycleIds(frame.supportId, frame.regionId)
+    assertLifecycleFrame(frame)
+    if (!allowRelatedRegion && frame.regionId !== this.command.regionId) throw Error('Invalid lifecycle frame')
     await this.verifyRegion(frame.regionId)
     if (!await this.authority.validateFrame(frame, this.command.tick, this.session)) throw Error('Unverified lifecycle frame')
   }

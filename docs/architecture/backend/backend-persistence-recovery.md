@@ -306,5 +306,22 @@ Ordinary stock and equipment move into a unique durable
 `character_loot_outcomes` record with exact mass and a validated recoverable
 frame and proof reference. If recoverable ordinary possessions exist and the
 owner cannot validate their anchor, the transaction aborts. D2 owns the
-physical loot object and recovery behavior. Online reconnect, safe logout
-and physical interaction still require their owning B6/runtime adapters.
+physical loot object and recovery behavior.
+
+Core's internal `openSafeLogout` service stores living session admission in
+`presence_records`, independently of the physical frame, binding, and pilot
+rights. Compose the pod-loss service with its `lockPresence` port so both
+services serialize changes to the same admitted run. An unadmitted run starts
+at its validated provisioning position. A later admission uses only the
+currently assigned operational pod and the region owner's verified ship-local
+spawn. A terminal receipt identifies a run eligible for fresh provisioning.
+
+The preparation uses the current pod, owners' power ledger, other occupants and
+scheduled loads to calculate the D1 endurance forecast. Only confirmation of
+that observed interaction and its revisions changes presence to offline.
+The B1 session and owner fence are checked inside the journaled transaction.
+Cancellation leaves the binding and custody in place. Apply the acknowledged
+avatar removal and control release by run and presence revision. Recovery must
+read canonical run and presence before applying any receipt or older checkpoint.
+Socket transport, reach, destination geometry, and runtime projection are
+injected or deferred to their B6/world owners.

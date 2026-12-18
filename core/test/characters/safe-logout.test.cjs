@@ -1,0 +1,98 @@
+const assert = require('node:assert/strict')
+const { spawnSync } = require('node:child_process')
+const path = require('node:path')
+const { test } = require('node:test')
+const { openSafeLogout } = require('../../dist/characters/safe-logout.js')
+const { context, ports, setup } = require('./safe-logout-fixture.cjs')
+
+test('affirmative safe exit keeps custody, reports endurance, and admits at the assigned pod only', async t => {
+  const { db, safe, runId, request, flags } = await setup(t)
+  const entered = await safe.admit(context('initial'), runId, null)
+  assert.equal(entered.frame.kind, 'planet-fixed')
+  await assert.rejects(safe.admit(context('other', 'replacement-session'), runId, 0), /Conflicting/)
+  await flags({ occupant: 'other' })
+  await assert.rejects(safe.prepare(context('unreachable'), request), /inaccessible/)
+  await flags({ occupant: runId })
+  const first = await safe.prepare(context('prepare'), request)
+  assert.equal(first.warning.firstFailureTick, 3)
+  assert.equal(first.warning.lowReserve, true)
+  assert.throws(() => safe.confirm(context('no'), request, first.confirmationId, false), /Affirmative/)
+  await safe.cancel(context('cancel'), runId, first.confirmationId)
+  await assert.rejects(safe.confirm(context('cancelled'), request, first.confirmationId, true), /Fresh/)
+  const before = await db.collection('characters').findOne({ _id: runId })
+  const { confirmationId } = await safe.prepare(context('prepare-again'), request)
+  const exited = await safe.confirm(context('confirm'), request, confirmationId, true)
+  assert.equal(exited.avatar, 'remove')
+  assert.equal(exited.controls, 'clear')
+  assert.deepEqual(await db.collection('characters').findOne({ _id: runId }), before)
+  assert.equal(await db.collection('character_loot_outcomes').countDocuments(), 0)
+  assert.equal(await db.collection('spawn_bindings').countDocuments({ runId, active: true }), 1)
+  await flags({ blocked: true })
+  await assert.rejects(safe.admit(context('blocked', 'replacement-session'), runId, exited.presenceRevision), /unverified/)
+  await flags({ blocked: false })
+  const results = await Promise.allSettled([
+    safe.admit(context('reconnect', 'replacement-session'), runId, exited.presenceRevision),
+    safe.admit(context('competing-reconnect'), runId, exited.presenceRevision),
+  ])
+  const successes = results.filter(result => result.status === 'fulfilled')
+  assert.equal(successes.length, 1)
+  assert.equal(successes[0].value.frame.kind, 'ship-local')
+  assert.equal(successes[0].value.frame.supportId, before.ownedShipId)
+  assert.equal(successes[0].value.controls, 'clear')
+  await assert.rejects(safe.prepare(context('old-checkpoint'), request), /presence revision changed/)
+})
+
+test('old confirmation and revoked account session cannot advance presence', async t => {
+  const { safe, db, podId, runId, request } = await setup(t)
+  await safe.admit(context('initial'), runId, null)
+  const { confirmationId } = await safe.prepare(context('prepare'), request)
+  await db.collection('stasis_pods').updateOne({ _id: podId }, { $inc: { revision: 1 } })
+  await assert.rejects(safe.confirm(context('stale'), request, confirmationId, true), /Fresh/)
+  const fresh = await safe.prepare(context('fresh'), request)
+  await db.collection('sessions').updateOne({ _id: 'active-session' }, { $set: { revokedAt: new Date() } })
+  await assert.rejects(safe.confirm(context('revoked'), request, fresh.confirmationId, true), /not authorized/)
+  assert.equal((await db.collection('presence_records').findOne({ _id: runId })).state, 'online')
+  await db.collection('accounts').updateOne({ _id: 'account-a' }, { $set: { verificationDeadline: new Date(0) } })
+  await assert.rejects(safe.admit(context('ineligible', 'replacement-session'), runId, 0), /not authorized/)
+})
+
+test('replays a durable exit after process restart and exposes terminal outcome after pod loss', async t => {
+  const { db, uri, name, safe, pods, podId, runId, request } = await setup(t)
+  await safe.admit(context('initial'), runId, null)
+  const { confirmationId } = await safe.prepare(context('prepare'), request)
+  const subprocess = spawnSync(process.execPath, [path.join(__dirname, 'safe-logout-withheld.cjs'),
+    uri, name, JSON.stringify([context('exit'), request, confirmationId])], { encoding: 'utf8', timeout: 10000 })
+  assert.equal(subprocess.status, 0, subprocess.stderr)
+  assert.equal(subprocess.stdout, '')
+  const restarted = openSafeLogout(db, ports(db))
+  const receipt = await restarted.confirm(context('exit'), request, confirmationId, true)
+  assert.equal(receipt.presenceRevision, 1)
+  await assert.rejects(restarted.confirm(context('exit', 'replacement-session'), request, confirmationId, true), /conflicts/)
+  const pod = await db.collection('stasis_pods').findOne({ _id: podId })
+  await pods.commit(context('destroy'), { podId, kind: 'destroyed', expectedPodRevision: pod.revision })
+  const outcome = await restarted.admit(context('terminal', 'replacement-session'), runId, 1)
+  assert.equal(outcome.kind, 'terminal')
+  assert.equal(outcome.outcome.cause, 'destroyed')
+})
+
+test('concurrent pod destruction and confirmation serialize without providing a false safe exit', async t => {
+  const { db, safe, pods, podId, runId, request } = await setup(t)
+  await safe.admit(context('initial'), runId, null)
+  const { confirmationId } = await safe.prepare(context('prepare'), request)
+  const pod = await db.collection('stasis_pods').findOne({ _id: podId })
+  const results = await Promise.allSettled([
+    safe.confirm(context('confirm'), request, confirmationId, true),
+    pods.commit(context('destroy'), { podId, kind: 'destroyed', expectedPodRevision: pod.revision }),
+  ])
+  assert.equal(results[1].status, 'fulfilled')
+  const persisted = await db.collection('characters').findOne({ _id: runId })
+  const presence = await db.collection('presence_records').findOne({ _id: runId })
+  if (results[0].status === 'fulfilled') {
+    assert.equal(persisted.status, 'dead')
+    assert.equal(presence.state, 'offline')
+  } else {
+    assert.equal(persisted.status, 'alive')
+    assert.equal(presence.state, 'online')
+    assert.match(results[0].reason.message, /Assigned operational pod unavailable/)
+  }
+})

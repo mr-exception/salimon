@@ -68,3 +68,14 @@ remainder, recipient inventory and operation receipt together. Inspection
 reads a snapshot without committing a receipt or changing custody. Core
 requires the simulation owner's current frame and access proof. It has no
 public runtime binding or built-in geometry, fallback or retention policy.
+
+The [internal retention policy](../../../core/src/loot/valuation.ts) takes
+versioned catalog values, weights, ordered grades and lifetime/pressure settings
+from its owner. No production config is installed. Inspections evaluate current
+contents, and each committed recovery records the revised score and policy
+digest. The [maintenance service](../../../core/src/loot/retention.ts) expires
+eligible custody only at or after the configured boundary on the verified
+shared tick, measured from the original departure. It checks the current
+revision, policy, content and frame in the same transaction and retains expired
+contents as terminal provenance. Unresolved data and protected grades remain
+ineligible. Record and mass pressure are read-only regional measurements.

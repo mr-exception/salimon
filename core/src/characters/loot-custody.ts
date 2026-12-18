@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { PRIMARY_ITEM_CATALOG, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { resolvePossessions, type PrimaryItemCatalog } from '../crafting/primaryItems'
+import type { Valuation } from '../loot/valuation'
 import type { LiveTick } from '../ship/ship-custody'
 import type { Records, Run } from './presence'
 import { requireLifecycleIds, type DeathCause, type LifecycleFrame } from './run-persistence'
@@ -24,7 +25,13 @@ export interface LootOutcome extends Loot, LootAnchor {
   readonly podId?: string
   readonly operationId: string
   readonly tick: LiveTick
-  readonly recovery?: { readonly revision: number; readonly remaining: Loot; readonly status: 'public' | 'empty' }
+  readonly recovery?: {
+    readonly revision: number
+    readonly remaining: Loot
+    readonly status: 'public' | 'empty' | 'expired'
+    readonly valuation?: Valuation
+    readonly expiry?: { readonly tick: LiveTick; readonly operationId: string; readonly contents: Loot }
+  }
 }
 
 /** Only an authoritative lifecycle transaction may debit its run and credit this cache. */

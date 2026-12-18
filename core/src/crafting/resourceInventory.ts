@@ -29,7 +29,7 @@ export function sourceMass(source: ResourceDeposit, catalog: CountItemCatalog): 
     return source.remainingGrams
   }
   integer(source.remainingCount, 'remainingCount', 0)
-  return multiply(source.remainingCount, item(catalog, source.resourceId).gramsPerItem)
+  return multiply(source.remainingCount, countItemDefinition(catalog, source.resourceId).gramsPerItem)
 }
 export interface GatherResult {
   readonly inventory: ResourceInventory
@@ -45,9 +45,10 @@ function integer(value: number, name: string, min: number): void {
 function resource(catalog: ResourceCatalog, id: string): void {
   if (!id || !Object.hasOwn(catalog, id) || !catalog[id]) throw new RangeError('Unknown resource: ' + id)
 }
-function item(catalog: CountItemCatalog, id: string): CountItemDefinition {
+export function countItemDefinition(catalog: CountItemCatalog, id: string): CountItemDefinition {
   if (!id || !Object.hasOwn(catalog, id) || !catalog[id]) throw new RangeError('Unknown item: ' + id)
   const value = catalog[id]!
+  if (Object.hasOwn(value, 'classification')) throw new RangeError('Classified item cannot be counted: ' + id)
   integer(value.gramsPerItem, 'gramsPerItem', 1)
   integer(value.stackSize, 'stackSize', 1)
   return value
@@ -57,7 +58,7 @@ export function registerCountItems(catalog: CountItemCatalog): CountItemCatalog 
   if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) throw new RangeError('Invalid item catalog')
   const entries = Object.entries(catalog).map(([id, meta]) => {
     if (!meta || typeof meta !== 'object' || Array.isArray(meta) || Object.keys(meta).some(key => !['name', 'gramsPerItem', 'stackSize'].includes(key))) throw new RangeError('Invalid item definition')
-    item(catalog, id)
+    countItemDefinition(catalog, id)
     if (meta.name !== undefined && (typeof meta.name !== 'string' || !meta.name.trim())) throw new RangeError('Invalid item name')
     return [id, Object.freeze({ ...meta })] as const
   })
@@ -101,7 +102,7 @@ export function resourceInventoryUsage(
   }
   for (const [id, count] of Object.entries(inv.items)) {
     integer(count, 'itemCount', 1)
-    const meta = item(items, id)
+    const meta = countItemDefinition(items, id)
     grams = add(grams, multiply(count, meta.gramsPerItem))
     slots = add(slots, Math.ceil(count / meta.stackSize))
   }
@@ -141,7 +142,7 @@ export function removeResource(inv: ResourceInventory, id: string, grams: number
 /** Count-based items have their own stack limit but share the same inventory mass budget. */
 export function addCountItem(inv: ResourceInventory, id: string, count: number, resources: ResourceCatalog, items: CountItemCatalog): ResourceInventory {
   integer(count, 'count', 1)
-  item(items, id)
+  countItemDefinition(items, id)
   resourceInventoryUsage(inv, resources, items)
   const next = { ...inv, items: { ...inv.items, [id]: add(inv.items[id] ?? 0, count) } }
   resourceInventoryUsage(next, resources, items)
@@ -149,7 +150,7 @@ export function addCountItem(inv: ResourceInventory, id: string, count: number, 
 }
 export function removeCountItem(inv: ResourceInventory, id: string, count: number, resources: ResourceCatalog, items: CountItemCatalog): ResourceInventory {
   integer(count, 'count', 1)
-  item(items, id)
+  countItemDefinition(items, id)
   resourceInventoryUsage(inv, resources, items)
   const current = inv.items[id] ?? 0
   if (count > current) throw new RangeError('Insufficient items')

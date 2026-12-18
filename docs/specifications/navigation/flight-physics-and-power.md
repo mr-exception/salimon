@@ -40,6 +40,8 @@ The [Core/Fabricator contract](../../implementation/browser-core-fabricator-vert
 
 Historical assists reserved actual estimated energy and isolated it from ordinary consumers; approved physically controlled programs reserve charge, release unused reservations and preserve state on shortage or cancellation. Interrupted programs require explicit restart; authorized active and scheduled programs continue offline, superseding legacy engines-off behavior for those programs. See [navigation decisions and open topics](navigation-design.md).
 
+[D2 relative flight and remote stabilization](../characters/loot-wreck-recovery-d2.md#d26--funded-relative-flight) use this funded physics model and installed actuator limits. The target and approaching ship continue under physical motion until valid docking. Remote units pay finite Core energy and remain subject to wear, damage and opposing thrust.
+
 ## Historical engineering references (immutable)
 
 - [universe-gravity](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-gravity.md)

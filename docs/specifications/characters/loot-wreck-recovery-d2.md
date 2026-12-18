@@ -1,0 +1,58 @@
+---
+title: "Phase D2 — Loot, wreck recovery and relative navigation"
+domain: "specifications/characters"
+status: approved-future
+---
+
+# Phase D2 — Loot, wreck recovery and relative navigation
+
+The owner approved D2.1–D2.6.1 on 2026-12-14. [#1175](https://github.com/mr-exception/salimon/issues/1175) records the decisions recovered from that discussion. The sections below specify the approved target and identify the remaining decisions. Implementation is tracked in the D2 issues. [D1](character-lifecycle-d1.md) governs character lifecycle outcomes, [R1](../inventory/unified-item-inventory.md) governs item accounting, and [N1–N4](../navigation/navigation-design.md) and [J2/J4](../spaceships/module-progression-and-expeditions.md) govern powered flight and progression.
+
+## D2.1 — Public physical loot
+
+A recoverable death, unsafe exit or Stasis Transfer produces one physical container for all dropped ordinary items, preserving counts, instances, equipped items and installed modules. The container can hold the entire drop. Protected primary items follow D1 and never enter loot. Items still held in wreck storage are recovered from that wreck.
+
+The container is public immediately. Multiple actors can inspect and interact concurrently, subject to physical reach and eligibility. A recipient can take only what fits under their R1 slot, stack and mass limits. The authority validates current reach and custody and commits the withdrawal and recipient credit together. The container disappears when empty. Retries and recovery from checkpoints preserve committed custody.
+
+Surface loot stays in the authoritative surface frame. Ship-local loot moves with the ship. Free-space loot inherits authoritative pose and motion and evolves under physical forces. If the authority cannot establish a valid location, fail closed. Exact anchor fallback, interaction and container geometry remain open.
+
+## D2.2 — Valuation and retention
+
+Grade the contents from trusted base value, rarity, upgrades, condition, quantity and special weighting. Recompute the grade after contents change and measure retention from the original creation time. Support configurable retention and storage pressure handling while protecting significant loot from unapproved automatic deletion.
+
+| Illustrative grade | Illustrative lifetime |
+| --- | --- |
+| Common | 1 day |
+| Uncommon | 7 days |
+| Rare | 30 days |
+| Epic | 90 days |
+| Legendary | 365 days |
+| Exceptional | Indefinite |
+
+The table illustrates the intended range. The scoring formula, weights, thresholds, final lifetimes and storage pressure policy remain unapproved.
+
+## D2.3 — Wreck rendezvous and boarding
+
+Approach under physical flight, maintain a close relative position and board by a valid physical passage. The authority checks safe relative position, velocity, alignment, structural state and access. Contact and access tolerances, passage geometry and clearance remain open.
+
+## D2.3.1 — Docking
+
+Compatible operational ports on intact ships and stations can dock and provide direct passage without EVA. This includes intact abandoned ships. Validate relative position, velocity and alignment plus structural and access state before docking. Pilot rights, ownership and access permissions remain governed by their existing contracts. Port geometry and numerical docking safety limits remain open.
+
+## D2.4 — Terminal destruction and wreck custody
+
+Terminal ship destruction produces a persistent physical wreck with its own identity, source ship and causal history. Preserve authoritative position and trajectory, rotation, reference frame and gravity inputs. Permanently disable navigation and preserve the original ship's terminal outcome. An intact abandoned ship remains an intact ship.
+
+Surviving structural parts and modules retain their identities, damage state and upgrades. A validated outcome can classify each as intact, damaged, destroyed but salvageable, or lost. Surviving storage retains its contents. Destroyed storage may release validated physical loot. Reconcile existing ship-local loot, recoverable material and explicitly lost material with exact item and mass conservation. The conversion generates no items and offers no restoration to the original ship. Resolve any effects on Stasis Pods and characters through their actual D1 bindings and survival state.
+
+## D2.5 — Public wreck recovery
+
+Public recovery and salvage require physical access to the actual wreck. Value and retention reflect surviving structure, modules, upgrades, inventories and rare gear under D2.2. Revaluation preserves original wreck age. Damage classification details and numerical yields remain open. Component dismantling, tools, timing and per-component yields belong to D3.
+
+## D2.6 — Funded relative flight
+
+Rendezvous, velocity match, relative position hold and orientation match use the real motion of both bodies and the installed ship's limited propulsion and maneuvering capabilities. Use funded thrust and torque on the shared clock, preserve collision clearance and continue physical motion. Before valid docking there is no artificial attachment or constraint. Insufficient energy or capability can cause deviation, rejection or interruption. Loss of the target terminates the program and preserves physical momentum. Controller gains, tolerances and numerical flight envelopes require qualification.
+
+## D2.6.1 — Remote Stabilization Module
+
+Deploy a limited number of upgradeable thruster units onto wrecks, ships or stations. They can stop, match, align or maintain rotation using finite Core-funded energy. Units have durability and use limits and can be damaged or destroyed. The target's own thrusters can counteract them. Deployment range, power, count, lifetime, durability and hostile-target permissions or PvP rules remain open.

@@ -34,7 +34,7 @@ status: mixed-contract
 
 Successful safe logout is a **distinct, server-confirmed pod interaction**, not merely standing beside the pod or pressing ordinary Logout. Once committed, disconnect removes the avatar/collider, releases chair/controls/interaction locks and never simulates an offline body. A failed/uncertain pod logout must not be acknowledged as safe.
 
-Unsafe-loss items are **not silently deleted**: persist a recoverable loot cache/source with exact instance IDs and integer grams at the character's last validated departure position and reference frame. A ship-local cache remains a physical object associated with that ship until normal world events affect it; if its support ship is destroyed, a verified wreck/salvage conversion must resolve its fate. **TBD** loot container geometry, ownership/PvP, lifetime, decay, difficult locations, last-safe-position rules. No inventory mass creation/duplication. Cargo already stored in separate ship/module inventories is not player-carried equipment and is unaffected.
+Unsafe-loss items are **not silently deleted**: persist a recoverable loot cache/source with exact instance IDs and integer grams at the character's last validated departure position and reference frame. [D2](loot-wreck-recovery-d2.md) governs public access, reference-frame motion, wreck conversion and retention. Exact container geometry and safe-anchor fallback remain open. No inventory mass creation/duplication. Cargo already stored in separate ship/module inventories is not player-carried equipment and is unaffected.
 
 **Primary item exception:** Follow [D1.7](character-lifecycle-d1.md#d17--primary-items) for binding, loss and storage. No primary items are introduced yet; rarity and distribution remain pending.
 
@@ -123,7 +123,7 @@ interface LootCache {
 2. **Pod environment:** power requirements, disablement/repair vs terminal destruction, life support, oxygen and suitless arrival validation.
 3. **Code UX/security:** exact characters/entropy, issuance count, code renewal, approval timeout, request visibility, rate limits and loading cancellation.
 4. **Primary items:** approved in D1.7; rarity/distribution remains pending.
-5. **Loot mechanics:** cache visual, precise safe anchor if in space/ship, salvage after ship destruction, ownership/theft, decay and cleanup.
+5. **Loot mechanics:** remaining anchor, geometry and cleanup policy decisions are tracked in [D2](loot-wreck-recovery-d2.md). Detailed dismantling remains D3.
 6. **Damaged or dismantled pod while online:** exact notification, time to rebind during a session, logout behavior and server crash vs intentional disconnect.
 7. **Safe pod interaction UX:** whether an animation/timer is required; no unapproved instant invulnerability or remote logout.
 8. **New run multiplayer starting placement:** avoid overlapping Scouts; preserve canonical universe and narrative alien-planet opening.

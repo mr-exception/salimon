@@ -35,6 +35,8 @@ Owner selects orientation in 3D or relative to a celestial object/reference fram
 
 Initial programs: set orientation, continuous thrust (until stopped or unfunded), timed burn, target relative velocity vector, emergency braking (toward zero relative velocity), match velocity of moving target, and unpowered coast/wait. Start immediately or schedule at future universe time; sequential queue, one program controls propulsion/orientation at once. Preview trajectory, duration and energy; cancel without resetting state. Shortage stops powered maneuver, preserves momentum; interrupted program requires explicit confirmation to resume. Active/scheduled authorized programs execute offline on server; record completion/failure/interruption notifications. Ordinary propulsion must remain below light speed; numerical enforcement to be validated without silently violating energy/state accounting. Jump Drive is separate. Server validates and executes all programs.
 
+[D2](../characters/loot-wreck-recovery-d2.md#d26--funded-relative-flight) specifies funded rendezvous, velocity match, relative position hold and orientation match for moving targets. Its [docking contract](../characters/loot-wreck-recovery-d2.md#d231--docking) defines when physical attachment and direct passage can occur.
+
 ## Approved N3 — Planetary operations
 
 Stable orbit is a physical gravity/momentum trajectory, default circular; altitude derived from radius, atmosphere and terrain, inclination from approach or departure site, both optionally customizable within safe bounds. Verify predicted clearance from atmosphere/terrain and continued gravitational binding over a defined period; no propulsion cost for unpowered orbit, paid corrections only.

@@ -8,6 +8,7 @@ import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { equipmentMass, type EquipmentState, type GearInstance } from '../crafting/equipment'
 import { addCountItem, countItemDefinition, resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory'
 import { nonnegative, shipTransaction, verifyShipTick } from '../ship/ship-custody'
+import { checkPolicyVersion, lootSubjects, type LootRetention } from './valuation'
 
 interface InspectRequest {
   readonly lootId: string
@@ -28,6 +29,7 @@ interface Interaction {
 }
 
 export interface LootRecoveryPorts extends LifecycleAuthority {
+  readonly retention?: LootRetention
   /**
    * Resolve the live cache pose and test physical access and reach from the actor's current pose.
    * For surface/ship-local caches use the actual support transform; for open-space caches evolve
@@ -43,7 +45,7 @@ function equipmentState(instances: readonly GearInstance[], current?: EquipmentS
     Math.max(generation, Number(item.id.split(':')[1])), current?.generation ?? 0), instances }
 }
 
-function exactLoot(items: Loot['items'], equipment: Loot['equipment']): Loot {
+export function exactLoot(items: Loot['items'], equipment: Loot['equipment']): Loot {
   const countMass = Object.entries(items).reduce((grams, [id, count]) => {
     if (!Number.isSafeInteger(count) || count <= 0) throw Error('Invalid loot count')
     return grams + count * countItemDefinition(WHOLE_ITEM_CATALOG, id).gramsPerItem
@@ -111,7 +113,7 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
     mode: 'inspect' | 'take') {
     if (run.status !== 'alive' || run.frame.regionId !== context.regionId) throw Error('Loot actor unavailable')
     const row = await lootRecords.findOne({ _id: request.lootId, version: 1 }, { session })
-    if (!row || row.recovery?.status === 'empty' || row.frame.regionId !== context.regionId) throw Error('Public loot unavailable')
+    if (!row || (row.recovery && row.recovery.status !== 'public') || row.frame.regionId !== context.regionId) throw Error('Public loot unavailable')
     assertLifecycleFrame(row.frame)
     const resolved = await ports.resolveReach(run, row, context, session, mode)
     if (!resolved || resolved.tick.tick !== context.tick.tick || resolved.tick.fence !== context.tick.fence) {
@@ -124,7 +126,8 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
     const available = exactLoot(source.items, source.equipment)
     if (source.grams !== available.grams || !available.grams ||
         (row.recovery && (!nonnegative(row.recovery.revision) || row.recovery.revision < 1 ||
-          row.recovery.status !== 'public'))) throw Error('Invalid public loot record')
+          !ports.retention && !!row.recovery.valuation))) throw Error('Invalid public loot record')
+    if (ports.retention) checkPolicyVersion(ports.retention, row.recovery?.valuation)
     return { row, available, frame: resolved.frame, revision: row.recovery?.revision ?? 0 }
   }
 
@@ -150,8 +153,9 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
         if (!account || !accountEligibility(account, now).gameplayAccess || !gameplaySession || !run || !presence) {
           throw Error('Loot inspection not authorized')
         }
-        const { available, frame, revision } = await reachable(admitted, wanted, run, session, 'inspect')
-        return { lootId: wanted.lootId, ...available, frame, revision }
+        const { row, available, frame, revision } = await reachable(admitted, wanted, run, session, 'inspect')
+        const valuation = ports.retention?.evaluate(lootSubjects(available), row.tick.tick)
+        return { lootId: wanted.lootId, ...available, frame, revision, ...(valuation && { valuation }) }
       }, shipTransaction))
     },
 
@@ -170,7 +174,9 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
           const cache = await reachable(admitted, wanted, run, records.session, 'take')
           if (cache.revision !== wanted.lootRevision || !nonnegative(cache.revision + 1)) throw Error('Loot revision changed')
           const { inventory, remaining, movedGrams } = select(run.carried.inventory, cache.available, wanted.item)
-          const recovery = { revision: cache.revision + 1, remaining, status: remaining.grams ? 'public' : 'empty' } as const
+          const valuation = ports.retention?.evaluate(lootSubjects(remaining), cache.row.tick.tick)
+          const recovery = { revision: cache.revision + 1, remaining, status: remaining.grams ? 'public' : 'empty',
+            ...(valuation && { valuation }) } as const
           const changed = await lootRecords.updateOne({ _id: cache.row._id, version: 1, ...(cache.row.recovery ?
             { 'recovery.revision': cache.revision, 'recovery.status': 'public' } : { recovery: { $exists: false } }) },
           { $set: { recovery } }, { session: records.session })

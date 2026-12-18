@@ -23,6 +23,7 @@ interface Presence {
   // Grace is online while an avatar is still present.
   readonly state: 'online' | 'offline'
   readonly revision: number
+  readonly grace?: unknown
 }
 
 interface Interaction {
@@ -93,7 +94,7 @@ async function readTarget(records: Records, action: Action, ports: BindingPorts)
     actor = await records.activeRun(records.command.accountId)
     if (!actor || actor.actorId !== records.command.actorId) throw Error('Pod interaction actor changed')
     actorPresence = assigned?._id === actor._id ? occupant : await presence(ports, actor, records.session)
-    if (actorPresence?.state !== 'online') throw Error('Pod interaction requires an online actor')
+    if (actorPresence?.state !== 'online' || actorPresence.grace) throw Error('Pod interaction requires an online actor')
     previous = await records.bindingForRun(actor._id)
   }
   if (action.kind !== 'power') {

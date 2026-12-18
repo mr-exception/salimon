@@ -335,3 +335,15 @@ without crediting them to loot. The cache keeps counted stock and the original
 equipment graph, departure support, authorizing operation and tick. Invalid
 support, missing related authority or failed writes leave custody in place.
 D2 owns materialization and access to the recovered cache.
+
+The internal disconnect service records exactly one grace window on living
+online presence for a verified network-loss callback. It retains the vulnerable
+avatar and clears transient controls. Shared authoritative ticks determine the
+default 60-second duration. The clock port fences the current owner, continuity
+and verified checkpoint head. Checkpoints target five seconds, and at 30 seconds
+of verified checkpoint age the service rejects further grace transitions until
+recovery. Maintenance and crashes supply no network-loss proof or elapsed grace
+credit. Reconnect strictly before expiry revalidates the live avatar's current
+frame and replaces the session. At expiry the owner reuses the unsafe-exit
+transaction after checking current binding, pose and terminal state. Socket
+routing, avatar updates and checkpoint publication remain runtime integrations.

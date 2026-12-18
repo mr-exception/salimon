@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db, Document } from 'mongodb'
+import { validatePodPower, type PodPowerState } from './pod-power'
 import { nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick } from '../ship/ship-custody'
 
 export interface LifecycleFrame {
@@ -28,6 +29,7 @@ export interface PodModule {
   readonly shipId: string
   readonly frame: LifecycleFrame
   readonly status: 'functional' | 'disabled' | 'destroyed'
+  readonly power?: PodPowerState
   readonly revision: number
 }
 
@@ -201,11 +203,15 @@ export class RunTransaction<Inventory extends Document> {
     return run
   }
 
-  async createPod(id: string, shipId: string, frame: LifecycleFrame) {
+  async createPod(id: string, shipId: string, frame: LifecycleFrame, power?: PodPowerState) {
     requireLifecycleIds(id, shipId)
     await this.verifyFrame(frame)
     if (frame.kind !== 'ship-local' || frame.supportId !== shipId || id === shipId) throw Error('Invalid pod support')
-    const pod: PodModule = { _id: id, version: 1, shipId, frame, status: 'functional', revision: 0 }
+    if (power) {
+      validatePodPower(power)
+      if (id !== power.podId || !power.operational || power.failure) throw Error('Invalid new pod power state')
+    }
+    const pod: PodModule = { _id: id, version: 1, shipId, frame, status: 'functional', revision: 0, ...(power && { power }) }
     await this.pods.insertOne(pod, { session: this.session })
     return pod
   }

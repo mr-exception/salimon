@@ -1,0 +1,116 @@
+const assert = require('node:assert/strict')
+const { test } = require('node:test')
+const { MongoClient } = require('mongodb')
+const { openStarterProvisioning, validateCarriedStock } = require('../../dist/characters/provisioning.js')
+const { RunPersistence } = require('../../dist/characters/run-persistence.js')
+const { fixture, frame, command } = require('./fixture.cjs')
+
+const manifest = {
+  version: 1, id: 'fixture-starter', startingPlanetId: 'fixture-vesper',
+  characterItems: { biomass: 2 }, cargoItems: { mineral: 5 }, cargoCapacityGrams: 50_000, cargoCapacitySlots: 12,
+  core: { power: { version: 1, revision: 0, capacityQ: 120_000_000, safetyTargetQ: 0,
+    freeQ: 30_000_000, safetyQ: 0, reservations: [] }, maxWatts: 10_000 },
+  pod: { watts: 2, maximumDurability: 51_840_001, wearPerTick: 1, priority: 1 },
+}
+const now = new Date('2026-12-18T10:00:00Z')
+const clock = { now: () => now }
+const { accountId, actorId, regionId, tick } = command('irrelevant')
+const admission = { accountId, actorId, regionId, tick, sessionId: 'active-session' }
+
+async function seedB1(db) {
+  const deadline = new Date(+now + 3600_000)
+  await db.collection('accounts').insertOne({ _id: accountId, status: 'active', verificationDeadline: deadline })
+  await db.collection('sessions').insertOne({ _id: admission.sessionId, accountId, expiresAt: deadline })
+}
+
+function owner(env, db = env.db) {
+  return {
+    ...env.authority(db),
+    async allocate(context, shipId) {
+      return { version: 1, siteId: 'site-' + shipId, proofId: 'fixture-clearance',
+        landedScout: frame('planet-fixed', manifest.startingPlanetId),
+        exteriorAvatar: { ...frame('planet-fixed', manifest.startingPlanetId), position: [8, 2, 3] },
+        supportedPod: frame('ship-local', shipId) }
+    },
+    async verifyAllocation(site) { return site.proofId === 'fixture-clearance' },
+  }
+}
+
+test('provisioning validates configured supply and exact starting constraints', async t => {
+  const env = await fixture(t)
+  for (const invalid of [{ ...manifest, version: 2 }, { ...manifest, characterItems: { mineral: 11 } },
+    { ...manifest, cargoItems: { unknown: 1 } }, { ...manifest, cargoItems: { mineral: 1.5 } },
+    { ...manifest, pod: { ...manifest.pod, watts: 80_000_000 } }]) {
+    assert.throws(() => openStarterProvisioning(env.db, invalid, owner(env), clock))
+  }
+})
+
+test('authoritative starter commit is exactly once across competing requests and lost acknowledgement', async t => {
+  const env = await fixture(t)
+  const { db } = env
+  await seedB1(db)
+  const provision = openStarterProvisioning(db, manifest, owner(env), clock)
+  const same = { operationId: 'new-run' }
+  const [first, retry] = await Promise.all([provision(admission, same), provision(admission, same)])
+  assert.deepEqual(retry, first)
+  for (const collection of ['characters', 'ship_custody', 'character_ship_ownership', 'stasis_pods',
+    'spawn_bindings', 'starter_site_reservations', 'character_operation_receipts']) {
+    assert.equal(await db.collection(collection).countDocuments(), 1)
+  }
+  const run = await db.collection('characters').findOne({ _id: first.runId })
+  const pod = await db.collection('stasis_pods').findOne({ _id: first.podId })
+  assert.equal(run.ownedShipId, first.shipId)
+  assert.equal(run.frame.kind, 'planet-fixed')
+  assert.deepEqual(run.carried.inventory.items, manifest.characterItems)
+  assert.equal(pod.frame.supportId, run.ownedShipId)
+  assert.equal(pod.power.operational, true)
+  const scout = await db.collection('ship_custody').findOne({ shipId: first.shipId })
+  assert.equal(scout.state.starter.runId, first.runId)
+  assert.equal(scout.state.starter.landed.kind, 'planet-fixed')
+  assert.notDeepEqual(scout.state.starter.landed.position, run.frame.position)
+  assert.deepEqual(Object.values(scout.state.stores)[0].items, manifest.cargoItems)
+  await assert.rejects(provision(admission, { operationId: 'competing' }), /living run/)
+  const fresh = new MongoClient(env.uri)
+  t.after(() => fresh.close())
+  const freshDb = fresh.db(env.name)
+  const restartedPorts = owner(env, freshDb)
+  const restarted = openStarterProvisioning(freshDb, manifest,
+    { ...restartedPorts, allocate: () => assert.fail('receipt must not allocate') }, clock)
+  assert.deepEqual(await restarted(admission, same), first)
+  const lifecycle = new RunPersistence(db, owner(env), validateCarriedStock)
+  await lifecycle.execute(command('terminal'), async records =>
+    (await records.terminate(await records.run(first.runId), await records.bindingForRun(first.runId),
+      await records.pod(first.podId), 'destroyed', { capacityGrams: 10_000, capacitySlots: 12, items: {}, quantities: {} })).outcome)
+  const second = await provision(admission, { operationId: 'fresh-after-death' })
+  for (const key of ['runId', 'shipId', 'podId', 'bindingId']) assert.notEqual(first[key], second[key])
+  const newRun = await db.collection('characters').findOne({ _id: second.runId })
+  assert.notEqual(run.carried.inventory.equipment.instances[0].id, newRun.carried.inventory.equipment.instances[0].id)
+  assert.equal((await lifecycle.historicalShip(first.runId))._id, first.shipId)
+  assert.deepEqual(await restarted(admission, same), first)
+})
+
+test('missing authority, unverified site and failed ship insert abort every aggregate', async t => {
+  const env = await fixture(t)
+  const { db } = env
+  const ports = owner(env)
+  const provision = openStarterProvisioning(db, manifest, ports, clock)
+  const request = { operationId: 'retry' }
+  await assert.rejects(provision(admission, request), /not authorized/)
+  await seedB1(db)
+  await assert.rejects(provision({ ...admission, sessionId: 'other' }, request), /not authorized/)
+  await assert.rejects(provision({ ...admission, tick: { fence: 2, tick: '2' } }, request), /not authorized/)
+  await assert.rejects(provision(admission, { ...request, shipId: 'forged' }), /Invalid provisioning request/)
+  await assert.rejects(openStarterProvisioning(db, manifest, { ...ports, allocate: async () => null }, clock)
+    (admission, request), /unavailable/)
+  await assert.rejects(openStarterProvisioning(db, manifest, { ...ports, verifyAllocation: async () => false }, clock)
+    (admission, request), /Unverified/)
+  await db.createCollection('ship_custody', { validator: { requiredByFixture: true } })
+  await assert.rejects(provision(admission, request), { code: 121 })
+  for (const collection of ['characters', 'ship_custody', 'character_ship_ownership', 'stasis_pods',
+    'spawn_bindings', 'starter_site_reservations', 'character_operation_receipts']) {
+    assert.equal(await db.collection(collection).countDocuments(), 0)
+  }
+  await db.command({ collMod: 'ship_custody', validator: {} })
+  const result = await provision(admission, request)
+  assert.equal(await db.collection('characters').countDocuments({ _id: result.runId }), 1)
+})

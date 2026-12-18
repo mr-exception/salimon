@@ -286,3 +286,10 @@ write path that can restore a dead run. Trusted region/session and frame
 providers must fence authority in the same journaled transaction. Retry
 receipts are scoped to account and operation ID and verify actor, region and
 intent before returning acknowledged results.
+
+Starter provisioning records the B3 site reservation and proof reference,
+the landed Scout and its counted cargo, the character's exterior frame and
+carried inventory, the pod module and active binding, and the original receipt
+in one transaction. Retry returns the committed identities before asking for
+another site. Fixture ratings exercise the contract until starter balancing
+and canonical placement providers are ready.

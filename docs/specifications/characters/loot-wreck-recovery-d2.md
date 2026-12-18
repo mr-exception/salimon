@@ -96,3 +96,8 @@ handles and their current D2 valuation. The wreck's original creation tick
 continues to govern its age. Wreck-contained stock uses normal recovery
 transactions, and whole-wreck expiration, structural disassembly and recovery
 of machine-internal material require further policy and implementation.
+
+The [internal D2.6 flight kernel](../navigation/flight-physics-and-power.md#internal-d26-relative-flight-qualification)
+adds forecasted and funded rendezvous, velocity match, position hold and
+attitude match against a verified target ephemeris. Its tolerance and
+actuation inputs require owner qualification before public use.

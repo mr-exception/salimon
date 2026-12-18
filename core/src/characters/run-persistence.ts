@@ -101,9 +101,11 @@ export async function applyLifecycleIndexes(db: Db) {
   await db.collection('character_ship_ownership').createIndex({ runId: 1 }, { name: 'v1_owned_ship', unique: true })
   await db.collection('pod_loss_confirmations').createIndex({ accountId: 1, actorId: 1 }, { name: 'v1_confirmation_owner' })
   await db.collection('stasis_pods').createIndex({ shipId: 1 }, { name: 'v1_ship_modules' })
-  for (const name of ['character_terminal_outcomes', 'character_operation_receipts', 'character_loot_outcomes']) {
+  for (const name of ['character_terminal_outcomes', 'character_operation_receipts', 'character_loot_outcomes',
+    'presence_records']) {
     await db.createCollection(name)
   }
+  await db.collection('safe_logout_confirmations').createIndex({ runId: 1 }, { name: 'v1_logout_run' })
   await db.collection<{ _id: string }>('lifecycle_schema').updateOne({ _id: schemaId },
     { $setOnInsert: { _id: schemaId } }, { upsert: true, writeConcern: shipTransaction.writeConcern })
 }
@@ -192,6 +194,14 @@ export class RunTransaction<Inventory extends Document> {
   activeRun(accountId: string) { return this.runs.findOne({ accountId, version: 1, status: 'alive' }, { session: this.session }) }
   bindingForRun(runId: string) { return this.bindings.findOne({ runId, active: true }, { session: this.session }) }
   bindingForPod(podId: string) { return this.bindings.findOne({ podId, active: true }, { session: this.session }) }
+  terminalOutcome(runId: string) {
+    return this.db.collection<TerminalOutcome>('character_terminal_outcomes').findOne({ _id: runId }, { session: this.session })
+  }
+
+  async setFrame(run: CharacterRun<Inventory>, frame: LifecycleFrame) {
+    await this.verifyFrame(frame, true)
+    return this.advanceRun(run, undefined, frame)
+  }
 
   async createRun(input: { id: string; ownedShipId: string; frame: LifecycleFrame; inventory: Inventory }) {
     const { accountId, actorId, regionId } = this.command
@@ -277,15 +287,15 @@ export class RunTransaction<Inventory extends Document> {
     }
   }
 
-  private async advanceRun(run: CharacterRun<Inventory>, terminal?: { inventory: Inventory }) {
+  private async advanceRun(run: CharacterRun<Inventory>, terminal?: { inventory: Inventory }, frame = run.frame) {
     const revision = nextRevision(run.revision)
     const status = terminal ? 'dead' : 'alive'
     const carried = terminal ? { ...run.carried, inventory: terminal.inventory, revision: nextRevision(run.carried.revision) } : run.carried
     const result = await this.runs.updateOne({ _id: run._id, version: 1, accountId: run.accountId,
       actorId: run.actorId, status: 'alive', revision: run.revision,
       ...(terminal && { 'carried.revision': run.carried.revision }) },
-    { $set: { status, revision, ...(terminal && { carried, primaryItems: [] }) } }, { session: this.session })
+    { $set: { status, revision, frame, ...(terminal && { carried, primaryItems: [] }) } }, { session: this.session })
     if (result.modifiedCount !== 1) throw Error('Living run revision changed')
-    return { ...run, status, revision, carried, ...(terminal && { primaryItems: [] }) } as CharacterRun<Inventory>
+    return { ...run, status, revision, frame, carried, ...(terminal && { primaryItems: [] }) } as CharacterRun<Inventory>
   }
 }

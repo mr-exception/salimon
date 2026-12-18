@@ -44,7 +44,8 @@ export interface SpawnBinding {
   readonly active: boolean
 }
 
-export type DeathCause = 'reassigned' | 'unassigned' | 'destroyed' | 'dismantled' | 'power' | 'wear' | 'unsafe-logout'
+export type DeathCause = 'reassigned' | 'unassigned' | 'destroyed' | 'dismantled' | 'power' | 'wear' | 'unsafe-logout' |
+  'hazard' | 'combat'
 
 export interface TerminalOutcome {
   readonly _id: string

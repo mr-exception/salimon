@@ -13,7 +13,13 @@ export type Run = CharacterRun<ResourceInventory>
 export type Records = RunTransaction<ResourceInventory>
 export type GameplayContext = Omit<LifecycleCommand<never>, 'intent'> & { readonly sessionId: string }
 
-type PresenceState = { readonly state: 'online'; readonly sessionId: string } |
+export interface GraceWindow {
+  readonly clockId: string
+  readonly startedAtTick: string
+  readonly expiresAtTick: string
+}
+
+type PresenceState = { readonly state: 'online'; readonly sessionId: string; readonly grace?: GraceWindow } |
   { readonly state: 'offline'; readonly sessionId: null }
 
 export type Presence = PresenceState & {
@@ -62,7 +68,7 @@ export function openPresence(db: Db) {
     lock,
     async requireOnline(run: Run, session: ClientSession, sessionId: string, revision: number) {
       const row = await lock(run, session)
-      if (row?.state !== 'online' || row.sessionId !== sessionId || row.revision !== revision ||
+      if (row?.state !== 'online' || row.grace || row.sessionId !== sessionId || row.revision !== revision ||
           row.regionId !== run.frame.regionId) throw Error('Online session or presence revision changed')
       return row
     },
@@ -75,7 +81,8 @@ export function openPresence(db: Db) {
       const row: Presence = { _id: run._id, version: 1, revision, regionId: run.frame.regionId, ...state }
       if (!observed) await collection.insertOne(row, { session })
       else if (!(await collection.updateOne({ _id: run._id, version: 1, revision: observed.revision,
-        sessionId: observed.sessionId, state: observed.state }, { $set: row }, { session })).modifiedCount) {
+        sessionId: observed.sessionId, state: observed.state },
+      row.state === 'online' && row.grace ? { $set: row } : { $set: row, $unset: { grace: '' } }, { session })).modifiedCount) {
         throw Error('Presence changed')
       }
       return row

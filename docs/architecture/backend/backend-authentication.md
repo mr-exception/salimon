@@ -52,3 +52,19 @@ internal character repository stores one current living run per account in
 ship ownership separately from the active pod binding. See the [durable lifecycle
 records](backend-persistence-recovery.md#internal-character-lifecycle-records)
 for the schema and migration.
+
+### B2.2 internal starter provisioning
+
+Core accepts an explicit provision operation on an already authenticated
+account with a verified gameplay session. It locks and rechecks the account,
+session and current region ownership within the durable transaction. An
+eligible account can receive a new run after a terminal outcome. The prior
+run, ship ownership, equipment IDs and receipt history remain associated with
+the old run. Registration and login remain separate entry points.
+
+The server supplies a versioned starter manifest. A B3 allocator must provide
+and verify the canonical landed site, hull support, safe exterior avatar
+position and supported ship-local pod mount using the same transaction. The
+internal path is exercised with a disposable site fixture. B6 owns public
+admission and transport and must supply verified account, actor, session, and
+owner context. No public admission or production site allocator is installed.

@@ -65,3 +65,12 @@ test('ship-local geometry round-trips a rotated inertial pose and refuses anothe
   assert.throws(() => geometry.toLocal({ ...point, frameId: 'unknown' }), /inertial point/)
   assert.throws(() => geometry.toLocal({ ...point, positionM: [0, NaN, 0] }), /inertial point/)
 })
+
+test('shared TT uses exact 60 Hz tick units across days and rejects unsupported elapsed coordinates', () => {
+  const { worldEpochAfterTicks } = require('../../dist/world/epoch')
+  const nearMidnight = { scale: 'tt', day: -1, nanos: 86_399_990_000_000 }
+  assert.deepEqual(worldEpochAfterTicks(nearMidnight, '1'), { scale: 'tt', day: 0, nanos: 6_666_666 })
+  assert.deepEqual(worldEpochAfterTicks(nearMidnight, '60'), { scale: 'tt', day: 0, nanos: 990_000_000 })
+  assert.throws(() => worldEpochAfterTicks(nearMidnight, '-1'), /Invalid world epoch/)
+  assert.throws(() => worldEpochAfterTicks({ ...nearMidnight, day: 3_000_000 }, '60'), /outside publication range/)
+})

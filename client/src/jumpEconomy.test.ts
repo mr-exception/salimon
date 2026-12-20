@@ -23,7 +23,7 @@ test('canonical prices scale exactly, and even a near-c quote retains positive c
 })
 
 test('Vesper distances exceed the Scout capacity and finite source budget at baseline', t => {
-  const canonical = JSON.parse(readFileSync(new URL('../tests/assets/vesper/starting-world-v1.json', import.meta.url), 'utf8'))
+  const canonical = JSON.parse(readFileSync(new URL('../../core/src/world/publications/starting-world-v1.json', import.meta.url), 'utf8'))
   // Optimistic sample: treat the single authored organic outcrop as entirely eligible browser biomass.
   const outcrop = canonical.resources.outcrops.find((item: { material: string }) => item.material === 'organic-biomass')
   const supply = [{ itemId: 'biomass', accessibleCount: Math.floor(outcrop.initial_mass_kg / 0.5),

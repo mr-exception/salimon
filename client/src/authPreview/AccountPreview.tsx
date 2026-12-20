@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { openPreviewSession, type PreviewSession } from './session.ts'
+import { Registration } from './Registration.tsx'
 import { AccountActions } from './AccountActions.tsx'
 import './accountPreview.css'
 
@@ -66,6 +67,9 @@ export default function AccountPreview({ origin }: { origin: string }) {
           <button className="ui-button" disabled={busy} onClick={() => { void signOut() }}>Sign out</button>
         </div>
       </>}
+      {(session?.kind === 'anonymous' || session?.kind === 'account') &&
+        <Registration key={'registration-' + session.kind} transport={transport} authenticated={session.kind === 'account'}
+          onSession={checkSession} onAnonymous={() => setSession({ kind: 'anonymous' })} />}
       {(session?.kind === 'anonymous' || session?.kind === 'account') &&
         <AccountActions key={session.kind} transport={transport} authenticated={session.kind === 'account'}
           onAnonymous={() => setSession({ kind: 'anonymous' })} />}

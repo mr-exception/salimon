@@ -73,3 +73,27 @@ Signing keys and other application-generated secrets need not be supplied manual
 - Record configuration status and nonsecret identifiers only; never record actual secret values.
 
 No real external service setup is required to begin backend coding. Public registration is gated on successful staging validation and approved policies. Frontend authentication remains deferred until B8.
+
+## Private account preview
+
+The client includes an opt-in `/account-preview` entry point. Without
+`VITE_B1_PREVIEW_API_ORIGIN` it falls through to the normal local client.
+Use an exact HTTPS Core origin and a private client origin authorized in Core.
+The preview never admits a player to the world. It displays account and
+gameplay eligibility from Core.
+
+To expose registration, provide the public `VITE_B1_TURNSTILE_SITE_KEY`,
+`VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION`, `VITE_B1_TERMS_URL`, and
+`VITE_B1_PRIVACY_URL`. The versions must match Core. Google opens in a
+separate tab, where the existing Core callback shows the result. Return to
+the preview to check sign-in or complete registration or linking. Provider
+keys and all signing, mail and session secrets stay on Core.
+
+The isolated browser check builds Core and the preview, then runs
+`node client/scripts/private-preview-smoke.cjs` against the standard disposable
+Core Mongo replica. Set the preview API origin and policy links to
+`https://127.0.0.1:27401` (with paths for the policy links), policy versions to
+`fixture-terms` and `fixture-privacy`, and the public site key to `fixture-site`.
+The script generates local TLS and signing material and replaces only provider
+responses. `PLAYWRIGHT_CHROMIUM_EXECUTABLE` and `PREVIEW_CAPTURE_PATH` are
+optional. No staged or public provider is used.

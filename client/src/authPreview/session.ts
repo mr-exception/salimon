@@ -13,6 +13,9 @@ export type PreviewSession =
   | { readonly kind: 'account'; readonly account: PreviewAccount }
 
 export type AccountAction =
+  | { route: 'register'; body: { username: string; email: string; password: string; captcha: string; termsVersion: string; privacyVersion: string }; protected: false }
+  | { route: 'complete-registration'; body: { username: string; termsVersion: string; privacyVersion: string }; protected: false }
+  | { route: 'google/link/complete'; body: Record<string, never>; protected: true }
   | { route: 'resend-verification' | 'forgot-password' | 'request-email-change'; body: { email: string }; protected: boolean }
   | { route: 'request-reactivation'; body: { identifier: string }; protected: false }
   | { route: 'correct-unverified-email'; body: { email: string; newEmail: string; password: string }; protected: false }
@@ -44,7 +47,7 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
   const origin = previewApiOrigin(apiOrigin)
   if (!origin) throw new Error('Invalid private account preview API origin')
   const prefix = origin + '/api/v1/auth/'
-  const send = (route: 'me' | 'csrf' | 'refresh' | 'login' | 'logout' | 'sessions' | `sessions/${string}` | AccountAction['route'], options: RequestInit = {}) =>
+  const send = (route: 'me' | 'csrf' | 'refresh' | 'login' | 'logout' | 'google' | 'google/link' | 'sessions' | `sessions/${string}` | AccountAction['route'], options: RequestInit = {}) =>
     request(prefix + route, { ...options, credentials: 'include', cache: 'no-store', redirect: 'error' })
 
   async function readAccount(response: Response): Promise<PreviewSession> {
@@ -107,6 +110,27 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
 
   let pending: Promise<PreviewSession> | undefined
   return {
+    async beginGoogle(link: boolean, captcha: string): Promise<string | ActionResult> {
+      try {
+        const headers = new Headers({ 'content-type': 'application/json' })
+        if (link) {
+          const reply = await send('csrf')
+          if (reply.status === 401) return 'anonymous'
+          const csrf = reply.ok ? await csrfFrom(reply) : undefined
+          if (!csrf) return 'unavailable'
+          headers.set('x-csrf-token', csrf)
+        }
+        const result = await send(link ? 'google/link' : 'google', { method: 'POST', headers, body: JSON.stringify({ captcha }) })
+        if (!result.ok) return result.status < 500 ? 'rejected' : 'unavailable'
+        const { authorizationUrl } = await result.json() as { authorizationUrl?: string }
+        const url = new URL(authorizationUrl ?? '')
+        return url.origin === 'https://accounts.google.com' && url.pathname === '/o/oauth2/v2/auth' &&
+          !url.username && !url.password && !url.hash ? url.href : 'rejected'
+      } catch { return 'unavailable' }
+    },
+    unlinkGoogle() {
+      return mutation('google/link', { method: 'DELETE' }, true)
+    },
     act(action: AccountAction) {
       return mutation(action.route, { method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify(action.body) }, action.protected)

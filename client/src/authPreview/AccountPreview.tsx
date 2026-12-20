@@ -35,6 +35,13 @@ export default function AccountPreview({ origin }: { origin: string }) {
     setBusy(false)
   }
 
+  async function signOut() {
+    setRejected(false)
+    setBusy(true)
+    setSession(await transport.logout())
+    setBusy(false)
+  }
+
   return <main className="expedition-ui account-preview">
     <section className="ui-panel account-preview__panel" aria-labelledby="account-heading">
       <h1 id="account-heading">Account preview</h1>
@@ -53,7 +60,10 @@ export default function AccountPreview({ origin }: { origin: string }) {
         <h2>{session.account.username}</h2>
         <StatusMessage>{session.account.gameplayAccess ? 'Your account is eligible for gameplay.' : 'Gameplay access is unavailable for this account.'}</StatusMessage>
         {!session.account.emailVerified && <p>Verify your email. The verification grace period ends <time dateTime={session.account.verificationDeadline}>{new Date(session.account.verificationDeadline).toLocaleString()}</time>.</p>}
-        <button className="ui-button ui-button--secondary" disabled={busy} onClick={() => { void checkSession() }}>Check session</button>
+        <div className="account-preview__actions">
+          <button className="ui-button ui-button--secondary" disabled={busy} onClick={() => { void checkSession() }}>Check session</button>
+          <button className="ui-button" disabled={busy} onClick={() => { void signOut() }}>Sign out</button>
+        </div>
       </>}
     </section>
   </main>

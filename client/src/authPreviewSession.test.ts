@@ -48,3 +48,18 @@ test('distinguishes revocation, provider outage, invalid account data and cross-
   assert.throws(() => openPreviewSession(origin + '/credential-forwarder'), /Invalid private/)
   assert.throws(() => openPreviewSession('https://name:pw@core.example.invalid'), /Invalid private/)
 })
+
+test('sign-out obtains current CSRF through cookie custody and never stores credentials', async () => {
+  const calls: string[] = []
+  const session = openPreviewSession(origin, async (input, options) => {
+    const route = new URL(String(input)).pathname.split('/').at(-1)!
+    calls.push(route)
+    assert.equal(options?.credentials, 'include')
+    if (route === 'csrf') return Response.json({ csrf: 'b'.repeat(43) })
+    assert.equal(options?.method, 'POST')
+    assert.equal(new Headers(options.headers).get('x-csrf-token'), 'b'.repeat(43))
+    return new Response(null, { status: 204 })
+  })
+  assert.deepEqual(await session.logout(), { kind: 'anonymous' })
+  assert.deepEqual(calls, ['csrf', 'logout'])
+})

@@ -118,7 +118,11 @@ port reservations, the dock relationship, a world-owned constraint and passage,
 and the operation receipt together. Release requires the world owner to
 validate and commit both departure frames and retire the passage in the same
 transaction as the port release. A concrete world adapter for funded terminal
-approach, enforceable traversal and momentum-preserving release is still required.
+approach and momentum-preserving release is still required. The internal
+[ship-to-ship passage service](../../../core/src/docking/passage.ts) locks the
+active dock against concurrent release while the world owner verifies and
+journals a physical crossing. The character anchor and receipt commit in
+that transaction. Stations still require a supported avatar frame.
 
 The [internal D2.6 flight kernel](../navigation/flight-physics-and-power.md#internal-d26-relative-flight-qualification)
 adds forecasted and funded rendezvous, velocity match, position hold and

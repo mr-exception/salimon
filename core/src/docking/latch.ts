@@ -13,11 +13,13 @@ interface LatchRequest {
   readonly target: Port
 }
 type Context = Omit<LifecycleCommand<never>, 'intent'>
-interface DockLink extends LatchRequest {
+export interface DockLink extends LatchRequest {
   readonly _id: string
   readonly version: 1
   readonly regionId: string
   readonly passageId: string
+  readonly sourceKind: DockPortSample['bodyKind']
+  readonly targetKind: DockPortSample['bodyKind']
 }
 interface OccupiedPort {
   readonly _id: string
@@ -57,7 +59,8 @@ export function openDockLatch(db: Db, ports: DockingPorts) {
           if (!contact || !matchesPort(contact.source, source, command) || !matchesPort(contact.target, target, command) ||
               !measureDockContact(contact.source, contact.target, contact.limits).eligible) throw Error('No verified funded docking contact')
           requireLifecycleIds(contact.passageId)
-          const link: DockLink = { _id: randomUUID(), version: 1, regionId: command.regionId, passageId: contact.passageId, source, target }
+          const link: DockLink = { _id: randomUUID(), version: 1, regionId: command.regionId, passageId: contact.passageId,
+            source, target, sourceKind: contact.source.bodyKind, targetKind: contact.target.bodyKind }
           const keys = [occupancyKey(command.regionId, source), occupancyKey(command.regionId, target)]
           if (await occupied.findOne({ _id: { $in: keys } }, { session })) throw Error('Docking port already occupied')
           await occupied.insertMany(keys.map(_id => ({ _id, dockId: link._id })), { session })
@@ -69,7 +72,8 @@ export function openDockLatch(db: Db, ports: DockingPorts) {
     undock(context: Context, dockId: string) {
       requireLifecycleIds(dockId)
       return lifecycle.execute({ ...context, intent: { kind: 'dock-release', dockId } }, async ({ session }, command) => {
-        const link = await links.findOne({ _id: command.intent.dockId, regionId: command.regionId, version: 1 }, { session })
+        const link = await links.findOne({ _id: command.intent.dockId, regionId: command.regionId, version: 1 },
+          { session, projection: { passageLock: 0 } })
         if (!link || !await ports.releaseConstraint(command, link, session)) throw Error('No verified docking release')
         const keys = [occupancyKey(command.regionId, link.source), occupancyKey(command.regionId, link.target)]
         const removed = await occupied.deleteMany({ _id: { $in: keys }, dockId: link._id }, { session })

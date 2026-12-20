@@ -1,4 +1,4 @@
-import { createApp, probeDatabaseAtStartup } from './app'
+import { createRuntimeApp, probeDatabaseAtStartup } from './app'
 import { ConfigError, loadConfig } from './config'
 
 import { errorCategory } from './diagnostics'
@@ -8,7 +8,7 @@ async function main() {
   try {
     const config = loadConfig(process.env)
     phase = 'application_setup'
-    const app = await createApp(config)
+    const app = await createRuntimeApp(config, process.env)
     app.enableShutdownHooks()
     try {
       phase = 'listen'

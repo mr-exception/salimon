@@ -42,3 +42,19 @@ test('rejects obsolete samples, occupied/incompatible ports, wrecks and invalid 
   assert.throws(() => measureDockContact(approach, { ...target, positionM: [Infinity, 0, 0] }, limits), /geometry/)
   assert.throws(() => measureDockContact(approach, target, { ...limits, axisErrorRad: NaN }), /contact limits/)
 })
+
+test('rigid port sampling includes tangential speed for a rotating mount', () => {
+  const { sampleDockPort } = require('../../dist/docking/contact')
+  const body = { version: 1, kind: 'open-space', regionId: 'fixture-region', supportId: 'fixture-inertial',
+    gravityModelId: 'fixture-gravity', position: [10, 20, 30], velocity: [7, 0, 0],
+    angularVelocity: [0, 0, 2], orientation: [0, 0, Math.SQRT1_2, Math.SQRT1_2] }
+  const mount = { body, tick: { tick: '9', fence: 1 }, bodyKind: 'ship', bodyId: 'ship-a', portId: 'port-a',
+    interfaceId: 'fixture-port', operational: true, occupied: false,
+    localOffsetM: [3, 0, 0], localOutward: [1, 0, 0], localUp: [0, 0, 1] }
+  const sample = sampleDockPort(mount)
+  const near = (actual, expected) => actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < 1e-12))
+  near(sample.positionM, [10, 23, 30])
+  near(sample.pointVelocityMps, [1, 0, 0])
+  near(sample.outward, [0, 1, 0])
+  assert.throws(() => sampleDockPort({ ...mount, localOffsetM: [0, NaN, 0] }), /Invalid docking mount/)
+})

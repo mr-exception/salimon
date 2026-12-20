@@ -111,8 +111,9 @@ EVA and public transport remain outside this internal boundary.
 The internal [docking contact evaluator](../../../core/src/docking/contact.ts)
 compares two current port samples in a common inertial frame. It checks
 compatibility, occupancy, opposed port axes, roll and relative linear and
-angular motion against caller-supplied qualified limits. The sample's point
-velocity includes motion from rotation about the ship or station origin.
+angular motion against caller-supplied qualified limits. The latch derives each port's current point and axes from its body-local mount
+and the body's verified inertial pose. Point velocity includes motion from
+rotation about the ship or station origin.
 The internal [latch service](../../../core/src/docking/latch.ts) commits both
 port reservations, the dock relationship, a world-owned constraint and passage,
 and the operation receipt together. Release requires the world owner to

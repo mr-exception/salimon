@@ -33,11 +33,13 @@ test('a ship-to-ship crossing needs a live passage and commits the anchor and mo
   const before = await readRun()
   const docking = openDockLatch(db, { ...authority(db),
     async resolveContact({ regionId, tick }, { source, target }) {
-      const sample = { regionId, tick, frameId: 'fixture', positionM: [0, 0, 0], pointVelocityMps: [9, 0, 0],
-        angularVelocityRadS: [0, 0, 0], up: [0, 1, 0], operational: true, occupied: false,
-        bodyKind: 'ship', interfaceId: 'fixture-port' }
-      return { source: { ...sample, ...source, outward: [1, 0, 0] },
-        target: { ...sample, ...target, outward: [-1, 0, 0] }, passageId: 'passage-fixture',
+      const body = { version: 1, kind: 'open-space', regionId, supportId: 'fixture-inertial',
+        gravityModelId: 'fixture-gravity', position: [0, 0, 0], velocity: [8, 0, 0],
+        angularVelocity: [0, 0, 0.2], orientation: [0, 0, 0, 1] }
+      const mount = { body, tick, localOffsetM: [0, 0, 0], localUp: [0, 1, 0],
+        operational: true, occupied: false, interfaceId: 'fixture-port' }
+      return { source: { ...mount, ...source, bodyKind: 'ship', localOutward: [1, 0, 0] },
+        target: { ...mount, ...target, bodyKind: 'ship', localOutward: [-1, 0, 0] }, passageId: 'passage-fixture',
         limits: { separationM: 0, relativeSpeedMps: 0, relativeRotationRadS: 0, axisErrorRad: 0, rollErrorRad: 0 } }
     },
     async installConstraint(_context, link, session) {

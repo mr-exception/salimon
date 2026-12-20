@@ -1,4 +1,4 @@
-import { requireLifecycleIds, type LifecycleFrame } from '../characters/run-persistence'
+import { assertLifecycleFrame, requireLifecycleIds, type LifecycleFrame } from '../characters/run-persistence'
 import { verifyShipTick, type LiveTick } from '../ship/ship-custody'
 
 type Vector = LifecycleFrame['position']
@@ -29,21 +29,59 @@ export interface DockContactLimits {
   readonly rollErrorRad: number
 }
 
+export interface DockPortMount extends Pick<DockPortSample, 'tick' | 'bodyId' | 'portId' | 'bodyKind' |
+  'operational' | 'occupied' | 'interfaceId'> {
+  readonly body: Extract<LifecycleFrame, { kind: 'open-space' }>
+  readonly localOffsetM: Vector
+  readonly localOutward: Vector
+  readonly localUp: Vector
+}
+
+const add = (a: Vector, b: Vector): Vector => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+const cross = (a: Vector, b: Vector): Vector =>
+  [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const scale = (value: Vector, factor: number): Vector =>
+  [value[0] * factor, value[1] * factor, value[2] * factor]
+const finiteVector = (value: Vector) =>
+  Array.isArray(value) && value.length === 3 && [...value].every(Number.isFinite)
+
 const subtract = (a: Vector, b: Vector): Vector => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const length = (vector: Vector) => Math.hypot(...vector)
-const angle = (a: Vector, b: Vector) => Math.atan2(Math.hypot(a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]), dot(a, b))
+const angle = (a: Vector, b: Vector) => Math.atan2(length(cross(a, b)), dot(a, b))
 
 function validateSample(port: DockPortSample) {
   requireLifecycleIds(port.regionId, port.frameId, port.bodyId, port.portId, port.interfaceId)
   verifyShipTick(port.tick)
   const vectors = [port.positionM, port.pointVelocityMps, port.angularVelocityRadS, port.outward, port.up]
-  if (vectors.some(vector => !Array.isArray(vector) || vector.length !== 3 || ![...vector].every(Number.isFinite)) ||
+  if (vectors.some(vector => !finiteVector(vector)) ||
       Math.abs(length(port.outward) - 1) > 1e-10 || Math.abs(length(port.up) - 1) > 1e-10 ||
       Math.abs(dot(port.outward, port.up)) > 1e-10) throw Error('Invalid docking port geometry')
   if (!['ship', 'station', 'wreck'].includes(port.bodyKind) || typeof port.operational !== 'boolean' ||
       typeof port.occupied !== 'boolean') throw Error('Invalid docking port state')
+}
+
+/** Measure a rigid mount from the world owner's current body state and authored port geometry. */
+export function sampleDockPort(mount: DockPortMount): DockPortSample {
+  const { body, localOffsetM, localOutward, localUp, ...identity } = mount
+  assertLifecycleFrame(body)
+  if (body.kind !== 'open-space' || ![localOffsetM, localOutward, localUp].every(finiteVector)) {
+    throw Error('Invalid docking mount')
+  }
+  const [x, y, z, w] = body.orientation
+  const axis: Vector = [x, y, z]
+  const rotate = (local: Vector) => {
+    const tangent = scale(cross(axis, local), 2)
+    return add(local, add(scale(tangent, w), cross(axis, tangent)))
+  }
+  const offset = rotate(localOffsetM)
+  const sample: DockPortSample = {
+    ...identity, regionId: body.regionId, frameId: body.supportId,
+    positionM: add(body.position, offset), pointVelocityMps: add(body.velocity, cross(body.angularVelocity, offset)),
+    angularVelocityRadS: body.angularVelocity, outward: rotate(localOutward), up: rotate(localUp),
+  }
+  validateSample(sample)
+  return sample
 }
 
 /** A geometric gate for two fresh owner-measured samples. The caller must separately authorize and commit docking. */

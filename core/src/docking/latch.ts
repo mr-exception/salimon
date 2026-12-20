@@ -3,7 +3,7 @@ import type { ClientSession, Db } from 'mongodb'
 import { RunPersistence, requireLifecycleIds, type LifecycleAuthority, type LifecycleCommand } from '../characters/run-persistence'
 import { shipKey } from '../ship/ship-custody'
 import { verifyUnforcedDockRelease, type DockRelease } from './release'
-import { measureDockContact, type DockContactLimits, type DockPortSample } from './contact'
+import { measureDockContact, sampleDockPort, type DockContactLimits, type DockPortMount, type DockPortSample } from './contact'
 
 interface Port {
   readonly bodyId: string
@@ -31,7 +31,7 @@ export interface DockingPorts extends LifecycleAuthority {
   /** Require current docking access, funded final approach, supported clearance and direct passage.
    * Fence the underlying source and target observations against change in this transaction. */
   resolveContact(context: Context, request: LatchRequest, session: ClientSession): Promise<{
-    readonly source: DockPortSample; readonly target: DockPortSample; readonly limits: DockContactLimits
+    readonly source: DockPortMount; readonly target: DockPortMount; readonly limits: DockContactLimits
     readonly passageId: string
   } | null>
   /** Publish the physical constraint and passage in the same durable transaction. */
@@ -58,8 +58,13 @@ export function openDockLatch(db: Db, ports: DockingPorts) {
         async ({ session }, command) => {
           const { source, target } = command.intent
           const contact = await ports.resolveContact(command, { source, target }, session)
-          if (!contact || !matchesPort(contact.source, source, command) || !matchesPort(contact.target, target, command) ||
-              !measureDockContact(contact.source, contact.target, contact.limits).eligible) throw Error('No verified funded docking contact')
+          if (!contact || contact.source.body.gravityModelId !== contact.target.body.gravityModelId) {
+            throw Error('No verified funded docking contact')
+          }
+          const sourcePort = sampleDockPort(contact.source)
+          const targetPort = sampleDockPort(contact.target)
+          if (!matchesPort(sourcePort, source, command) || !matchesPort(targetPort, target, command) ||
+              !measureDockContact(sourcePort, targetPort, contact.limits).eligible) throw Error('No verified funded docking contact')
           requireLifecycleIds(contact.passageId)
           const link: DockLink = { _id: randomUUID(), version: 1, regionId: command.regionId, passageId: contact.passageId,
             source, target, sourceKind: contact.source.bodyKind, targetKind: contact.target.bodyKind }

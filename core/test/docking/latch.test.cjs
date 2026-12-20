@@ -29,10 +29,13 @@ test('authorized funded contact latches both ports once and releases only with a
     ...authority(database),
     async resolveContact({ regionId, tick }, request) {
       if (!funded) return null
-      const sample = { regionId, tick, frameId: 'test-inertial', positionM: [0, 0, 0], pointVelocityMps: [8, 0, 0],
-        angularVelocityRadS: [0, 0, 0.2], up: [0, 1, 0], operational: true, occupied: false, interfaceId: 'fixture' }
-      return { source: { ...sample, ...request.source, bodyKind: 'ship', outward: [1, 0, 0] },
-        target: { ...sample, ...request.target, bodyKind: 'station', outward: [-1, 0, 0] }, passageId: 'fixture-passage',
+      const body = { version: 1, kind: 'open-space', regionId, supportId: 'fixture-inertial',
+        gravityModelId: 'fixture-gravity', position: [0, 0, 0], velocity: [8, 0, 0],
+        angularVelocity: [0, 0, 0.2], orientation: [0, 0, 0, 1] }
+      const mount = { body, tick, localOffsetM: [0, 0, 0], localUp: [0, 1, 0],
+        operational: true, occupied: false, interfaceId: 'fixture-port' }
+      return { source: { ...mount, ...request.source, bodyKind: 'ship', localOutward: [1, 0, 0] },
+        target: { ...mount, ...request.target, bodyKind: 'station', localOutward: [-1, 0, 0] }, passageId: 'fixture-passage',
         limits: { separationM: 0.01, relativeSpeedMps: 0.01, relativeRotationRadS: 0.01, axisErrorRad: 0.01, rollErrorRad: 0.01 } }
     },
     async installConstraint(_context, link, session) {

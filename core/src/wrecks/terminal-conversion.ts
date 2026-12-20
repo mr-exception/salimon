@@ -333,7 +333,8 @@ export function openTerminalWrecks(db: Db, ports: TerminalWreckPorts, recoveryPo
       requireLifecycleIds(context.accountId, context.actorId, context.regionId, wreckId)
       verifyShipTick(context.tick)
       return db.client.withSession(session => session.withTransaction(async () => {
-        const wreck = await wrecks.findOne({ _id: wreckId, regionId: context.regionId, version: 1 }, { session })
+        const wreck = await wrecks.findOne({ _id: wreckId, regionId: context.regionId, version: 1 },
+          { session, projection: { boardingLock: 0 } })
         if (!wreck || !await ports.mayInspect(context, wreck, session)) throw Error('Wreck inaccessible')
         const subjects: Parameters<LootRetention['evaluate']>[0][number][] = wreck.parts.map(gradePart)
         const inventory = []

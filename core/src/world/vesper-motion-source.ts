@@ -34,6 +34,10 @@ interface WorldPublication {
     readonly traveler_tangent_xz_meters: readonly [number, number]
     readonly ship_clearance_radius_meters: number
   }
+  readonly resources: {
+    readonly outcrops: readonly { readonly id: string; readonly material: string;
+      readonly tangent_xz_meters: readonly [number, number]; readonly initial_mass_kg: number }[]
+  }
   readonly terrain: {
     readonly algorithm_version: number
     readonly ridge_height_meters: number
@@ -139,11 +143,19 @@ export async function openVesperMotionSource(worldBytes: string, motionBytes: st
       throw new RangeError('Invalid Vesper TT offset')
     }
   }
+  const terrain = vesperTerrain(world, worldBytes)
   return {
+    arrivalOutcrop(id: string) {
+      const outcrop = world.resources.outcrops.find(entry => entry.id === id)
+      if (!outcrop) return undefined
+      const initialGrams = outcrop.initial_mass_kg * 1000
+      if (!Number.isSafeInteger(initialGrams) || initialGrams <= 0) throw Error('Invalid published outcrop mass')
+      return { id, material: outcrop.material, initialGrams, positionM: terrain.surfacePointM(outcrop.tangent_xz_meters) }
+    },
     worldRevision: world.revision,
     worldDigest,
     motionDigest,
-    terrain: vesperTerrain(world, worldBytes),
+    terrain,
     referenceEpoch: { ...reference },
     axialSpinRadPerS: [...motion.axial_spin_rps],
     surfacePressurePa: motion.surface_pressure_pascals,

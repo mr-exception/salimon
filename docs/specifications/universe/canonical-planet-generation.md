@@ -145,9 +145,13 @@ before exposing TT motion, radial terrain and authored arrival samples. This
 is the archived Vesper publication. The browser's active illustrated surface
 continues to use its separate prototype catalog. The authored arrival has one
 [canonical site identity](../../../core/src/world/arrival-site.ts) and exact
-body-fixed surface anchors independent of the requested TT epoch. Mutable
-site delta custody, ship-local frame rules, and authorized world publication
-remain part of backend integration.
+body-fixed surface anchors independent of the requested TT epoch. The internal
+[arrival observation reader](../../../core/src/world/arrival-observation.ts)
+joins scanner-authorized outcrops to stored depletion in one regional snapshot.
+An unknown source, a mismatched publication, or depletion beyond the published
+mass rejects the observation. The gathering authority still owns depletion
+writes. Ship-local frame rules and public world publication remain part of
+backend integration.
 
 
 

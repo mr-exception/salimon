@@ -9,9 +9,10 @@ interface Port {
   readonly bodyId: string
   readonly portId: string
 }
-interface LatchRequest {
+export interface LatchRequest {
   readonly source: Port
   readonly target: Port
+  readonly approachId?: string
 }
 type Context = Omit<LifecycleCommand<never>, 'intent'>
 export interface DockLink extends LatchRequest {
@@ -54,10 +55,13 @@ export function openDockLatch(db: Db, ports: DockingPorts) {
   return {
     latch(context: Context, request: LatchRequest) {
       requireLifecycleIds(request.source.bodyId, request.source.portId, request.target.bodyId, request.target.portId)
-      return lifecycle.execute({ ...context, intent: { kind: 'dock-latch', source: request.source, target: request.target } },
+      const { source, target, approachId } = request
+      if (approachId !== undefined) requireLifecycleIds(approachId)
+      return lifecycle.execute({ ...context, intent: { kind: 'dock-latch', source, target,
+        ...(approachId === undefined ? {} : { approachId }) } },
         async ({ session }, command) => {
-          const { source, target } = command.intent
-          const contact = await ports.resolveContact(command, { source, target }, session)
+          const { source, target, approachId } = command.intent
+          const contact = await ports.resolveContact(command, { source, target, approachId }, session)
           if (!contact || contact.source.body.gravityModelId !== contact.target.body.gravityModelId) {
             throw Error('No verified funded docking contact')
           }
@@ -67,7 +71,8 @@ export function openDockLatch(db: Db, ports: DockingPorts) {
               !measureDockContact(sourcePort, targetPort, contact.limits).eligible) throw Error('No verified funded docking contact')
           requireLifecycleIds(contact.passageId)
           const link: DockLink = { _id: randomUUID(), version: 1, regionId: command.regionId, passageId: contact.passageId,
-            source, target, sourceKind: contact.source.bodyKind, targetKind: contact.target.bodyKind }
+            source, target, ...(approachId === undefined ? {} : { approachId }),
+            sourceKind: contact.source.bodyKind, targetKind: contact.target.bodyKind }
           const keys = [occupancyKey(command.regionId, source), occupancyKey(command.regionId, target)]
           if (await occupied.findOne({ _id: { $in: keys } }, { session })) throw Error('Docking port already occupied')
           await occupied.insertMany(keys.map(_id => ({ _id, dockId: link._id })), { session })

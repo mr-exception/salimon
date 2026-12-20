@@ -128,6 +128,17 @@ active dock against concurrent release while the world owner verifies and
 journals a physical crossing. The character anchor and receipt commit in
 that transaction. Stations still require a supported avatar frame.
 
+The internal [ship docking adapter](../../../core/src/docking/ship-adapter.ts)
+requires the owner's committed terminal flight outcome and its flight-only
+funding. It binds the outcome to the requested port pair, current fence and
+both currently locked poses. Installation consumes the approach exactly once
+with the existing port, link and receipt transaction. Removal preserves both
+locked inertial poses at the instant of release and publishes them with passage
+retirement. The isolated integration uses the approved target-relative flight
+kernel. The live world owner must still supply installed port geometry, a
+qualified terminal envelope, clearance and committed flight and frame custody.
+
+
 The [internal D2.6 flight kernel](../navigation/flight-physics-and-power.md#internal-d26-relative-flight-qualification)
 adds forecasted and funded rendezvous, velocity match, position hold and
 attitude match against a verified target ephemeris. Its tolerance and

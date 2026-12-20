@@ -150,8 +150,10 @@ body-fixed surface anchors independent of the requested TT epoch. The internal
 joins scanner-authorized outcrops to stored depletion in one regional snapshot.
 An unknown source, a mismatched publication, or depletion beyond the published
 mass rejects the observation. The gathering authority still owns depletion
-writes. Ship-local frame rules and public world publication remain part of
-backend integration.
+writes. The internal [ship-local geometry](../../../core/src/world/ship-local.ts)
+transforms positions against a caller-authorized inertial pose and rejects
+mismatched support or frames. World scheduler and authorized public observation
+wiring remain part of backend integration.
 
 
 

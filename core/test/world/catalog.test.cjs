@@ -48,3 +48,20 @@ test('independent catalog consumers keep one authored site and exact stored anch
   assert.throws(() => resolveArrivalSite(first, reference, bodyId, { ...epoch, scale: 'utc' }), /Invalid Vesper TT epoch/)
   assert.throws(() => resolveArrivalSite(first, { ...reference, worldDigest: 'other' }, bodyId, epoch), /publication mismatch/)
 })
+
+test('ship-local geometry round-trips a rotated inertial pose and refuses another frame or ship', () => {
+  const { shipLocalGeometry } = require('../../dist/world/ship-local')
+  const geometry = shipLocalGeometry('test-ship', {
+    version: 1, kind: 'open-space', regionId: 'system', supportId: 'inertial', gravityModelId: 'fixture-gravity',
+    position: [100, -20, 4], orientation: [0, 0, Math.SQRT1_2, Math.SQRT1_2],
+    velocity: [15, 2, 0], angularVelocity: [0, 0, 0.01],
+  })
+  const anchor = { version: 1, kind: 'ship-local', regionId: 'system', supportId: 'test-ship', position: [2, 3, 5] }
+  const point = geometry.toInertial(anchor)
+  const near = (actual, expected) => assert.ok(actual.every((value, index) => Math.abs(value - expected[index]) < 1e-12))
+  near(point.positionM, [97, -18, 9])
+  near(geometry.toLocal(point).position, anchor.position)
+  assert.throws(() => geometry.toInertial({ ...anchor, supportId: 'another-ship' }), /another support/)
+  assert.throws(() => geometry.toLocal({ ...point, frameId: 'unknown' }), /inertial point/)
+  assert.throws(() => geometry.toLocal({ ...point, positionM: [0, NaN, 0] }), /inertial point/)
+})

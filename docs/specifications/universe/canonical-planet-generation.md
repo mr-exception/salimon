@@ -143,9 +143,11 @@ used by the browser flight qualifications. The internal
 shipped bytes and requires an exact world revision and both publication digests
 before exposing TT motion, radial terrain and authored arrival samples. This
 is the archived Vesper publication. The browser's active illustrated surface
-continues to use its separate prototype catalog. Persistent canonical site
-and delta custody, ship-local frame rules, and authorized world publication
-are still part of the backend integration.
+continues to use its separate prototype catalog. The authored arrival has one
+[canonical site identity](../../../core/src/world/arrival-site.ts) and exact
+body-fixed surface anchors independent of the requested TT epoch. Mutable
+site delta custody, ship-local frame rules, and authorized world publication
+remain part of backend integration.
 
 
 

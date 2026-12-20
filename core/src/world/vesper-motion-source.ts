@@ -149,8 +149,8 @@ export async function openVesperMotionSource(worldBytes: string, motionBytes: st
     surfacePressurePa: motion.surface_pressure_pascals,
     arrival: {
       bodyId: world.planet.id,
-      shipTangentXZMetres: [...world.arrival.ship_tangent_xz_meters],
-      travelerTangentXZMetres: [...world.arrival.traveler_tangent_xz_meters],
+      shipTangentXZMetres: [...world.arrival.ship_tangent_xz_meters] as [number, number],
+      travelerTangentXZMetres: [...world.arrival.traveler_tangent_xz_meters] as [number, number],
       shipClearanceRadiusM: world.arrival.ship_clearance_radius_meters,
       authoredCapRadiusM: world.terrain.landing_cap_radius_meters,
     },

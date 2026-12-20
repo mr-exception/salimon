@@ -27,3 +27,24 @@ test('compiled Core opens the pinned catalog and samples the archived arrival an
   }
   assert.throws(() => catalog.requireSource(null), /publication mismatch/)
 })
+
+test('independent catalog consumers keep one authored site and exact stored anchors across TT epochs', async () => {
+  const { BSON } = require('mongodb')
+  const { resolveArrivalSite } = require('../../dist/world/arrival-site')
+  const first = await openWorldCatalog()
+  const second = await openWorldCatalog()
+  const reference = first.publication()
+  const source = first.requireSource(reference)
+  const epoch = source.referenceEpoch
+  const bodyId = source.arrival.bodyId
+  const now = resolveArrivalSite(first, reference, bodyId, epoch)
+  const later = resolveArrivalSite(second, reference, bodyId, { ...epoch, nanos: epoch.nanos + 1000000000 })
+  assert.equal(now.site.id, 'site:salimon-fiction:awakening.s000000.p00:arrival')
+  assert.deepEqual(BSON.deserialize(BSON.serialize(now.site)), later.site)
+  assert.notDeepEqual(now.bodyOriginM, later.bodyOriginM)
+  assert.deepEqual(now.site.shipSurface.tangentXZMetres, [0, 0])
+  assert.deepEqual(now.site.travelerSurface.tangentXZMetres, [14, 0])
+  assert.throws(() => resolveArrivalSite(first, reference, 'vesper', epoch), /Unknown canonical arrival body/)
+  assert.throws(() => resolveArrivalSite(first, reference, bodyId, { ...epoch, scale: 'utc' }), /Invalid Vesper TT epoch/)
+  assert.throws(() => resolveArrivalSite(first, { ...reference, worldDigest: 'other' }, bodyId, epoch), /publication mismatch/)
+})

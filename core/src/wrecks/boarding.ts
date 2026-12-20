@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db } from 'mongodb'
 import { utcClock, type Clock } from '../accounts/lifecycle'
 import { gameplayCommand, gameplayRuns, openPresence, ownedRun, type GameplayContext, type Run } from '../characters/presence'
@@ -96,7 +98,7 @@ function crossing(proof: PhysicalPassage, context: GameplayContext, request: Boa
 }
 
 export function openWreckBoarding(db: Db, ports: BoardingPorts, clock: Clock = utcClock) {
-  const wrecks = db.collection<Wreck>('wreck_custody')
+  const wrecks = db.collection<Wreck & { boardingLock?: string }>('wreck_custody')
   return {
     board(context: GameplayContext, request: BoardingRequest) {
       const admitted = structuredClone(context)
@@ -104,6 +106,8 @@ export function openWreckBoarding(db: Db, ports: BoardingPorts, clock: Clock = u
       requireLifecycleIds(wanted.runId, wanted.wreckId, wanted.passageId)
       verifyShipTick(admitted.tick)
       if (!nonnegative(wanted.runRevision) || !nonnegative(wanted.presenceRevision)) throw Error('Invalid boarding revision')
+      // Keep the original observation across Mongo transaction retries.
+      let observed: Wreck | undefined
       return gameplayRuns(db, ports, admitted, clock).execute(gameplayCommand(admitted, { ...wanted, kind: 'board-wreck' }),
         async records => {
           const run = await ownedRun(records, wanted.runId)
@@ -111,12 +115,19 @@ export function openWreckBoarding(db: Db, ports: BoardingPorts, clock: Clock = u
               (run.frame.kind === 'wreck-local' && run.frame.supportId === wanted.wreckId)) throw Error('Boarding actor changed')
           await openPresence(db).requireOnline(run, records.session, admitted.sessionId, wanted.presenceRevision)
           await records.verifyFrame(run.frame)
-          const wreck = await wrecks.findOne({ _id: wanted.wreckId, regionId: admitted.regionId, version: 1,
-            navigation: 'permanently-disabled' }, { session: records.session })
+          const target = { _id: wanted.wreckId, regionId: admitted.regionId, version: 1,
+            navigation: 'permanently-disabled' } as const
+          const wreck = await wrecks.findOne(target, { session: records.session, projection: { boardingLock: 0 } })
           if (!wreck) throw Error('Wreck unavailable')
+          if (observed && !isDeepStrictEqual(wreck, observed)) throw Error('Boarding target changed')
+          observed ??= structuredClone(wreck)
           const proof = await ports.resolvePassage(run, wreck, wanted.passageId, admitted.tick, records.session)
           if (!proof) throw Error('No verified wreck passage')
           const { destination, motion } = crossing(proof, admitted, wanted)
+          // A real write fences against a concurrent move, structural change, or deletion.
+          const locked = await wrecks.findOneAndUpdate(target, { $set: { boardingLock: randomUUID() } },
+            { session: records.session, returnDocument: 'before', projection: { boardingLock: 0 } })
+          if (!isDeepStrictEqual(locked, observed)) throw Error('Boarding target changed')
           const next = await records.setFrame(run, destination)
           if (!await ports.commitMotion(run, destination, motion, admitted.tick, records.session)) {
             throw Error('Boarding motion checkpoint changed')

@@ -7,6 +7,14 @@ import { manualRegistration, type RegistrationOptions } from './registration/ser
 import { ApiOkResponse, ApiServiceUnavailableResponse, DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { MongoClient } from 'mongodb'
 import type { CoreConfig } from './config'
+import { BlockList, isIP } from 'node:net'
+import { loadAuthRuntimeConfig } from './auth/runtime-config'
+import { authAbuse } from './auth/abuse'
+import { pwnedPasswordsRange } from './auth/password'
+import { turnstileSiteverify, turnstileValidator } from './auth/turnstile'
+import { openAccountRepository } from './accounts/repository'
+import { googleProvider } from './oidc/provider'
+import { createOutbox } from './mail/outbox'
 import { ACCOUNT_SESSIONS, RECOVERY_SINK, SESSION_ORIGINS, SessionController } from './sessions/controller'
 import { accountSessions, type SessionOptions } from './sessions/service'
 import { ACCOUNT_PASSWORDS, PASSWORD_API_ORIGIN, PasswordController } from './passwords/controller'
@@ -105,23 +113,65 @@ export async function createApp(
   config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions, passwords?: PasswordOptions,
   emailChange?: EmailChangeOptions, lifecycle?: LifecycleOptions,
 ) {
+  if ((registration || sessions) && (config.mode === 'production' || config.host !== '127.0.0.1')) {
+    throw Error('Injected auth composition requires a local Core process')
+  }
+  return assembleApp(config, registration, sessions, oidc, passwords, emailChange, lifecycle)
+}
+
+export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEnv) {
+  const auth = loadAuthRuntimeConfig(env, config)
+  if (!auth) return createApp(config)
+  const repository = await openAccountRepository(config)
+  try {
+    await repository.verifyRuntimeSchema()
+    const secrets = auth.secrets
+    const abuseKey = secrets.AUTH_ABUSE_KEY
+    const outbox = createOutbox(repository.models, secrets.MAIL_PAYLOAD_KEY, secrets.MAIL_SUPPRESSION_KEY)
+    const abuse = authAbuse(repository.models, abuseKey)
+    const validateCaptcha = turnstileValidator(turnstileSiteverify(auth.turnstileSecret), abuse.claimCaptcha, auth.turnstileHostname)
+    const screenPassword = pwnedPasswordsRange()
+    const policy = { termsVersion: auth.termsVersion, privacyVersion: auth.privacyVersion }
+    const registration = { repository, outbox, abuseKey, screenPassword, validateCaptcha, ...policy }
+    const sessions = { repository, keyring: auth.keyring, abuseKey, csrfKey: secrets.AUTH_CSRF_KEY, validateCaptcha,
+      securityOutbox: outbox }
+    const oidc = { repository, provider: googleProvider(auth.googleClientId, auth.googleClientSecret), callbackUrl: auth.callbackUrl,
+      flowKey: secrets.AUTH_OIDC_FLOW_KEY, outbox, ...policy }
+    const lifecycle = { outbox, screenPassword }
+    const trusted = new BlockList()
+    if (auth.trustedProxyIps.length) {
+      for (const address of auth.trustedProxyIps) trusted.addAddress(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
+    }
+    // The only trusted hop is the immediate ingress address. The ingress must replace client forwarding headers.
+    const trustProxy = (address: string, hop: number) => hop === 0 &&
+      trusted.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
+    return await assembleApp(config, registration, sessions, oidc, { outbox, screenPassword }, { outbox }, lifecycle,
+      { close: repository.close, trustProxy })
+  } catch (error) {
+    await repository.close().catch(() => undefined)
+    throw error
+  }
+}
+
+const RUNTIME_AUTH = Symbol('Core runtime auth lifecycle')
+
+async function assembleApp(
+  config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions,
+  passwords?: PasswordOptions, emailChange?: EmailChangeOptions, lifecycle?: LifecycleOptions,
+  runtime?: { close: () => Promise<void>; trustProxy: (address: string, hop: number) => boolean },
+) {
   if (lifecycle && !sessions) throw new Error('Account lifecycle composition requires local account sessions')
   if (emailChange && !sessions) throw new Error('Email change composition requires local account sessions')
   if (passwords && !sessions) throw new Error('Password composition requires local account sessions')
   if (oidc && (!sessions || sessions.repository !== oidc.repository)) {
     throw new Error('OIDC requires the local session repository')
   }
-  if (sessions && (config.mode === 'production' || config.host !== '127.0.0.1')) {
-    throw new Error('Session composition requires a local Core process')
-  }
-  if (registration && (config.mode === 'production' || config.host !== '127.0.0.1')) {
-    throw new Error('Registration composition requires a local Core process')
-  }
   const module: DynamicModule = {
     module: CoreModule,
     controllers: [HealthController],
     providers: [{ provide: DATABASE, useFactory: () => new Database(config) }],
   }
+  if (runtime) module.providers!.push({ provide: RUNTIME_AUTH, useValue: { onApplicationShutdown: runtime.close } })
   if (registration) {
     module.controllers!.push(RegistrationController)
     module.providers!.push({
@@ -176,6 +226,14 @@ export async function createApp(
   const app = await NestFactory.create<NestExpressApplication>(module, { logger: false, abortOnError: false, bodyParser: false })
   app.useGlobalFilters(new RequestDiagnostics(app.getHttpAdapter()))
   app.getHttpAdapter().getInstance().disable('x-powered-by')
+  if (runtime) {
+    app.set('trust proxy', runtime.trustProxy)
+    app.use('/' + prefix + '/auth', (request: { secure: boolean },
+      response: { status(code: number): { json(body: unknown): void } }, next: () => void) => {
+      if (request.secure) next()
+      else response.status(403).json({ statusCode: 403, message: 'HTTPS required.' })
+    })
+  }
   if (registration || sessions) app.useBodyParser('json', { limit: '8kb' })
   app.setGlobalPrefix(prefix)
   app.enableCors({ origin: config.corsOrigins, ...(sessions ? { credentials: true } : {}) })

@@ -1,8 +1,9 @@
 # B1 authentication contract and validation
 
-This describes the local Core composition. The production entry point exposes
-liveness and readiness. It does not compose auth routes, Swagger, or account
-cleanup. The client continues to build, serve and play independently of Core.
+The compiled Core entry point exposes liveness and readiness by default.
+With explicit B1 runtime configuration it can also mount the existing auth
+routes. Runtime auth disables Swagger, and the HTTP process does not perform
+account cleanup or apply account indexes. The client continues to build, serve and play independently of Core.
 See the [approved B1 design](../docs/architecture/backend/backend-authentication.md) and the
 [provider handover](../docs/architecture/backend/backend-b1-configuration.md) for rollout requirements.
 
@@ -32,6 +33,36 @@ verification expiry, revocation, suspension or deletion. Socket disconnect,
 character/ship ownership transitions and recovery semantics belong to later
 gameplay modules. Account registration creates no gameplay entities.
 
+## Internal runtime activation
+
+Leave `AUTH_ENABLED` unset or set it to `false` for health-only startup. Setting
+it to `true` requires HTTPS origins, `OPENAPI_ENABLED=false`, `MAIL_PROVIDER=ses`,
+`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`,
+`TURNSTILE_SECRET_KEY`, `TERMS_VERSION` and `PRIVACY_POLICY_VERSION`.
+The callback must match the configured API origin and
+`/api/v1/auth/google/callback`. The Turnstile hostname comes from the exact
+client origin. The HTTP process queues mail in the durable outbox. The
+separate worker owns SES delivery.
+
+Configure `AUTH_JWT_KEY_ID` and `AUTH_JWT_PRIVATE_KEY` with the active signer.
+`AUTH_JWT_PUBLIC_KEYS` is a JSON list of `[key ID, public PEM]` pairs so old
+verification keys can coexist with the active key. The active signer must
+match its verification key. `AUTH_ABUSE_KEY`, `AUTH_CSRF_KEY`,
+`AUTH_OIDC_FLOW_KEY`, `MAIL_PAYLOAD_KEY` and `MAIL_SUPPRESSION_KEY` are distinct
+32-byte values encoded in standard Base64.
+
+`AUTH_TRUSTED_PROXY_IPS` takes a comma-separated list of literal addresses for
+the immediate ingress. It is required when listening on all interfaces. The
+ingress must replace client forwarding headers, and direct access to Core must
+be restricted by the deployment. Core will accept forwarded IPs only from a
+listed immediate peer and rejects insecure auth requests. Authentication startup checks the writable replica and
+required account index definitions without applying changes.
+
+Keep deployed authentication off pending owner validation of the HTTPS
+ingress, providers, rotation, rollback, durable reset/recovery ingress and
+public launch policy. The compiled HTTP fixture exercises the internal
+composition with disposable MongoDB and synthetic provider responses.
+
 ## Operations and staging handoff (#1064)
 
 Use [the staging Compose definition](compose.staging.yml) as the isolated
@@ -55,11 +86,10 @@ client independently. Use the provider handover checklist above for credentials
 and provider-specific evidence. Record any database migration order alongside
 the image revisions before attempting rollback.
 
-1. Use an isolated staging-only composition with explicit auth options and its
-   own account database, secrets, provider identities and allowed HTTPS
-   origins. The current loopback composition is only for local fixtures.
-   Design trusted proxy IP extraction and verify real cookie, origin and
-   callback behavior before staging sign-off.
+1. Use isolated staging with explicit auth configuration and its own account
+   database, secrets, provider identities and allowed HTTPS origins. Verify
+   immediate-peer IP configuration and real cookie, origin and callback
+   behavior before staging sign-off.
 2. Apply `npm run migrate:accounts` explicitly against the intended replica
    set before enabling an auth composition or mail worker. Verify the additive
    indexes and backup/restore. Startup does not run the migrations.

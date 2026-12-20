@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { createConnection, Schema, type Connection, type ClientSession } from 'mongoose'
 import type { CoreConfig } from '../config'
 import { normalizeEmail, normalizeUsername, utcClock, verificationDeadline, type Clock } from './lifecycle'
@@ -112,6 +113,21 @@ export async function openAccountRepository(
   return {
     models,
     close: () => connection.close(),
+    async verifyRuntimeSchema() {
+      const hello = await connection.db!.command({ hello: 1 })
+      if (!hello.setName || hello.isWritablePrimary !== true) throw Error('Writable account replica unavailable')
+      for (const model of Object.values(models)) {
+        const installed = await model.collection.listIndexes().toArray()
+        for (const [key, expected] of model.schema.indexes()) {
+          const actual = installed.find(index => index.name === expected.name)
+          if (!actual || !isDeepStrictEqual(Object.entries(actual.key), Object.entries(key)) ||
+              !!actual.unique !== !!expected.unique || !!actual.sparse !== !!expected.sparse ||
+              actual.expireAfterSeconds !== expected.expireAfterSeconds || actual.partialFilterExpression) {
+            throw Error('Account schema requires explicit provisioning')
+          }
+        }
+      }
+    },
     // Additive and idempotent. Existing indexes are never dropped implicitly.
     async applyIndexes() {
       for (const model of Object.values(models)) {

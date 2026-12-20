@@ -34,9 +34,9 @@ function startupFailure(stderr) {
   return 'no structured startup error';
 }
 
-async function start(t, env = {}) {
+async function start(t, env = {}, preload) {
   const port = await availablePort();
-  const child = spawn(process.execPath, ['dist/main.js'], {
+  const child = spawn(process.execPath, [...(preload ? ['--require', preload] : []), 'dist/main.js'], {
     env: { NODE_ENV: 'test', PORT: String(port), ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -231,4 +231,90 @@ test('Nest preserves unexpected and expected HTTP responses while logging only s
   assert.match(requestId, /^[0-9a-f-]{36}$/);
   assert.deepEqual(record, { level: 'error', event: 'core.request_failed', method: 'GET',
     route: '/fixture/broken/:id', status: 500, category: 'unexpected_error' });
+});
+
+test('explicit compiled B1 runtime mounts the existing account flows only with complete configuration', { timeout: 15000 }, async t => {
+  const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto');
+  const { mkdtemp, rm, writeFile } = require('node:fs/promises');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
+  const { MongoClient } = require('mongodb');
+  const { localAuthMongoUri, requireLocalReplicaPrimary } = require('./local-auth-mongo.cjs');
+  const { openAccountRepository } = require('../dist/accounts/repository');
+  const uri = localAuthMongoUri();
+  const directory = await mkdtemp(join(tmpdir(), 'core-b1-runtime-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const database = 'core_b1_' + randomUUID().replaceAll('-', '');
+  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 3000 });
+  t.after(async () => { try { await client.db(database).dropDatabase(); } finally { await client.close(); } });
+  await requireLocalReplicaPrimary(client);
+  const repository = await openAccountRepository({ mongodbUri: uri, mongodbDatabase: database });
+  try { await repository.applyIndexes(); } finally { await repository.close(); }
+
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048,
+    publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+  const api = 'https://api.fixture.invalid';
+  const origin = 'https://client.fixture.invalid';
+  const env = {
+    AUTH_ENABLED: 'true', API_PUBLIC_URL: api, CLIENT_PUBLIC_URL: origin, MONGODB_URI: uri, MONGODB_DATABASE: database,
+    MAIL_PROVIDER: 'ses', AUTH_JWT_KEY_ID: 'fixture-key', AUTH_JWT_PRIVATE_KEY: pair.privateKey,
+    AUTH_JWT_PUBLIC_KEYS: JSON.stringify([['fixture-key', pair.publicKey]]),
+    GOOGLE_CLIENT_ID: 'fixture-app', GOOGLE_CLIENT_SECRET: 'fixture-secret',
+    GOOGLE_REDIRECT_URI: api + '/api/v1/auth/google/callback',
+    TURNSTILE_SECRET_KEY: 'fixture-captcha-key', TERMS_VERSION: 'fixture-tos', PRIVACY_POLICY_VERSION: 'fixture-privacy',
+    AUTH_TRUSTED_PROXY_IPS: '127.0.0.1',
+  };
+  for (const name of ['AUTH_ABUSE_KEY', 'AUTH_CSRF_KEY', 'AUTH_OIDC_FLOW_KEY', 'MAIL_PAYLOAD_KEY', 'MAIL_SUPPRESSION_KEY']) {
+    env[name] = randomBytes(32).toString('base64');
+  }
+  const preload = join(directory, 'provider-fixture.cjs');
+  await writeFile(preload, `
+    globalThis.fetch = async (url, settings) => {
+      if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify') {
+        if (settings.body.get('remoteip') !== '198.51.100.2') throw Error('Wrong trusted ingress IP')
+        return Response.json({ success: true, hostname: 'client.fixture.invalid', action: 'register',
+          challenge_ts: new Date().toISOString() })
+      }
+      if (/^https:\\/\\/api\\.pwnedpasswords\\.com\\/range\\/[A-F0-9]{5}$/.test(url)) return new Response('A'.repeat(35) + ':0')
+      throw Error('Unexpected provider request')
+    }
+  `);
+  await assert.rejects(start(t, { ...env, AUTH_CSRF_KEY: env.AUTH_ABUSE_KEY }), /invalid_configuration/);
+  await assert.rejects(start(t, { ...env, AUTH_TRUSTED_PROXY_IPS: '0.0.0.0' }), /invalid_configuration/);
+  await assert.rejects(start(t, { ...env, MAIL_PROVIDER: 'mock' }), /invalid_configuration/);
+  await assert.rejects(start(t, { ...env, MONGODB_DATABASE: database + '_missing' }), /application_setup/);
+  const core = await start(t, env, preload);
+  assert.equal((await core.get('/api/v1/docs')).status, 404);
+  assert.equal((await core.get('/api/v1/health/ready')).status, 200);
+
+  assert.equal((await core.get('/api/v1/auth/me', { headers: { origin } })).status, 403);
+  const forwarded = { 'x-forwarded-proto': 'https' };
+  const password = 'A fixture-only long passphrase';
+  const post = (route, body, headers = {}) => core.get('/api/v1/auth/' + route, { method: 'POST',
+    headers: { 'content-type': 'application/json', origin, ...forwarded, ...headers }, body: JSON.stringify(body) });
+  const registration = await post('register', { username: 'FixtureB1', email: 'fixture@example.invalid', password,
+    captcha: 'synthetic-token', termsVersion: env.TERMS_VERSION, privacyVersion: env.PRIVACY_POLICY_VERSION },
+  { 'x-forwarded-for': '192.0.2.1, 198.51.100.2' });
+  assert.equal(registration.status, 202);
+  assert.equal(await client.db(database).collection('mail_outbox').countDocuments(), 1);
+
+  assert.notEqual((await post('login', { identifier: 'FixtureB1', password }, { origin: 'https://other.invalid' })).status, 200);
+  const login = await post('login', { identifier: 'FixtureB1', password });
+  assert.equal(login.status, 200);
+  assert.equal(login.headers.get('access-control-allow-origin'), origin);
+  const cookies = login.headers.getSetCookie();
+  assert.equal(cookies.length, 2);
+  for (const cookie of cookies) {
+    assert.match(cookie, /; Secure/i);
+    assert.match(cookie, /; HttpOnly/i);
+    assert.match(cookie, /; SameSite=Strict/i);
+  }
+  const cookie = cookies.map(value => value.split(';')[0]).join('; ');
+  const me = await core.get('/api/v1/auth/me', { headers: { origin, cookie, ...forwarded } });
+  assert.equal(me.status, 200);
+  assert.equal((await me.json()).gameplayAccess, true);
+  assert.notEqual((await post('logout', {}, { cookie })).status, 200);
+  assert.equal((await core.get('/api/v1/auth/me', { headers: { origin, cookie, ...forwarded } })).status, 200);
+  assert.equal(await client.db(database).collection('characters').countDocuments(), 0);
+  assert.doesNotMatch(core.output() + core.errors(), /synthetic-token|fixture-secret|fixture-captcha-key/);
 });

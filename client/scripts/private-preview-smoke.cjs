@@ -59,8 +59,8 @@ async function main() {
       const jwtKey=${JSON.stringify(keys.privateKey)}
       const mockJwk={...createPublicKey(jwtKey).export({format:'jwk'}),kid:'fixture-google',use:'sig',alg:'RS256'}
       globalThis.fetch = async (url, options) => {
-        if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify' && /^fixture-captcha-(seed|browser|oidc)$/.test(options.body.get('response'))) {
-          return Response.json({success:true,hostname:'127.0.0.1',action:options.body.get('response').endsWith('-oidc')?'oidc':'register',challenge_ts:new Date().toISOString()})
+        if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify' && /^fixture-captcha-(seed|browser|oidc|login)$/.test(options.body.get('response'))) {
+          return Response.json({success:true,hostname:'127.0.0.1',action:options.body.get('response').endsWith('-login')?'login':options.body.get('response').endsWith('-oidc')?'oidc':'register',challenge_ts:new Date().toISOString()})
         }
         if (url === 'https://www.googleapis.com/oauth2/v3/certs') return Response.json({keys:[mockJwk]})
         if (url === 'https://oauth2.googleapis.com/token') {
@@ -120,6 +120,38 @@ async function main() {
       data: { username: 'FixturePilot', email: 'fixture@example.invalid', password, captcha: 'fixture-captcha-seed',
         termsVersion: env.TERMS_VERSION, privacyVersion: env.PRIVACY_POLICY_VERSION } })
     assert.equal(seed.status(), 202)
+    await context.route('https://challenges.cloudflare.com/turnstile/**', route => route.fulfill({
+      contentType: 'application/javascript',
+      body: `let loginRenders=0;
+        window.turnstile={
+          render(el,opt){
+            if(opt.action==='login'){
+              loginRenders++;
+              const button=document.createElement('button');
+              button.type='button';
+              button.textContent='Fixture verification';
+              button.onclick=()=>loginRenders===2?opt['error-callback']():opt.callback('fixture-captcha-login');
+              el.replaceChildren(button);
+            } else opt.callback('fixture-captcha-'+(opt.action==='register'?'browser':'oidc'));
+            return opt.action;
+          },
+          remove(id){if(id==='login') document.querySelectorAll('button').forEach(b=>{if(b.textContent==='Fixture verification')b.remove()})},
+          reset(){}
+        }`,
+    }))
+    const loginUrl = origin + '/api/v1/auth/login'
+    for (let i = 0; i < 5; i++) {
+      const wrong = await context.request.post(loginUrl, { headers: { origin },
+        data: { identifier: 'FixturePilot', password: 'Wrong fixture password' } })
+      assert.equal(wrong.status(), 401)
+    }
+    async function waitForAccountBackoff() {
+      await expect.poll(async () => {
+        const row = await mongo.db(database).collection('rate_limits').findOne({ nextEligibleAt: { $gt: new Date() } })
+        return !!row
+      }).toBe(false)
+    }
+    await waitForAccountBackoff()
     const page = await context.newPage()
     await page.goto(origin + '/account-preview')
     await page.getByLabel('Username or email').waitFor()
@@ -129,6 +161,29 @@ async function main() {
     await expect(page.getByLabel('Password', { exact: true })).toBeFocused()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
     await page.getByLabel('Username or email').fill('FixturePilot')
+    await page.getByLabel('Password', { exact: true }).fill(password)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page.getByText('Unable to sign in. Check your credentials and try again.')).toBeVisible()
+    assert.equal((await context.cookies(origin)).length, 0)
+    const retry = page.getByRole('button', { name: 'Try with verification' })
+    await retry.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeDisabled()
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+    if (process.env.CHALLENGE_CAPTURE_PATH) await page.screenshot({ path: process.env.CHALLENGE_CAPTURE_PATH })
+    const cancel = page.getByRole('button', { name: 'Cancel verification' })
+    await cancel.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByLabel('Password', { exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Fixture verification' })).toHaveCount(0)
+    await retry.click()
+    await page.getByRole('button', { name: 'Fixture verification' }).click()
+    await expect(page.getByText('Verification is unavailable.')).toBeVisible()
+    await page.getByRole('button', { name: 'Retry verification' }).click()
+    const widget = page.getByRole('button', { name: 'Fixture verification' })
+    await widget.focus()
+    await page.keyboard.press('Enter')
+    await waitForAccountBackoff()
     await page.getByLabel('Password', { exact: true }).fill(password)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'FixturePilot' })).toBeVisible()
@@ -156,10 +211,6 @@ async function main() {
     await page.getByLabel('Email', { exact: true }).fill('fixture@example.invalid')
     await page.getByRole('button', { name: 'Request password reset' }).click()
     await expect(page.getByText('If the request can be completed, further instructions will be sent.')).toBeVisible()
-    await context.route('https://challenges.cloudflare.com/turnstile/**', route => route.fulfill({
-      contentType: 'application/javascript',
-      body: "window.turnstile={render:(_el, opt)=>{opt.callback('fixture-captcha-'+(opt.action==='register'?'browser':'oidc'));return 'fixture-widget'},remove:()=>{},reset:()=>{}}",
-    }))
     await page.getByRole('button', { name: 'Create account', exact: true }).click()
     await page.getByLabel('New username').fill('BrowserPilot')
     await page.getByLabel('New account email').fill('browser@example.invalid')
@@ -252,7 +303,7 @@ async function main() {
     await exited
     await page.reload()
     await expect(page.getByText('The account service is unavailable.')).toBeVisible()
-    console.log('Compiled Core browser pass: keyboard and narrow layout, password registration and email verification, Google registration, sign-in, linking and unlinking, invalid callback and provider failure, login, cookie rotation, expired grace, sessions, revocation, recovery and outage')
+    console.log('Compiled Core browser pass: keyboard and narrow layout, challenged login with cancellation and widget retry, password registration and email verification, Google registration, sign-in, linking and unlinking, invalid callback and provider failure, login, cookie rotation, expired grace, sessions, revocation, recovery and outage')
   } finally {
     await browser?.close()
     if (proxy?.listening) await new Promise(resolve => proxy.close(resolve))

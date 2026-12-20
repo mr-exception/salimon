@@ -1,0 +1,23 @@
+.account-preview {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding: clamp(1rem, 6vw, 4rem);
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  color: var(--ui-text);
+  background: var(--ui-void);
+}
+.account-preview__panel { width: min(100%, 31rem); }
+.account-preview__panel h1 { margin-top: 0; }
+.account-preview__panel form, .account-preview__panel label { display: grid; gap: .5rem; }
+.account-preview__panel form { gap: 1rem; }
+.account-preview__panel input {
+  padding: .65rem;
+  min-width: 0;
+  color: inherit;
+  background: var(--ui-void);
+  border: 1px solid var(--ui-muted);
+  border-radius: var(--ui-radius);
+  font: inherit;
+}

@@ -32,7 +32,7 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
     throw new Error('Invalid private account preview API origin')
   }
   const prefix = parsed.origin + '/api/v1/auth/'
-  const send = (route: 'me' | 'csrf' | 'refresh', options: RequestInit = {}) =>
+  const send = (route: 'me' | 'csrf' | 'refresh' | 'login', options: RequestInit = {}) =>
     request(prefix + route, { ...options, credentials: 'include', cache: 'no-store', redirect: 'error' })
 
   async function readAccount(response: Response): Promise<PreviewSession> {
@@ -70,6 +70,17 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
 
   let pending: Promise<PreviewSession> | undefined
   return {
+    async login(identifier: string, password: string): Promise<PreviewSession> {
+      try {
+        const response = await send('login', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ identifier, password }) })
+        if (response.status === 401 || response.status === 403) return anonymous
+        if (!response.ok) return unavailable
+        return await readAccount(await send('me'))
+      } catch {
+        return unavailable
+      }
+    },
     read() {
       return pending ??= restoreWithBrowserLock().finally(() => { pending = undefined })
     },

@@ -37,12 +37,14 @@ async function scenario(t) {
   const storage = { _id: 'stock', version: 1, wreckId, frame: frame('wreck-local', wreckId),
     tick: { tick: '2', fence: 1 }, items: { mineral: 1 }, equipment: [], grams: 1000 }
   await db.collection('character_loot_outcomes').insertOne(storage)
-  function service(database = db, rejectCommit = false) {
+  function service(database = db, rejectCommit = false, afterPassage) {
     return openWreckBoarding(database, { ...fixturePorts(database),
       async resolvePassage(run, target, passageId, tick, session) {
         const passage = await database.collection('fixture_passages').findOneAndUpdate({ _id: passageId },
           { $inc: { reads: 1 } }, { session, returnDocument: 'after' })
-        return passage && { ...passage, passageId, wreckId: target._id, tick, avatar: run.frame, wreck: target.pose }
+        const proof = passage && { ...passage, passageId, wreckId: target._id, tick, avatar: run.frame, wreck: target.pose }
+        await afterPassage?.()
+        return proof
       },
       async commitMotion(run, destination, motion, tick, session) {
         await database.collection('fixture_motion').insertOne({ _id: run._id, destination, motion, tick }, { session })
@@ -112,3 +114,25 @@ test('lost target, changed passage, hazards and late publication failure keep th
   assert.deepEqual(await runFor(), before)
   assert.equal(await db.collection('character_operation_receipts').countDocuments({ 'command.intent.kind': 'board-wreck' }), 0)
 })
+
+
+for (const change of ['loss', 'motion']) {
+  test(`target ${change} after passage resolution cannot publish boarding`, async t => {
+    const { db, admitted, request, runFor, service } = await scenario(t)
+    const wanted = await request()
+    const before = await runFor()
+    const targets = db.collection('wreck_custody')
+    let mutations = 0
+    const boarding = service(db, false, async () => {
+      if (mutations++) return
+      const result = change === 'loss' ? await targets.deleteOne({ _id: wreckId }) :
+        await targets.updateOne({ _id: wreckId }, { $set: { 'pose.position': [10, 21, 30] } })
+      assert.equal(result.deletedCount ?? result.modifiedCount, 1)
+    })
+    await assert.rejects(boarding.board(admitted('stale-target'), wanted), /Wreck unavailable|Boarding target changed/)
+    assert.equal(mutations, 1)
+    assert.deepEqual(await runFor(), before)
+    assert.equal(await db.collection('fixture_motion').countDocuments(), 0)
+    assert.equal(await db.collection('character_operation_receipts').countDocuments({ 'command.intent.kind': 'board-wreck' }), 0)
+  })
+}

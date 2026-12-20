@@ -153,10 +153,10 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
         return 'unavailable'
       }
     },
-    async login(identifier: string, password: string): Promise<PreviewSession> {
+    async login(identifier: string, password: string, captcha?: string): Promise<PreviewSession> {
       try {
         const response = await send('login', { method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ identifier, password }) })
+          body: JSON.stringify({ identifier, password, ...(captcha ? { captcha } : {}) }) })
         if (response.status === 401 || response.status === 403) return anonymous
         if (!response.ok) return unavailable
         return await readAccount(await send('me'))

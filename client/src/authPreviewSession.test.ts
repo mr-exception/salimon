@@ -63,3 +63,17 @@ test('sign-out obtains current CSRF through cookie custody and never stores cred
   assert.deepEqual(await session.logout(), { kind: 'anonymous' })
   assert.deepEqual(calls, ['csrf', 'logout'])
 })
+
+test('password login sends optional verification only for the current request', async () => {
+  const bodies: unknown[] = []
+  const session = openPreviewSession(origin, async (_input, options) => {
+    bodies.push(JSON.parse(String(options?.body)))
+    return new Response(null, { status: 401 })
+  })
+  assert.deepEqual(await session.login('pilot', 'fixture-password', 'fixture-verification'), { kind: 'anonymous' })
+  assert.deepEqual(await session.login('pilot', 'fixture-password'), { kind: 'anonymous' })
+  assert.deepEqual(bodies, [
+    { identifier: 'pilot', password: 'fixture-password', captcha: 'fixture-verification' },
+    { identifier: 'pilot', password: 'fixture-password' },
+  ])
+})

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { openPreviewSession, type PreviewSession } from './session.ts'
+import { turnstileSiteKey, useTurnstile } from './turnstile.ts'
 import { Registration } from './Registration.tsx'
 import { AccountActions } from './AccountActions.tsx'
 import './accountPreview.css'
@@ -10,6 +11,9 @@ export default function AccountPreview({ origin }: { origin: string }) {
   const [session, setSession] = useState<PreviewSession>()
   const [busy, setBusy] = useState(false)
   const [rejected, setRejected] = useState(false)
+  const [verification, setVerification] = useState(false)
+  const passwordInput = useRef<HTMLInputElement>(null)
+  const { element, token, error, reset } = useTurnstile(verification && session?.kind === 'anonymous' ? 'login' : undefined)
 
   useEffect(() => {
     let current = true
@@ -21,10 +25,13 @@ export default function AccountPreview({ origin }: { origin: string }) {
     event.preventDefault()
     const form = event.currentTarget
     const fields = new FormData(form)
+    if (busy || (verification && !token)) return
     const password = String(fields.get('password') ?? '')
-    form.reset()
+    if (passwordInput.current) passwordInput.current.value = ''
     setBusy(true)
-    const next = await transport.login(String(fields.get('identifier') ?? ''), password)
+    const next = await transport.login(String(fields.get('identifier') ?? ''), password, verification ? token : undefined)
+    if (verification) reset()
+    if (next.kind !== 'anonymous') setVerification(false)
     setRejected(next.kind === 'anonymous')
     setSession(next)
     setBusy(false)
@@ -55,8 +62,21 @@ export default function AccountPreview({ origin }: { origin: string }) {
       {session?.kind === 'anonymous' && <form onSubmit={event => { void signIn(event) }}>
         {rejected && <StatusMessage priority="error">Unable to sign in. Check your credentials and try again.</StatusMessage>}
         <label>Username or email<input name="identifier" autoComplete="username" required maxLength={254} /></label>
-        <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={256} /></label>
-        <button className="ui-button" disabled={busy}>Sign in</button>
+        <label>Password<input ref={passwordInput} name="password" type="password" autoComplete="current-password" required maxLength={256} /></label>
+        {verification && <>
+          <p>Complete verification, then sign in.</p>
+          <div ref={element} />
+          {error && <>
+            <StatusMessage priority="error">Verification is unavailable.</StatusMessage>
+            <button type="button" className="ui-button" onClick={reset}>Retry verification</button>
+          </>}
+          <button type="button" className="ui-button ui-button--secondary" disabled={busy}
+            onClick={() => { reset(); setVerification(false); if (passwordInput.current) passwordInput.current.value = ''; passwordInput.current?.focus() }}>Cancel verification</button>
+        </>}
+        <button className="ui-button" disabled={busy || (verification && !token)}>Sign in</button>
+        {rejected && !verification && turnstileSiteKey &&
+          <button type="button" className="ui-button ui-button--secondary" disabled={busy}
+            onClick={() => { reset(); setVerification(true) }}>Try with verification</button>}
       </form>}
       {session?.kind === 'account' && <>
         <h2>{session.account.username}</h2>

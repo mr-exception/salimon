@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ClientSession, Db } from 'mongodb'
 import { RunPersistence, requireLifecycleIds, type LifecycleAuthority, type LifecycleCommand } from '../characters/run-persistence'
 import { shipKey } from '../ship/ship-custody'
+import { verifyUnforcedDockRelease, type DockRelease } from './release'
 import { measureDockContact, type DockContactLimits, type DockPortSample } from './contact'
 
 interface Port {
@@ -35,9 +36,10 @@ export interface DockingPorts extends LifecycleAuthority {
   } | null>
   /** Publish the physical constraint and passage in the same durable transaction. */
   installConstraint(context: Context, link: DockLink, session: ClientSession): Promise<boolean>
-  /** Authorize release and atomically publish the two safe resulting frames with momentum preserved.
-   * Return false if either frame or current support cannot be verified. Retire the passage on success. */
-  releaseConstraint(context: Context, link: DockLink, session: ClientSession): Promise<boolean>
+  /** Authorize release and fence both current inertial poses and the clear passage in the transaction. */
+  resolveRelease(context: Context, link: DockLink, session: ClientSession): Promise<DockRelease | null>
+  /** Publish the verified handoff and retire the passage in the same durable transaction. */
+  releaseConstraint(context: Context, link: DockLink, release: DockRelease, session: ClientSession): Promise<boolean>
 }
 
 const matchesPort = (sample: DockPortSample, requested: Port, context: Context) =>
@@ -74,7 +76,11 @@ export function openDockLatch(db: Db, ports: DockingPorts) {
       return lifecycle.execute({ ...context, intent: { kind: 'dock-release', dockId } }, async ({ session }, command) => {
         const link = await links.findOne({ _id: command.intent.dockId, regionId: command.regionId, version: 1 },
           { session, projection: { passageLock: 0 } })
-        if (!link || !await ports.releaseConstraint(command, link, session)) throw Error('No verified docking release')
+        if (!link) throw Error('No verified docking release')
+        const release = await ports.resolveRelease(command, link, session)
+        if (!release) throw Error('No verified docking release')
+        verifyUnforcedDockRelease(link, command.tick, release)
+        if (!await ports.releaseConstraint(command, link, release, session)) throw Error('Docking release changed')
         const keys = [occupancyKey(command.regionId, link.source), occupancyKey(command.regionId, link.target)]
         const removed = await occupied.deleteMany({ _id: { $in: keys }, dockId: link._id }, { session })
         if (removed.deletedCount !== keys.length || !(await links.deleteOne({ _id: link._id }, { session })).deletedCount) {

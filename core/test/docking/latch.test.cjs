@@ -4,6 +4,17 @@ const { MongoClient } = require('mongodb')
 const { openDockLatch } = require('../../dist/docking/latch')
 const { fixture, command } = require('../characters/fixture.cjs')
 
+function unforcedRelease(tick, link) {
+  const state = { version: 1, kind: 'open-space', regionId: link.regionId, supportId: 'fixture-inertial',
+    gravityModelId: 'fixture-gravity', position: [0, 0, 0], velocity: [9, 0, 0],
+    angularVelocity: [0, 0, 0.2], orientation: [0, 0, 0, 1] }
+  const source = { ...state, position: [0, 0, 4] }
+  const target = { ...state, position: [0, 0, -4] }
+  return { tick, passageClear: true,
+    source: { bodyId: link.source.bodyId, attached: source, detached: structuredClone(source) },
+    target: { bodyId: link.target.bodyId, attached: target, detached: structuredClone(target) } }
+}
+
 test('authorized funded contact latches both ports once and releases only with a verified constraint handoff', async t => {
   const { db, authority, uri, name } = await fixture(t)
   const context = (id, account) => { const { intent, ...rest } = command(id, account); return rest }
@@ -13,6 +24,7 @@ test('authorized funded contact latches both ports once and releases only with a
   let funded = false
   let acceptConstraint = true
   let safeRelease = false
+  let injectImpulse = false
   const service = database => openDockLatch(database, {
     ...authority(database),
     async resolveContact({ regionId, tick }, request) {
@@ -27,7 +39,13 @@ test('authorized funded contact latches both ports once and releases only with a
       await database.collection('fixture_constraints').insertOne({ _id: link._id }, { session })
       return acceptConstraint
     },
-    async releaseConstraint(_context, link, session) {
+    async resolveRelease({ tick }, link) {
+      if (!safeRelease) return null
+      const proof = unforcedRelease(tick, link)
+      if (injectImpulse) proof.target.detached.velocity[0] += 1
+      return proof
+    },
+    async releaseConstraint(_context, link, _release, session) {
       return safeRelease && (await database.collection('fixture_constraints').deleteOne({ _id: link._id }, { session })).deletedCount === 1
     },
   })
@@ -62,6 +80,11 @@ test('authorized funded contact latches both ports once and releases only with a
   await assert.rejects(restarted.undock(context('release'), link._id), /No verified docking release/)
   assert.equal(await db.collection('docking_links').countDocuments(), 1)
   safeRelease = true
+  injectImpulse = true
+  await assert.rejects(restarted.undock(context('release'), link._id), /changes inertial state/)
+  assert.equal(await db.collection('fixture_constraints').countDocuments(), 1)
+  assert.equal(await db.collection('docking_port_occupancy').countDocuments(), 2)
+  injectImpulse = false
   assert.deepEqual(await restarted.undock(context('release'), link._id), { dockId: link._id })
   assert.deepEqual(await restarted.undock(context('release'), link._id), { dockId: link._id })
   assert.equal(await db.collection('docking_port_occupancy').countDocuments(), 0)

@@ -116,9 +116,12 @@ velocity includes motion from rotation about the ship or station origin.
 The internal [latch service](../../../core/src/docking/latch.ts) commits both
 port reservations, the dock relationship, a world-owned constraint and passage,
 and the operation receipt together. Release requires the world owner to
-validate and commit both departure frames and retire the passage in the same
-transaction as the port release. A concrete world adapter for funded terminal
-approach and momentum-preserving release is still required. The internal
+validate both departure frames and retire the passage in the same transaction
+as the port release. The internal [release check](../../../core/src/docking/release.ts)
+requires a common inertial frame and preserves each body's position, attitude,
+linear velocity and angular velocity at the instant the constraint is removed.
+A concrete world adapter for funded terminal approach, current port clearance,
+and separation after release is still required. The internal
 [ship-to-ship passage service](../../../core/src/docking/passage.ts) locks the
 active dock against concurrent release while the world owner verifies and
 journals a physical crossing. The character anchor and receipt commit in

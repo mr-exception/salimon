@@ -6,6 +6,17 @@ const { openPresence } = require('../../dist/characters/presence')
 const { openDockLatch } = require('../../dist/docking/latch')
 const { openDockPassage } = require('../../dist/docking/passage')
 
+function unforcedRelease(tick, link) {
+  const state = { version: 1, kind: 'open-space', regionId: link.regionId, supportId: 'fixture-inertial',
+    gravityModelId: 'fixture-gravity', position: [0, 0, 0], velocity: [9, 0, 0],
+    angularVelocity: [0, 0, 0.2], orientation: [0, 0, 0, 1] }
+  const source = { ...state, position: [0, 0, 4] }
+  const target = { ...state, position: [0, 0, -4] }
+  return { tick, passageClear: true,
+    source: { bodyId: link.source.bodyId, attached: source, detached: structuredClone(source) },
+    target: { bodyId: link.target.bodyId, attached: target, detached: structuredClone(target) } }
+}
+
 test('a ship-to-ship crossing needs a live passage and commits the anchor and motion together', async t => {
   const { db, seed, context, runs, authority } = await setup(t, fixture)
   await seed('a', 'online')
@@ -33,7 +44,10 @@ test('a ship-to-ship crossing needs a live passage and commits the anchor and mo
       await db.collection('fixture_dock_constraints').insertOne({ _id: link._id }, { session })
       return true
     },
-    async releaseConstraint(_context, link, session) {
+    async resolveRelease({ tick }, link) {
+      return unforcedRelease(tick, link)
+    },
+    async releaseConstraint(_context, link, _release, session) {
       return (await db.collection('fixture_dock_constraints').deleteOne({ _id: link._id }, { session })).deletedCount === 1
     },
   })

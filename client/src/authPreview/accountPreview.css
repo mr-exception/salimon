@@ -22,3 +22,6 @@
   font: inherit;
 }
 .account-preview__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+.account-preview__management { display: grid; gap: 1rem; margin-top: 1rem; }
+.account-preview__management select { padding: .65rem; color: inherit; background: var(--ui-void); }

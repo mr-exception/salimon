@@ -12,6 +12,18 @@ export type PreviewSession =
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'account'; readonly account: PreviewAccount }
 
+export type AccountAction =
+  | { route: 'resend-verification' | 'forgot-password' | 'request-email-change'; body: { email: string }; protected: boolean }
+  | { route: 'request-reactivation'; body: { identifier: string }; protected: false }
+  | { route: 'correct-unverified-email'; body: { email: string; newEmail: string; password: string }; protected: false }
+  | { route: 'set-password'; body: { password: string }; protected: true }
+  | { route: 'change-password'; body: { oldPassword: string; password: string }; protected: true }
+  | { route: 'delete-account'; body: { confirm: true }; protected: true }
+  | { route: 'logout-all'; body: Record<string, never>; protected: true }
+
+export type ActionResult = 'accepted' | 'anonymous' | 'rejected' | 'unavailable'
+export interface ListedSession { readonly id: string; readonly current: boolean; readonly createdAt: string }
+
 const anonymous = { kind: 'anonymous' } as const
 const unavailable = { kind: 'unavailable' } as const
 
@@ -32,7 +44,7 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
   const origin = previewApiOrigin(apiOrigin)
   if (!origin) throw new Error('Invalid private account preview API origin')
   const prefix = origin + '/api/v1/auth/'
-  const send = (route: 'me' | 'csrf' | 'refresh' | 'login' | 'logout', options: RequestInit = {}) =>
+  const send = (route: 'me' | 'csrf' | 'refresh' | 'login' | 'logout' | 'sessions' | `sessions/${string}` | AccountAction['route'], options: RequestInit = {}) =>
     request(prefix + route, { ...options, credentials: 'include', cache: 'no-store', redirect: 'error' })
 
   async function readAccount(response: Response): Promise<PreviewSession> {
@@ -44,6 +56,26 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
   async function csrfFrom(response: Response): Promise<string | undefined> {
     const { csrf } = await response.json() as { csrf?: unknown }
     return typeof csrf === 'string' && /^[A-Za-z0-9_-]{43}$/.test(csrf) ? csrf : undefined
+  }
+
+  async function mutation(route: Parameters<typeof send>[0], options: RequestInit, authorized: boolean): Promise<ActionResult> {
+    try {
+      const headers = new Headers(options.headers)
+      if (authorized) {
+        const reply = await send('csrf')
+        if (reply.status === 401) return 'anonymous'
+        if (!reply.ok) return 'unavailable'
+        const csrf = await csrfFrom(reply)
+        if (!csrf) return 'unavailable'
+        headers.set('x-csrf-token', csrf)
+      }
+      const response = await send(route, { ...options, headers })
+      if (response.ok) return 'accepted'
+      if (authorized && response.status === 401) return 'anonymous'
+      return response.status < 500 ? 'rejected' : 'unavailable'
+    } catch {
+      return 'unavailable'
+    }
   }
 
   async function restore(): Promise<PreviewSession> {
@@ -75,6 +107,28 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
 
   let pending: Promise<PreviewSession> | undefined
   return {
+    act(action: AccountAction) {
+      return mutation(action.route, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(action.body) }, action.protected)
+    },
+    revoke(id: string): Promise<ActionResult> {
+      if (!/^[a-f0-9-]{36}$/.test(id)) return Promise.resolve('rejected')
+      return mutation(`sessions/${id}`, { method: 'DELETE' }, true)
+    },
+    async listSessions(): Promise<readonly ListedSession[] | 'anonymous' | 'unavailable'> {
+      try {
+        const response = await send('sessions')
+        if (response.status === 401) return 'anonymous'
+        if (!response.ok) return 'unavailable'
+        const rows: unknown = await response.json()
+        if (!Array.isArray(rows) || !rows.every(row => row && typeof row.id === 'string' &&
+            /^[a-f0-9-]{36}$/.test(row.id) && typeof row.current === 'boolean' &&
+            typeof row.createdAt === 'string' && Number.isFinite(Date.parse(row.createdAt)))) return 'unavailable'
+        return rows.map(({ id, current, createdAt }) => ({ id, current, createdAt }))
+      } catch {
+        return 'unavailable'
+      }
+    },
     async login(identifier: string, password: string): Promise<PreviewSession> {
       try {
         const response = await send('login', { method: 'POST', headers: { 'content-type': 'application/json' },

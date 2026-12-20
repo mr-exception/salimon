@@ -113,9 +113,12 @@ compares two current port samples in a common inertial frame. It checks
 compatibility, occupancy, opposed port axes, roll and relative linear and
 angular motion against caller-supplied qualified limits. The sample's point
 velocity includes motion from rotation about the ship or station origin.
-This evaluator does not commit a dock. Paid final approach, transactional
-port reservation, clear passage and momentum-preserving undocking remain
-part of the authoritative docking service.
+The internal [latch service](../../../core/src/docking/latch.ts) commits both
+port reservations, the dock relationship, a world-owned constraint and passage,
+and the operation receipt together. Release requires the world owner to
+validate and commit both departure frames and retire the passage in the same
+transaction as the port release. A concrete world adapter for funded terminal
+approach, enforceable traversal and momentum-preserving release is still required.
 
 The [internal D2.6 flight kernel](../navigation/flight-physics-and-power.md#internal-d26-relative-flight-qualification)
 adds forecasted and funded rendezvous, velocity match, position hold and

@@ -19,9 +19,10 @@ test('authorized funded contact latches both ports once and releases only with a
   const { db, authority, uri, name } = await fixture(t)
   const context = (id, account) => { const { intent, ...rest } = command(id, account); return rest }
   const source = { bodyId: 'ship-a', portId: 'front' }
-  const target = { bodyId: 'station-b', portId: 'ring' }
+  const target = { bodyId: 'ship-b', portId: 'ring' }
   const other = { bodyId: 'ship-c', portId: 'front' }
   let funded = false
+  let stationTarget = false
   let acceptConstraint = true
   let safeRelease = false
   let injectImpulse = false
@@ -35,7 +36,7 @@ test('authorized funded contact latches both ports once and releases only with a
       const mount = { body, tick, localOffsetM: [0, 0, 0], localUp: [0, 1, 0],
         operational: true, occupied: false, interfaceId: 'fixture-port' }
       return { source: { ...mount, ...request.source, bodyKind: 'ship', localOutward: [1, 0, 0] },
-        target: { ...mount, ...request.target, bodyKind: 'station', localOutward: [-1, 0, 0] }, passageId: 'fixture-passage',
+        target: { ...mount, ...request.target, bodyKind: stationTarget ? 'station' : 'ship', localOutward: [-1, 0, 0] }, passageId: 'fixture-passage',
         limits: { separationM: 0.01, relativeSpeedMps: 0.01, relativeRotationRadS: 0.01, axisErrorRad: 0.01, rollErrorRad: 0.01 } }
     },
     async installConstraint(_context, link, session) {
@@ -60,6 +61,9 @@ test('authorized funded contact latches both ports once and releases only with a
     /not authorized|Invalid/)
 
   funded = true
+  stationTarget = true
+  await assert.rejects(docks.latch(context('station-excluded'), request), /No verified funded/)
+  stationTarget = false
   acceptConstraint = false
   await assert.rejects(docks.latch(context('failed'), request), /constraint changed/)
   assert.equal(await db.collection('docking_links').countDocuments(), 0)

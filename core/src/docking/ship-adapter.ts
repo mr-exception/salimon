@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { Db } from 'mongodb'
-import type { LifecycleAuthority } from '../characters/run-persistence'
 import { nonnegative, shipKey } from '../ship/ship-custody'
 import type { DockContactLimits, DockPortMount } from './contact'
 import { openDockLatch, type DockingPorts, type LatchRequest } from './latch'
+import { openDockPassage, type DockPassageAuthority } from './passage'
 
 type Contact = DockingPorts['resolveContact']
 type Release = DockingPorts['resolveRelease']
@@ -27,7 +27,7 @@ interface ShipContact {
   readonly approach: TerminalApproach
 }
 
-export interface ShipDockingWorld extends LifecycleAuthority {
+export interface ShipDockingWorld extends DockPassageAuthority {
   /** Authorize the actor and lock current mounts, both bodies, clearance and the committed flight outcome.
    * The outcome and cumulative flight-only funding come from the owner, never from the latch request. */
   lockTerminalContact(...args: Parameters<Contact>): Promise<ShipContact | null>
@@ -84,6 +84,7 @@ export function openShipDocking(db: Db, world: ShipDockingWorld) {
     latch(context: Parameters<typeof latch.latch>[0], request: LatchRequest & { readonly approachId: string }) {
       return latch.latch(context, request)
     },
+    traverse: openDockPassage(db, world).traverse,
     undock: latch.undock,
   }
 }

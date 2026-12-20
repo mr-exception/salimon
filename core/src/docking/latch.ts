@@ -62,7 +62,8 @@ export function openDockLatch(db: Db, ports: DockingPorts) {
         async ({ session }, command) => {
           const { source, target, approachId } = command.intent
           const contact = await ports.resolveContact(command, { source, target, approachId }, session)
-          if (!contact || contact.source.body.gravityModelId !== contact.target.body.gravityModelId) {
+          if (!contact || contact.source.bodyKind !== 'ship' || contact.target.bodyKind !== 'ship' ||
+              contact.source.body.gravityModelId !== contact.target.body.gravityModelId) {
             throw Error('No verified funded docking contact')
           }
           const sourcePort = sampleDockPort(contact.source)

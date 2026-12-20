@@ -9,7 +9,10 @@ import type { openShipDocking as OpenShipDocking, ShipDockingWorld } from '../..
 
 const require = createRequire(import.meta.url)
 const { openShipDocking } = require('../../dist/docking/ship-adapter') as { openShipDocking: typeof OpenShipDocking }
-const { fixture, command } = require('../characters/fixture.cjs')
+const { QualificationRegion, seedQualificationRegion } = require('../../dist/checkpoint-qualification/region')
+const { openPresence } = require('../../dist/characters/presence')
+const { setup } = require('../characters/pod-binding-fixture.cjs')
+const { fixture, frame, command } = require('../characters/fixture.cjs')
 const zero: Vec3 = [0, 0, 0]
 const heading: Vec3 = [1, 0, 0]
 const up: Vec3 = [0, 1, 0]
@@ -30,7 +33,34 @@ const environment = { target: sample, checkEpoch: () => {}, gravity: () => zero,
 const flight = createRelativeFlight(environment, actuation, tuning)
 
 test('paid game flight feeds the real ship docking transaction, including refusal, replay and unforced release', async t => {
-  const { db, authority } = await fixture(t)
+  const { db, authority, runs, seed } = await setup(t, fixture)
+  await seed('a', 'online')
+  const expiresAt = new Date(Date.now() + 60_000)
+  await db.collection('accounts').insertOne({ _id: 'account-a', status: 'active', verificationDeadline: expiresAt })
+  await db.collection('sessions').insertOne({ _id: 'dock-session', accountId: 'account-a', expiresAt })
+  const characters = db.collection('characters')
+  await runs.execute(command('fixture-position'), async records => {
+    const positioned = await records.setFrame(await records.run('run-a'),
+      { ...frame('ship-local', source.bodyId), position: zero })
+    await openPresence(db).change(positioned, null, { state: 'online', sessionId: 'dock-session' }, records.session)
+    return { positioned: true }
+  })
+  const passenger = await characters.findOne({ _id: 'run-a' })
+  assert.ok(passenger)
+  let ownerNow = 0
+  await seedQualificationRegion(db, 'outpost', ownerNow)
+  const region = new QualificationRegion(db, 'outpost', () => ownerNow)
+  let ownerSample = await region.recover()
+  assert.equal(ownerSample.kind, 'active')
+  async function advanceOwnerTo(tick: number) {
+    const end = Math.ceil(tick * 1000 / 60)
+    while (ownerNow < end) {
+      ownerNow = Math.min(ownerNow + 1000, end)
+      ownerSample = await region.pulse()
+      assert.equal(ownerSample.kind, 'active')
+    }
+    assert.equal(ownerSample.tick, String(tick))
+  }
   const initial: RelativeFlightState = { tick: 0, flight: { frameId: 'fixture-inertial', epochS: 0,
     positionM: [-8, 0, 0], velocityMps: [.5, 0, 0], massKg: 100 }, rotation, inertiaKgM2: 100, hullRadiusM: 1,
     power: { version: 1, revision: 0, capacityQ: 101000, freeQ: 100000, safetyQ: 1000, safetyTargetQ: 1000, reservations: [] },
@@ -73,7 +103,7 @@ test('paid game flight feeds the real ship docking transaction, including refusa
   })
   const targetPose = pose(zero, zero, zero)
   const { intent: _intent, ...base } = command('latch')
-  const context = { ...base, tick: { tick: String(state.tick), fence: base.tick.fence } }
+  const context = { ...base, tick: { tick: String(state.tick), fence: ownerSample.fence } }
   const request = { source, target, approachId: program.id }
   function contact(id: string, selected: RelativeFlightState, outcome: 'complete' | 'insufficient-energy' | 'aborted',
       requestedQ: number, fundedQ: number) {
@@ -92,15 +122,36 @@ test('paid game flight feeds the real ship docking transaction, including refusa
     contact('aborted', aborted.state, 'aborted', aborted.requestedQ, aborted.fundedQ)])
   const constraints = db.collection('fixture_constraints')
   const releases = db.collection('fixture_detached_motion')
+  const crossings = db.collection('fixture_crossing_motion')
   let canAttach = false
+  let crossingAllowed = false
+  const actorGate = authority(db)
   const world: ShipDockingWorld = {
-    ...authority(db),
+    ...actorGate,
+    async authorize(command, session) {
+      return command.tick.tick === ownerSample.tick && command.tick.fence === ownerSample.fence &&
+        await region.guardFixtureWrite(command.regionId, ownerSample, session) &&
+        await actorGate.authorize(command, session)
+    },
     async lockTerminalContact(_context, wanted, session) {
       return record.findOneAndUpdate({ _id: wanted.approachId }, { $inc: { reads: 1 } }, { session, returnDocument: 'after' })
     },
     async installConstraint(_context, link, session) {
       await constraints.insertOne({ _id: link._id, source: good.source.body, target: good.target.body, passageClear: true }, { session })
       return canAttach
+    },
+    async cross(_context, link, run, session) {
+      if (!crossingAllowed || run.frame.supportId !== link.source.bodyId) return null
+      const attached = await constraints.findOneAndUpdate({ _id: link._id, passageClear: true },
+        { $inc: { crossings: 1 } }, { session, returnDocument: 'after' })
+      if (!attached) return null
+      // Both fixture bases are identity. Preserve the inertial position across the change of support.
+      const [sx, sy, sz] = attached.source.position
+      const [tx, ty, tz] = attached.target.position
+      const [x, y, z] = run.frame.position
+      const positionM: Vec3 = [sx + x, sy + y, sz + z]
+      await crossings.insertOne({ _id: link._id, positionM, velocityMps: attached.source.velocity }, { session })
+      return { ...frame('ship-local', link.target.bodyId), position: [positionM[0] - tx, positionM[1] - ty, positionM[2] - tz] }
     },
     async lockAttachedShips(_context, link, session) {
       return constraints.findOneAndUpdate({ _id: link._id }, { $inc: { reads: 1 } }, { session, returnDocument: 'after' })
@@ -111,12 +162,16 @@ test('paid game flight feeds the real ship docking transaction, including refusa
     },
   }
   const docking = openShipDocking(db, world)
+  await advanceOwnerTo(1)
   for (const approachId of ['underfunded', 'aborted']) {
     await assert.rejects(docking.latch({ ...context, operationId: approachId, tick: { ...context.tick, tick: '1' } },
       { ...request, approachId }), /No verified funded/)
   }
   assert.equal(await constraints.countDocuments(), 0)
   assert.equal(await db.collection('docking_port_occupancy').countDocuments(), 0)
+  await assert.rejects(docking.latch(context, request), /not authorized/)
+  await advanceOwnerTo(state.tick)
+  await assert.rejects(docking.latch({ ...context, tick: { ...context.tick, tick: '1' } }, request), /not authorized/)
   await record.updateOne({ _id: program.id }, { $set: { 'target.body.position': [0, 0, .01] } })
   await assert.rejects(docking.latch(context, request), /No verified funded/)
   await record.replaceOne({ _id: program.id }, good)
@@ -132,6 +187,19 @@ test('paid game flight feeds the real ship docking transaction, including refusa
   await assert.rejects(replay.latch(context, { ...request, approachId: 'aborted' }), /conflicts with committed intent/)
   assert.equal((await record.findOne({ _id: program.id })).reads, 1)
   assert.equal(await constraints.countDocuments(), 1)
+  const passageContext = { ...context, sessionId: 'dock-session', operationId: 'traverse' }
+  const passageRequest = { runId: passenger._id, runRevision: passenger.revision, presenceRevision: 0,
+    dockId: link._id, passageId: link.passageId }
+  await assert.rejects(replay.traverse(passageContext, passageRequest), /No verified physical crossing/)
+  assert.equal(await crossings.countDocuments(), 0)
+  crossingAllowed = true
+  const crossed = await replay.traverse(passageContext, passageRequest)
+  assert.equal(crossed.frame.supportId, target.bodyId)
+  assert.deepEqual(crossed.frame.position, good.source.body.position)
+  assert.deepEqual(await crossings.findOne({ _id: link._id }), { _id: link._id,
+    positionM: good.source.body.position, velocityMps: good.source.body.velocity })
+  assert.deepEqual(await replay.traverse(passageContext, passageRequest), crossed)
+  assert.equal((await characters.findOne({ _id: 'run-a' })).ownedShipId, passenger.ownedShipId)
   await constraints.updateOne({ _id: link._id }, { $set: { passageClear: false } })
   const releaseContext = { ...context, operationId: 'release' }
   await assert.rejects(replay.undock(releaseContext, link._id), /No verified docking release/)
@@ -144,6 +212,16 @@ test('paid game flight feeds the real ship docking transaction, including refusa
   assert.equal(await constraints.countDocuments(), 0)
   assert.equal(await db.collection('docking_port_occupancy').countDocuments(), 0)
   await assert.rejects(replay.latch({ ...context, operationId: 'reuse-consumed-approach' }, request), /approach already consumed/)
+  assert.equal(await constraints.countDocuments(), 0)
+  assert.equal(await consumed.countDocuments(), 1)
+  await assert.rejects(replay.traverse({ ...passageContext, operationId: 'after-release' },
+    { ...passageRequest, runRevision: crossed.runRevision }), /passage unavailable/)
+  ownerNow += 2100
+  const successor = new QualificationRegion(db, 'outpost', () => ownerNow)
+  const takeover = await successor.recover()
+  assert.equal(takeover.kind, 'active')
+  assert.ok(takeover.fence > ownerSample.fence)
+  await assert.rejects(replay.latch(context, request), /not authorized/)
   assert.equal(await constraints.countDocuments(), 0)
   assert.equal(await consumed.countDocuments(), 1)
   t.diagnostic(`fixture paid ${fundedQ} quanta over ${state.tick} ticks, with unchanged protected power`)

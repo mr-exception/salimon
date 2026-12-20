@@ -126,7 +126,11 @@ and separation after release is still required. The internal
 [ship-to-ship passage service](../../../core/src/docking/passage.ts) locks the
 active dock against concurrent release while the world owner verifies and
 journals a physical crossing. The character anchor and receipt commit in
-that transaction. Stations still require a supported avatar frame.
+that transaction. The
+[ship-to-ship delivery](https://github.com/mr-exception/salimon/issues/1181)
+does not admit station latches. The approved station passage, station-local
+avatar frame and authored port geometry are tracked separately in
+[#1225](https://github.com/mr-exception/salimon/issues/1225).
 
 The internal [ship docking adapter](../../../core/src/docking/ship-adapter.ts)
 requires the owner's committed terminal flight outcome and its flight-only
@@ -134,9 +138,12 @@ funding. It binds the outcome to the requested port pair, current fence and
 both currently locked poses. Installation consumes the approach exactly once
 with the existing port, link and receipt transaction. Removal preserves both
 locked inertial poses at the instant of release and publishes them with passage
-retirement. The isolated integration uses the approved target-relative flight
-kernel. The live world owner must still supply installed port geometry, a
-qualified terminal envelope, clearance and committed flight and frame custody.
+retirement. The same entry point exposes authenticated passage. The isolated
+integration uses the approved target-relative flight kernel and the existing
+Mongo-backed qualification owner. Fixture port geometry and limits qualify
+the internal transition. The live world owner still supplies installed port
+geometry, clearance and committed flight and frame custody under
+[#1215](https://github.com/mr-exception/salimon/issues/1215).
 
 
 The [internal D2.6 flight kernel](../navigation/flight-physics-and-power.md#internal-d26-relative-flight-qualification)

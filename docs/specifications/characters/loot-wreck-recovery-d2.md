@@ -97,6 +97,17 @@ continues to govern its age. Wreck-contained stock uses normal recovery
 transactions, and whole-wreck expiration, structural disassembly and recovery
 of machine-internal material require further policy and implementation.
 
+The internal [boarding service](../../../core/src/wrecks/boarding.ts) requires
+a current, fenced world observation of a physical passage crossing. It converts
+the actual crossing position, linear velocity, angular velocity and attitude
+into the moving wreck's frame, including the tangential velocity at the
+crossing point. The avatar motion checkpoint and character anchor commit with
+one lifecycle receipt. Inspection and withdrawal of individual wreck-local
+stock require a character aboard the same wreck and current physical reach.
+The world provider owns station keeping, passage geometry, suit and hazard
+decisions, and transactional checkpoint publication. Scene geometry, playable
+EVA and public transport remain outside this internal boundary.
+
 The [internal D2.6 flight kernel](../navigation/flight-physics-and-power.md#internal-d26-relative-flight-qualification)
 adds forecasted and funded rendezvous, velocity match, position hold and
 attitude match against a verified target ephemeris. Its tolerance and

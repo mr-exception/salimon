@@ -74,7 +74,7 @@ export interface TerminalWreckPorts extends LifecycleAuthority {
   mayInspect(context: Context, wreck: Wreck, session: ClientSession): Promise<boolean>
 }
 
-interface Wreck {
+export interface Wreck {
   readonly _id: string
   readonly version: 1
   readonly regionId: string

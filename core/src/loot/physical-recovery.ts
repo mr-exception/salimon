@@ -115,6 +115,8 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
     const row = await lootRecords.findOne({ _id: request.lootId, version: 1 }, { session })
     if (!row || (row.recovery && row.recovery.status !== 'public') || row.frame.regionId !== context.regionId) throw Error('Public loot unavailable')
     assertLifecycleFrame(row.frame)
+    if (row.frame.kind === 'wreck-local' && (run.frame.kind !== 'wreck-local' ||
+        run.frame.supportId !== row.frame.supportId)) throw Error('Recipient must be aboard the wreck')
     const resolved = await ports.resolveReach(run, row, context, session, mode)
     if (!resolved || resolved.tick.tick !== context.tick.tick || resolved.tick.fence !== context.tick.fence) {
       throw Error('No current physical access to loot')

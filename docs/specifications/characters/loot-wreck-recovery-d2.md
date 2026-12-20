@@ -108,6 +108,15 @@ The world provider owns station keeping, passage geometry, suit and hazard
 decisions, and transactional checkpoint publication. Scene geometry, playable
 EVA and public transport remain outside this internal boundary.
 
+The internal [docking contact evaluator](../../../core/src/docking/contact.ts)
+compares two current port samples in a common inertial frame. It checks
+compatibility, occupancy, opposed port axes, roll and relative linear and
+angular motion against caller-supplied qualified limits. The sample's point
+velocity includes motion from rotation about the ship or station origin.
+This evaluator does not commit a dock. Paid final approach, transactional
+port reservation, clear passage and momentum-preserving undocking remain
+part of the authoritative docking service.
+
 The [internal D2.6 flight kernel](../navigation/flight-physics-and-power.md#internal-d26-relative-flight-qualification)
 adds forecasted and funded rendezvous, velocity match, position hold and
 attitude match against a verified target ephemeris. Its tolerance and

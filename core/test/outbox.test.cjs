@@ -51,6 +51,7 @@ test('durable mail outbox on a real replica set', async t => {
         NODE_ENV: 'test', MONGODB_URI: mongodbUri, MONGODB_DATABASE: mongodbDatabase,
         MAIL_PROVIDER: 'mock', MAIL_PAYLOAD_KEY: key.toString('base64'),
         MAIL_SUPPRESSION_KEY: suppressionKey.toString('base64'),
+        AUTH_ABUSE_KEY: randomBytes(32).toString('base64'),
       },
       stdio: 'ignore',
     })

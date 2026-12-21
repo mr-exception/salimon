@@ -17,7 +17,7 @@ The normal browser route remains an independently deployed local game until B8. 
 | Capability | Delivered boundary | Remaining |
 | --- | --- | --- |
 | 2D Scout/planet traversal, exploration, hazards and survival | Browser-local, including local persistence and cockpit presentation | Authority migration B4/B8 |
-| R1 inventory, gathering, storage, Core and crafting | Fresh browser journeys use counted items and direct machine sourcing; earlier saves retain predecessor paths | Authoritative transactions B4.3–4.4 and client migration; no implied legacy import |
+| R1 inventory, gathering, storage, Core and crafting | Fresh browser journeys use counted items and direct machine sourcing; earlier saves retain predecessor paths | Authoritative transactions B4.3–4.4 and client migration; approved fresh-start cutover, no local-save import |
 | N1–N4 | World-view and site selection previews; funded shared physics, flight programs, takeoff/landing and offline qualification slices | Production flight/power/survival composition B4.5, shared restart B5.2, B8 |
 | J1–J4 | Jump Drive domain and construction/panel integration, module upgrade/wear/repair, energy economy and reserve/emergency/journal slices | Live funded programs, balance and B4.5/B8 migration |
 | Art, experience and audio | Browser deliveries and reference-scene validation | Product-specific future visual work and actual online acceptance |
@@ -39,7 +39,7 @@ The compiled Core entry point supports explicitly configured authentication; pub
 | B5 checkpoint and offline | Internal durable transactions, fenced scheduler and qualification harnesses | Physical checkpoint recovery [#1206](https://github.com/mr-exception/salimon/issues/1206), offline advancement [#1207](https://github.com/mr-exception/salimon/issues/1207) |
 | B6 transport and presence | Account session and internal lifecycle foundations | WebSocket/protocol [#1209](https://github.com/mr-exception/salimon/issues/1209), admission/presence [#1210](https://github.com/mr-exception/salimon/issues/1210) |
 | B7 integrated backend | Not yet qualified as a composed system | [#1216](https://github.com/mr-exception/salimon/issues/1216) |
-| B8 online client | Private account preview only | Authoritative world/movement [#1217](https://github.com/mr-exception/salimon/issues/1217), gameplay [#1218](https://github.com/mr-exception/salimon/issues/1218), authenticated cutover [#1219](https://github.com/mr-exception/salimon/issues/1219) |
+| B8 online client | Private account preview only | Authoritative world/movement [#1217](https://github.com/mr-exception/salimon/issues/1217), gameplay [#1218](https://github.com/mr-exception/salimon/issues/1218), authenticated fresh-start cutover (no local-save import; retain valid backend accounts) [#1219](https://github.com/mr-exception/salimon/issues/1219) |
 | B9 rollout | Not qualified | Owner-operated private rollout [#1220](https://github.com/mr-exception/salimon/issues/1220) |
 
 ## Integration gates

@@ -108,6 +108,44 @@ The world provider owns station keeping, passage geometry, suit and hazard
 decisions, and transactional checkpoint publication. Scene geometry, playable
 EVA and public transport remain outside this internal boundary.
 
+The internal [docking contact evaluator](../../../core/src/docking/contact.ts)
+compares two current port samples in a common inertial frame. It checks
+compatibility, occupancy, opposed port axes, roll and relative linear and
+angular motion against caller-supplied qualified limits. The latch derives each port's current point and axes from its body-local mount
+and the body's verified inertial pose. Point velocity includes motion from
+rotation about the ship or station origin.
+The internal [latch service](../../../core/src/docking/latch.ts) commits both
+port reservations, the dock relationship, a world-owned constraint and passage,
+and the operation receipt together. Release requires the world owner to
+validate both departure frames and retire the passage in the same transaction
+as the port release. The internal [release check](../../../core/src/docking/release.ts)
+requires a common inertial frame and preserves each body's position, attitude,
+linear velocity and angular velocity at the instant the constraint is removed.
+A concrete world adapter for funded terminal approach, current port clearance,
+and separation after release is still required. The internal
+[ship-to-ship passage service](../../../core/src/docking/passage.ts) locks the
+active dock against concurrent release while the world owner verifies and
+journals a physical crossing. The character anchor and receipt commit in
+that transaction. The
+[ship-to-ship delivery](https://github.com/mr-exception/salimon/issues/1181)
+does not admit station latches. The approved station passage, station-local
+avatar frame and authored port geometry are tracked separately in
+[#1225](https://github.com/mr-exception/salimon/issues/1225).
+
+The internal [ship docking adapter](../../../core/src/docking/ship-adapter.ts)
+requires the owner's committed terminal flight outcome and its flight-only
+funding. It binds the outcome to the requested port pair, current fence and
+both currently locked poses. Installation consumes the approach exactly once
+with the existing port, link and receipt transaction. Removal preserves both
+locked inertial poses at the instant of release and publishes them with passage
+retirement. The same entry point exposes authenticated passage. The isolated
+integration uses the approved target-relative flight kernel and the existing
+Mongo-backed qualification owner. Fixture port geometry and limits qualify
+the internal transition. The live world owner still supplies installed port
+geometry, clearance and committed flight and frame custody under
+[#1215](https://github.com/mr-exception/salimon/issues/1215).
+
+
 The [internal D2.6 flight kernel](../navigation/flight-physics-and-power.md#internal-d26-relative-flight-qualification)
 adds forecasted and funded rendezvous, velocity match, position hold and
 attitude match against a verified target ephemeris. Its tolerance and

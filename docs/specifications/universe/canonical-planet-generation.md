@@ -152,8 +152,16 @@ An unknown source, a mismatched publication, or depletion beyond the published
 mass rejects the observation. The gathering authority still owns depletion
 writes. The internal [ship-local geometry](../../../core/src/world/ship-local.ts)
 transforms positions against a caller-authorized inertial pose and rejects
-mismatched support or frames. World scheduler and authorized public observation
-wiring remain part of backend integration.
+mismatched support or frames.
+
+The internal scheduler-backed arrival reader gets TT directly from the
+current regional tick and binds the projection to the owner fence and pinned
+world publication. A stale tick, changed owner or scanner denial suppresses
+the observation. The reader calls the scanner authority in the same
+transaction as the depletion reads. The remaining production path requires
+active actor and presence state from #1210, reach from #1211 and authoritative
+depletion writes from #1212. The current integration test supplies isolated
+scanner records.
 
 
 

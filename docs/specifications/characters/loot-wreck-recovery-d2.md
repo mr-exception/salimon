@@ -59,7 +59,9 @@ Rendezvous, velocity match, relative position hold and orientation match use the
 
 ## D2.6.1 — Remote Stabilization Module
 
-Deploy a limited number of upgradeable thruster units onto wrecks, ships or stations. They can stop, match, align or maintain rotation using finite Core-funded energy. Units have durability and use limits and can be damaged or destroyed. The target's own thrusters can counteract them. Deployment range, power, count, lifetime, durability and hostile-target permissions or PvP rules remain open.
+Deploy a limited number of upgradeable thruster units onto wrecks, ships or stations. They can stop, match, align or maintain rotation using finite Core-funded energy. Units have durability and use limits and can be damaged or destroyed. The target's own thrusters can counteract them. 
+
+**Owner-approved operating rules (2026-12-21):** units are craftable, reusable physical equipment. Deploy from the originating spaceship onto compatible target mounts within qualified range. Each unit has independent power, durability and upgrade levels and consumes actual granted energy from its originating ship's Core. Multiple units may cooperate through the same authoritative physical target step; their forces, torques, energy and wear must be accounted for without double settlement. Surviving units may be retrieved through authoritative physical access and conserved custody. Public wrecks require no owner permission for deployment; continue to validate physical access, mount compatibility and other safety conditions. Intact ships and stations require explicit authorized permission for deployment and continued operation. Hostile deployment is deferred to later PvP design. Qualify deployment range, power, maximum unit count, wear/endurance, geometry, recipes and crafting costs through balancing.
 
 The [internal Core operation](../../../core/src/stabilization/owner.ts)
 checks the current owner and a same-frame physical deployment proof.
@@ -81,8 +83,7 @@ The [fixture](../../../core/test/flight-program/stabilization-fixture.mts)
 uses a synthetic bidirectional couple, versioned mount ratings and
 controlled target/approach bodies. These inputs establish an internal test
 envelope. Live world composition belongs to #1215. The product still needs
-approved geometry, operating ratings, recipes and permissions before
-deployment becomes available to players.
+qualified geometry, operating ratings and recipes, and implementation of the approved permissions before deployment becomes available to players.
 
 ## Internal Core delivery
 

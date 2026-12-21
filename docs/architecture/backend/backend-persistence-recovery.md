@@ -84,7 +84,7 @@ The full document also contains complete validated physical/scheduler state need
 2. Validate finite/physical values, unique stable identities, declared catalog/source digests, coordinate frames and state integrity. Serialize a candidate with schema/owner fence and digest.
 3. Write the candidate durably without modifying the previously active checkpoint generation.
 4. Confirm candidate was acknowledged and is readable/validated before atomically compare-and-setting `checkpoint_heads` to the new generation, using current owner fencing. Head publication itself must have the required write concern.
-5. Retain at least two **previously verified** generations for fallback; prune only after a newer head and its required durable-history coverage are safe.
+5. **Owner-approved retention (2026-12-21):** retain the latest twelve verified checkpoint generations (including the current head; approximately one minute at the normal five-second cadence). Automatically prune older checkpoints only after a newer head is verified and required durable-history coverage is safe. Fall back to the newest valid previous generation only when it can be safely reconciled; otherwise suspend. Preserve critical transaction records independently of checkpoint cleanup. Operational database backups are separate from rolling checkpoint retention.
 6. Any failed/unknown publication is **not** a valid freshness update; log it and keep existing verified head. A process crash mid-write cannot replace a valid head.
 
 A snapshot's `durableWatermark` is a **real committed-sequence barrier**, never inferred from elapsed simulation ticks or client acknowledgments. The snapshot must agree with the durable entity revisions visible at capture, or recovery must have sufficient history to reconcile their divergence.
@@ -259,7 +259,7 @@ Test with a real MongoDB replica-set fixture, transaction fault injection, actua
 ## 11. Implementation decisions still open
 
 - Verified checkpoint **5-second target and 30-second maximum age** are approved. Initial global gameplay suspension is approved; future regional suspension and measurement/retry budgets remain TBD.
-- Checkpoint storage chunking/size limits, compression, checksum canonicalization and garbage collection/history retention.
+- Checkpoint storage chunking/size limits, compression, checksum canonicalization and cleanup of incomplete candidates remain open. Verified checkpoint retention is approved: twelve newest verified generations, pruned only after safe publication; preserve required durable history independently.
 - How long to retain idempotency receipts versus durable event/history, and exact operation/region sequence composition.
 - MongoDB topology, majority semantics under failover, transaction retry budget and backup/restore/RPO/RTO operational targets.
 - Exact isolation of physics tick versus critical commit barriers and crash reconciliation for mixed physical/transaction events.

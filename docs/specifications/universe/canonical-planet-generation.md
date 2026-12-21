@@ -136,6 +136,26 @@ adapters. U10's catalog recipe references remain unchanged and distinct; U12
 packages the expanded sidecar. U23/U24 real-scale geometry/mining/arrival, U14
 evolving states, native checks and explicit revision migration remain required.
 
+Core now packages the pinned U11 Vesper world and motion publications with the
+same [TypeScript evaluator](../../../core/src/world/vesper-motion-source.ts)
+used by the browser flight qualifications. The internal
+[catalog loader](../../../core/src/world/catalog.ts) opens and verifies the
+shipped bytes and requires an exact world revision and both publication digests
+before exposing TT motion, radial terrain and authored arrival samples. This
+is the archived Vesper publication. The browser's active illustrated surface
+continues to use its separate prototype catalog. The authored arrival has one
+[canonical site identity](../../../core/src/world/arrival-site.ts) and exact
+body-fixed surface anchors independent of the requested TT epoch. The internal
+[arrival observation reader](../../../core/src/world/arrival-observation.ts)
+joins scanner-authorized outcrops to stored depletion in one regional snapshot.
+An unknown source, a mismatched publication, or depletion beyond the published
+mass rejects the observation. The gathering authority still owns depletion
+writes. The internal [ship-local geometry](../../../core/src/world/ship-local.ts)
+transforms positions against a caller-authorized inertial pose and rejects
+mismatched support or frames. World scheduler and authorized public observation
+wiring remain part of backend integration.
+
+
 
 ## Implemented geology boundary (#612)
 

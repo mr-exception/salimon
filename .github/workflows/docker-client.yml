@@ -1,25 +1,9 @@
 name: Docker client smoke
 
 on:
-  pull_request:
-    paths:
-      - 'client/**'
-      - 'core/src/crafting/**'
-      - 'core/src/power/**'
-      - 'docker/**'
-      - 'docker-compose.yml'
-      - '.dockerignore'
-      - '.github/workflows/docker-client.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'client/**'
-      - 'core/src/crafting/**'
-      - 'core/src/power/**'
-      - 'docker/**'
-      - 'docker-compose.yml'
-      - '.dockerignore'
-      - '.github/workflows/docker-client.yml'
+  schedule:
+    - cron: '27 3 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read

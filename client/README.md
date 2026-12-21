@@ -838,8 +838,13 @@ Observation direction/FOV remain local to the active session, independent of pos
 The existing **Navigation client / build** check keeps all domain tests and
 build/typecheck, plus `npm run test:browser:smoke`: the built radar/WebGL check,
 fixed-clock scanner check, complete flight journey, and built in-flight save
-restore/inventory check. Its job limit is 15 minutes. Docker smoke stays in its
-existing workflow. A passing smoke run does not qualify every full-suite scenario.
+restore/inventory check. Its job limit is 15 minutes. A passing smoke run does
+not qualify every full-suite scenario.
+
+[Docker client smoke](../.github/workflows/docker-client.yml) runs daily at
+03:27 UTC on the default branch and supports **Run workflow** on demand. It
+builds the production container and verifies Compose configuration, asset
+serving, and SPA routing.
 
 [Navigation client full regression](../.github/workflows/navigation-client-full.yml)
 runs daily at 03:17 UTC on the default branch (GitHub may delay dispatch), or via

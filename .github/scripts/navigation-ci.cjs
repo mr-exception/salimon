@@ -28,7 +28,6 @@ async function reportFailures({ github, context, core, runAttempt = Number(proce
       `- Evidence: [run artifacts](${runUrl}#artifacts) (when produced; 14-day retention)`, '',
       `Reproduce the matching group from the [workflow at the tested commit](${context.serverUrl}/${REPOSITORY}/blob/${context.sha}/.github/workflows/navigation-client-full.yml). The full workflow can also be dispatched manually on a selected branch.`,
       'Inspect the failed assertions and retained originals, fix the cause, and validate the affected tests. Keep existing pixel thresholds and references intact.',
-      'A passing PR smoke check does not establish that this full-regression failure is fixed.',
     ].join('\n');
     const existing = issues.find(issue => !issue.pull_request && issue.body?.includes(marker));
     if (!existing) {

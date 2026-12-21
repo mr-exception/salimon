@@ -37,7 +37,9 @@ Approach under physical flight, maintain a close relative position and board by 
 
 ## D2.3.1 — Docking
 
-Compatible operational ports on intact ships and stations can dock and provide direct passage without EVA. This includes intact abandoned ships. Validate relative position, velocity and alignment plus structural and access state before docking. Pilot rights, ownership and access permissions remain governed by their existing contracts. Port geometry and numerical docking safety limits remain open.
+Compatible operational ports on intact ships and stations can dock and provide direct passage without EVA. This includes intact abandoned ships. Validate relative position, velocity and alignment plus structural and access state before docking. Pilot rights, ownership and access permissions remain governed by their existing contracts. Port geometry and numerical docking safety limits require simulation qualification.
+
+**Owner-approved station docking extension (2026-12-21):** reuse the ship-to-ship docking rules. A station may have multiple ports, each exclusively occupied by at most one compatible ship. The approach must physically match the station port's translational and rotational motion through funded control with verified clearance and permissions. Once latched, the rigid relative pose is maintained by the physical attachment, not continuous station-keeping thrust. Station-local traversal uses the verified station support identity and time-dependent frame transform; authorized players walk directly through a clear connected passage without EVA. Undocking must be denied during passage traversal and preserve physical momentum at release, including the moving port's local velocity. No grant of ownership, cargo access, or control follows from docking. Author stable compatible port mounts, clearance and numerical contact/release envelopes and validate them by simulation before live use. See [#1225](https://github.com/mr-exception/salimon/issues/1225).
 
 ## D2.4 — Terminal destruction and wreck custody
 

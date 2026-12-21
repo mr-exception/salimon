@@ -1,4 +1,5 @@
 import type { ClientSession, Db } from 'mongodb'
+import type { LiveTick } from '../ship/ship-custody'
 import { openWorldCatalog, type WorldPublicationReference } from '../world/catalog'
 import { worldEpochAfterTicks } from '../world/epoch'
 import { simulationOwnerFence } from './owner-fence'
@@ -154,6 +155,27 @@ export async function openSimulation<State, Command, Effect, Receipt>(
       const scheduler = schedulers.get(region)
       if (!scheduler) throw Error('Unknown simulation region')
       return scheduler.admit(command, entities)
+    },
+    async observe<T>(regionId: string, tick: LiveTick, publication: WorldPublicationReference,
+      read: (epoch: Epoch, session: ClientSession) => Promise<T>) {
+      catalog.requireSource(publication)
+      const admitted = { ...tick }
+      const requireCurrent = () => {
+        const status = schedulers.get(regionId)?.status()
+        if (!status?.ready || status.fence !== admitted.fence || status.tick !== admitted.tick) {
+          throw Error('Stale world observation tick')
+        }
+      }
+      requireCurrent()
+      const epoch = epochAt(BigInt(admitted.tick))
+      const result = await lease.transact(fence, async session => {
+        requireCurrent()
+        const result = await read({ ...epoch }, session)
+        requireCurrent()
+        return result
+      })
+      requireCurrent()
+      return result
     },
     metrics,
     ready: () => live() && Object.values(metrics()).every(region => region.ready),

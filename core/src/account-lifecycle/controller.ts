@@ -86,11 +86,11 @@ export class AccountLifecycleController {
   @Post('request-reactivation')
   @HttpCode(202)
   @Header('Cache-Control', 'no-store')
-  request(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async request(@Body() body: unknown, @Req() req: Request) {
     this.origin(req, true)
     const { identifier } = fields(body, ['identifier'])
     if (typeof identifier !== 'string' || !identifier.length || identifier.length > 254) throw new BadRequestException(genericAuthFailure)
-    res.once('finish', () => this.lifecycle.offerRecovery({ identifier, ip: req.ip }))
+    await this.run(() => this.lifecycle.requestRecovery({ identifier, ip: req.ip }))
     return { message: genericAuthAccepted }
   }
 

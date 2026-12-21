@@ -121,7 +121,7 @@ export function localOidc(
       const existing = await identities.findOne(identity).lean()
       if (existing) {
         const credentials = await sessions.issueFederated(existing.accountId, existing._id, flow.challengedLogin === true)
-        if (!credentials) offerRecovery?.({ accountId: existing.accountId, ip })
+        if (!credentials) await offerRecovery?.({ accountId: existing.accountId, ip })
         return credentials ? { kind: 'signed-in' as const, credentials } : null
       }
       if (!claims.email) return null
@@ -162,7 +162,7 @@ export function localOidc(
         if (duplicate(error)) return false
         throw error
       } finally {
-        if (address) offerRecovery?.({ identifier: address, ip })
+        if (address) await offerRecovery?.({ identifier: address, ip })
       }
     },
 

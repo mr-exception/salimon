@@ -79,6 +79,13 @@ function repositories(connection: Connection) {
     reason: { type: String, enum: ['bounce', 'complaint'] as const, required: true },
   }, options)
 
+  const recoveryRequests = new Schema({
+    _id: id, kind: { type: String, enum: ['reset', 'reactivation'] as const, required: true },
+    slot: { type: Number, required: true }, createdAt: date, expiresAt: date, payload: ref,
+  }, options)
+  recoveryRequests.index({ kind: 1, slot: 1 }, { name: 'v1_recovery_capacity', unique: true })
+  recoveryRequests.index({ expiresAt: 1 }, { name: 'v1_recovery_expiry', expireAfterSeconds: 0 })
+
   const reservations = new Schema({ _id: { type: String, required: true } }, options)
   return {
     accounts: connection.model('Account', accounts, 'accounts'),
@@ -89,6 +96,7 @@ function repositories(connection: Connection) {
     tokens: connection.model('Token', tokens, 'auth_tokens'),
     events: connection.model('AuthEvent', events, 'auth_events'),
     limits: connection.model('RateLimit', limits, 'rate_limits'),
+    recoveryRequests: connection.model('RecoveryRequest', recoveryRequests, 'recovery_requests'),
     outbox: connection.model('MailOutbox', outbox, 'mail_outbox'),
     suppression: connection.model('MailSuppression', suppression, 'mail_suppression'),
     reservations: connection.model('UsernameReservation', reservations, 'username_reservations'),

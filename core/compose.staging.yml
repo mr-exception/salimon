@@ -1,16 +1,41 @@
+x-staging-image: &staging-image
+  image: ${CORE_STAGING_IMAGE:?Set the isolated Core image revision}
+x-staging-database: &staging-database
+  NODE_ENV: production
+  API_PUBLIC_URL: ${CORE_STAGING_API_URL:?Set the staging HTTPS origin}
+  CLIENT_PUBLIC_URL: ${CORE_STAGING_CLIENT_URL:?Set the trusted client HTTPS origin}
+  CORS_ALLOWED_ORIGINS: ${CORE_STAGING_CLIENT_URL:?Set the trusted client HTTPS origin}
+  MONGODB_URI: ${CORE_STAGING_MONGODB_URI:?Set the restricted staging MongoDB URI}
+  MONGODB_DATABASE: ${CORE_STAGING_MONGODB_DATABASE:?Set the isolated staging database}
+  OPENAPI_ENABLED: "false"
+x-staging-mail: &staging-mail
+  MAIL_PROVIDER: ses
+  MAIL_PAYLOAD_KEY: ${MAIL_PAYLOAD_KEY:-}
+  MAIL_SUPPRESSION_KEY: ${MAIL_SUPPRESSION_KEY:-}
+  SES_CONFIGURATION_SET: ${SES_CONFIGURATION_SET:-}
+  SES_SNS_TOPIC_ARN: ${SES_SNS_TOPIC_ARN:-}
+
 services:
   core:
-    image: ${CORE_STAGING_IMAGE:?Set the isolated Core image revision}
+    <<: *staging-image
     environment:
-      NODE_ENV: production
+      <<: [*staging-database, *staging-mail]
       HOST: 0.0.0.0
       PORT: "3000"
-      API_PUBLIC_URL: ${CORE_STAGING_API_URL:?Set the staging HTTPS origin}
-      CLIENT_PUBLIC_URL: ${CORE_STAGING_CLIENT_URL:?Set the trusted client HTTPS origin}
-      CORS_ALLOWED_ORIGINS: ${CORE_STAGING_CLIENT_URL:?Set the trusted client HTTPS origin}
-      MONGODB_URI: ${CORE_STAGING_MONGODB_URI:?Set the restricted staging MongoDB URI}
-      MONGODB_DATABASE: ${CORE_STAGING_MONGODB_DATABASE:?Set the isolated staging database}
-      OPENAPI_ENABLED: "false"
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      AUTH_TRUSTED_PROXY_IPS: ${AUTH_TRUSTED_PROXY_IPS:-}
+      AUTH_JWT_KEY_ID: ${AUTH_JWT_KEY_ID:-}
+      AUTH_JWT_PRIVATE_KEY: ${AUTH_JWT_PRIVATE_KEY:-}
+      AUTH_JWT_PUBLIC_KEYS: ${AUTH_JWT_PUBLIC_KEYS:-}
+      AUTH_ABUSE_KEY: ${AUTH_ABUSE_KEY:-}
+      AUTH_CSRF_KEY: ${AUTH_CSRF_KEY:-}
+      AUTH_OIDC_FLOW_KEY: ${AUTH_OIDC_FLOW_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      TERMS_VERSION: ${TERMS_VERSION:-}
+      PRIVACY_POLICY_VERSION: ${PRIVACY_POLICY_VERSION:-}
     expose:
       - "3000"
     restart: unless-stopped
@@ -20,3 +45,34 @@ services:
       timeout: 3s
       retries: 5
       start_period: 15s
+
+  mail-worker:
+    <<: *staging-image
+    profiles: [auth-mail]
+    command: ["node", "dist/mail/main.js", "worker"]
+    environment:
+      <<: [*staging-database, *staging-mail]
+      AUTH_ABUSE_KEY: ${AUTH_ABUSE_KEY:-}
+      MONGODB_URI: ${CORE_STAGING_WORKER_MONGODB_URI:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  mail-sns:
+    <<: *staging-image
+    profiles: [operations]
+    command: ["node", "dist/mail/main.js", "sns"]
+    environment:
+      <<: [*staging-database, *staging-mail]
+      MONGODB_URI: ${CORE_STAGING_SNS_MONGODB_URI:-}
+    stdin_open: true
+
+  account-migrate:
+    <<: *staging-image
+    profiles: [operations]
+    command: ["node", "dist/accounts/migrate.js"]
+    environment:
+      <<: *staging-database
+      MONGODB_URI: ${CORE_STAGING_MIGRATION_URI:-}

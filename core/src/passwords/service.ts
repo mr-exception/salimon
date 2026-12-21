@@ -6,10 +6,11 @@ import { hashNewPassword, verifyPassword, type PasswordRange } from '../auth/pas
 import { actionTokens, hashToken } from '../auth/tokens'
 import { normalizeMailRecipient, type createOutbox } from '../mail/outbox'
 
+import { recoveryIngress } from '../accounts/recovery-ingress'
 import { resetRequestQueue } from './reset-queue'
 
 type Repository = Awaited<ReturnType<typeof openAccountRepository>>
-export type PasswordOptions = { outbox: ReturnType<typeof createOutbox>; screenPassword: PasswordRange }
+export type PasswordOptions = { outbox: ReturnType<typeof createOutbox>; screenPassword: PasswordRange; ingressKey?: Buffer }
 type Context = { accountId: string; sessionId: string }
 const hour = 3_600_000
 const recentAuth = 10 * 60_000
@@ -35,23 +36,28 @@ export function accountPasswords(
     }, session)
   }
 
-  const requests = resetRequestQueue(async emailKey => {
-    const eligible = { emailKey, ...verifiedAccount, passwordHash: { $exists: true } }
-    const account = await accounts.findOne(eligible).select('_id').lean()
-    if (!account || !(await abuse.take('reset', 'account', account._id)).allowed) return
-    await repository.transaction(async session => {
-      // Serialize issue/replacement with credential and address mutations.
-      const locked = await accounts.updateOne({ _id: account._id, ...eligible },
-        { $inc: { sessionRevision: 1 } }, { session })
-      if (!locked.matchedCount) return
-      const binding = { purpose: 'reset' as const, accountId: account._id, addressKey: emailKey }
-      const issued = await actions.issue(binding, session)
-      const url = new URL('/api/v1/auth/reset-password', apiOrigin)
-      url.hash = new URLSearchParams({ token: issued.token }).toString()
-      await outbox.enqueue({ accountId: account._id, to: emailKey, kind: 'reset', url: url.href,
-        tokenHash: issued.tokenHash, expiresAt: issued.expiresAt }, session)
-    })
-  }, logResetRequestFailure)
+  async function issueReset(emailKey: string, createdAt: Date, session: ClientSession) {
+    const eligible = {
+      emailKey, ...verifiedAccount, emailVerifiedAt: { $type: 'date' as const, $lte: createdAt },
+      passwordHash: { $exists: true }, createdAt: { $lte: createdAt },
+    }
+    const account = await accounts.findOne(eligible).select('_id').session(session).lean()
+    if (!account || !(await abuse.take('reset', 'account', account._id, undefined, session)).allowed) return
+    // Serialize issue/replacement with credential and address mutations.
+    const locked = await accounts.updateOne({ _id: account._id, ...eligible },
+      { $inc: { sessionRevision: 1 } }, { session })
+    if (!locked.matchedCount) return
+    const binding = { purpose: 'reset' as const, accountId: account._id, addressKey: emailKey }
+    const issued = await actions.issue(binding, session)
+    const url = new URL('/api/v1/auth/reset-password', apiOrigin)
+    url.hash = new URLSearchParams({ token: issued.token }).toString()
+    await outbox.enqueue({ accountId: account._id, to: emailKey, kind: 'reset', url: url.href,
+      tokenHash: issued.tokenHash, expiresAt: issued.expiresAt }, session)
+  }
+
+  const ingress = options.ingressKey && recoveryIngress<string>(repository, options.ingressKey, 'reset', clock)
+  const local = ingress ? undefined : resetRequestQueue<string>(
+    email => repository.transaction(session => issueReset(email, clock.now(), session)), logResetRequestFailure)
 
   return {
     async update(context: Context, password: string, oldPassword: string | undefined, ip: string) {
@@ -98,9 +104,12 @@ export function accountPasswords(
       try { emailKey = normalizeMailRecipient(address) } catch { return }
       if ((await abuse.take('reset', 'identifier', emailKey)).allowed) return emailKey
     },
-    enqueueReset(address: string) { requests.submit(address) },
-    waitForResetRequests: requests.idle,
-    beforeApplicationShutdown: requests.close,
+    async enqueueReset(address: string) {
+      return ingress ? ingress.submit(address) : local!.submit(address)
+    },
+    async processNextReset() { return ingress?.processNext(issueReset) ?? false },
+    async waitForResetRequests() { await local?.idle() },
+    async beforeApplicationShutdown() { await local?.close() },
 
     async reset(token: string, password: string, ip: string) {
       if (!(await abuse.take('resetConfirm', 'ip', ip)).allowed || !tokenFormat.test(token)) return false

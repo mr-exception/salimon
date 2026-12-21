@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import type { ClientSession } from 'mongoose'
 import { isIP } from 'node:net'
 import { utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
@@ -26,7 +27,7 @@ export function authAbuse(models: Models, keySecret: Buffer, clock: Clock = utcC
 
   return {
     async take(action: keyof typeof authLimits, scope: 'account' | 'identifier' | 'ip' | 'session',
-      value: string, policy: readonly [number, number] = authLimits[action]) {
+      value: string, policy: readonly [number, number] = authLimits[action], session?: ClientSession) {
       const [limit, window] = policy
       if (!Object.hasOwn(authLimits, action) || !Number.isSafeInteger(limit) || limit < 1 || limit > 10000 ||
         !Number.isSafeInteger(window) || window < 1000 || window > 24 * hour) throw new Error('Invalid rate-limit policy')
@@ -55,9 +56,9 @@ export function authAbuse(models: Models, keySecret: Buffer, clock: Clock = utcC
           expiresAt,
           ...(progressive ? { nextEligibleAt } : {}),
         },
-      }], { upsert, new: false, setDefaultsOnInsert: false }).lean()
+      }], { upsert, new: false, setDefaultsOnInsert: false, session }).lean()
       const previous = await update(true).catch(error => {
-        if ((error as { code?: number })?.code !== 11000) throw error
+        if (session || (error as { code?: number })?.code !== 11000) throw error
         return update(false).orFail()
       })
       if (!previous || previous.expiresAt <= now) return { allowed: true, expiresAt: newExpiry, delayMs: 0, challenge: false }

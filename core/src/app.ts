@@ -137,7 +137,7 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
       securityOutbox: outbox }
     const oidc = { repository, provider: googleProvider(auth.googleClientId, auth.googleClientSecret), callbackUrl: auth.callbackUrl,
       flowKey: secrets.AUTH_OIDC_FLOW_KEY, outbox, ...policy }
-    const lifecycle = { outbox, screenPassword }
+    const lifecycle = { outbox, screenPassword, ingressKey: secrets.MAIL_PAYLOAD_KEY }
     const trusted = new BlockList()
     if (auth.trustedProxyIps.length) {
       for (const address of auth.trustedProxyIps) trusted.addAddress(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
@@ -145,7 +145,7 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
     // The only trusted hop is the immediate ingress address. The ingress must replace client forwarding headers.
     const trustProxy = (address: string, hop: number) => hop === 0 &&
       trusted.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
-    return await assembleApp(config, registration, sessions, oidc, { outbox, screenPassword }, { outbox }, lifecycle,
+    return await assembleApp(config, registration, sessions, oidc, lifecycle, { outbox }, lifecycle,
       { close: repository.close, trustProxy })
   } catch (error) {
     await repository.close().catch(() => undefined)

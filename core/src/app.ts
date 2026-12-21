@@ -1,5 +1,5 @@
 import 'reflect-metadata'
-import { Controller, DynamicModule, Get, Inject, Module, OnApplicationShutdown } from '@nestjs/common'
+import { Controller, DynamicModule, Get, Inject, Module, OnApplicationShutdown, Optional } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import type { NestExpressApplication } from '@nestjs/platform-express'
 import { REGISTRATION, RegistrationController } from './registration/controller'
@@ -29,8 +29,10 @@ import { ReadinessUnavailable, RequestDiagnostics } from './request-diagnostics'
 
 import { ACCOUNT_LIFECYCLE, LIFECYCLE_API_ORIGIN, AccountLifecycleController } from './account-lifecycle/controller'
 import { accountLifecycle, type LifecycleOptions } from './account-lifecycle/service'
+import type { CoreSimulation } from './simulation/runtime'
 
 const DATABASE = Symbol('Core database')
+const SIMULATION = Symbol('Core simulation')
 const prefix = 'api/v1'
 
 class Database implements OnApplicationShutdown {
@@ -87,7 +89,8 @@ class Database implements OnApplicationShutdown {
 
 @Controller('health')
 class HealthController {
-  constructor(@Inject(DATABASE) private readonly database: Database) {}
+  constructor(@Inject(DATABASE) private readonly database: Database,
+    @Optional() @Inject(SIMULATION) private readonly simulation?: CoreSimulation) {}
 
   @Get('live')
   @ApiOkResponse({ description: 'The Core process can serve HTTP.' })
@@ -101,6 +104,9 @@ class HealthController {
   async ready() {
     if (!await this.database.ready()) {
       throw new ReadinessUnavailable({ status: 'not_ready', database: 'unavailable' })
+    }
+    if (this.simulation && !this.simulation.ready()) {
+      throw new ReadinessUnavailable({ status: 'not_ready', database: 'ready', simulation: 'unavailable' })
     }
     return { status: 'ready', database: 'ready' }
   }
@@ -119,9 +125,9 @@ export async function createApp(
   return assembleApp(config, registration, sessions, oidc, passwords, emailChange, lifecycle)
 }
 
-export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEnv) {
+export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEnv, simulation?: CoreSimulation) {
   const auth = loadAuthRuntimeConfig(env, config)
-  if (!auth) return createApp(config)
+  if (!auth) return assembleApp(config, undefined, undefined, undefined, undefined, undefined, undefined, undefined, simulation)
   const repository = await openAccountRepository(config)
   try {
     await repository.verifyRuntimeSchema()
@@ -146,7 +152,7 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
     const trustProxy = (address: string, hop: number) => hop === 0 &&
       trusted.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
     return await assembleApp(config, registration, sessions, oidc, lifecycle, { outbox }, lifecycle,
-      { close: repository.close, trustProxy })
+      { close: repository.close, trustProxy }, simulation)
   } catch (error) {
     await repository.close().catch(() => undefined)
     throw error
@@ -159,6 +165,7 @@ async function assembleApp(
   config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions,
   passwords?: PasswordOptions, emailChange?: EmailChangeOptions, lifecycle?: LifecycleOptions,
   runtime?: { close: () => Promise<void>; trustProxy: (address: string, hop: number) => boolean },
+  simulation?: CoreSimulation,
 ) {
   if (lifecycle && !sessions) throw new Error('Account lifecycle composition requires local account sessions')
   if (emailChange && !sessions) throw new Error('Email change composition requires local account sessions')
@@ -171,6 +178,11 @@ async function assembleApp(
     controllers: [HealthController],
     providers: [{ provide: DATABASE, useFactory: () => new Database(config) }],
   }
+  if (simulation) module.providers!.push({ provide: SIMULATION, useValue: {
+    ready: () => simulation.ready(),
+    onApplicationBootstrap: () => simulation.start(),
+    beforeApplicationShutdown: () => simulation.close(),
+  } })
   if (runtime) module.providers!.push({ provide: RUNTIME_AUTH, useValue: { onApplicationShutdown: runtime.close } })
   if (registration) {
     module.controllers!.push(RegistrationController)

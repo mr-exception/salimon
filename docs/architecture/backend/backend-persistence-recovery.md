@@ -76,14 +76,16 @@ type CheckpointHeader = {
 };
 ```
 
-The full document also contains complete validated physical/scheduler state needed to reconstruct at that tick, with stable IDs and reference-frame information. Astronomical position **split cells** and any integer outside JSON safe-number bounds must be losslessly encoded (for instance decimal strings); no flat `Number` galactic coordinates. Derived presentation caches, WebSocket sessions, held inputs, authoring sprites and browser-only state are excluded.
+The checkpoint manifest references the complete set of validated physical/scheduler state chunks needed to reconstruct at that tick, with stable IDs and reference-frame information. Astronomical position **split cells** and any integer outside JSON safe-number bounds must be losslessly encoded (for instance decimal strings); no flat `Number` galactic coordinates. Derived presentation caches, WebSocket sessions, held inputs, authoring sprites and browser-only state are excluded.
+
+**Owner-approved chunked storage (2026-12-21):** Store an immutable manifest for each checkpoint generation and separately persisted immutable, integrity-addressed chunks for ship state, character motion, active planetary regions, and active flight/machine scheduler state. The manifest binds every required chunk to one consistent simulation tick, epoch, schema, owner fence and durable watermark. Reuse unchanged chunk contents only when identity, schema, integrity and the manifest's tick-consistency checks prove they are applicable; never mutate a published chunk. Verify every required chunk before head publication. Retained manifests protect their referenced chunks from garbage collection, including reused chunks; unreferenced/incomplete candidates may be collected only after the current owner can prove that no live or recoverable manifest depends on them. Benchmark exact chunk sizes, compression and performance parameters before choosing operational limits; this is not gameplay tuning.
 
 **Safe writer protocol:**
 
 1. Capture an immutable, internally consistent tick/region snapshot and its associated durable operation watermark; do not serialize a partially advanced tick.
-2. Validate finite/physical values, unique stable identities, declared catalog/source digests, coordinate frames and state integrity. Serialize a candidate with schema/owner fence and digest.
-3. Write the candidate durably without modifying the previously active checkpoint generation.
-4. Confirm candidate was acknowledged and is readable/validated before atomically compare-and-setting `checkpoint_heads` to the new generation, using current owner fencing. Head publication itself must have the required write concern.
+2. Validate finite/physical values, unique stable identities, declared catalog/source digests, coordinate frames and state integrity. Serialize immutable chunk candidates and a manifest with schema/owner fence, chunk references and digests.
+3. Write all required chunks and the manifest durably without modifying the previously active checkpoint generation.
+4. Confirm the manifest and every required chunk were acknowledged and are readable/validated before atomically compare-and-setting `checkpoint_heads` to the new generation, using current owner fencing. Head publication itself must have the required write concern.
 5. **Owner-approved retention (2026-12-21):** retain the latest twelve verified checkpoint generations (including the current head; approximately one minute at the normal five-second cadence). Automatically prune older checkpoints only after a newer head is verified and required durable-history coverage is safe. Fall back to the newest valid previous generation only when it can be safely reconciled; otherwise suspend. Preserve critical transaction records independently of checkpoint cleanup. Operational database backups are separate from rolling checkpoint retention.
 6. Any failed/unknown publication is **not** a valid freshness update; log it and keep existing verified head. A process crash mid-write cannot replace a valid head.
 
@@ -259,7 +261,7 @@ Test with a real MongoDB replica-set fixture, transaction fault injection, actua
 ## 11. Implementation decisions still open
 
 - Verified checkpoint **5-second target and 30-second maximum age** are approved. Initial global gameplay suspension is approved; future regional suspension and measurement/retry budgets remain TBD.
-- Checkpoint storage chunking/size limits, compression, checksum canonicalization and cleanup of incomplete candidates remain open. Verified checkpoint retention is approved: twelve newest verified generations, pruned only after safe publication; preserve required durable history independently.
+- Chunked immutable checkpoint manifests and reuse of unchanged validated chunks are approved. Benchmark chunk size limits, compression and performance parameters; specify checksum canonicalization and safe incomplete-candidate cleanup. Verified checkpoint retention is approved: twelve newest verified generations, pruned only after safe publication; preserve required durable history independently.
 - Exact authoritative operation/region sequence and retry-window identity composition, including rejection after receipt pruning. Receipt lifetimes and permanent gameplay history are approved above; they do not authorize pruning unresolved operations or required reconciliation history.
 - MongoDB topology, majority semantics under failover, transaction retry budget and backup/restore/RPO/RTO operational targets.
 - Exact isolation of physics tick versus critical commit barriers and crash reconciliation for mixed physical/transaction events.

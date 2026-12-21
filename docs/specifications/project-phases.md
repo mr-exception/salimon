@@ -12,22 +12,15 @@ status: mixed-contract
 > The roadmap is intentionally incremental. Exact phases will be finalized after the first design questions are answered.
 ## Active browser 2D progression (2026-11-23)
 
-Old native Phase 0 and Rust completion notes below are historical, not the current playable delivery timeline. The browser world supports overhead Scout/planet walking, cargo/cockpit crossing, panoramic observation, weight-only mining and local source/inventory saves; #783 added a ledger domain, **not** a usable ship storage console. See [current status](../implementation/current-client-status.md) and [the migration register](../decisions/2d-migration-register.md).
-
-Resource Container, cargo UI, count-item transactions, survival and hazard domains are delivered in the browser. Planetary exploration V1 adds published geology, continuous walking, illustrated regions, deposits, field marks and atomic regional persistence (#847–#853). [Cross-feature QA](../engineering/browser-planetary-qa.md) defines its browser acceptance; required CI remains pending until reported for the delivered revision. Climate, ecology, underground, water, procedural resource types, full chart and multiplayer remain future work. Core conversion, the paid single-job Fabricator and deployable field marker are delivered by #874–#879. [E08 acceptance](../implementation/browser-core-fabricator-vertical-slice.md#e08-built-production-acceptance-880) joins mining, storage, power, fabrication, use and cockpit/reload; current-head smoke/full CI outcomes await the user report. No entire-game phase is declared finished.
+Historical milestone heading retained for compatibility. The current playable scope, source owners and implementation gaps are in [delivery status](../STATUS.md) and [browser implementation](../implementation/current-client-status.md). The [migration register](../decisions/2d-migration-register.md) retains native history.
 
 ## Future narrative/experience initiative (2026-10-21)
 
-A grounded cinematic Scout vertical slice, opening memory-loss narrative, Archive/Data Recovery, player-known charting, and eventual Absenat gate/Hall are specified in [experience roadmap](../implementation/experience-implementation-map.md). Work is split into scoped issues #463–476 and reused existing dependencies. The future homeworld replaces historical Earth-start requirements when migrated; the currently shipped prototype is not retroactively changed. Backend-powered Hall is a later implementation stage, completely undiscoverable in all pre-completion player UI.
+The [narrative contract](narrative/narrative-and-lost-journey.md), [Archive](narrative/archive-recovery-and-navigation.md) and [Absenat/Hall](narrative/absenat-and-hall.md) own the memory-loss opening, player-known navigation and eventual Hall. The Hall remains undiscoverable in all pre-completion player UI. Delivery belongs to GitHub issues.
 
 ## Current browser scope
 
-The default `/` delivers the 2D Scout/planet slice: walking, seamless doorway
-frames, panoramic cockpit and weight-only gathering with local persistence. See
-[code-verified status and future decisions](../implementation/current-client-status.md) and
-[playable acceptance](../implementation/playable-2d-foundation.md). Cloud/browser checks qualify
-routine 2D work; native/M1 gates remain historical or separately owned. No new
-numbered phase or completed full universe is implied.
+See [delivery status](../STATUS.md#browser) and [playable acceptance](../implementation/playable-2d-foundation.md). The normal local browser stays independent until B8.
 
 ## Phase rules
 Every phase should:
@@ -48,7 +41,7 @@ Every phase should:
 
 ## Navigation redesign (planning)
 
-N1 interactive world view and cartography; N2 flight programming; N3 takeoff, orbital insertion and landing; N4 physical-model migration, energy reconciliation and server integration. N1–N4 design approved 2026-12-10; implementation and numerical validation remain. See [navigation decisions](navigation/navigation-design.md).
+N1–N4 define interaction, flight programs, planetary operations, physical-model migration and energy/server integration. J1–J4 and R1 extend the approved travel, economy and inventory contracts. See [navigation](navigation/navigation-design.md), [progression](spaceships/module-progression-and-expeditions.md), [inventory](inventory/unified-item-inventory.md) and [delivery status](../STATUS.md).
 
 ## Backend delivery and authentication
 

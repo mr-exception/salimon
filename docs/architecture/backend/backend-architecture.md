@@ -11,7 +11,7 @@ status: mixed-contract
 
 > **Navigation integration:** [orbital navigation design](../../specifications/navigation/navigation-design.md) and [flight physics/power](../../specifications/navigation/flight-physics-and-power.md) govern future ShipModule flight programs. Do not treat offline propulsion exemptions, scheduling, or new API signatures as decided until refined. Shared 1× server authority and existing persistence rules remain unchanged.
 
-**Status:** Approved design baseline, **not implemented** (2026-11-05). This is a future server specification for the active browser-first 2D Salimon. It does not claim that a NestJS service, online authentication, MongoDB state, client prediction, or multiplayer gameplay is already running. Production 3D panoramic observation remains cockpit-only; the orthographic radar is an isolated engineering fixture.
+**Status:** Approved authoritative backend design baseline (2026-11-05). Core now contains authentication, internal gameplay domains, canonical world readers and a fenced scheduler; see [delivery status](../../STATUS.md#backend). The public gameplay transport, integrated simulation and client cutover are not established by these components.
 
 **Decisions recorded:** NestJS + TypeScript + MongoDB; a modular monolith running simulation **inside the single NestJS Node.js process initially**; **fully server-authoritative** gameplay with client-side input prediction; one canonical persistent universe; and checkpoint-based crash recovery with strict staleness suspension. The companion [persistence/recovery contract](backend-persistence-recovery.md) owns durability, write ordering, failure modes, and restart behavior.
 
@@ -26,10 +26,10 @@ status: mixed-contract
 | Server | NestJS on Node.js, TypeScript | One process; framework only at adapters/composition |
 | Database | MongoDB, with Mongoose via `@nestjs/mongoose` proposed | Repositories and persistence coordinator own database access |
 | Game protocol | Native browser WebSocket via NestJS WS adapter proposed; REST for account/admin/static endpoints | Versioned typed commands and snapshots, no client-authoritative writes |
-| Session identity | JWT-based authenticated sessions proposed | Exact issuance/refresh, account policies and provider are future decisions |
+| Session identity | JWT-based authenticated sessions proposed | Account and session policies are specified in [B1](backend-authentication.md) |
 | Simulation | Fixed-step, framework-independent TypeScript game core | One logical authoritative writer per region, initially all owned by one process |
 | Client | Existing React/TypeScript overhead 2D + cockpit 3D radar | Predict local movement, render/interpolate, reconcile; never author canonical changes |
-| Packaging | `core/`, `shared/protocol/`, `shared/game-core/`, `docker/Dockerfile.server` proposed | No actual files/services are delivered by this document |
+| Packaging | `core/`, `shared/protocol/`, `shared/game-core/`, `docker/Dockerfile.server` proposed | These are target ownership boundaries; use the repository tree and delivery status for actual modules |
 | Deployment | Docker / Coolify; future root Compose service | **One active simulation-owning server replica** until handoff/fencing exists |
 
 Do **not** introduce Kafka, Redis, Kubernetes or microservices for the first vertical slice. Leaving domain interfaces extractable does not imply distributed execution is already supported. MongoDB transactions require replica-set or sharded deployment; a single-member replica set is suitable for local development **but not highly available**. Production backups, monitoring, TLS, secret handling and failover require implementation plans.
@@ -54,6 +54,8 @@ Do **not** introduce Kafka, Redis, Kubernetes or microservices for the first ver
 `SimulationModule` composes domain functions behind explicit interfaces. Domain code is a pure/controlled-state dependency leaf; NestJS adapters, Mongoose schemas, clock services, and sockets must not leak into `shared/game-core`. Avoid circular imports and broad "god service" dependencies. The composition layer alone joins player, ship, world and ledger invariants.
 
 ### Proposed repository layout (future, not created)
+
+Historical target layout (heading retained for existing links). `core/` exists; the diagram is not a current file inventory. See [Core](../../../core/README.md) and [delivery status](../../STATUS.md#backend).
 
 ```text
 client/                         # Existing 2D React client and panoramic cockpit

@@ -8,13 +8,17 @@ Start here before implementation or review. Read [agent instructions](../AGENTS.
 3. Pending decisions are not approval. Report conflicts with exact sources and stop affected work.
 4. Historical records and Git history provide provenance, not active instructions.
 
+## Start here
+- [Delivery status](STATUS.md): what is browser-local, internal, integrated or still unqualified.
+- [Pending decisions](pending/project-qa.md): questions requiring clarification, not implementation tasks.
+
 ## Domains
 - [Product specifications](specifications/README.md)
 - [Technical architecture](architecture/README.md)
 - [Implementation records](implementation/README.md)
 - [Engineering](engineering/README.md)
 - [Decision archive](decisions/README.md)
-- [Pending decisions](pending/README.md)
+- [Pending decision domain](pending/README.md)
 - [Governance](governance/README.md)
 
 ## Maintenance

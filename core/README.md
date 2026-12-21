@@ -1,9 +1,6 @@
 # Salimon Core
 
-This service is independent of the browser client. B1.1 provides the HTTP
-bootstrap, validated runtime configuration and MongoDB readiness. Account
-routes, credentials for external providers, and client integration belong to
-later milestones.
+Core is independent of the normal browser client. It contains deployable authentication and account operations, MongoDB persistence, internal gameplay domains, canonical world readers and an internal authoritative scheduler. The compiled entry point uses `createRuntimeApp`; `AUTH_ENABLED=false` (default when absent) keeps auth disabled. Private staging activation requires validated credentials and the [B1 runbook](B1-validation.md). Live gameplay admission, persistence composition and client cutover remain separate; see [delivery status](../docs/STATUS.md#backend). The local `createApp` examples below describe synthetic fixtures, not the production activation path.
 
 ## Development
 
@@ -91,8 +88,7 @@ account removal.
 
 The UTC clock is injectable. Session and token lookups check expiry explicitly.
 The lifecycle helper distinguishes account access from gameplay admission
-after the verification deadline. These foundations have no public account
-endpoints, issue no credentials, and create no gameplay entities.
+after the verification deadline. The repository foundations are not themselves HTTP handlers and do not create gameplay entities.
 
 ## Durable mail
 
@@ -162,14 +158,11 @@ requires Siteverify success, the expected hostname and action, a fresh
 timestamp, and an atomic claim. Keep the rate-limit digest key stable across
 instances.
 
-These are internal primitives. Core's current HTTP entry point exposes no
-registration or login route. Provider credentials, proxy configuration and
-route integration belong to later work.
+These are internal primitives. The deployable runtime composes registration and login only when explicitly enabled and valid. For actual runtime configuration and private staging use [B1 validation](B1-validation.md).
 
 ## Manual registration preview
 
-Manual registration is available through the local Core app composition. The
-regular startup command registers health routes only. The composition requires
+Manual registration is available through the local Core app composition. The synthetic local composition requires
 loopback and a non-production mode, with explicit password screening, CAPTCHA,
 rate-limit key, outbox, and current policy versions. Run the synthetic HTTP
 flow against the local replica set after building Core:
@@ -199,7 +192,7 @@ replace outstanding verification tokens without moving the grace deadline.
 The optional session composition is loopback-only and rejects production mode.
 Run the local API fixture with `npm run build` and
 `node --test test/sessions.test.cjs` against the isolated replica set.
-The existing startup command has no session routes. Apply the additive v5
+The fixture is distinct from the explicitly enabled runtime. Apply the additive v5
 index migration before using the session composition.
 
 Login accepts a username or email and a password. The account counter uses
@@ -232,7 +225,7 @@ of TTL cleanup. No plaintext refresh credential is stored.
 ## Local Google OIDC composition
 
 The local OIDC routes require the loopback session composition and its account
-repository. Regular Core startup registers no OIDC routes. Configure a
+repository. Configure a
 callback equal to the configured API public origin plus
 `/api/v1/auth/google/callback`. The local preview uses POST for authorization
 initiation and returns the provider authorization URL. The provider redirects
@@ -264,7 +257,7 @@ Google configuration and real browser redirects remain staging work.
 
 Pass the outbox and password screening adapter as the fifth argument to
 `createApp` alongside the local session configuration to enable these routes.
-Core's regular production entry point keeps the password endpoints closed.
+For deployable activation, follow the [B1 runbook](B1-validation.md).
 
 Setting a first password requires a live linked-provider session authenticated
 less than ten minutes ago. Refreshing the session does not renew that proof.
@@ -289,8 +282,7 @@ durable outbox. Queue write failure rolls back the associated mutation.
 ## Local verified email changes
 
 Pass `{ outbox }` as the sixth `createApp` argument alongside local account
-sessions to compose the email-change routes. The normal production entry point
-keeps them closed.
+sessions to compose the email-change routes in the local fixture.
 
 Send `{ email }` to `POST /api/v1/auth/request-email-change` from the exact
 client origin with session CSRF and authentication less than ten minutes old.
@@ -313,8 +305,7 @@ rows lacking a session binding cannot be used and expire under the existing TTL.
 ## Local deletion, reactivation and terminal cleanup
 
 The seventh optional `createApp` argument composes account lifecycle with
-local sessions, an outbox and a password screening adapter. The regular
-production entry point keeps the routes and the purge schedule off.
+local sessions, an outbox and a password screening adapter. Actual account maintenance and recovery operations use the [deployable runbook](B1-validation.md#operations-and-staging-handoff-1064).
 
 - `POST /api/v1/auth/delete-account` requires exact client Origin, session CSRF,
   authentication less than ten minutes old, and `{ "confirm": true }`. The
@@ -324,8 +315,7 @@ production entry point keeps the routes and the purge schedule off.
   generic acceptance. Password login, valid registration and forgotten-password
   requests can also offer recovery without exposing account state in their
   response. Valid mock OIDC attempts for reserved identities or addresses can
-  offer recovery. The local queue is bounded and non-durable before token and
-  outbox commit. Delivery uses the existing encrypted outbox.
+  offer recovery. The predecessor local fixture uses bounded in-memory intake; production uses durable encrypted recovery ingress and the mail worker. Delivery uses the existing encrypted outbox.
 - Confirm via `POST /api/v1/auth/reactivate-account` with the one-hour token
   from the email fragment. Recovery keeps the original account ID and grace
   deadline, queues a notice, and requires signing in again. At the deletion

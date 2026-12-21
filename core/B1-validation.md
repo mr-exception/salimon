@@ -58,10 +58,12 @@ be restricted by the deployment. Core will accept forwarded IPs only from a
 listed immediate peer and rejects insecure auth requests. Authentication startup checks the writable replica and
 required account index definitions without applying changes.
 
-Keep deployed authentication off pending owner validation of the HTTPS
-ingress, providers, rotation, rollback, durable reset/recovery ingress and
-public launch policy. The compiled HTTP fixture exercises the internal
-composition with disposable MongoDB and synthetic provider responses.
+Start staging in health-only mode. After verifying the private ingress and
+preparing the isolated providers, activate auth only for the test audience
+during the [owner qualification](#owner-staging-qualification-1202).
+Public activation stays gated on live qualification and launch policy.
+The compiled HTTP fixture exercises the internal composition with
+disposable MongoDB and synthetic provider responses.
 
 ## Operations and staging handoff (#1064)
 
@@ -77,14 +79,7 @@ validate the Compose contract against the production configuration parser
 using fixture values. This command renders the configuration without starting
 containers or contacting providers.
 
-For the owner's live acceptance, record the deployed image revision and the
-previous known-good revision. Verify HTTPS, readiness, restricted access,
-client availability, provider smoke tests, quota and billing notifications,
-and backup restoration into a disposable database. Rehearse rollback by
-redeploying the prior Core image, then check Core readiness and the existing
-client independently. Use the provider handover checklist above for credentials
-and provider-specific evidence. Record any database migration order alongside
-the image revisions before attempting rollback.
+Follow the steps below to prepare the services for [owner qualification](#owner-staging-qualification-1202).
 
 1. Use isolated staging with explicit auth configuration and its own account
    database, secrets, provider identities and allowed HTTPS origins. Verify
@@ -129,6 +124,26 @@ the image revisions before attempting rollback.
    Google callback and claims, Turnstile and password-screening provider
    behavior, proxy limits, legal/age/export/retention policies, and rollback.
    Keep public auth off until those gates and the B1 gaps below are resolved.
+
+## Owner staging qualification (#1202)
+
+Select an immutable Core image digest and record the matching Git revision,
+the prior known-good image, and migration order. Store credentials in the
+restricted Coolify environment or approved secret manager. Keep the staging
+Core and preview restricted to authorized testers throughout the exercise,
+including access to the Google callback and email-link pages.
+
+| Step | Run and record |
+| --- | --- |
+| 1. Prepare staging | Set the exact Core and private client HTTPS origins and the trusted immediate proxy addresses. Configure the [provider prerequisites](../docs/architecture/backend/backend-b1-configuration.md#handover-checklist) for this environment. Render the intended Compose service and profiles with `docker compose -f compose.staging.yml --profile auth-mail --profile operations config --quiet`. Start Core in health-only mode and confirm the existing public client remains available independently. |
+| 2. Verify MongoDB and migration (AC-1) | From the isolated service network, connect with the staged TLS and authentication settings. Confirm `hello` reports `setName: rs0` and a writable primary. Confirm the application identities work for their documented responsibilities and privileges reserved for migration are denied to runtime identities. Run the explicit migration above and verify startup recognizes the resulting indexes. Take a staging backup and restore it into a disposable database. Record the restore outcome and representative data/index checks before removing the disposable database. |
+| 3. Verify ingress and rollback (AC-1) | Confirm HTTPS, exact CORS origins, rejection of an untrusted Origin, Core liveness/readiness under `/api/v1/health`, and that `/api/v1/docs` and `/api/v1/docs-json` are unavailable. Verify an unauthenticated visitor is denied access by staging ingress. Rehearse restoring the prior image and configuration, accounting for migration compatibility, and verify Core readiness and the existing public client after rollback. Return to the recorded candidate digest for smoke tests. |
+| 4. Qualify mail (AC-2) | Verify the Frankfurt SES domain, DKIM/SPF/DMARC, sending approval, `noreply@salimon.net` and the selected configuration set. Start the staged worker and use controlled recipients to prove delivery. Trigger controlled bounce and complaint events, confirm the signed notification traverses the authenticated relay, and verify recipient suppression. On a test delivery, exercise a recoverable provider failure and worker restart. Record the retry and final disposition. Verify quota and billing notifications reach the intended operator. |
+| 5. Exercise private browser flows (AC-3) | Keep the access restriction in place and enable auth for the test audience. Confirm the Google consent screen and test-user access, the exact `/api/v1/auth/google/callback` redirect, and successful sign-in with a staged account. Confirm Turnstile works on the staged client hostname and rejects a failed or repeated challenge. With a disposable account, complete controlled registration, verification email, sign-in, password reset and reactivation. Verify a used reset/recovery link is rejected and the pre-reset session is revoked. Confirm the normal client remains independent. |
+| 6. Record results | In #1202, record the candidate source SHA and image digest, previous digest, UTC times, procedures exercised, per-criterion outcomes, and any failures or limitations. Use nonsecret identifiers and redacted excerpts. Mark each unexecuted live check as unverified. Keep public registration closed. |
+
+The initial evidence status for AC-1, AC-2 and AC-3 is unverified until the
+owner runs these steps against the selected image.
 
 ## Repeatable local auth qualification
 

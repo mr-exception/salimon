@@ -14,7 +14,7 @@ status: mixed-contract
 ## 1. Explicit decisions and invariants
 
 1. **Recovery policy A: checkpoint recovery.** On unexpected server failure, a bounded interval of uncommitted *continuous* movement/physical motion may be lost. No successfully **confirmed critical outcome** may disappear or be applied twice.
-2. **Strict checkpoint-staleness policy (the selected "section 9" recommended A).** Target one verified checkpoint every **5 seconds** initially. If the newest verified checkpoint becomes older than a configured maximum age, **suspend affected gameplay admission/simulation** until a new checkpoint is verified. Five seconds is a target cadence, **not a guaranteed rollback bound**. The owner-approved maximum verified checkpoint age is **30 seconds**; suspend affected simulation/admission at that age until safe recovery. Safe suspend granularity and operational retry budgets remain TBD.
+2. **Strict checkpoint-staleness policy (the selected "section 9" recommended A).** Target one verified checkpoint every **5 seconds** initially. If the newest verified checkpoint becomes older than a configured maximum age, **suspend affected gameplay admission/simulation** until a new checkpoint is verified. Five seconds is a target cadence, **not a guaranteed rollback bound**. The owner-approved maximum verified checkpoint age is **30 seconds**; suspend the entire gameplay simulation and new gameplay command admission at that age until safe recovery. Global suspension is owner-approved for the initial single-owner deployment (2026-12-21). Operational retry budgets remain TBD.
 3. **Durable before confirmation.** Counted resource debits/credits, item transfers, ship-wide destruction/death, ownership changes and accepted irreversible machine jobs are critical and require an acknowledged durable commit before final presentation to clients.
 4. **Conservation and identity.** Each transfer changes the authoritative source and destination together, using [R1](../../specifications/inventory/unified-item-inventory.md) integer item quantities, unique item instances, trusted unit mass and capacity rules, validated capacity, stable entity IDs, revision and one unique operation receipt. No item duplication, fractional counts, resource creation or partial credit on error.
 5. **No resurrection.** Ship destruction and death are terminal durable facts. A restored physical checkpoint must never revive a ship, player or expended source that a newer committed event invalidated.
@@ -174,11 +174,11 @@ Recovery after an **orderly deployment** first stops new command admission, drai
 The selected policy is **strict**, not best-effort.
 
 - Attempt checkpoints at the initial five-second cadence; record last *verified* persisted checkpoint age by region.
-- Define an explicit configurable maximum checkpoint staleness before implementation. When age exceeds that bound, suspend further affected simulation and command admission **before additional unverifiable motion increases recovery risk**. Do not merely report a warning while continuing indefinitely.
+- At **30 seconds** since the last verified checkpoint, suspend the entire gameplay simulation and new gameplay command admission for the initial single-owner deployment. Do not permit movement or other gameplay actions, even if some critical writes still work. Do not merely report a warning while continuing indefinitely.
 - If a critical transaction is unavailable/ambiguous, withhold confirmation and keep conflicting entities in a safe pending/paused state. It is forbidden to say "resource credited" or "ship destroyed" and later revoke that confirmed result.
 - If checkpoint publishing cannot make progress but critical writes still work, strict staleness still suspends affected gameplay when the freshness bound is crossed. Do not bypass this by disabling persistence.
 - Resume only after a safe verified snapshot/freshness state is established and pending operations are reconciled. Clients receive explicit temporary-unavailable/synchronizing status rather than silently diverging.
-- A single Node process makes a global pause a valid initial conservative fallback. More targeted per-region/per-entity suspension is a later performance design, **not** permission to let one affected dependency race ahead.
+- Global gameplay suspension is the required initial policy, not merely a fallback. Account/authentication capabilities may continue only while their own dependencies are healthy. Preserve the shared universe clock; after storage recovers, reconcile committed operations, validate the restored physical state and account safely for elapsed time before resuming. Use only supported causal advancement, never free energy, immunity or duplicated items. More targeted regional suspension is a future design requiring independent qualification; it must not allow affected dependencies to race ahead.
 - A checkpoint interval of five seconds does not itself guarantee five-second rollback. Bound the interval between verified heads, define the stale threshold, and record this in metrics/acceptance.
 
 Operational metrics: verified checkpoint age, write latency, failed attempts, blocked admissions, pending critical commits, reconciliation duration, universe catch-up backlog, owner fence, invariant failures, active region count and per-region tick lag.
@@ -258,7 +258,7 @@ Test with a real MongoDB replica-set fixture, transaction fault injection, actua
 
 ## 11. Implementation decisions still open
 
-- Verified checkpoint **5-second target and 30-second maximum age** are approved. Global-versus-partitioned safe suspension and measurement/retry budgets remain TBD.
+- Verified checkpoint **5-second target and 30-second maximum age** are approved. Initial global gameplay suspension is approved; future regional suspension and measurement/retry budgets remain TBD.
 - Checkpoint storage chunking/size limits, compression, checksum canonicalization and garbage collection/history retention.
 - How long to retain idempotency receipts versus durable event/history, and exact operation/region sequence composition.
 - MongoDB topology, majority semantics under failover, transaction retry budget and backup/restore/RPO/RTO operational targets.

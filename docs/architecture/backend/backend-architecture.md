@@ -203,6 +203,6 @@ Production browser Playwright and Node/TypeScript tests are the active gates; re
 - Region borders, safe ownership handoff, horizontal scaling, service placement, and multiplayer combat rewind/lag compensation.
 - Precise blocked-anchor fallback; disconnect grace follows D1.
 - Core/Fabricator balance, full catalog/planet generation deployment, combat/economy/NPC and broader content delivery.
-- Verified checkpoint target is **every 5 seconds**; strict gameplay suspension is required at **30 seconds** since the latest verified checkpoint. Implementation-specific retry/monitoring budgets and safe partition scope remain TBD.
+- Verified checkpoint target is **every 5 seconds**; global gameplay suspension is required at **30 seconds** since the latest verified checkpoint for the initial single-owner deployment. Account operations remain independent if their dependencies are healthy; resume only through validated recovery and elapsed-time reconciliation. Future regional suspension and implementation-specific retry/monitoring budgets remain TBD.
 
 See [backend persistence and recovery](backend-persistence-recovery.md) for the fixed durability guarantees and open implementation knobs.

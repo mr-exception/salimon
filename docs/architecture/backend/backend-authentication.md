@@ -62,7 +62,7 @@ eligible account can receive a new run after a terminal outcome. The prior
 run, ship ownership, equipment IDs and receipt history remain associated with
 the old run. Registration and login remain separate entry points.
 
-The server supplies a versioned starter manifest. A B3 allocator must provide
+The server supplies a versioned starter manifest. B3 must allocate via the approved [starting-zone contract](../../specifications/universe/canonical-planet-generation.md#approved-starting-zone-placement-2026-12-21), using an eligible planet in the 40–75 light-year range, not a mandatory Vesper fixture or a client-selected spawn. The allocator must provide
 and verify the canonical landed site, hull support, safe exterior avatar
 position and supported ship-local pod mount using the same transaction. The
 internal path is exercised with a disposable site fixture. B6 owns public

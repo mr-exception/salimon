@@ -16,7 +16,7 @@ status: mixed-contract
 
 - The module is named **Stasis Pod** (not an ordinary cosmetic bunk or the general sleep-survival meter). It is a buildable, physically placed module with a stable module instance ID and an associated ship-local footprint.
 - **One pod can be assigned to at most one living character/run; one character has at most one assigned pod.** Binding follows character/run ID, not account ID. Account identity persists across deaths, but neither the pod nor the character ID transfers to the next run.
-- Every newly created run starts **outside a landed Scout on the canonical unknown alien starting planet** and is provisioned with one functional, initially assigned Stasis Pod inside that character's own Scout. Do not change the narrative opening to waking inside the pod.
+- Every newly created run starts **outside a landed Scout on an eligible unknown alien planet within the approved [starting zone](../universe/canonical-planet-generation.md#approved-starting-zone-placement-2026-12-21)** and is provisioned with one functional, initially assigned Stasis Pod inside that character's own Scout. Do not change the narrative opening to waking inside the pod.
 - A character/run permanently owns one ship; moving their pod assignment does **not** move, transfer or unassign ownership of that ship, grant another character pilot control, or create a second universe.
 - An intact ship belonging to a deceased character **remains in the shared physical world**, with historical ownership immutable. It may still contain working modules, resources, other characters' pods, and salvageable components. No automatic despawn or reassignment of pilot authority.
 
@@ -126,7 +126,7 @@ interface LootCache {
 5. **Loot mechanics:** remaining anchor, geometry and cleanup policy decisions are tracked in [D2](loot-wreck-recovery-d2.md). Detailed dismantling remains D3.
 6. **Damaged or dismantled pod while online:** exact notification, time to rebind during a session, logout behavior and server crash vs intentional disconnect.
 7. **Safe pod interaction UX:** whether an animation/timer is required; no unapproved instant invulnerability or remote logout.
-8. **New run multiplayer starting placement:** avoid overlapping Scouts; preserve canonical universe and narrative alien-planet opening.
+8. **New run multiplayer starting placement:** follow the approved starting-zone allocator; distinct reserved landing footprints prevent overlap even on the same planet.
 9. **Modular removal details:** yields, tooling/timing, structural/occupancy support, Core-root terminal handling, cargo and module job dependency resolution.
 10. **Atomic cross-region moves:** transfer during destination loading/handoff and validated world/ship frame availability; not an excuse to run multiple unfenced simulation owners.
 

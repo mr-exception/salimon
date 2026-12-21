@@ -53,7 +53,7 @@ Salimon should differentiate itself through the combination of:
 ## Development principle
 The project is delivered through **small, reachable phases**. Each phase must produce a player-visible result, remain narrow enough for autonomous AI implementation and validation, and preserve the long-term architecture rather than creating disposable prototypes.
 ## Approved story and progression decisions
-- The traveler awakens **outside the landed Scout on the unknown alien homeworld**, with autobiographical memory missing but practical ship knowledge retained.
+- The traveler awakens **outside the landed Scout on an eligible unknown alien planet in the approved [starting zone](universe/canonical-planet-generation.md#approved-starting-zone-placement-2026-12-21)**, with autobiographical memory missing but practical ship knowledge retained.
 - The traveler remembers Earth as home, **not** its location; the Solar System must be rediscovered and a route charted.
 - **Returning to Earth and investigating Absenat are independent, optional long-term goals**. Neither is a compulsory first quest.
 - The intact Archive includes Earth departure, Mars passage, ordinary voyage communications and Solar System territory exit. Damaged records can reveal the distress/accident and later hostile warning locations.

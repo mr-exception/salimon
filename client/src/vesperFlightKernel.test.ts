@@ -5,8 +5,8 @@ import { length, scale, type Vec3 } from './flightPhysics/geometry.ts'
 import { FlightSourceEpochError } from './flightPhysics/kernel.ts'
 import { openVesperFlightKernel, VesperSweepUncertainError } from './flightPhysics/vesperFlightKernel.ts'
 
-const world = readFileSync(new URL('../tests/assets/vesper/starting-world-v1.json', import.meta.url), 'utf8')
-const motion = readFileSync(new URL('../tests/assets/vesper/starting-motion-v1.json', import.meta.url), 'utf8')
+const world = readFileSync(new URL('../../core/src/world/publications/starting-world-v1.json', import.meta.url), 'utf8')
+const motion = readFileSync(new URL('../../core/src/world/publications/starting-motion-v1.json', import.meta.url), 'utf8')
 const radius = 2_985_359
 
 test('canonical point sweep finds cap, transition and ridge entry before the nominal sphere', async () => {

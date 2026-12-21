@@ -8,8 +8,8 @@ import { emptyCoreFuelQueue, generateCoreFuel, loadCoreFuel, coreFuelMass } from
 import { scoutFuelCatalog } from './scoutCountedFuel.ts'
 import { WHOLE_ITEM_CATALOG } from './resourceCatalog.ts'
 
-const world = readFileSync(new URL('../tests/assets/vesper/starting-world-v1.json', import.meta.url), 'utf8')
-const motion = readFileSync(new URL('../tests/assets/vesper/starting-motion-v1.json', import.meta.url), 'utf8')
+const world = readFileSync(new URL('../../core/src/world/publications/starting-world-v1.json', import.meta.url), 'utf8')
+const motion = readFileSync(new URL('../../core/src/world/publications/starting-motion-v1.json', import.meta.url), 'utf8')
 const source = await openVesperMotionSource(world, motion)
 const kernel = await openVesperFlightKernel(world, motion)
 const site = source.terrain.surfacePointM([0, 0])

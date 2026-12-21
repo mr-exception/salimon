@@ -4,8 +4,8 @@ import test from 'node:test'
 import { openVesperMotionSource } from './flightPhysics/vesperMotionSource.ts'
 import type { Vec3 } from './math.ts'
 
-const world = readFileSync(new URL('../tests/assets/vesper/starting-world-v1.json', import.meta.url), 'utf8')
-const motion = readFileSync(new URL('../tests/assets/vesper/starting-motion-v1.json', import.meta.url), 'utf8')
+const world = readFileSync(new URL('../../core/src/world/publications/starting-world-v1.json', import.meta.url), 'utf8')
+const motion = readFileSync(new URL('../../core/src/world/publications/starting-motion-v1.json', import.meta.url), 'utf8')
 const reference = { day: 20454, nanos: 69_184_000_000, scale: 'tt' } as const
 const near = (actual: number, expected: number, tolerance: number) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} differs from ${expected}`)

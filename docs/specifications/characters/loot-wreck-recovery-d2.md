@@ -18,9 +18,11 @@ Surface loot stays in the authoritative surface frame. Ship-local loot moves wit
 
 ## D2.2 — Valuation and retention
 
-Grade the contents from trusted base value, rarity, upgrades, condition, quantity and special weighting. Recompute the grade after contents change and measure retention from the original creation time. Support configurable retention and storage pressure handling while protecting significant loot from unapproved automatic deletion.
+Grade the contents from trusted base value, rarity, upgrades, condition, quantity and special weighting; include surviving modules, equipment and structure for wrecks. A single legendary item guarantees at least legendary grade and retention regardless of other contents. Recompute the grade after contents change and measure retention from the original creation time; do not extend age through withdrawal or revaluation. Protected primary items follow D1 and never enter loot. Support versioned retention policy and storage pressure handling while protecting significant loot from unapproved automatic deletion.
 
-| Illustrative grade | Illustrative lifetime |
+**Owner-approved initial retention policy (2026-12-21):**
+
+| Loot grade | Lifetime from original creation |
 | --- | --- |
 | Common | 1 day |
 | Uncommon | 7 days |
@@ -29,7 +31,7 @@ Grade the contents from trusted base value, rarity, upgrades, condition, quantit
 | Legendary | 365 days |
 | Exceptional | Indefinite |
 
-The table illustrates the intended range. The scoring formula, weights, thresholds, final lifetimes and storage pressure policy remain unapproved.
+The initial lifetimes are approved. Derive and qualify the scoring formula, weights and grade thresholds through reproducible simulations; storage-pressure cleanup policy remains open and cannot silently override the approved lifetimes, including indefinite exceptional retention.
 
 ## D2.3 — Wreck rendezvous and boarding
 

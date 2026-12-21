@@ -99,6 +99,36 @@ A logical region has exactly one current **simulation owner**. In phase one all 
 
 **Initial performance targets, not approved physics balancing:** active simulation at 60 fixed steps/s (consistent with current 2D and ship code); client movement prediction at 60 Hz; outgoing state snapshots at ~20 Hz; rendering at display refresh. Measure actual CPU, latency, dropped ticks, memory, bandwidth and network jitter before making these hard production promises. Never pretend 20 Hz networking replaces 60 Hz simulation. The event loop must not silently discard simulation debt; bounded catch-up or explicit safe suspension is required.
 
+### Internal Core scheduler
+
+The [simulation runtime](../../../core/src/simulation/runtime.ts) advances
+each admitted region on the same 60 Hz tick and pinned TT epoch. The
+activation owner supplies a verified tick/monotonic-time pair and recovered
+region state at that tick. Supply an explicit TT origin and operational
+settings for pulse, lease and renewal intervals, I/O timeout, clock gap,
+region count, catch-up steps, tick debt, queues, pending effects and snapshot
+cadence. There are no production timing defaults. The process uses the
+monotonic clock for elapsed simulation time and MongoDB time for its durable
+owner lease. The stored timeline binds catalog identity and TT origin.
+Ownership contention or unknown ephemeris prevents activation.
+
+The [region scheduler](../../../core/src/simulation/scheduler.ts) orders
+admitted commands by server sequence. An in-flight durable effect blocks
+its entity scope. The domain can suspend the region if a shared collision
+or ordering dependency makes further steps unsafe. Other entities keep
+stepping when the domain can prove that is safe. Unprocessed debt remains
+visible. Exceeding the configured debt or clock-gap limit suspends the
+runtime or affected region. Core reports simulation readiness when an
+internal composition supplies the runtime. Its metrics include tick,
+fence, tick lag, queue depth, pending effects and admission status.
+
+The persistence ports stage effects and snapshots in transactions fenced by
+the current owner; critical effects need idempotent operation receipts.
+Shutdown stops admission and drains in-flight transactions before releasing
+ownership. The activation contract requires state reconciled through the
+last published tick. Verified physical checkpoint recovery, offline
+reconciliation, gameplay composition and transport are downstream integrations.
+
 ### Command and snapshot contract (illustrative)
 
 ```ts

@@ -47,19 +47,25 @@ test('daily full workflow covers every Playwright project exactly once and prese
   assert.doesNotMatch(full, /navigation-full-build-.*github.run_attempt/);
 });
 
-test('PR build check keeps domain/build coverage and selects only bounded browser smoke', () => {
+test('PR build retains domain and API checks while smoke runs stay off PRs and pushes', () => {
   const pr = read('.github/workflows/navigation-client.yml');
   const pullRequest = pr.split('\n  pull_request:')[1].split('\n  push:')[0];
   assert.doesNotMatch(pullRequest, /paths:/, 'Every PR must receive the required build check');
   assert.equal(require('./build-scope.cjs').scope(['automation/propr/example.json']).client, true);
   assert.match(pr, /  build:\n[\s\S]*name: build[\s\S]*needs: \[scope, client, core\]/); assert.match(pr, /timeout-minutes: 15/);
   assert.ok(pr.includes('run: npm test\n')); assert.ok(pr.includes('run: npm run build\n'));
-  assert.ok(pr.includes('run: npm run test:browser:smoke\n'));
-  assert.doesNotMatch(pr, /run: npm run test:(?:ui|visual|browser:negative)\b/);
+  assert.match(pr, /run: npm run test:api\n/);
+  assert.doesNotMatch(pr, /playwright install|run: npm run test:(?:ui|visual|browser)\b/);
   assert.doesNotMatch(pr, /issues: write/);
+  const docker = read('.github/workflows/docker-client.yml');
+  assert.match(docker, /schedule:\n\s+- cron:/);
+  assert.match(docker, /workflow_dispatch:/);
+  assert.doesNotMatch(docker, /^  (?:pull_request|pull_request_target|push):/m);
+});
+
+test('the local browser smoke command retains its bounded selection', () => {
   const smoke = JSON.parse(read('client/package.json')).scripts['test:browser:smoke'];
   for (const selector of ['tests/vertical-slice.spec.ts', 'tests/ground-movement.spec.ts', 'tests/camera.spec.ts', 'tests/object-context.spec.ts', 'MENU-892', 'CAMERA-891', 'MOVE-890', 'SLICE-880 built', 'production.spec.ts', 'deterministic.spec.ts', 'flight.spec.ts', 'terrain.spec.ts', 'TERRAIN-848', '--project=production', '--project=deterministic', '--project=cockpit', 'built production|NAV-2|FLIGHT-838']) assert.ok(smoke.includes(selector), selector);
-  assert.match(pr, /name: navigation-evidence-.*github.run_attempt/);
 });
 
 test('successful, skipped and unrelated jobs produce no issue', async () => {

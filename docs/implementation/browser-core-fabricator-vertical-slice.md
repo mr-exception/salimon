@@ -250,9 +250,9 @@ The production bundle served by Vite preview is the reproducible deployment
 candidate. This check does not publish or verify a live hosted deployment.
 `tests/vertical-slice.spec.ts` extends the E06/E07 journey instead of maintaining
 another copy; shared valid expedition seeds/control helpers live in
-`tests/fabricatorFixtures.ts`. The cockpit project remains in the existing full
-world CI group. PR smoke retains its existing journey coverage under the new
-`SLICE-880 built` selector; no additional workflow or baseline policy is introduced.
+`tests/fabricatorFixtures.ts`. The nightly world group runs the cockpit project,
+including the `SLICE-880 built` journey. The local browser smoke command also
+includes that journey.
 
 | Criterion | Reproducible check / evidence |
 | --- | --- |

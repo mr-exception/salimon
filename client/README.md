@@ -311,8 +311,9 @@ Playwright starts isolated dev (:5175) and built-preview (:4175) servers. Deskto
 routes cover camera/ship independence, every-frame pan/body/pixel continuity, actual camera/frustum behavior, contact
 fixtures, dense groups, help, focus/release cleanup and production WebGL.
 TypeScript checks test/configuration files. CI uses Node 22, an npm lockfile
-cache, `npm ci`, domain tests, build and installed Chromium. PRs run the focused
-`npm run test:browser:smoke` selection; daily/manual full runs retain the entire suite.
+cache, `npm ci`, domain tests and a build on PRs. Daily/manual runs install
+Chromium and cover the entire browser suite. Use `npm run test:browser:smoke`
+for a focused local run.
 `test-results/` contains JSON results, original screenshots and failure traces;
 CI retains these as a revision-named artifact for 14 days. New completion records
 belong in the PR description/comment; keep local originals in ignored output and
@@ -835,11 +836,14 @@ Observation direction/FOV remain local to the active session, independent of pos
 
 ### Fast PR checks and daily full regression
 
-The existing **Navigation client / build** check keeps all domain tests and
-build/typecheck, plus `npm run test:browser:smoke`: the built radar/WebGL check,
-fixed-clock scanner check, complete flight journey, and built in-flight save
-restore/inventory check. Its job limit is 15 minutes. Docker smoke stays in its
-existing workflow. A passing smoke run does not qualify every full-suite scenario.
+The required **Navigation client / build** check includes client domain tests
+and build/typecheck when client paths are affected. The nightly browser suite
+includes the cases selected by the local `npm run test:browser:smoke` command.
+
+[Docker client smoke](../.github/workflows/docker-client.yml) runs daily at
+03:27 UTC on the default branch and supports **Run workflow** on demand. It
+builds the production container and verifies Compose configuration, asset
+serving, and SPA routing.
 
 [Navigation client full regression](../.github/workflows/navigation-client-full.yml)
 runs daily at 03:17 UTC on the default branch (GitHub may delay dispatch), or via
@@ -863,7 +867,7 @@ from running; ordinary test failures/timeouts are handled by the downstream job.
 
 CI automation contracts can be checked with
 `node .github/scripts/navigation-ci.test.cjs` from the repository root. They cover
-full-project coverage, retained checks, PR smoke selection, permissions, duplicate
+full-project coverage, PR checks, local smoke selection, permissions, duplicate
 bug handling and repository/event boundaries. After publishing a change, the owner
 still tracks CI and brings results to the implementation chat.
 
@@ -1070,8 +1074,8 @@ cache enters persistent source/depletion state. Full illustration remains P04.
 
 Run `npm test`, `npm run build`, and
 `npm run test:browser -- --project=cockpit tests/streaming.spec.ts tests/terrain.spec.ts`.
-Streaming's four-direction built keyboard journey and chart/reload scenario run
-in the daily full cockpit project; terrain remains in PR smoke. Original/repeat
+Streaming's four-direction built keyboard journey, the chart/reload scenario and
+terrain checks run in the nightly cockpit project. Original/repeat
 captures, negative comparison and state records stay in ignored test output and
 existing CI artifacts. See [coordinate/cache/save contracts](../docs/browser-planet-surface.md#continuous-regional-walking-and-cache-849).
 
@@ -1104,8 +1108,8 @@ configures body, direction and physical offset using valid versioned saved state
 there is no production debug API. `terrainIllustration.test.ts` covers color
 continuity, shared-edge contours, physical footprint clipping and aspect/zoom
 coverage. Existing viewport, planet and traversal suites retain authored Vesper,
-HUD/focus, source inspection and cutaway checks. Four art fixtures join PR
-smoke. The full world suite runs a separate 40 m out-and-back trip in each
+HUD/focus, source inspection and cutaway checks. The local browser smoke command
+selects four art fixtures. The nightly world suite runs a separate 40 m out-and-back trip in each
 direction, with a fresh, valid Caligo loadout that survives the region crossing.
 
 Original captures, negative diffs and state JSON stay in ignored `test-results/`
@@ -1160,7 +1164,7 @@ same boundary; the reachable Core console controls fuel transfers.
 
 Focused domain checks: `node --experimental-strip-types --test src/corePower.test.ts src/scoutEnergyCore.test.ts`.
 Built clock/reload checks: `npx playwright test --project=cockpit tests/core-power.spec.ts`.
-The latter also runs in PR smoke and full world regression. Original captures
+The latter also runs in the nightly world regression. Original captures
 and raw saved states stay in ignored test output and existing CI uploads.
 
 
@@ -1346,7 +1350,7 @@ Validation: `npm test`, `npm run build`, and
 The production mouse journeys, pixel-repeat comparison, keyboard interruptions,
 closed-door failure, viewport mapping and reload check retain originals, traces
 on failure and canonical state/trajectory JSON under ignored `test-results/`.
-These tests also run in PR smoke and the existing full world group; CI artifacts
+These tests also run in the nightly world group. CI artifacts
 retain evidence for 14 days. Camera zoom/pan controls (#891), object menus (#892),
 auto-approach (#893) and the final shared command HUD (#894) have separate owners; the inverse projection already supports different live camera transforms.
 
@@ -1439,7 +1443,7 @@ Run `npm test`, `npm run build`, then
 The built `/` journey selects a remote deposit, mines, approaches the Resource
 Container, confirms a 333 g deposit exactly once and approaches the cockpit.
 Interruption/reload and closed-door negatives, plus original/repeat image checks,
-run in PR smoke and the full world group, retaining raw observations under
+run in the nightly world group, retaining raw observations under
 ignored `test-results/` and existing CI artifacts
 (14 days). `topDownCommands.test.ts` also covers deterministic states, stale
 identity/site, capacity/tool/survival changes, power/seat revocation and replay.
@@ -1477,7 +1481,7 @@ stars, orientation/translation/reload invariance, grid on/off and telescope fade
 marker contrast at 75°, 30°, 5° and 0.1°, and stable renderer resources. Original
 wide/telescope/grid/rotation captures and canonical state measurements stay in
 ignored `test-results/` and the existing 14-day CI artifacts. ENV-905 also runs in
-PR smoke and the full perspective group. Visual reference proposals remain pending owner review; the collector's
+the nightly perspective group. Visual reference proposals remain pending owner review; the collector's
 candidate mode does not approve baselines.
 
 ## Celestial art (#906)
@@ -1530,8 +1534,8 @@ C, Escape, drag/wheel and flight shortcuts retain their existing owners.
 repeat stability, viewport bounds, non-overlap, actual hit targets, focus and a
 negative overlap mutation at 960×600, 1280×720 and 1920×1080. Existing HUD and
 production flight tests retain behavioral coverage. The built HUD-907 check also
-reserves the survival HUD and real maneuver controls at all three sizes; both
-new checks run in PR smoke. Originals and measurements
+reserves the survival HUD and real maneuver controls at all three sizes. Both
+checks run in the nightly perspective group. Originals and measurements
 are in ignored `test-results/`; CI artifacts retain evidence for 14 days.
 Changed visual references require the existing explicit baseline approval;
 new captures do not approve themselves.
@@ -1554,8 +1558,8 @@ amber heading and dashed light-green velocity lines remain within the mini
 compass. Front/rear glyphs and <=0.01 m/s Stationary behavior are preserved.
 
 Focused verification: `npx playwright test --project=perspective --project=panoramic
---grep 'SENSOR-908|HUD-908'`. Both cases also run in PR smoke and full perspective
-CI. Screenshots cover hover, warning/destination, selected distant contacts at
+--grep 'SENSOR-908|HUD-908'`. Both cases also run in the nightly perspective
+group. Screenshots cover hover, warning/destination, selected distant contacts at
 75°/0.1°, selected groups, occluded browser selection, compass overlap/rear/zero
 and independent camera rotation. Originals, repeat comparisons, state JSON and
 traces use ignored `test-results/` and existing CI artifacts (14 days). Existing
@@ -1582,8 +1586,8 @@ Run `npm test`, `npm run build`, then `CHROMIUM_PATH=/usr/bin/chromium npx
 playwright test --project=panoramic --grep 'HUD-909|HUD-907|HUD-BRIGHT|HUD-2'`.
 HUD-909 tests caution/danger/clear/terminal/restart, live modal summaries, immediate
 controls, fixed panel geometry, stable DOM text, reduced motion, original/repeat
-captures and an injected hidden-warning negative. PR smoke and full perspective
-CI include it. Evidence stays in ignored `test-results/` and existing 14-day CI
+captures and an injected hidden-warning negative. The nightly perspective group
+includes it. Evidence stays in ignored `test-results/` and existing 14-day CI
 artifacts; owner review of changed visual references remains required.
 
 ## Persistent equipment (#914)

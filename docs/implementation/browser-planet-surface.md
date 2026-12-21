@@ -205,7 +205,7 @@ height-bound contact, invalid definitions and workload limits.
 `surfaceSite.test.ts` covers body-wide legacy binding and new-v2 flight/reload.
 `tests/terrain.spec.ts` runs the built production keyboard/collision/render/save
 path, captures original/repeat images and compares displayed slope/material with
-the domain. It runs in the cockpit project and bounded PR smoke; existing
+the domain. It runs in the nightly cockpit project. Existing
 surface-site/gathering browser journeys protect the authored opening site.
 
 ## Continuous regional walking and cache (#849)

@@ -40,7 +40,7 @@ jobs:
         run: node --test .github/scripts/navigation-ci.test.cjs .github/scripts/build-scope.test.cjs
 
   client:
-    name: Client build and smoke
+    name: Client build and domain tests
     needs: scope
     if: needs.scope.outputs.client == 'true'
     runs-on: ubuntu-24.04
@@ -63,18 +63,6 @@ jobs:
       - name: Build and typecheck
         working-directory: client
         run: npm run build
-      - name: Install Chromium
-        working-directory: client
-        run: npx playwright install --with-deps chromium
-      - name: Production, scanner and flight browser smoke
-        working-directory: client
-        run: npm run test:browser:smoke
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: navigation-evidence-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: client/test-results/
-          retention-days: 14
 
   core:
     name: Core build, unit and API

@@ -9,7 +9,7 @@ import type { RecoverySink } from '../account-lifecycle/service'
 import { ACCOUNT_SESSIONS, RECOVERY_SINK, accessCookie, cookie, header, SESSION_ORIGINS, writeCookies,
   type Request, type Response } from '../sessions/controller'
 import type { accountSessions } from '../sessions/service'
-import { logResetRequestFailure, type accountPasswords } from './service'
+import type { accountPasswords } from './service'
 
 export const ACCOUNT_PASSWORDS = Symbol('Account passwords')
 export const PASSWORD_API_ORIGIN = Symbol('Password API origin')
@@ -113,15 +113,14 @@ export class PasswordController {
   @Post('forgot-password')
   @Header('Cache-Control', 'no-store')
   @HttpCode(202)
-  async forgot(@Body() body: unknown, @Req() req: Request,
-    @Res({ passthrough: true }) res: { once(event: 'finish', listener: () => void): void }) {
+  async forgot(@Body() body: unknown, @Req() req: Request) {
     this.origin(req, true)
     const { email } = fields(body, ['email'])
-    const address = await this.passwords.admitReset(email, req.ip).catch(logResetRequestFailure)
-    // The response depends only on anonymous admission, never account work.
-    if (address) res.once('finish', () => {
-      this.passwords.enqueueReset(address)
-      this.offerRecovery?.({ identifier: address, ip: req.ip })
+    await this.run(async () => {
+      const address = await this.passwords.admitReset(email, req.ip)
+      if (!address) return
+      await this.passwords.enqueueReset(address)
+      await this.offerRecovery?.({ identifier: address, ip: req.ip })
     })
     return { message: genericAuthAccepted }
   }

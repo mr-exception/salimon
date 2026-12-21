@@ -1,4 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { purgeDueAccounts } from '../account-lifecycle/purge'
+import { accountLifecycle } from '../account-lifecycle/service'
+import { pwnedPasswordsRange } from '../auth/password'
+import { accountPasswords } from '../passwords/service'
 import { openAccountRepository } from '../accounts/repository'
 import { loadConfig } from '../config'
 import { verificationMail } from '../registration/verification-mail'
@@ -24,12 +28,22 @@ async function run() {
     throw new Error('Invalid SES configuration')
   }
   if (command === 'sns' && mode !== 'ses') throw new Error('SNS requires SES configuration')
+  const encodedAbuseKey = process.env.AUTH_ABUSE_KEY ?? ''
+  if (command === 'worker' && (!isKey(encodedAbuseKey) ||
+      [encodedKey, encodedSuppressionKey].includes(encodedAbuseKey))) throw new Error('Invalid worker key')
   const port = Number(process.env.MAILPIT_PORT ?? '1025')
   if (mode === 'mailpit' && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new Error('Invalid Mailpit port')
 
+  const stop = new AbortController()
+  if (command === 'worker') {
+    process.once('SIGTERM', () => stop.abort())
+    process.once('SIGINT', () => stop.abort())
+  }
   const repository = await openAccountRepository(config)
   try {
-    const outbox = createOutbox(repository.models, Buffer.from(encodedKey, 'base64'), Buffer.from(encodedSuppressionKey, 'base64'))
+    await repository.verifyRuntimeSchema()
+    const ingressKey = Buffer.from(encodedKey, 'base64')
+    const outbox = createOutbox(repository.models, ingressKey, Buffer.from(encodedSuppressionKey, 'base64'))
     if (command === 'sns') {
       const chunks: Buffer[] = []
       let size = 0
@@ -45,20 +59,32 @@ async function run() {
     const provider = mode === 'ses' ? sesProvider(configurationSet) :
       mode === 'mailpit' ? mailpitProvider(port) : new MockMailProvider()
     const verification = verificationMail(repository, outbox, config.apiPublicUrl)
-    let nextReminderSweep = 0
-    let stop = false
-    process.once('SIGTERM', () => { stop = true })
-    process.once('SIGINT', () => { stop = true })
-    while (!stop) {
-      if (Date.now() >= nextReminderSweep) {
-        // Bound the batch so reminders cannot starve existing deliveries.
-        for (let count = 0; count < 20 && !stop; count++) {
+    const options = { outbox, ingressKey, screenPassword: pwnedPasswordsRange() }
+    const abuseKey = Buffer.from(encodedAbuseKey, 'base64')
+    const passwords = accountPasswords(repository, abuseKey, config.apiPublicUrl, options)
+    const lifecycle = accountLifecycle(repository, abuseKey, config.apiPublicUrl, options)
+    let nextMaintenance = 0
+    while (!stop.signal.aborted) {
+      if (Date.now() >= nextMaintenance) {
+        for (let count = 0; count < 20 && !stop.signal.aborted; count++) {
           if (!await verification.queueDueReminder()) break
         }
-        nextReminderSweep = Date.now() + 60_000
+        if (!stop.signal.aborted) await purgeDueAccounts(repository)
+        nextMaintenance = Date.now() + 60_000
       }
-      if (!await outbox.deliverNext(provider) && !stop) await delay(1000)
+      if (stop.signal.aborted) break
+      const reset = await passwords.processNextReset()
+      if (stop.signal.aborted) break
+      const reactivation = await lifecycle.processNextRecovery()
+      if (stop.signal.aborted) break
+      const mail = await outbox.deliverNext(provider)
+      if (!reset && !reactivation && !mail) {
+        await delay(1000, undefined, { signal: stop.signal }).catch(error => {
+          if (error.name !== 'AbortError') throw error
+        })
+      }
     }
+
   } finally {
     await repository.close()
   }

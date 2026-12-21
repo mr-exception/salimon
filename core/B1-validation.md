@@ -90,28 +90,42 @@ the image revisions before attempting rollback.
    database, secrets, provider identities and allowed HTTPS origins. Verify
    immediate-peer IP configuration and real cookie, origin and callback
    behavior before staging sign-off.
-2. Apply `npm run migrate:accounts` explicitly against the intended replica
-   set before enabling an auth composition or mail worker. Verify the additive
-   indexes and backup/restore. Startup does not run the migrations.
-3. Run `npm run mail:worker` with restricted credentials and approved SES
-   configuration. Use the configured encrypted payload and suppression keys.
-   The outbox is durable after commit and deliberately at-least-once with
-   bounded retries. Monitor permanent failures and suppression. Pass the
-   original SNS envelope through an authenticated delivery path to
-   `npm run mail:sns` on stdin. Preserve topic, signing certificate and
-   signature checks. Complete subscription setup out of band.
-4. Forgot-password and reactivation admission currently use bounded local
-   memory before the token and outbox commit. A restart can lose an accepted
-   request before that point. Provide durable, account-independent ingress and
-   verify restart, overflow, throttling and recovery under staging load before
-   public activation. Keep retries and diagnostics free of addresses,
-   credentials and tokens.
-5. Install the new signing public key alongside the old verification key
+2. Apply the account index migration explicitly before enabling Core auth,
+   the worker or SNS intake. Run
+   `docker compose -f compose.staging.yml run --rm account-migrate` using
+   `CORE_STAGING_MIGRATION_URI` only for this operation. Verify the additive
+   indexes and rehearse restore against a disposable database.
+3. Start `mail-worker` with the `auth-mail` Compose profile and the
+   staging image used by Core. Set `CORE_STAGING_WORKER_MONGODB_URI` for its
+   restricted database identity. Give the worker the restricted SES
+   sending identity. Share `MAIL_PAYLOAD_KEY`, `MAIL_SUPPRESSION_KEY`, and
+   `AUTH_ABUSE_KEY` with Core. The worker processes durable recovery, day
+   3 and day 6 reminders, and due purges in bounded sweeps. Mail delivery
+   retains its existing at-least-once semantics.
+4. Send original SNS envelopes from an authenticated staging relay to
+   `docker compose -f compose.staging.yml run --rm -T mail-sns` on stdin.
+   Use `CORE_STAGING_SNS_MONGODB_URI` for this consumer. It needs account
+   index metadata verification and suppression/outbox writes. Configure
+   the relay to acknowledge only after a successful exit. Complete SNS
+   subscription confirmation out of band and verify the exact topic and
+   signature version 2.
+5. The recovery routes commit account-independent admission before their
+   generic response. IP and identifier limits and the 32 pending slots per
+   kind also give generic responses when filtered or full. A storage error
+   on an explicit recovery request returns a generic 503. The worker
+   atomically removes a request and commits any account rate limit, token
+   and encrypted outbox effects. It retains pending work across restarts
+   until the 30-minute reset or one-hour reactivation request window
+   elapses. Before staging sign-off verify admission under load, restart,
+   saturation, expiry and privacy. Drain pending recovery and mail or let
+   them expire before replacing shared mail payload keys; keep all running
+   components on the same keys.
+6. Install the new signing public key alongside the old verification key
    before switching the signer. Share the active key ID and verification
    ring consistently across the composition. After old access tokens can no
    longer be valid, retire the old key. Keep private keys restricted and
    verify logout/revocation still applies to tokens minted by either key.
-6. Validate real SES delivery and bounce/complaint ingestion, the approved
+7. Validate real SES delivery and bounce/complaint ingestion, the approved
    Google callback and claims, Turnstile and password-screening provider
    behavior, proxy limits, legal/age/export/retention policies, and rollback.
    Keep public auth off until those gates and the B1 gaps below are resolved.

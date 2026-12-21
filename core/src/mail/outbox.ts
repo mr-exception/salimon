@@ -1,7 +1,8 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import type { ClientSession } from 'mongoose'
 import type { openAccountRepository } from '../accounts/repository'
 import { normalizeEmail, utcClock, type Clock } from '../accounts/lifecycle'
+import { protectedPayload } from './protected-payload'
 import { PermanentMailFailure, type MailProvider } from './provider'
 import { accountLifecycleMail, accountSecurityMail, isAccountSecurityNotice, emailChangedMail, passwordUpdatedMail, renderMail, type ActionMailKind, type NoticeMailKind } from './templates'
 
@@ -27,18 +28,7 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
   }
   const recipientKey = (email: string) => createHmac('sha256', suppressionKey).update('recipient\0').update(normalizeEmail(email)).digest('hex')
 
-  function encrypt(id: string, payload: Payload) {
-    const nonce = randomBytes(12)
-    const cipher = createCipheriv('aes-256-gcm', key, nonce).setAAD(Buffer.from(id))
-    return Buffer.concat([nonce, cipher.update(JSON.stringify(payload)), cipher.final(), cipher.getAuthTag()]).toString('base64')
-  }
-
-  function decrypt(id: string, payload: string): Payload {
-    const bytes = Buffer.from(payload, 'base64')
-    const cipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12)).setAAD(Buffer.from(id))
-    cipher.setAuthTag(bytes.subarray(-16))
-    return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString())
-  }
+  const payloads = protectedPayload(key)
 
   return {
     async enqueue(input: MailRequest, session?: ClientSession) {
@@ -55,7 +45,7 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
       await models.outbox.create([{
         _id: id, accountId: input.accountId, kind: input.kind, status: 'pending', createdAt: now,
         nextAttemptAt: now, recipientKey: recipientKey(to), payloadExpiresAt: input.expiresAt,
-        payload: encrypt(id, payload),
+        payload: payloads.seal(id, payload),
       }], { session })
       return id
     },
@@ -92,7 +82,7 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
         models.outbox.updateOne(owned, { $set: { status, outcome, providerMessageId }, $unset: unsetPayload })
       let payload: Payload
       try {
-        payload = decrypt(job._id, job.payload ?? '')
+        payload = payloads.open<Payload>(job._id, job.payload ?? '')
       } catch {
         await finish('failed', 'unreadable')
         return true

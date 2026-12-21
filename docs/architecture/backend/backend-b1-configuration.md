@@ -63,6 +63,17 @@ Names below are proposed implementation defaults, not existing environment varia
 
 Signing keys and other application-generated secrets need not be supplied manually by the owner if an authorized deployment operator can generate and inject them securely. Validate configuration at startup; production must fail closed if required security configuration is absent. Mock providers must not silently activate in production. Keep staging and production credentials and databases separate.
 
+## Deployed account operations
+
+[Core B1 validation](../../../core/B1-validation.md#operations-and-staging-handoff-1064)
+owns the startup order and staging tests for the auth API, mail worker,
+SNS consumer and explicit account migration. Use separate database
+identities for each process against the same isolated staging database.
+Give the migration identity index-management privileges and keep it out of
+the running services. Restrict the SNS consumer to index metadata reads and
+suppression/outbox writes. Give SES permissions only to the mail worker.
+Provision shared mail and abuse keys where the runbook requires them.
+
 ## Validation before real-user rollout
 
 - SES: verify DNS and regional sending approval; send controlled test emails; exercise retries, bounce and complaint handling; configure quota and billing alerts.

@@ -59,6 +59,10 @@ async function start(t, env = {}, preload) {
     }),
   ]);
   return {
+    crash: async () => {
+      child.kill('SIGKILL');
+      assert.deepEqual(await exited, [null, 'SIGKILL']);
+    },
     get: (path, options) => fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(4000), ...options }),
     output: () => output,
     errors: () => errors,
@@ -233,7 +237,7 @@ test('Nest preserves unexpected and expected HTTP responses while logging only s
     route: '/fixture/broken/:id', status: 500, category: 'unexpected_error' });
 });
 
-test('explicit compiled B1 runtime mounts the existing account flows only with complete configuration', { timeout: 15000 }, async t => {
+test('compiled B1 runtime and competing workers preserve durable recovery across process restarts', { timeout: 25000 }, async t => {
   const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto');
   const { mkdtemp, rm, writeFile } = require('node:fs/promises');
   const { tmpdir } = require('node:os');
@@ -317,4 +321,58 @@ test('explicit compiled B1 runtime mounts the existing account flows only with c
   assert.equal((await core.get('/api/v1/auth/me', { headers: { origin, cookie, ...forwarded } })).status, 200);
   assert.equal(await client.db(database).collection('characters').countDocuments(), 0);
   assert.doesNotMatch(core.output() + core.errors(), /synthetic-token|fixture-secret|fixture-captcha-key/);
+
+  const db = client.db(database);
+  const accounts = db.collection('accounts');
+  await accounts.updateOne({ usernameKey: 'fixtureb1' }, { $set: { emailVerifiedAt: new Date() } });
+  const now = Date.now();
+  await accounts.insertMany([
+    { _id: randomUUID(), usernameKey: 'deletedfixture', emailKey: 'deleted@example.invalid',
+      status: 'deleted', deletionDeadline: new Date(now + 100_000) },
+    { _id: randomUUID(), usernameKey: 'purgefixture', emailKey: 'purge@example.invalid',
+      status: 'deleted', deletionDeadline: new Date(now - 1000) },
+  ]);
+  const accepted = await post('forgot-password', { email: 'fixture@example.invalid' });
+  assert.equal(accepted.status, 202);
+  const missing = await post('forgot-password', { email: 'missing@example.invalid' });
+  assert.equal(missing.status, 202);
+  assert.deepEqual(await accepted.json(), await missing.json());
+  const recovery = await post('request-reactivation', { identifier: 'deleted@example.invalid' });
+  assert.equal(recovery.status, 202);
+
+  const requests = db.collection('recovery_requests');
+  assert.equal(await requests.countDocuments({ kind: 'reset' }), 2);
+  assert.equal(await requests.countDocuments({ kind: 'reactivation' }), 4);
+  assert.equal(await db.collection('auth_tokens').countDocuments({ purpose: 'reset' }), 0);
+  assert.doesNotMatch(JSON.stringify(await requests.find().toArray()), /@example|127\.0\.0\.1/);
+  await core.crash();
+
+  const workers = Array.from({ length: 2 }, () => {
+    const child = spawn(process.execPath, ['dist/mail/main.js', 'worker'], {
+      env: { ...env, NODE_ENV: 'test', MAIL_PROVIDER: 'mock' }, stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    let logs = '';
+    child.stderr.setEncoding('utf8').on('data', chunk => { logs += chunk; });
+    const exited = once(child, 'close');
+    t.after(async () => { if (child.exitCode === null && child.signalCode === null) child.kill(); await exited; });
+    return { child, exited, logs: () => logs };
+  });
+  const outbox = db.collection('mail_outbox');
+  for (let attempt = 0; attempt < 120; attempt++) {
+    assert.ok(workers.every(worker => worker.child.exitCode === null));
+    if (await outbox.countDocuments({ kind: { $in: ['reset', 'reactivation'] }, status: 'sent' }) === 2) break;
+    await delay(50);
+  }
+  for (const worker of workers) {
+    worker.child.kill('SIGTERM');
+    assert.deepEqual(await worker.exited, [0, null]);
+    assert.doesNotMatch(worker.logs(), /@example|fixture-secret|fixture-captcha-key/);
+  }
+  assert.equal(await requests.countDocuments(), 0);
+  for (const kind of ['reset', 'reactivation']) {
+    assert.equal(await outbox.countDocuments({ kind, status: 'sent', payload: { $exists: false } }), 1);
+    assert.equal(await db.collection('auth_tokens').countDocuments({ purpose: kind }), 1);
+  }
+  assert.equal(await accounts.countDocuments({ usernameKey: 'purgefixture' }), 0);
+  assert.equal(await db.collection('username_reservations').countDocuments({ _id: 'purgefixture' }), 1);
 });

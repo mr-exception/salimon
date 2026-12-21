@@ -3,7 +3,7 @@ import type { openAccountRepository } from '../accounts/repository'
 
 type Repository = Awaited<ReturnType<typeof openAccountRepository>>
 
-// Only explicit local lifecycle composition schedules this bounded sweep.
+// The worker schedules this bounded sweep. The transaction arbitrates against reactivation.
 export async function purgeDueAccounts(repository: Repository, clock: Clock = utcClock) {
   const { accounts, reservations, identities, oidcFlows, sessions, refreshReceipts, tokens, outbox, events } = repository.models
   const due = await accounts.find({ status: 'deleted', deletionDeadline: { $lte: clock.now() } })

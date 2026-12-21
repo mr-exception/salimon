@@ -1,4 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
+import type { ClientSession } from 'mongoose'
+import { recoveryIngress } from '../accounts/recovery-ingress'
 import { normalizeEmail, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
@@ -9,10 +11,11 @@ import { resetRequestQueue } from '../passwords/reset-queue'
 import { purgeDueAccounts } from './purge'
 
 type Repository = Awaited<ReturnType<typeof openAccountRepository>>
-export type LifecycleOptions = { outbox: ReturnType<typeof createOutbox>; screenPassword: PasswordRange }
+export type LifecycleOptions = { outbox: ReturnType<typeof createOutbox>; screenPassword: PasswordRange; ingressKey?: Buffer }
 type Context = { accountId: string; sessionId: string }
 export type RecoveryHint = { identifier: string; ip: string } | { accountId: string; ip: string }
-export type RecoverySink = (hint: RecoveryHint) => void
+export type RecoverySink = (hint: RecoveryHint) => Promise<void>
+type RecoveryTarget = { _id: string } | { emailKey: string } | { usernameKey: string }
 const hour = 3_600_000
 const deletionWindow = 28 * 24 * hour
 const opaque = /^[A-Za-z0-9_-]{43}$/
@@ -26,39 +29,54 @@ export function accountLifecycle(
   const rate = authAbuse(repository.models, abuseKey, clock)
   const recoverable = (now: Date) => ({ status: 'deleted' as const, deletionDeadline: { $gt: now } })
   const logFailure = () => process.stderr.write('{"level":"warn","event":"core.reactivation_request_failed"}\n')
-  const recovery = resetRequestQueue<RecoveryHint>(async hint => {
+  async function admitRecovery(hint: RecoveryHint): Promise<RecoveryTarget | undefined> {
     if (!(await rate.take('recovery', 'ip', hint.ip, [30, hour])).allowed) return
-    let filter: { _id: string } | { emailKey: string } | { usernameKey: string }
-    if ('accountId' in hint) filter = { _id: hint.accountId }
-    else {
-      try {
-        filter = hint.identifier.includes('@') ? { emailKey: normalizeEmail(hint.identifier) }
-          : { usernameKey: normalizeUsername(hint.identifier) }
-      } catch { return }
-      if (!(await rate.take('recovery', 'identifier', Object.values(filter)[0]!)).allowed) return
+    if ('accountId' in hint) return { _id: hint.accountId }
+    let filter: RecoveryTarget
+    try {
+      filter = hint.identifier.includes('@') ? { emailKey: normalizeEmail(hint.identifier) }
+        : { usernameKey: normalizeUsername(hint.identifier) }
+    } catch { return }
+    if ((await rate.take('recovery', 'identifier', Object.values(filter)[0]!)).allowed) return filter
+  }
+
+  async function issueRecovery(filter: RecoveryTarget, createdAt: Date, session: ClientSession) {
+    const eligible = { status: 'deleted' as const, deletionDeadline: {
+      $gt: clock.now(), $lte: new Date(+createdAt + deletionWindow),
+    } }
+    const account = await accounts.findOne({ ...filter, ...eligible }).session(session).lean()
+    if (!account || !(await rate.take('recovery', 'account', account._id, undefined, session)).allowed) return
+    const locked = await accounts.updateOne({ _id: account._id, emailKey: account.emailKey, ...eligible },
+      { $inc: { sessionRevision: 1 } }, { session })
+    if (!locked.matchedCount) return
+    const issued = await actions.issue({ purpose: 'reactivation', accountId: account._id, addressKey: account.emailKey }, session)
+    const url = new URL('/api/v1/auth/reactivate-account', apiOrigin)
+    url.hash = new URLSearchParams({ token: issued.token }).toString()
+    const expiresAt = new Date(Math.min(+issued.expiresAt, +account.deletionDeadline!))
+    await outbox.enqueue({ accountId: account._id, to: account.emailKey, kind: 'reactivation',
+      url: url.href, tokenHash: issued.tokenHash, expiresAt }, session)
+  }
+  const ingress = options.ingressKey && recoveryIngress<RecoveryTarget>(repository, options.ingressKey, 'reactivation', clock)
+  const local = ingress ? undefined : resetRequestQueue<RecoveryTarget>(
+    filter => repository.transaction(session => issueRecovery(filter, clock.now(), session)), logFailure)
+  async function requestRecovery(hint: RecoveryHint) {
+    const target = await admitRecovery(hint)
+    if (target) {
+      if (ingress) await ingress.submit(target)
+      else local!.submit(target)
     }
-    const account = await accounts.findOne({ ...filter, ...recoverable(clock.now()) }).lean()
-    if (!account || !(await rate.take('recovery', 'account', account._id)).allowed) return
-    await repository.transaction(async session => {
-      const locked = await accounts.updateOne({ _id: account._id, emailKey: account.emailKey, ...recoverable(clock.now()) },
-        { $inc: { sessionRevision: 1 } }, { session })
-      if (!locked.matchedCount) return
-      const issued = await actions.issue({ purpose: 'reactivation', accountId: account._id, addressKey: account.emailKey }, session)
-      const url = new URL('/api/v1/auth/reactivate-account', apiOrigin)
-      url.hash = new URLSearchParams({ token: issued.token }).toString()
-      const expiresAt = new Date(Math.min(+issued.expiresAt, +account.deletionDeadline!))
-      await outbox.enqueue({ accountId: account._id, to: account.emailKey, kind: 'reactivation',
-        url: url.href, tokenHash: issued.tokenHash, expiresAt }, session)
-    })
-  }, logFailure)
+  }
 
   let timer: ReturnType<typeof setInterval> | undefined
   let purging: Promise<unknown> | undefined
 
   return {
-    offerRecovery(hint: RecoveryHint) { recovery.submit(hint) },
-    waitForRecovery: recovery.idle,
+    requestRecovery,
+    async offerRecovery(hint: RecoveryHint) { await requestRecovery(hint).catch(logFailure) },
+    async processNextRecovery() { return ingress?.processNext(issueRecovery) ?? false },
+    async waitForRecovery() { await local?.idle() },
     onApplicationBootstrap() {
+      if (ingress) return
       timer = setInterval(() => {
         purging ??= purgeDueAccounts(repository, clock)
           .catch(() => process.stderr.write('{"level":"warn","event":"core.account_purge_failed"}\n'))
@@ -68,7 +86,7 @@ export function accountLifecycle(
     },
     async beforeApplicationShutdown() {
       clearInterval(timer)
-      await Promise.all([recovery.close(), purging])
+      await Promise.all([local?.close(), purging])
     },
 
     async remove(context: Context, ip: string) {

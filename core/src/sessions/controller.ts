@@ -76,7 +76,7 @@ export class SessionController {
     }
     const result = await this.run(() => this.sessions.login(identifier, password, captcha ?? '', req.ip))
     if (!result) {
-      res.once('finish', () => this.offerRecovery?.({ identifier, ip: req.ip }))
+      await this.offerRecovery?.({ identifier, ip: req.ip })
       throw new UnauthorizedException(genericAuthFailure)
     }
     writeCookies(res, result.access, result.refresh)

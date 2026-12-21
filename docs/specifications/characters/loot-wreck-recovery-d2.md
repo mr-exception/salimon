@@ -57,6 +57,29 @@ Rendezvous, velocity match, relative position hold and orientation match use the
 
 Deploy a limited number of upgradeable thruster units onto wrecks, ships or stations. They can stop, match, align or maintain rotation using finite Core-funded energy. Units have durability and use limits and can be damaged or destroyed. The target's own thrusters can counteract them. Deployment range, power, count, lifetime, durability and hostile-target permissions or PvP rules remain open.
 
+The [internal Core operation](../../../core/src/stabilization/owner.ts)
+checks the current owner and a same-frame physical deployment proof.
+Placement requires the supplied range, an available unit and mount, approved
+access and full payment from the originating Core. The unit keeps its
+identity and its mount/frame binding. Each subsequent tick rechecks the
+mount and the target's permission. Loss of those facts leaves the unit
+unavailable and preserves its last recorded custody.
+
+Stop, match, align and maintain request power for the mounted nozzle
+geometry. Actual grants determine force, torque and exact wear. The
+physical step uses the target's principal moments and its other forces and
+torques, so continued motion and opposing thrust remain possible. Unit
+custody, the Core power allocation and the target outcome commit together
+with one receipt per module and tick. The region owner supplies the
+complete set of loads and other forces before the step.
+
+The [fixture](../../../core/test/flight-program/stabilization-fixture.mts)
+uses a synthetic bidirectional couple, versioned mount ratings and
+controlled target/approach bodies. These inputs establish an internal test
+envelope. Live world composition belongs to #1215. The product still needs
+approved geometry, operating ratings, recipes and permissions before
+deployment becomes available to players.
+
 ## Internal Core delivery
 
 The [D2.1 recovery service](../../../core/src/loot/physical-recovery.ts) uses

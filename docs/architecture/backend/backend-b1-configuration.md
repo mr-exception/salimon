@@ -76,6 +76,12 @@ separate tab, where the existing Core callback shows the result. Return to
 the preview to check sign-in or complete registration or linking. Provider
 keys and all signing, mail and session secrets stay on Core.
 
+For Coolify builds using [`docker/Dockerfile.client`](../../../docker/Dockerfile.client),
+set all six `VITE_B1_*` preview variables above as client build-time variables.
+The Dockerfile declares them before the Vite build; no backend secrets belong
+in those arguments. Rebuild the client when these values change. Leaving the
+preview API origin unset preserves the normal local client.
+
 The isolated browser check builds Core and the preview, then runs
 `node client/scripts/private-preview-smoke.cjs` against the standard disposable
 Core Mongo replica. Set the preview API origin and policy links to

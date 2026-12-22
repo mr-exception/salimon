@@ -12,6 +12,13 @@ COPY core/src/crafting/ /app/core/src/crafting/
 COPY core/src/power/ /app/core/src/power/
 COPY core/src/world/ /app/core/src/world/
 COPY art/sources/ /app/art/sources/
+# Optional public Vite configuration for the private account preview.
+ARG VITE_B1_PREVIEW_API_ORIGIN
+ARG VITE_B1_TURNSTILE_SITE_KEY
+ARG VITE_B1_TERMS_VERSION
+ARG VITE_B1_PRIVACY_VERSION
+ARG VITE_B1_TERMS_URL
+ARG VITE_B1_PRIVACY_URL
 RUN npm run build
 
 # Only the compiled site is copied into the final image.

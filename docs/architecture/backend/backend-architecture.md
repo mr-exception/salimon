@@ -124,12 +124,13 @@ runtime or affected region. Core reports simulation readiness when an
 internal composition supplies the runtime. Its metrics include tick,
 fence, tick lag, queue depth, pending effects and admission status.
 
-The persistence ports stage effects and snapshots in transactions fenced by
-the current owner; critical effects need idempotent operation receipts.
-Shutdown stops admission and drains in-flight transactions before releasing
-ownership. The activation contract requires state reconciled through the
-last published tick. Verified physical checkpoint recovery, offline
-reconciliation, gameplay composition and transport are downstream integrations.
+The [checkpointed runtime](backend-persistence-recovery.md#internal-core-checkpoint-composition)
+stages critical outcomes and physical checkpoints under the same owner fence.
+It enables command admission only after verified recovery and suspends the whole
+gameplay runtime at the freshness cutoff. Shutdown stops admission, drains
+in-flight transactions and verifies a final healthy checkpoint before releasing
+ownership. Offline advancement, live gameplay composition and transport are
+downstream integrations.
 
 ### Command and snapshot contract (illustrative)
 

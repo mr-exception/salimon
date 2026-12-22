@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { MongoClient } = require('mongodb')
 const { openStarterProvisioning, validateCarriedStock } = require('../../dist/characters/provisioning.js')
+const { openCanonicalStarterProvisioning } = require('../../dist/characters/canonical-starter-allocation.js')
 const { RunPersistence } = require('../../dist/characters/run-persistence.js')
 const { fixture, frame, command } = require('./fixture.cjs')
 
@@ -17,10 +18,10 @@ const clock = { now: () => now }
 const { accountId, actorId, regionId, tick } = command('irrelevant')
 const admission = { accountId, actorId, regionId, tick, sessionId: 'active-session' }
 
-async function seedB1(db) {
+async function seedB1(db, { accountId, sessionId } = admission) {
   const deadline = new Date(+now + 3600_000)
   await db.collection('accounts').insertOne({ _id: accountId, status: 'active', verificationDeadline: deadline })
-  await db.collection('sessions').insertOne({ _id: admission.sessionId, accountId, expiresAt: deadline })
+  await db.collection('sessions').insertOne({ _id: sessionId, accountId, expiresAt: deadline })
 }
 
 function owner(env, db = env.db) {
@@ -87,6 +88,87 @@ test('authoritative starter commit is exactly once across competing requests and
   assert.notEqual(run.carried.inventory.equipment.instances[0].id, newRun.carried.inventory.equipment.instances[0].id)
   assert.equal((await lifecycle.historicalShip(first.runId))._id, first.shipId)
   assert.deepEqual(await restarted(admission, same), first)
+})
+
+test('competing accounts cannot reserve the same site or keep partial custody', async t => {
+  const env = await fixture(t)
+  const { db } = env
+  const second = { ...admission, accountId: 'account-b', actorId: 'actor-b', sessionId: 'second-session' }
+  await seedB1(db)
+  await seedB1(db, second)
+  const ports = owner(env)
+  const provision = openStarterProvisioning(db, manifest, { ...ports,
+    async allocate(context, shipId) {
+      const allocation = await ports.allocate(context, shipId)
+      return { ...allocation, siteId: 'same-site' }
+    },
+  }, clock)
+  const competitors = [admission, second]
+  const request = { operationId: 'claim-site' }
+  const results = await Promise.allSettled(competitors.map(context => provision(context, request)))
+  const winner = results.findIndex(result => result.status === 'fulfilled')
+  assert.notEqual(winner, -1)
+  const rejected = results[1 - winner]
+  assert.equal(rejected.status, 'rejected')
+  assert.equal(rejected.reason.code, 11000)
+  for (const collection of ['characters', 'ship_custody', 'character_ship_ownership', 'stasis_pods',
+    'spawn_bindings', 'starter_site_reservations', 'character_operation_receipts']) {
+    assert.equal(await db.collection(collection).countDocuments(), 1)
+  }
+  const [reservation] = await db.collection('starter_site_reservations').find().toArray()
+  assert.equal(reservation.shipId, results[winner].value.shipId)
+  assert.deepEqual(await provision(competitors[winner], request), results[winner].value)
+})
+
+test('canonical allocator gates distance, nonoverlap and endurance before allocating verified sites', async t => {
+  const env = await fixture(t)
+  const { db } = env
+  const second = { ...admission, accountId: 'account-b', actorId: 'actor-b', sessionId: 'second-session' }
+  await seedB1(db)
+  await seedB1(db, second)
+  const { startingPlanetId: planetId, ...supply } = manifest
+  const qualified = { ...supply, version: 2, startingPlanetIds: [planetId] }
+  const site = { siteId: 'site-a', proofId: 'fixture-proof', regionId,
+    scout: [1, 2, 3], avatar: [8, 2, 3], pod: [1, 2, 3], clearanceRadiusM: 10 }
+  const planet = { planetId, earthDistanceLy: [40, 41], sites: [site] }
+  const publication = { version: 1, manifestId: qualified.id, planets: [planet],
+    world: { revision: 'qualified-fixture', worldDigest: 'a'.repeat(64), motionDigest: 'b'.repeat(64) } }
+  let physicalProof = false
+  const ports = { ...env.authority(db), async verifySite(world, manifestId, allocation, context, session) {
+    assert.deepEqual(world, publication.world)
+    assert.equal(manifestId, qualified.id)
+    assert.equal(allocation.proofId, site.proofId)
+    assert.equal(allocation.landedScout.supportId, planetId)
+    assert.equal(context.regionId, regionId)
+    assert.ok(session.inTransaction())
+    return physicalProof
+  } }
+  for (const range of [[39.99, 42], [74, 75.01], [45, 44]]) {
+    assert.throws(() => openCanonicalStarterProvisioning(db, qualified,
+      { ...publication, planets: [{ ...planet, earthDistanceLy: range }] }, ports, clock), /Unqualified canonical starting planet/)
+  }
+  assert.throws(() => openCanonicalStarterProvisioning(db, qualified, { ...publication, planets: [{ ...planet,
+    sites: [site, { ...site, siteId: 'site-b' }],
+  }] }, ports, clock), /overlapping starter site/)
+  assert.throws(() => openCanonicalStarterProvisioning(db, { ...qualified,
+    pod: { ...qualified.pod, maximumDurability: qualified.pod.maximumDurability - 1 },
+  }, publication, ports, clock), /ten-day endurance/)
+
+  const provision = openCanonicalStarterProvisioning(db, qualified, publication, ports, clock)
+  const request = { operationId: 'canonical-site' }
+  await assert.rejects(provision(admission, request), /starting site unavailable/)
+  assert.equal(await db.collection('characters').countDocuments(), 0)
+  physicalProof = true
+  const competitors = [admission, second]
+  const results = await Promise.allSettled(competitors.map(context => provision(context, request)))
+  const winner = results.findIndex(result => result.status === 'fulfilled')
+  assert.notEqual(winner, -1)
+  assert.equal(results[1 - winner].status, 'rejected')
+  assert.match(results[1 - winner].reason.message, /starting site unavailable/)
+  physicalProof = false
+  assert.deepEqual(await provision(competitors[winner], request), results[winner].value)
+  assert.equal(await db.collection('characters').countDocuments(), 1)
+  assert.equal(await db.collection('starter_site_reservations').countDocuments(), 1)
 })
 
 test('missing authority, unverified site and failed ship insert abort every aggregate', async t => {

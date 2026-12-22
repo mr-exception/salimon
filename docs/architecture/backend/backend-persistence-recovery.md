@@ -193,7 +193,7 @@ The future [Stasis Pod contract](../../specifications/characters/stasis-pod-and-
 - **Unsafe exit** must debit each ordinary inventory/equipped instance and credit **one recoverable physical loot record** at a validated departure frame in an idempotent transaction. Explicit unique/unobtainable **primary items** are exempt from unsafe exit and transfer loss, if ever defined; they are permanently lost on character death under D1.
 - **Transfer:** one-hour, single-use code belongs to living character/run; host submits at an accessible functional pod; the online invitee approves and the host confirms any offline occupant's permanent death. The server verifies the destination and atomically drops loot and equipment, switches the binding, settles any confirmed death, updates the frame, consumes the code and writes a receipt. Publish the new 2D spawn after durable success.
 - **Pod loss:** destroyed/dismantled assigned pod while offline causes irreversible death, not a rescue state. While online it invalidates binding but current play remains; absent reassignment by next login, restart the run. Friend must create an available pod and request a **new living character's** transfer after restart.
-- Recovery uses the journaled outcome for uncertain logout or transfer. [D2](../../specifications/characters/loot-wreck-recovery-d2.md) governs public recovery, retention and reconciliation of ship-local loot during terminal wreck conversion. Precise pod-local spawn geometry and distributed region handoff remain open.
+- Recovery uses the journaled outcome for uncertain logout or transfer. [D2](../../specifications/characters/loot-wreck-recovery-d2.md) governs public recovery, retention and reconciliation of ship-local loot during terminal wreck conversion. Pod arrival and departure-anchor policy is approved in D1/D2; qualify precise physical geometry and distributed region handoff.
 
 All operations must be idempotent with owner fencing. A checkpoint older than confirmed pod/binding/death/loot changes **must not overwrite them**. Verified checkpoints target **5 seconds** and gameplay suspends at **30 seconds** verified staleness.
 
@@ -266,7 +266,7 @@ Test with a real MongoDB replica-set fixture, transaction fault injection, actua
 - MongoDB topology, majority semantics under failover, transaction retry budget and backup/restore/RPO/RTO operational targets.
 - Exact isolation of physics tick versus critical commit barriers and crash reconciliation for mixed physical/transaction events.
 - Time source selection and clock health policy for server-wide epoch/offline catch-up; no guessing ephemeris coverage.
-- Precise safe Stasis Pod spawn geometry and exact departure-loot anchor fallback; session grace follows D1.
+- Qualify exact safe Stasis Pod geometry and departure-loot placement under the approved D1/D2 fail-closed custody policy; session grace follows D1.
 - Detailed multi-region ownership/lease handoff; phase one deliberately does not run >1 active owner.
 
 ## Internal character lifecycle records

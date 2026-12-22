@@ -34,7 +34,7 @@ status: mixed-contract
 
 Successful safe logout is a **distinct, server-confirmed pod interaction**, not merely standing beside the pod or pressing ordinary Logout. Once committed, disconnect removes the avatar/collider, releases chair/controls/interaction locks and never simulates an offline body. A failed/uncertain pod logout must not be acknowledged as safe.
 
-Unsafe-loss items are **not silently deleted**: persist a recoverable loot cache/source with exact instance IDs and integer grams at the character's last validated departure position and reference frame. [D2](loot-wreck-recovery-d2.md) governs public access, reference-frame motion, wreck conversion and retention. Exact container geometry and safe-anchor fallback remain open. No inventory mass creation/duplication. Cargo already stored in separate ship/module inventories is not player-carried equipment and is unaffected.
+Unsafe-loss items are **not silently deleted**: persist a recoverable loot cache/source with exact instance IDs and integer grams at the character's last validated departure position and reference frame. [D2](loot-wreck-recovery-d2.md) governs public access, reference-frame motion, wreck conversion and retention. When an anchor cannot be validated, preserve custody and block affected placement until safe resolution under D2; exact container geometry requires qualification. No inventory mass creation/duplication. Cargo already stored in separate ship/module inventories is not player-carried equipment and is unaffected.
 
 **Primary item exception:** Follow [D1.7](character-lifecycle-d1.md#d17--primary-items) for binding, loss and storage. No primary items are introduced yet; rarity and distribution remain pending.
 
@@ -49,7 +49,7 @@ Unsafe-loss items are **not silently deleted**: persist a recoverable loot cache
 
 Transfer is a deliberate **relocation**, possible without physically returning to the old pod. It is **not** a command that can be used to resurrect a dead run or rescue an already-dead offline character. Friend must build a **new available pod for a newly created character/run** to invite that character after permadeath. A code is bound to the issuing character/run, not to a permanent account tag.
 
-Follow [D1.4–D1.6](character-lifecycle-d1.md#d14--transfer) for approved transfer restrictions, codes, approval and arrival. Rate-limit thresholds and spawn geometry remain open.
+Follow [D1.4–D1.6](character-lifecycle-d1.md#d14--transfer) for approved transfer restrictions, codes, approval and arrival. Rate-limit thresholds and exact pod geometry require qualification. Reconnect and transfer arrive inside the verified functional pod; if its exit is obstructed, remain inside until physical clearance is restored. No alternate teleport or relocation.
 
 ## 4. Physical module construction, destruction and dismantling
 

@@ -14,7 +14,7 @@ A recoverable death, unsafe exit or Stasis Transfer produces one physical contai
 
 The container is public immediately. Multiple actors can inspect and interact concurrently, subject to physical reach and eligibility. A recipient can take only what fits under their R1 slot, stack and mass limits. The authority validates current reach and custody and commits the withdrawal and recipient credit together. The container disappears when empty. Retries and recovery from checkpoints preserve committed custody.
 
-Surface loot stays in the authoritative surface frame. Ship-local loot moves with the ship. Free-space loot inherits authoritative pose and motion and evolves under physical forces. If the authority cannot establish a valid location, fail closed. Exact anchor fallback, interaction and container geometry remain open.
+Surface loot stays at the character's last validated physical departure position in the authoritative surface frame. Ship-local loot moves with the ship. Free-space loot inherits authoritative pose and velocity and evolves under physical forces. **Owner-approved 2026-12-22:** if the authority cannot establish a valid physical anchor, preserve custody durably and block affected placement until safe resolution; never delete, duplicate or teleport the loot to an invented fallback. Apply this to recoverable possessions from death, unsafe logout and Stasis Transfer. Interaction and container geometry require qualification.
 
 ## D2.2 — Valuation and retention
 

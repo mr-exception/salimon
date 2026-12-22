@@ -10,6 +10,7 @@ test('Core, Client, shared, mixed and documentation scope stay independent', () 
     [['core/src/crafting/scoutFabricator.ts'], true, true],
     [['core/src/power/powerLedger.ts'], true, true],
     [['core/src/world/vesper-motion-source.ts'], true, true],
+    [['core/src/gameplay-network/protocol.ts'], true, true],
     [['.github/workflows/core-full.yml'], false, true],
     [['client/src/index.ts'], true, false],
     [['automation/propr/check.cjs'], true, false],

@@ -11,6 +11,7 @@ COPY client/ ./
 COPY core/src/crafting/ /app/core/src/crafting/
 COPY core/src/power/ /app/core/src/power/
 COPY core/src/world/ /app/core/src/world/
+COPY core/src/gameplay-network/protocol.ts /app/core/src/gameplay-network/protocol.ts
 COPY art/sources/ /app/art/sources/
 # Optional public Vite configuration for the private account preview.
 ARG VITE_B1_PREVIEW_API_ORIGIN

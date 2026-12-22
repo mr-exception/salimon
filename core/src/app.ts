@@ -8,6 +8,7 @@ import { ApiOkResponse, ApiServiceUnavailableResponse, DocumentBuilder, SwaggerM
 import { MongoClient } from 'mongodb'
 import type { CoreConfig } from './config'
 import { BlockList, isIP } from 'node:net'
+import { TLSSocket } from 'node:tls'
 import { loadAuthRuntimeConfig } from './auth/runtime-config'
 import { authAbuse } from './auth/abuse'
 import { pwnedPasswordsRange } from './auth/password'
@@ -29,6 +30,7 @@ import { ReadinessUnavailable, RequestDiagnostics } from './request-diagnostics'
 
 import { ACCOUNT_LIFECYCLE, LIFECYCLE_API_ORIGIN, AccountLifecycleController } from './account-lifecycle/controller'
 import { accountLifecycle, type LifecycleOptions } from './account-lifecycle/service'
+import { attachGameplayGateway, type GameplayTransport } from './gameplay-network/gateway'
 import type { CoreSimulation } from './simulation/runtime'
 
 const DATABASE = Symbol('Core database')
@@ -125,8 +127,10 @@ export async function createApp(
   return assembleApp(config, registration, sessions, oidc, passwords, emailChange, lifecycle)
 }
 
-export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEnv, simulation?: CoreSimulation) {
+export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEnv, simulation?: CoreSimulation,
+  gameplay?: GameplayTransport) {
   const auth = loadAuthRuntimeConfig(env, config)
+  if (gameplay && (!auth || !simulation)) throw Error('Gameplay transport requires authentication and live simulation')
   if (!auth) return assembleApp(config, undefined, undefined, undefined, undefined, undefined, undefined, undefined, simulation)
   const repository = await openAccountRepository(config)
   try {
@@ -152,7 +156,7 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
     const trustProxy = (address: string, hop: number) => hop === 0 &&
       trusted.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
     return await assembleApp(config, registration, sessions, oidc, lifecycle, { outbox }, lifecycle,
-      { close: repository.close, trustProxy }, simulation)
+      { close: repository.close, trustProxy }, simulation, gameplay)
   } catch (error) {
     await repository.close().catch(() => undefined)
     throw error
@@ -165,7 +169,7 @@ async function assembleApp(
   config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions,
   passwords?: PasswordOptions, emailChange?: EmailChangeOptions, lifecycle?: LifecycleOptions,
   runtime?: { close: () => Promise<void>; trustProxy: (address: string, hop: number) => boolean },
-  simulation?: CoreSimulation,
+  simulation?: CoreSimulation, gameplay?: GameplayTransport,
 ) {
   if (lifecycle && !sessions) throw new Error('Account lifecycle composition requires local account sessions')
   if (emailChange && !sessions) throw new Error('Email change composition requires local account sessions')
@@ -173,6 +177,7 @@ async function assembleApp(
   if (oidc && (!sessions || sessions.repository !== oidc.repository)) {
     throw new Error('OIDC requires the local session repository')
   }
+  let gameplayGateway: ReturnType<typeof attachGameplayGateway> | undefined
   const module: DynamicModule = {
     module: CoreModule,
     controllers: [HealthController],
@@ -182,6 +187,9 @@ async function assembleApp(
     ready: () => simulation.ready(),
     onApplicationBootstrap: () => simulation.start(),
     beforeApplicationShutdown: () => simulation.close(),
+  } })
+  if (gameplay) module.providers!.push({ provide: Symbol('Gameplay transport'), useValue: {
+    beforeApplicationShutdown: () => gameplayGateway?.close(),
   } })
   if (runtime) module.providers!.push({ provide: RUNTIME_AUTH, useValue: { onApplicationShutdown: runtime.close } })
   if (registration) {
@@ -254,6 +262,28 @@ async function assembleApp(
     SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, description), {
       useGlobalPrefix: true, raw: ['json'], swaggerOptions: { supportedSubmitMethods: [] },
     })
+  }
+  if (gameplay && simulation) {
+    const authority = gameplay.authority
+    const sessionService = app.get<Awaited<ReturnType<typeof accountSessions>>>(ACCOUNT_SESSIONS)
+    try {
+      gameplayGateway = attachGameplayGateway(app.getHttpServer(), {
+        limits: gameplay.limits, origins: config.corsOrigins,
+        authenticate: sessionService.context,
+        secure: request => (request.socket instanceof TLSSocket && request.socket.encrypted) ||
+          (request.headers['x-forwarded-proto'] === 'https' &&
+            runtime?.trustProxy(request.socket.remoteAddress ?? '', 0) === true),
+        authority: {
+          ready: () => simulation.ready() && authority.ready(),
+          admit: (connection, command) => authority.admit(connection, command),
+          observe: connection => authority.observe(connection),
+          onPublished: authority.onPublished?.bind(authority),
+        },
+      })
+    } catch (error) {
+      await app.close()
+      throw error
+    }
   }
   return app
 }

@@ -11,7 +11,7 @@ status: mixed-contract
 
 > **Navigation integration:** [orbital navigation design](../../specifications/navigation/navigation-design.md) and [flight physics/power](../../specifications/navigation/flight-physics-and-power.md) govern future ShipModule flight programs. Do not treat offline propulsion exemptions, scheduling, or new API signatures as decided until refined. Shared 1× server authority and existing persistence rules remain unchanged.
 
-**Status:** Approved authoritative backend design baseline (2026-11-05). Core now contains authentication, internal gameplay domains, canonical world readers and a fenced scheduler; see [delivery status](../../STATUS.md#backend). The public gameplay transport, integrated simulation and client cutover are not established by these components.
+**Status:** Approved authoritative backend design baseline (2026-11-05). Core now contains authentication, internal gameplay domains, canonical world readers, a fenced scheduler and opt-in WebSocket transport; see [delivery status](../../STATUS.md#backend). Public gameplay admission, integrated simulation and client cutover remain separate.
 
 **Decisions recorded:** NestJS + TypeScript + MongoDB; a modular monolith running simulation **inside the single NestJS Node.js process initially**; **fully server-authoritative** gameplay with client-side input prediction; one canonical persistent universe; and checkpoint-based crash recovery with strict staleness suspension. The companion [persistence/recovery contract](backend-persistence-recovery.md) owns durability, write ordering, failure modes, and restart behavior.
 
@@ -25,7 +25,7 @@ status: mixed-contract
 | --- | --- | --- |
 | Server | NestJS on Node.js, TypeScript | One process; framework only at adapters/composition |
 | Database | MongoDB, with Mongoose via `@nestjs/mongoose` proposed | Repositories and persistence coordinator own database access |
-| Game protocol | Native browser WebSocket via NestJS WS adapter proposed; REST for account/admin/static endpoints | Versioned typed commands and snapshots, no client-authoritative writes |
+| Game protocol | Native browser WebSocket on Core’s NestJS HTTP server; REST for account/admin/static endpoints | Versioned typed commands and snapshots, no client-authoritative writes |
 | Session identity | JWT-based authenticated sessions proposed | Account and session policies are specified in [B1](backend-authentication.md) |
 | Simulation | Fixed-step, framework-independent TypeScript game core | One logical authoritative writer per region, initially all owned by one process |
 | Client | Existing React/TypeScript overhead 2D + cockpit 3D radar | Predict local movement, render/interpolate, reconcile; never author canonical changes |
@@ -131,6 +131,36 @@ gameplay runtime at the freshness cutoff. Shutdown stops admission, drains
 in-flight transactions and verifies a final healthy checkpoint before releasing
 ownership. Offline advancement, live gameplay composition and transport are
 downstream integrations.
+
+### Internal gameplay WebSocket
+
+Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gateway.ts)
+to its existing HTTP server only when B1 sessions and a live simulation are
+supplied. Reverse-proxied upgrades must arrive through the configured immediate
+trusted ingress with HTTPS asserted. The gateway requires the exact configured
+client Origin, the B1 access cookie and the `salimon.gameplay.v1` subprotocol on
+`/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
+requests and visible replies and closes idle peers on revocation. A new approved
+connection replaces the old connection for that account. The live owner verifies
+the current connection at admission and continues to own transactional session,
+presence, reach and custody checks.
+
+The [shared TypeScript codec](../../../core/src/gameplay-network/protocol.ts)
+validates consecutive input sequences and versioned intent, snapshot and receipt
+messages. Operation IDs are distinct from input sequences. Split coordinates,
+ticks and revisions stay exact as strings. The authority supplies authorized
+interest and scanner sets for each connection. The gateway filters each snapshot
+against those sets and refuses malformed, older or incompatible snapshots. A
+reconnect starts with a fresh connection identity and current authorized snapshot.
+The internal receipt reports admission status. Critical outcome confirmation
+continues to require the durable gameplay transaction.
+
+The caller supplies connection, queue, payload, request timeout, revalidation,
+input rate and outbound buffer limits. The gateway closes overloaded sockets
+and signals temporary unavailability on authority or storage failure. Production
+network budgets still require qualification. The default HTTP entry point has no
+gameplay route enabled. Live character admission/presence and browser cutover
+remain [#1210](https://github.com/mr-exception/salimon/issues/1210) and B8 work.
 
 ### Command and snapshot contract (illustrative)
 

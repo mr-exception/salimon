@@ -1,6 +1,7 @@
 import { isIP } from 'node:net'
 import { ConfigError, type CoreConfig } from '../config'
 import { accessTokens } from './access-token'
+import { resolveMailRegion } from '../mail/region'
 
 const policies = /^[A-Za-z0-9._-]{1,64}$/
 
@@ -15,6 +16,7 @@ export function loadAuthRuntimeConfig(env: NodeJS.ProcessEnv, core: CoreConfig) 
   if (core.openApi) throw new ConfigError('OPENAPI_ENABLED')
   if (core.corsOrigins.some(origin => new URL(origin).protocol !== 'https:')) throw new ConfigError('CORS_ALLOWED_ORIGINS')
   if (env.MAIL_PROVIDER !== 'ses') throw new ConfigError('MAIL_PROVIDER')
+  try { resolveMailRegion(env.AWS_REGION) } catch { throw new ConfigError('AWS_REGION') }
 
   function required(variable: string) {
     const value = env[variable]

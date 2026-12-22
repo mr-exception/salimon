@@ -42,7 +42,11 @@ it to `true` requires HTTPS origins, `OPENAPI_ENABLED=false`, `MAIL_PROVIDER=ses
 The callback must match the configured API origin and
 `/api/v1/auth/google/callback`. The Turnstile hostname comes from the exact
 client origin. The HTTP process queues mail in the durable outbox. The
-separate worker owns SES delivery.
+separate worker owns SES delivery. Set `AWS_REGION=us-east-1` for the owner's
+selected deployment; omission retains `eu-central-1`. The SES configuration
+set, sender identity, exact SNS topic and certificate host must match this
+region; any unsupported region or mismatched topic is rejected by the mail
+commands.
 
 Configure `AUTH_JWT_KEY_ID` and `AUTH_JWT_PRIVATE_KEY` with the active signer.
 `AUTH_JWT_PUBLIC_KEYS` is a JSON list of `[key ID, public PEM]` pairs so old
@@ -69,8 +73,8 @@ disposable MongoDB and synthetic provider responses.
 
 Use [the staging Compose definition](compose.staging.yml) as the isolated
 Coolify service. Route the staging HTTPS hostname to Core's internal port 3000.
-Supply the image revision, HTTPS origins and staging database settings through
-Coolify. Keep the existing client and MongoDB outside this Compose project.
+Supply the image revision, HTTPS origins, staging database settings and
+selected `AWS_REGION` through Coolify. See the [owner configuration status](../docs/architecture/backend/backend-b1-configuration.md#owner-configuration-status) for outstanding setup. Keep the existing client and MongoDB outside this Compose project.
 The image exposes health and readiness. Keep Swagger and public authentication
 closed during this rollout.
 
@@ -138,7 +142,7 @@ including access to the Google callback and email-link pages.
 | 1. Prepare staging | Set the exact Core and private client HTTPS origins and the trusted immediate proxy addresses. Configure the [provider prerequisites](../docs/architecture/backend/backend-b1-configuration.md#handover-checklist) for this environment. Render the intended Compose service and profiles with `docker compose -f compose.staging.yml --profile auth-mail --profile operations config --quiet`. Start Core in health-only mode and confirm the existing public client remains available independently. |
 | 2. Verify MongoDB and migration (AC-1) | From the isolated service network, connect with the staged TLS and authentication settings. Confirm `hello` reports `setName: rs0` and a writable primary. Confirm the application identities work for their documented responsibilities and privileges reserved for migration are denied to runtime identities. Run the explicit migration above and verify startup recognizes the resulting indexes. Take a staging backup and restore it into a disposable database. Record the restore outcome and representative data/index checks before removing the disposable database. |
 | 3. Verify ingress and rollback (AC-1) | Confirm HTTPS, exact CORS origins, rejection of an untrusted Origin, Core liveness/readiness under `/api/v1/health`, and that `/api/v1/docs` and `/api/v1/docs-json` are unavailable. Verify an unauthenticated visitor is denied access by staging ingress. Rehearse restoring the prior image and configuration, accounting for migration compatibility, and verify Core readiness and the existing public client after rollback. Return to the recorded candidate digest for smoke tests. |
-| 4. Qualify mail (AC-2) | Verify the Frankfurt SES domain, DKIM/SPF/DMARC, sending approval, `noreply@salimon.net` and the selected configuration set. Start the staged worker and use controlled recipients to prove delivery. Trigger controlled bounce and complaint events, confirm the signed notification traverses the authenticated relay, and verify recipient suppression. On a test delivery, exercise a recoverable provider failure and worker restart. Record the retry and final disposition. Verify quota and billing notifications reach the intended operator. |
+| 4. Qualify mail (AC-2) | Verify the selected-region SES domain, DKIM/SPF/DMARC, sending approval, `noreply@salimon.net` and the selected configuration set. Start the staged worker and use controlled recipients to prove delivery. Trigger controlled bounce and complaint events, confirm the signed notification traverses the authenticated relay, and verify recipient suppression. On a test delivery, exercise a recoverable provider failure and worker restart. Record the retry and final disposition. Verify quota and billing notifications reach the intended operator. |
 | 5. Exercise private browser flows (AC-3) | Keep the access restriction in place and enable auth for the test audience. Confirm the Google consent screen and test-user access, the exact `/api/v1/auth/google/callback` redirect, and successful sign-in with a staged account. Confirm Turnstile works on the staged client hostname and rejects a failed or repeated challenge. With a disposable account, complete controlled registration, verification email, sign-in, password reset and reactivation. Verify a used reset/recovery link is rejected and the pre-reset session is revoked. Confirm the normal client remains independent. |
 | 6. Record results | In #1202, record the candidate source SHA and image digest, previous digest, UTC times, procedures exercised, per-criterion outcomes, and any failures or limitations. Use nonsecret identifiers and redacted excerpts. Mark each unexecuted live check as unverified. Keep public registration closed. |
 

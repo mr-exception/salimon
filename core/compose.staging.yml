@@ -10,6 +10,7 @@ x-staging-database: &staging-database
   OPENAPI_ENABLED: "false"
 x-staging-mail: &staging-mail
   MAIL_PROVIDER: ses
+  AWS_REGION: ${AWS_REGION-eu-central-1}
   MAIL_PAYLOAD_KEY: ${MAIL_PAYLOAD_KEY:-}
   MAIL_SUPPRESSION_KEY: ${MAIL_SUPPRESSION_KEY:-}
   SES_CONFIGURATION_SET: ${SES_CONFIGURATION_SET:-}

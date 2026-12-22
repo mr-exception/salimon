@@ -1,7 +1,7 @@
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2'
 import nodemailer from 'nodemailer'
+import { defaultMailRegion, resolveMailRegion, type MailRegion } from './region'
 
-export const mailRegion = 'eu-central-1'
 const sender = 'Salimon <noreply@salimon.net>'
 
 export interface Message {
@@ -40,12 +40,15 @@ export function mailpitProvider(port = 1025): MailProvider {
 
 // Keep all retries visible in the durable outbox.
 export function sesProvider(configurationSet: string,
-  client: Pick<SESv2Client, 'send'> = new SESv2Client({ region: mailRegion, maxAttempts: 1 }),
+  client?: Pick<SESv2Client, 'send'>,
+  region: MailRegion = defaultMailRegion,
 ): MailProvider {
+  const validatedRegion = resolveMailRegion(region)
+  const transport = client ?? new SESv2Client({ region: validatedRegion, maxAttempts: 1 })
   return {
     async send(message, signal) {
       try {
-        const result = await client.send(new SendEmailCommand({
+        const result = await transport.send(new SendEmailCommand({
           FromEmailAddress: sender,
           ConfigurationSetName: configurationSet,
           Destination: { ToAddresses: [message.to] },

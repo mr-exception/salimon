@@ -56,3 +56,12 @@ test('production rejects missing or unsafe inputs and omits their values from va
     error instanceof ConfigError && error.variable === key && !error.message.includes(value));
   assert.throws(() => loadConfig({ HOST: '0.0.0.0', OPENAPI_ENABLED: 'true' }), { variable: 'OPENAPI_ENABLED' });
 });
+
+
+test('auth activation rejects an unsupported AWS mail region without disclosing its value', () => {
+  const { loadAuthRuntimeConfig } = require('../dist/auth/runtime-config');
+  const config = loadConfig(production);
+  assert.equal(loadAuthRuntimeConfig({ AUTH_ENABLED: 'false', AWS_REGION: 'invalid' }, config), null);
+  assert.throws(() => loadAuthRuntimeConfig({ AUTH_ENABLED: 'true', MAIL_PROVIDER: 'ses', AWS_REGION: 'sentinel' }, config),
+    error => error instanceof ConfigError && error.variable === 'AWS_REGION' && !error.message.includes('sentinel'));
+});

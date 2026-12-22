@@ -1,8 +1,11 @@
 import { verify, X509Certificate, type KeyObject } from 'node:crypto'
-import { mailRegion } from './provider'
+import { defaultMailRegion, resolveMailRegion, type MailRegion } from './region'
 
 const limit = 256 * 1024
-export const isMailTopic = (value: string) => /^arn:aws:sns:eu-central-1:\d{12}:[A-Za-z0-9_-]{1,256}$/.test(value)
+export function isMailTopic(value: string, region: MailRegion = defaultMailRegion) {
+  const match = /^arn:aws:sns:(eu-central-1|us-east-1):\d{12}:[A-Za-z0-9_-]{1,256}$/.exec(value)
+  return match?.[0] === value && match[1] === region
+}
 
 async function certificateKey(url: URL) {
   const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(5000) })
@@ -37,8 +40,10 @@ export function createMailNotificationHandler(
   topic: string,
   suppress: (email: string, reason: 'bounce' | 'complaint') => Promise<void>,
   loadKey: (url: URL) => Promise<KeyObject> = certificateKey,
+  region: MailRegion = defaultMailRegion,
 ) {
-  if (!isMailTopic(topic)) throw new Error('Invalid SNS topic')
+  const validatedRegion = resolveMailRegion(region)
+  if (!isMailTopic(topic, validatedRegion)) throw new Error('Invalid SNS topic')
   return async (body: string) => {
     if (Buffer.byteLength(body) > limit) throw new Error('Invalid SNS notification size')
     const envelope = object(JSON.parse(body))
@@ -53,7 +58,7 @@ export function createMailNotificationHandler(
     }).join('')
     if (typeof envelope.SigningCertURL !== 'string' || typeof envelope.Signature !== 'string') throw new Error('Invalid SNS signature')
     const url = new URL(envelope.SigningCertURL)
-    const host = `sns.${mailRegion}.amazonaws.com`
+    const host = `sns.${validatedRegion}.amazonaws.com`
     if (url.origin !== `https://${host}` || url.href !== `https://${host}${url.pathname}` ||
         !/^\/SimpleNotificationService-[a-fA-F0-9]+\.pem$/.test(url.pathname)) throw new Error('Invalid SNS certificate URL')
     if (!verify('RSA-SHA256', Buffer.from(data), await loadKey(url), Buffer.from(envelope.Signature, 'base64'))) {

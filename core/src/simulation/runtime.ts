@@ -150,7 +150,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
   }
   const schedulers = new Map<string, RegionScheduler<State, Command, Effect, (state: State) => State>>()
   const checkpoints = checkpointRuntime(db, publication, epochAt(0n), lease.transact, limits.ioTimeoutMs, now,
-    assertClockHealthy ? limits.tickDebt : undefined, requireHealthyClock)
+    assertClockHealthy ? { maxTicks: limits.tickDebt, maxEffectsPerTick: limits.pendingEffects, assertHealthy: requireHealthyClock } : undefined)
 
   try {
     if (!checkpointed) {

@@ -11,6 +11,8 @@ const { criticalOperations, migrateCriticalOperations } = require('../../dist/si
 const { simulationOwnerFence } = require('../../dist/simulation/owner-fence')
 const { qualifyRestartClock } = require('../../dist/simulation/restart-clock')
 const { openClockedCheckpointedSimulation } = require('../../dist/simulation/runtime')
+const { RunPersistence, RunTransaction, applyLifecycleIndexes } = require('../../dist/characters/run-persistence')
+const { settlePodPowerTick, startPodPower } = require('../../dist/characters/pod-power')
 const { openWorldCatalog } = require('../../dist/world/catalog')
 const { worldEpochAfterTicks } = require('../../dist/world/epoch')
 const { localAuthMongoUri, requireLocalReplicaPrimary } = require('../local-auth-mongo.cjs')
@@ -105,6 +107,124 @@ test('clocked Core blocks out-of-budget restart and drops admission on a UTC jum
   successor.advance()
   assert.equal(successor.metrics()[id].reason, 'clock')
   assert.throws(() => successor.admit(id, { kind: 'move' }, ['pilot']), /unavailable/)
+})
+
+test('offline pod failure, death, receipt and checkpoint publish atomically across restart', async t => {
+  const { db, cleanups } = await fixture(t)
+  const catalog = await openWorldCatalog()
+  const publication = catalog.publication()
+  const source = catalog.requireSource(publication)
+  const originUnixNs = 1_767_225_600_000_000_000n
+  const policy = { maxSampleAgeNs: 0n, maxUncertaintyNs: 0n, maxClockDisagreementNs: 0n }
+  let time = 0n
+  const clock = { policy, readUtc: () => ({ unixNs: originUnixNs + time, monotonicNs: time,
+    taiMinusUtcSeconds: 37, uncertaintyNs: 0n, synchronized: true }) }
+  const identity = { accountId: 'offline-account', actorId: 'offline-actor', regionId: id }
+  const authority = { authorize: async () => true, validateFrame: async () => true }
+  const inventory = { items: {}, quantities: {}, capacityGrams: 10_000, capacitySlots: 12 }
+  const validate = value => assert.deepEqual(value, inventory)
+  const frame = { version: 1, kind: 'ship-local', regionId: id, supportId: 'offline-ship', position: [1, 0, 0] }
+  const pod = startPodPower('offline-pod', { watts: 2, wearPerTick: 1, maximumDurability: 2, priority: 1 })
+  const initial = { tick: '0', terminal: null, pod, power: { version: 1, revision: 0, capacityQ: 2,
+    freeQ: 2, safetyQ: 0, safetyTargetQ: 0, reservations: [] } }
+  await applyLifecycleIndexes(db)
+  await new RunPersistence(db, authority, validate).execute({ ...identity, tick: { fence: 1, tick: '0' },
+    operationId: 'setup', intent: { kind: 'fixture' } }, async records => {
+    const run = await records.createRun({ id: 'offline-run', ownedShipId: frame.supportId, frame, inventory })
+    const module = await records.createPod(pod.podId, frame.supportId, frame, pod)
+    return records.bind(run, module)
+  })
+  const terminal = db.collection('character_terminal_outcomes')
+  const events = db.collection('simulation_critical_events')
+  const manifests = db.collection('simulation_checkpoint_manifests')
+  const seeded = physicalFixture(db)
+  function podStep(state, tick) {
+    source.sample(tick.epoch)
+    const result = settlePodPowerTick(state.power, [{ pod: state.pod, occupant: state.terminal ? null :
+      { runId: 'offline-run', presence: 'offline' } }], [], { maxWatts: 0, availableQ: 0 },
+    { previous: state.tick, tick: tick.tick })
+    const [outcome] = result.outcomes
+    return { state: { ...state, tick: tick.tick, pod: outcome.load.pod, power: result.allocation.state },
+      effects: outcome.failure ? [{ id: 'pod-failure', kind: outcome.failure.cause, pod: outcome.load.pod }] : [] }
+  }
+  const region = { ...seeded,
+    checkpoint: { ...seeded.checkpoint, initialState: initial,
+      capture(state) {
+        return ['ships', 'characters', 'planetary-regions', 'scheduler'].map(kind =>
+          ({ kind, name: 'offline', payload: pack(kind === 'ships' ? state : {}) }))
+      },
+      restore(chunks) { return unpack(chunks.find(chunk => chunk.kind === 'ships').payload) },
+      clearTransient(state) { return state },
+      async advance(state, from, through) {
+        for (let next = BigInt(from.tick) + 1n; next <= BigInt(through.tick); next++) {
+          const tick = next.toString()
+          state = podStep(state, { tick, epoch: worldEpochAfterTicks(source.referenceEpoch, tick) }).state
+        }
+        return state
+      },
+      async catchUpStep(state, tick, _session, evidence) {
+        assert.deepEqual(evidence.publication, publication)
+        return podStep(state, tick)
+      },
+      async validate(state, tick, session) {
+        assert.equal(state.tick, tick.tick)
+        assert.equal(state.terminal, (await terminal.findOne({ _id: 'offline-run' }, { session }))?.cause ?? null)
+      },
+    },
+    async commit(tick, effect, session) {
+      const records = new RunTransaction(db, session, { ...identity, tick: { fence: tick.fence, tick: tick.tick },
+        operationId: effect.id, intent: { kind: effect.kind } }, authority, validate)
+      const run = await records.run('offline-run')
+      const assigned = await records.bindingForRun(run._id)
+      const module = await records.pod(pod.podId)
+      const result = await records.terminate(run, assigned, module, effect.kind, inventory)
+      await records.changePod(result.pod, 'disabled', effect.pod)
+      return { kind: 'committed', receipt: 'terminal', recovery: JSON.stringify({ terminal: effect.kind }) }
+    },
+  }
+  const open = () => openClockedCheckpointedSimulation(db, publication, source.referenceEpoch, limits, [region], clock, () => time)
+  const first = await open()
+  await first.close()
+  const original = await headOf(db)
+  await db.command({ collMod: 'simulation_checkpoint_heads', validator: { 'entries.0.digest': original.entries[0].digest } })
+
+  time = 33_333_334n
+  await assert.rejects(open(), { code: 121 })
+  assert.deepEqual(await headOf(db), original)
+  assert.equal(await manifests.countDocuments(), 2)
+  assert.equal(await terminal.countDocuments(), 0)
+  assert.equal(await events.countDocuments(), 0)
+  assert.equal(await db.collection('simulation_critical_receipts').countDocuments(), 0)
+  assert.equal((await db.collection('characters').findOne({ _id: 'offline-run' })).status, 'alive')
+
+  await db.command({ collMod: 'simulation_checkpoint_heads', validator: {} })
+  const successor = await open()
+  cleanups.push(() => successor.close())
+  assert.equal(successor.ready(), true)
+  const verified = await manifestOf(db)
+  assert.equal(verified.tick, '2')
+  assert.equal(verified.watermark, '1')
+  assert.equal((await terminal.findOne()).tick.tick, '2')
+  assert.equal((await terminal.findOne()).cause, 'power')
+  assert.equal((await db.collection('stasis_pods').findOne()).power.durability, 1)
+  assert.equal(await db.collection('spawn_bindings').countDocuments({ active: true }), 0)
+  assert.equal(await events.countDocuments(), 1)
+  const shipChunk = async manifest => unpack((await db.collection('simulation_checkpoint_chunks')
+    .findOne({ _id: manifest.chunks.find(chunk => chunk.kind === 'ships').digest })).payload)
+  const settled = await shipChunk(verified)
+  assert.equal(settled.power.freeQ, 0)
+  assert.equal(settled.power.revision, 2)
+  await successor.close()
+
+  await manifests.deleteMany({ tick: '2' })
+  const again = await open()
+  cleanups.push(() => again.close())
+  assert.equal(again.ready(), true)
+  assert.equal(again.metrics()[id].restoredTick, '0')
+  assert.deepEqual(await shipChunk(await manifestOf(db)), settled)
+  assert.equal(await terminal.countDocuments(), 1)
+  assert.equal(await events.countDocuments(), 1)
+  assert.equal(await db.collection('simulation_critical_receipts').countDocuments(), 1)
 })
 
 test('verified cadence, global freshness gate and failed checkpoint writes through compiled runtime', async t => {

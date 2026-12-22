@@ -309,8 +309,14 @@ entry point advances privately to each committed outcome's causal tick before
 overlaying the outcome in sequence. It then advances the remaining interval.
 The advancement adapter receives the verified checkpoint digest, catalog and
 watermark so the domain can bind its evidence to the recovered snapshot. The
-adapter reads evidence under the recovery fence. Committing newly derived domain
-outcomes requires a domain settlement path.
+adapter reads evidence under the recovery fence. After the last committed
+outcome, a clock-qualified owner can execute an explicit fixed-step adapter
+through the activation tick. That adapter derives effects from verified inputs
+without player commands. Core settles each effect at its causal tick in the
+same transaction that verifies and publishes the recovered checkpoint. A write
+failure rolls back the derived outcomes, their receipts and the new head
+together. The local replica-set test exercises this boundary using the Core pod
+power and character terminal-settlement rules.
 
 The [clocked entry point](../../../core/src/simulation/runtime.ts) accepts a
 deployment-owned UTC source with fresh synchronization, uncertainty and TAI

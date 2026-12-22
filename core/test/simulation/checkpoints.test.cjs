@@ -57,10 +57,12 @@ test('verified cadence, global freshness gate and failed checkpoint writes throu
   assert.equal((await manifestOf(db)).tick, '0')
   time = 5_000_000_000n
   runtime.advance()
-  await until(async () => (await manifestOf(db)).tick === '300')
+  // Advance the manual clock only after both owners have observed the publication acknowledgment.
+  await until(() => runtime.metrics()[id].checkpointAgeMs === 0 && runtime.metrics()[peer].checkpointAgeMs === 0)
+  assert.equal((await manifestOf(db)).tick, '300')
   const good = (await headOf(db)).entries[0]
 
-  // Reject all new candidate manifests on the real replica set without affecting
+  // Reject one region's new candidate manifests on the real replica set without affecting
   // owners, prior snapshots, or the canonical critical-operation collections.
   await db.command({ collMod: 'simulation_checkpoint_manifests',
     validator: { regionId: peer } })

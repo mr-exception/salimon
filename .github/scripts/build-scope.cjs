@@ -6,7 +6,7 @@ const { appendFileSync } = require('node:fs');
 function scope(paths) {
   const shared = paths.some(path => path === '.github/workflows/navigation-client.yml' || path.startsWith('.github/scripts/'));
   return {
-    client: shared || paths.some(path => path.startsWith('client/') || path.startsWith('core/src/crafting/') || path.startsWith('core/src/power/') || path.startsWith('core/src/world/') || path.startsWith('automation/propr/') ||
+    client: shared || paths.some(path => path.startsWith('client/') || path.startsWith('core/src/crafting/') || path.startsWith('core/src/power/') || path.startsWith('core/src/world/') || path === 'core/src/gameplay-network/protocol.ts' || path.startsWith('automation/propr/') ||
       path === '.github/workflows/navigation-client-full.yml'),
     core: shared || paths.some(path => path.startsWith('core/') || path === '.github/workflows/core-full.yml'),
   };

@@ -9,6 +9,7 @@ import { verificationMail } from '../registration/verification-mail'
 import { createOutbox } from './outbox'
 import { mailpitProvider, MockMailProvider, sesProvider } from './provider'
 import { createMailNotificationHandler, isMailTopic } from './sns'
+import { defaultMailRegion, resolveMailRegion } from './region'
 
 async function run() {
   const config = loadConfig(process.env)
@@ -24,7 +25,8 @@ async function run() {
   }
   const topic = process.env.SES_SNS_TOPIC_ARN ?? ''
   const configurationSet = process.env.SES_CONFIGURATION_SET ?? ''
-  if (mode === 'ses' && (!isMailTopic(topic) || !/^[A-Za-z0-9_-]{1,64}$/.test(configurationSet))) {
+  const region = mode === 'ses' ? resolveMailRegion(process.env.AWS_REGION) : defaultMailRegion
+  if (mode === 'ses' && (!isMailTopic(topic, region) || !/^[A-Za-z0-9_-]{1,64}$/.test(configurationSet))) {
     throw new Error('Invalid SES configuration')
   }
   if (command === 'sns' && mode !== 'ses') throw new Error('SNS requires SES configuration')
@@ -53,10 +55,10 @@ async function run() {
         if (size > 256 * 1024) throw new Error('Invalid SNS message size')
         chunks.push(chunk)
       }
-      await createMailNotificationHandler(topic, outbox.suppress)(Buffer.concat(chunks).toString())
+      await createMailNotificationHandler(topic, outbox.suppress, undefined, region)(Buffer.concat(chunks).toString())
       return
     }
-    const provider = mode === 'ses' ? sesProvider(configurationSet) :
+    const provider = mode === 'ses' ? sesProvider(configurationSet, undefined, region) :
       mode === 'mailpit' ? mailpitProvider(port) : new MockMailProvider()
     const verification = verificationMail(repository, outbox, config.apiPublicUrl)
     const options = { outbox, ingressKey, screenPassword: pwnedPasswordsRange() }

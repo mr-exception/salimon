@@ -20,9 +20,9 @@ The owner confirmed `https://core.salimon.net` as the production API origin. The
 
 | Service | Owner-provided configuration or confirmation | Needed by |
 | --- | --- | --- |
-| Amazon SES v2 | AWS account access via an authorized operator; Frankfurt (eu-central-1) domain identity for salimon.net verified; production sending access approved in that region; restricted sending credentials or short-lived role access; confirmed sender noreply@salimon.net | Real email staging test |
-| DNS | Ability to configure SES DKIM, SPF/custom MAIL FROM (mail.salimon.net), DMARC and core.salimon.net records in the authoritative DNS zone; confirm Route 53 if used | SES verification and deployment |
-| SES events / SNS | Configuration set, SNS topic and subscription details for bounce/complaint events; validated HTTPS endpoint or equivalent authenticated consumer; confirmation of event delivery | Email reliability staging test |
+| Amazon SES v2 | AWS account access via an authorized operator; domain identity for salimon.net verified in the selected `AWS_REGION` (`us-east-1` for the owner's deployment; `eu-central-1` remains the default); production sending access approved in that region; restricted sending credentials or short-lived role access; confirmed sender noreply@salimon.net | Real email staging test |
+| DNS | Ability to configure SES DKIM, SPF/custom MAIL FROM (owner reports `nexus.salimon.net`), DMARC and core.salimon.net records in the authoritative DNS zone; confirm Route 53 if used | SES verification and deployment |
+| SES events / SNS | Configuration set, SNS topic and subscription details for bounce/complaint events; authenticated consumer (SQS delivery planned in #1237; existing stdin relay remains available); confirmation of event delivery | Email reliability staging test |
 | Google OAuth | Google Cloud project, Web application OAuth client ID and secret; approved consent screen and test users if required; exact authorized callback URL for each environment | Real Google sign-in staging test |
 | Cloudflare Turnstile | Site key and secret key for each environment, permitted hostnames | Real anti-abuse staging test |
 | MongoDB | Connection URI, database name, restricted application credentials, replica-set configuration with TLS/authentication as appropriate, backup and restore plan | Backend staging deployment |
@@ -30,6 +30,39 @@ The owner confirmed `https://core.salimon.net` as the production API origin. The
 | Legal/public registration | Approved privacy policy, terms of service, policy version identifiers, minimum age policy and support contact | Public launch, not initial development |
 
 Do not request root AWS credentials. SES sender permissions should be scoped to required sending actions and verified identity where supported; separate provisioning and runtime identities. Use short-lived credentials where practical, otherwise rotate a dedicated restricted access key. Google scopes are limited to openid, email and profile. No Google API refresh token storage is required.
+
+## Owner configuration status
+
+Owner-reported on 2026-12-22. **Configured** means the owner says the resource or value was entered, not that a live provider request, deployment or staging acceptance passed. Do not block offline implementation on missing real credentials. Do not enable public auth or consider B1/B8/B9 qualified from this record. Keep values and account identifiers out of Git; use separate staging resources and secrets.
+
+| Area | Reported state | Remaining / next action |
+| --- | --- | --- |
+| Core and MongoDB | Existing Core and authenticated TLS replica-set MongoDB running and connected; production Core origin `https://core.salimon.net`. | Confirm selected staging origins, private ingress, restricted per-process database identities, CA trust and replica readiness; explicit account-index migration with separate migration credentials; backup/restore and rollback evidence. |
+| Google OAuth | Owner added `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` to Core; callback for existing production origin is `/api/v1/auth/google/callback`. Google Cloud setup completed per owner; no Core restart reported. | Confirm consent screen/test users and exact redirect/origin for private staging; exercise real sign-in, callback, linking and rejection. |
+| Cloudflare Turnstile | Site widget created, `TURNSTILE_SECRET_KEY` added to Core and `VITE_B1_TURNSTILE_SITE_KEY` added as a client build variable; client Dockerfile support merged in [#1236](https://github.com/mr-exception/salimon/pull/1236). | Confirm widget hostname for private staging and validate real challenge, rejection and replay; client rebuild pending. |
+| SES identity and access | Existing `salimon.net` SES identity in N. Virginia (`us-east-1`); custom MAIL FROM reported as `nexus.salimon.net`. Production-access request submitted while account was in sandbox. | Verify identity/DKIM/MX/SPF/DMARC and actual regional sending approval; configure quota/billing notifications; controlled delivery from `noreply@salimon.net`. Do not assume approval from submission. |
+| SES/SNS settings | Owner created `salimon` configuration set and `salimon-ses-events` SNS topic, hard-bounce/complaint destination and ran signature-v2 and restricted publishing policy commands. `AWS_REGION=us-east-1`, `MAIL_PROVIDER=ses`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARN` entered on Core. | Verify regional resources, effective policy and signature version; propagate shared configuration to mail worker/notification consumer. Test event delivery and suppression. Keep raw SNS envelope verification. |
+| IAM SES sender | Restricted sending user/access key created following scoped SES v2 send-only setup. | Inject credentials into the mail worker only (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optional `AWS_SESSION_TOKEN` for temporary credentials), or use appropriate restricted role; verify scope and rotate safely. Key not reported as installed. |
+| Automated SNS delivery | [#1237](https://github.com/mr-exception/salimon/issues/1237) owns separate SQS consumer implementation. No queue or automated consumer deployment reported. Existing one-shot SNS stdin command remains supported. | Create Standard queue and DLQ, restricted SNS subscription without raw delivery and dedicated SQS credentials; use the final issue-owned runtime configuration; deploy and verify retry, acknowledgment and suppression. Do not assume proposed variable names are implemented. |
+| Server signing and shared secrets | Not yet generated/configured. | Generate `AUTH_JWT_KEY_ID`, `AUTH_JWT_PRIVATE_KEY`, `AUTH_JWT_PUBLIC_KEYS` and five independent Base64 32-byte secrets (`AUTH_ABUSE_KEY`, `AUTH_CSRF_KEY`, `AUTH_OIDC_FLOW_KEY`, `MAIL_PAYLOAD_KEY`, `MAIL_SUPPRESSION_KEY`). Share only the appropriate keys with the mail services per runbook. |
+| Ingress, policy and client preview | Current public origins known; remaining auth configuration deferred. | Determine literal immediate reverse proxy addresses (`AUTH_TRUSTED_PROXY_IPS`) and restrict ingress; set approved `TERMS_VERSION`, `PRIVACY_POLICY_VERSION`, minimum age, support/contact and policy URLs. Add remaining client build variables `VITE_B1_PREVIEW_API_ORIGIN`, `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION`, `VITE_B1_TERMS_URL`, `VITE_B1_PRIVACY_URL` for the private preview. |
+| Runtime and qualification | Existing Core remains health-only for this rollout; no auth activation/restart or mail-worker deployment reported. | Apply account migration explicitly, run independent mail worker and notification intake, enable auth only in private staging after preflight, rebuild preview, perform revision-bound live tests and record results. Public activation remains gated on [B1 validation](../../../core/B1-validation.md#owner-staging-qualification-1202) and launch policy. |
+
+### AWS region contract
+
+The owner selected `us-east-1` instead of the earlier Frankfurt setup. `AWS_REGION`
+is a runtime setting shared by the Core API, mail worker and SNS intake;
+`eu-central-1` is the backward-compatible default only when absent, and
+`us-east-1` is the other supported region. Invalid explicit values fail closed;
+the exact configured SNS topic ARN and regional HTTPS signing certificate host
+must match the selected region. The same region must host the SES identity,
+configuration set and SNS topic. This does not change the fixed sender address
+or grant additional regions by inference. Configure SQS separately under #1237.
+
+The operational handoff is authoritative for subsequent Codex sessions: start
+with the remaining actions above and the linked issue, use mock providers for
+cloud development, and update this status only from owner reports or recorded
+nonsecret live evidence. Do not request credentials in chat, issues or PRs.
 
 ## Proposed runtime configuration contract
 

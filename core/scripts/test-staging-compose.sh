@@ -13,6 +13,7 @@ export CORE_STAGING_MIGRATION_URI='mongodb://migrator:placeholder@db.example.inv
 export AWS_ACCESS_KEY_ID=fixture
 export AWS_SECRET_ACCESS_KEY=fixture
 export AWS_SESSION_TOKEN=fixture
+unset AWS_REGION
 
 compose=(docker compose --env-file /dev/null -f compose.staging.yml)
 "${compose[@]}" config --format json | node --input-type=commonjs -e '
@@ -24,6 +25,7 @@ compose=(docker compose --env-file /dev/null -f compose.staging.yml)
   const core = services.core
   assert.equal(core.image, process.env.CORE_STAGING_IMAGE)
   assert.equal(core.environment.AUTH_ENABLED, "false")
+  assert.equal(core.environment.AWS_REGION, "eu-central-1")
   assert.deepEqual(core.expose, ["3000"])
   assert.equal(core.ports, undefined)
   assert.ok(core.healthcheck.test.join(" ").includes("/api/v1/health/ready"))
@@ -34,6 +36,7 @@ compose=(docker compose --env-file /dev/null -f compose.staging.yml)
   assert.deepEqual(config.corsOrigins, [process.env.CORE_STAGING_CLIENT_URL])
   assert.equal(config.mongodbDatabase, process.env.CORE_STAGING_MONGODB_DATABASE)
 '
+export AWS_REGION=us-east-1
 "${compose[@]}" --profile auth-mail --profile operations config --format json | node --input-type=commonjs -e '
   const assert = require("node:assert/strict")
   const { loadConfig } = require("./dist/config")
@@ -51,6 +54,8 @@ compose=(docker compose --env-file /dev/null -f compose.staging.yml)
   assert.equal(new Set([http, delivery, notification, migrate].map(config => config.mongodbDatabase)).size, 1)
   assert.equal(new Set([http, delivery, notification, migrate].map(config => config.mongodbUri)).size, 4)
   assert.equal(worker.environment.AWS_ACCESS_KEY_ID, "fixture")
+  for (const service of [core, worker, sns]) assert.equal(service.environment.AWS_REGION, "us-east-1")
+  assert.equal(migration.environment.AWS_REGION, undefined)
   for (const service of [core, sns, migration]) {
     assert.equal(service.environment.AWS_ACCESS_KEY_ID, undefined)
     assert.equal(service.environment.AWS_SECRET_ACCESS_KEY, undefined)

@@ -119,9 +119,12 @@ digests. MongoDB TTL is a fallback for expired payloads when workers are
 offline.
 
 Production mail commands require `MAIL_PROVIDER=ses`,
-`SES_CONFIGURATION_SET`, and the exact Frankfurt `SES_SNS_TOPIC_ARN`.
-The SES SDK uses the configured AWS credential chain and the fixed Salimon
-sender in `eu-central-1`. An authenticated relay or operator can pipe a single
+`SES_CONFIGURATION_SET`, and an exact `SES_SNS_TOPIC_ARN` matching the
+selected `AWS_REGION`. Supported regions are `eu-central-1` (default when
+unset) and `us-east-1` (selected by the owner for the next deployment); an
+explicit empty or unsupported value is invalid. The SES SDK uses the
+configured AWS credential chain and the fixed Salimon sender. Configure
+the same region on Core, the worker and the SNS command. An authenticated relay or operator can pipe a single
 original SNS JSON envelope to `npm run mail:sns`. The consumer checks that
 topic, verifies SNS signature version 2 using the certificate from the
 regional AWS HTTPS endpoint, and suppresses permanent bounces and complaints.

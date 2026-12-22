@@ -190,7 +190,7 @@ Operational metrics: verified checkpoint age, write latency, failed attempts, bl
 The future [Stasis Pod contract](../../specifications/characters/stasis-pod-and-transfer.md) replaces reconnect-at-last-physical-anchor with reconnect-at-**one assigned functional pod**. A durable `spawn_bindings` identity (one per character/run, unique active target pod) is separate from physical `presence_records`/frame: authoritative planet-fixed and ship-local positions remain necessary for walking, boarding, checkpointing, exact loot placement and crash reconciliation, but do not become default login spawn positions.
 
 - **Safe exit** requires a committed interaction with the character's assigned functional pod; preserve ordinary carried belongings, suit and gear, then remove avatar and cancel interactions.
-- **Unsafe exit** must debit each ordinary inventory/equipped instance and credit **one recoverable physical loot record** at a validated departure frame in an idempotent transaction. Explicit unique/unobtainable **primary items** are exempt from unsafe exit and transfer loss, if ever defined; they are permanently lost on character death under D1.
+- **Unsafe exit** must debit all carried inventory/equipped instances and credit **one recoverable physical loot record** at a validated departure frame in an idempotent transaction. Unique, legendary and mission-critical items follow identical custody and loot rules; D1.7 supersedes the earlier protected exception.
 - **Transfer:** one-hour, single-use code belongs to living character/run; host submits at an accessible functional pod; the online invitee approves and the host confirms any offline occupant's permanent death. The server verifies the destination and atomically drops loot and equipment, switches the binding, settles any confirmed death, updates the frame, consumes the code and writes a receipt. Publish the new 2D spawn after durable success.
 - **Pod loss:** destroyed/dismantled assigned pod while offline causes irreversible death, not a rescue state. While online it invalidates binding but current play remains; absent reassignment by next login, restart the run. Friend must create an available pod and request a **new living character's** transfer after restart.
 - Recovery uses the journaled outcome for uncertain logout or transfer. [D2](../../specifications/characters/loot-wreck-recovery-d2.md) governs public recovery, retention and reconciliation of ship-local loot during terminal wreck conversion. Pod arrival and departure-anchor policy is approved in D1/D2; qualify precise physical geometry and distributed region handoff.
@@ -303,7 +303,7 @@ confirmation in the same journaled transaction. A previous binding or loot
 anchor in another region requires the related owner to fence that region
 before the transition can proceed.
 
-Terminal loss uses the shared item policy. Protected instances are removed.
+Historical internal implementation: terminal loss uses the predecessor shared item policy; protected instances were removed. D1.7 now requires all physically recoverable items to enter recoverable custody, and this predecessor settlement must be revised.
 Ordinary stock and equipment move into a unique durable
 `character_loot_outcomes` record with exact mass and a validated recoverable
 frame and proof reference. If recoverable ordinary possessions exist and the
@@ -331,9 +331,7 @@ injected or deferred to their B6/world owners.
 Intentional unsafe logout requires a live session and an authoritative
 departure proof at the command tick. Its shared settlement commits carried
 debit and the recoverable `character_loot_outcomes` record with presence and
-the account-scoped receipt. A functional assignment keeps the run and its
-primary items. Otherwise terminal settlement removes protected instances
-without crediting them to loot. The cache keeps counted stock and the original
+the account-scoped receipt. The predecessor implementation kept the run and protected instances on a functional assignment, otherwise discarding protected instances. This behavior is superseded by D1.7: all carried physical items must enter recoverable loot, regardless of mission relevance or rarity; terminal run status remains separate. The cache keeps counted stock and the original
 equipment graph, departure support, authorizing operation and tick. Invalid
 support, missing related authority or failed writes leave custody in place.
 D2 owns materialization and access to the recovered cache.

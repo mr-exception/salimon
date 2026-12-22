@@ -94,16 +94,10 @@ Earlier saves retain the predecessor machine paths. Fresh journeys use the [coun
 
 ### D1 protected possessions in the shared domain
 
-Explicitly registered primary definitions use a separate catalog and
-character-bound instance records. They never enter counted stock or the
-equipment graph, so they contribute no carry slots or mass. The shared lifecycle
-partition validates the owning run and unique identities and preserves counts,
-equipment edges and exact recoverable mass. Safe logout keeps both groups.
-Unsafe logout and transfer retain only the protected instances with the
-character. Death discards them without marking them as recoverable loot.
-The production primary catalog is empty. D1 still requires a durable lifecycle
-owner before these transitions affect live gameplay.
+**Superseded implementation (#1165):** the former shared lifecycle partition supported a separate character-bound, zero-mass/slot protected catalog, retained those instances through unsafe logout/transfer, and discarded them on death. It is not the approved target. The production primary catalog was empty.
+
+Under the owner-approved [D1.7 revision](../characters/character-lifecycle-d1.md#d17--primary-items), all physical items use R1 inventory and transferable custody, including rare, unique and main-mission items. Use stable nonstacking instance identity where applicable. Remove protected retention/discard behavior from the lifecycle domain and integration before live delivery; verify exact custody, ordinary mass/slot limits, and contested loot without duplication.
 
 [D2](../characters/loot-wreck-recovery-d2.md) governs public recovery of
-ordinary dropped items and wreck contents. Apply the recipient's R1 stack,
+all recoverable dropped items and wreck contents. Apply the recipient's R1 stack,
 slot and mass limits to each recovery transaction.

@@ -10,7 +10,7 @@ The owner approved D2.1–D2.6.1 on 2026-12-14. [#1175](https://github.com/mr-ex
 
 ## D2.1 — Public physical loot
 
-A recoverable death, unsafe exit or Stasis Transfer produces one physical container for all dropped ordinary items, preserving counts, instances, equipped items and installed modules. The container can hold the entire drop. Protected primary items follow D1 and never enter loot. Items still held in wreck storage are recovered from that wreck.
+A recoverable death, unsafe exit or Stasis Transfer produces one physical container for all dropped carried items, preserving counts, instances, equipped items and installed modules. The container can hold the entire drop, including unique, legendary and mission-critical items. [D1.7](character-lifecycle-d1.md#d17--primary-items) removes the former protected-item exception. Items still held in wreck storage are recovered from that wreck.
 
 The container is public immediately. Multiple actors can inspect and interact concurrently, subject to physical reach and eligibility. A recipient can take only what fits under their R1 slot, stack and mass limits. The authority validates current reach and custody and commits the withdrawal and recipient credit together. The container disappears when empty. Retries and recovery from checkpoints preserve committed custody.
 
@@ -18,7 +18,7 @@ Surface loot stays at the character's last validated physical departure position
 
 ## D2.2 — Valuation and retention
 
-Grade the contents from trusted base value, rarity, upgrades, condition, quantity and special weighting; include surviving modules, equipment and structure for wrecks. A single legendary item guarantees at least legendary grade and retention regardless of other contents. Recompute the grade after contents change and measure retention from the original creation time; do not extend age through withdrawal or revaluation. Protected primary items follow D1 and never enter loot. Support versioned retention policy and storage pressure handling while protecting significant loot from unapproved automatic deletion.
+Grade the contents from trusted base value, rarity, upgrades, condition, quantity and special weighting; include surviving modules, equipment and structure for wrecks. A single legendary item guarantees at least legendary grade and retention regardless of other contents. Recompute the grade after contents change and measure retention from the original creation time; do not extend age through withdrawal or revaluation. Unique and mission-critical physical items participate in valuation and loot; exact mission-critical retention and irreversible-loss policy remain open under D1.7. Support versioned retention policy and storage pressure handling while protecting significant loot from unapproved automatic deletion.
 
 **Owner-approved initial retention policy (2026-12-21):**
 

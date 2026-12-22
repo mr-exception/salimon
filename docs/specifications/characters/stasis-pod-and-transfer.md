@@ -49,7 +49,7 @@ Unsafe-loss items are **not silently deleted**: persist a recoverable loot cache
 
 Transfer is a deliberate **relocation**, possible without physically returning to the old pod. It is **not** a command that can be used to resurrect a dead run or rescue an already-dead offline character. Friend must build a **new available pod for a newly created character/run** to invite that character after permadeath. A code is bound to the issuing character/run, not to a permanent account tag.
 
-Follow [D1.4–D1.6](character-lifecycle-d1.md#d14--transfer) for approved transfer restrictions, codes, approval and arrival. Rate-limit thresholds and exact pod geometry require qualification. Reconnect and transfer arrive inside the verified functional pod; if its exit is obstructed, remain inside until physical clearance is restored. No alternate teleport or relocation.
+Follow [D1.4–D1.6](character-lifecycle-d1.md#d14--transfer) for approved transfer restrictions, codes, approval and arrival. D1 approves five failed code guesses per minute per requesting account; qualify its enforcement and exact pod geometry. Reconnect and transfer arrive inside the verified functional pod; if its exit is obstructed, remain inside until physical clearance is restored. No alternate teleport or relocation.
 
 ## 4. Physical module construction, destruction and dismantling
 
@@ -121,7 +121,7 @@ interface LootCache {
 
 1. **Disconnect:** approved in [D1.3](character-lifecycle-d1.md#d13--disconnects).
 2. **Pod environment:** power requirements, disablement/repair vs terminal destruction, life support, oxygen and suitless arrival validation.
-3. **Code UX/security:** exact characters/entropy, issuance count, code renewal, approval timeout, request visibility, rate limits and loading cancellation.
+3. **Code UX/security:** D1 owns approved length, validity, one active code, regeneration, approval timeout, single-use and failed-guess limits. Qualify integrated enforcement, request visibility and loading cancellation.
 4. **Primary items:** approved in D1.7; rarity/distribution remains pending.
 5. **Loot mechanics:** remaining anchor, geometry and cleanup policy decisions are tracked in [D2](loot-wreck-recovery-d2.md). Detailed dismantling remains D3.
 6. **Damaged or dismantled pod while online:** exact notification, time to rebind during a session, logout behavior and server crash vs intentional disconnect.

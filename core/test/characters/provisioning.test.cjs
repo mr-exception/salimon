@@ -5,6 +5,7 @@ const { openStarterProvisioning, validateCarriedStock } = require('../../dist/ch
 const { openCanonicalStarterProvisioning } = require('../../dist/characters/canonical-starter-allocation.js')
 const { RunPersistence } = require('../../dist/characters/run-persistence.js')
 const { fixture, frame, command } = require('./fixture.cjs')
+const { start: startSimulation } = require('../simulation/checkpoint-worker.cjs')
 
 const manifest = {
   version: 1, id: 'fixture-starter', startingPlanetId: 'fixture-vesper',
@@ -133,42 +134,74 @@ test('canonical allocator gates distance, nonoverlap and endurance before alloca
   const planet = { planetId, earthDistanceLy: [40, 41], sites: [site] }
   const publication = { version: 1, manifestId: qualified.id, planets: [planet],
     world: { revision: 'qualified-fixture', worldDigest: 'a'.repeat(64), motionDigest: 'b'.repeat(64) } }
-  let physicalProof = false
-  const ports = { ...env.authority(db), async verifySite(world, manifestId, allocation, context, session) {
-    assert.deepEqual(world, publication.world)
-    assert.equal(manifestId, qualified.id)
-    assert.equal(allocation.proofId, site.proofId)
-    assert.equal(allocation.landedScout.supportId, planetId)
-    assert.equal(context.regionId, regionId)
-    assert.ok(session.inTransaction())
-    return physicalProof
-  } }
-  for (const range of [[39.99, 42], [74, 75.01], [45, 44]]) {
-    assert.throws(() => openCanonicalStarterProvisioning(db, qualified,
-      { ...publication, planets: [{ ...planet, earthDistanceLy: range }] }, ports, clock), /Unqualified canonical starting planet/)
-  }
-  assert.throws(() => openCanonicalStarterProvisioning(db, qualified, { ...publication, planets: [{ ...planet,
-    sites: [site, { ...site, siteId: 'site-b' }],
-  }] }, ports, clock), /overlapping starter site/)
-  assert.throws(() => openCanonicalStarterProvisioning(db, { ...qualified,
-    pod: { ...qualified.pod, maximumDurability: qualified.pod.maximumDurability - 1 },
-  }, publication, ports, clock), /ten-day endurance/)
+  const start = () => startSimulation(db, () => 0n, '0', undefined, region => [{ ...region, id: regionId }])
+  let runtime = await start()
+  try {
+    const stamp = () => {
+      const { tick, fence } = runtime.metrics()[regionId]
+      return { tick, fence }
+    }
+    const ports = { ...env.authority(db), authorize: (request, session) =>
+      request.actorId === request.accountId.replace('account', 'actor') &&
+        runtime.lockCurrentTick(request.regionId, request.tick, session), verifySite }
+    let physicalProof = false
+    async function verifySite(world, manifestId, allocation, context, session) {
+      assert.deepEqual(world, publication.world)
+      assert.equal(manifestId, qualified.id)
+      assert.equal(allocation.proofId, site.proofId)
+      assert.equal(allocation.landedScout.supportId, planetId)
+      assert.equal(context.regionId, regionId)
+      assert.ok(session.inTransaction())
+      return physicalProof
+    }
+    for (const range of [[39.99, 42], [74, 75.01], [45, 44]]) {
+      assert.throws(() => openCanonicalStarterProvisioning(db, qualified,
+        { ...publication, planets: [{ ...planet, earthDistanceLy: range }] }, ports, clock), /Unqualified canonical starting planet/)
+    }
+    assert.throws(() => openCanonicalStarterProvisioning(db, qualified, { ...publication, planets: [{ ...planet,
+      sites: [site, { ...site, siteId: 'site-b' }],
+    }] }, ports, clock), /overlapping starter site/)
+    assert.throws(() => openCanonicalStarterProvisioning(db, { ...qualified,
+      pod: { ...qualified.pod, maximumDurability: qualified.pod.maximumDurability - 1 },
+    }, publication, ports, clock), /ten-day endurance/)
 
-  const provision = openCanonicalStarterProvisioning(db, qualified, publication, ports, clock)
-  const request = { operationId: 'canonical-site' }
-  await assert.rejects(provision(admission, request), /starting site unavailable/)
-  assert.equal(await db.collection('characters').countDocuments(), 0)
-  physicalProof = true
-  const competitors = [admission, second]
-  const results = await Promise.allSettled(competitors.map(context => provision(context, request)))
-  const winner = results.findIndex(result => result.status === 'fulfilled')
-  assert.notEqual(winner, -1)
-  assert.equal(results[1 - winner].status, 'rejected')
-  assert.match(results[1 - winner].reason.message, /starting site unavailable/)
-  physicalProof = false
-  assert.deepEqual(await provision(competitors[winner], request), results[winner].value)
-  assert.equal(await db.collection('characters').countDocuments(), 1)
-  assert.equal(await db.collection('starter_site_reservations').countDocuments(), 1)
+    const provision = openCanonicalStarterProvisioning(db, qualified, publication, ports, clock)
+    const request = { operationId: 'canonical-site' }
+    await assert.rejects(provision(admission, request), /not authorized/)
+    const tick = stamp()
+    await assert.rejects(provision({ ...admission, tick }, request), /starting site unavailable/)
+    assert.equal(await db.collection('characters').countDocuments(), 0)
+    physicalProof = true
+    const competitors = [admission, second].map(context => ({ ...context, tick }))
+    const results = await Promise.allSettled(competitors.map(context => provision(context, request)))
+    const winner = results.findIndex(result => result.status === 'fulfilled')
+    assert.notEqual(winner, -1)
+    assert.equal(results[1 - winner].status, 'rejected')
+    assert.match(results[1 - winner].reason.message, /starting site unavailable/)
+    physicalProof = false
+    await runtime.close()
+    runtime = await start()
+    await assert.rejects(provision(competitors[winner], request), /not authorized/)
+    assert.deepEqual(await provision({ ...competitors[winner], tick: stamp() }, request), results[winner].value)
+    assert.equal(await db.collection('characters').countDocuments(), 1)
+    assert.equal(await db.collection('starter_site_reservations').countDocuments(), 1)
+
+    const successorDb = new MongoClient(env.uri)
+    t.after(() => successorDb.close())
+    const reopened = successorDb.db(db.databaseName)
+    const successorRegion = 'outpost-successor'
+    await reopened.collection('fixture_owner').insertOne({ _id: successorRegion, fence: 1, advances: 0 })
+    const relocated = { ...publication, planets: [{ ...planet, sites: [{ ...site, regionId: successorRegion }] }] }
+    const restarted = openCanonicalStarterProvisioning(reopened, qualified, relocated, {
+      ...env.authority(reopened), verifySite: async () => assert.fail('A reserved canonical site must not be reallocated'),
+    }, clock)
+    await assert.rejects(restarted({ ...competitors[1 - winner], regionId: successorRegion, tick: { fence: 1, tick: '2' } }, request),
+      /starting site unavailable/)
+    assert.equal(await reopened.collection('characters').countDocuments(), 1)
+    assert.equal(await reopened.collection('ship_custody').countDocuments(), 1)
+    assert.equal(await reopened.collection('stasis_pods').countDocuments(), 1)
+    assert.equal(await reopened.collection('starter_site_reservations').countDocuments(), 1)
+  } finally { await runtime.close() }
 })
 
 test('missing authority, unverified site and failed ship insert abort every aggregate', async t => {

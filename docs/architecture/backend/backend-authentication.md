@@ -69,7 +69,10 @@ The [Core allocator](../../../core/src/characters/canonical-starter-allocation.t
 checks a published site's conservative distance range and rejects overlapping
 starter clearance envelopes. It picks a planet and site from the admitted
 region and verifies the site's physical evidence under the provisioning
-transaction. The version 2 supply manifest must pass the isolated ten-day pod
+transaction. The trusted admission owner can lock the current Core tick in
+that transaction. A canonical reservation uses the planet and stable site
+identity, so a change of owning region cannot free an occupied site. The
+version 2 supply manifest must pass the isolated ten-day pod
 endurance forecast before it can allocate a run. Approved site publications
 and the live physical evidence provider are required to activate the allocator.
 The internal path is exercised with disposable site fixtures. B6 owns public

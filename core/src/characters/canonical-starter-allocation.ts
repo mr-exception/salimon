@@ -2,7 +2,8 @@ import { randomInt } from 'node:crypto'
 import type { ClientSession, Db } from 'mongodb'
 import { shipKey } from '../ship/ship-custody'
 import type { WorldPublicationReference } from '../world/catalog'
-import { openStarterProvisioning, type ProvisioningAdmission, type StarterAllocation, type StarterManifest } from './provisioning'
+import { canonicalStarterSiteKey, openStarterProvisioning, type ProvisioningAdmission, type StarterAllocation,
+  type StarterManifest } from './provisioning'
 import { assertLifecycleFrame, requireLifecycleIds, type LifecycleAuthority, type LifecycleFrame } from './run-persistence'
 
 type Point = LifecycleFrame['position']
@@ -101,7 +102,9 @@ export function openCanonicalStarterProvisioning(db: Db, manifest: Extract<Start
           const siteIndex = randomInt(sites.length)
           const site = sites[siteIndex]!
           sites.splice(siteIndex, 1)
-          if (await reservations.findOne({ _id: shipKey(context.regionId, site.siteId) }, { session })) continue
+          const reserved = await reservations.findOne({ _id: { $in: [canonicalStarterSiteKey(planetId, site.siteId),
+            shipKey(context.regionId, site.siteId)] } }, { session })
+          if (reserved) continue
           const allocation = allocationFor(planetId, site, shipId)
           if (await verify(allocation, context, session)) return allocation
         }

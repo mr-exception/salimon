@@ -63,6 +63,8 @@ interface StarterScoutState extends FabricatorCustody {
     readonly runId: string; readonly podId: string; readonly landed: LifecycleFrame }
 }
 
+export const canonicalStarterSiteKey = (planetId: string, siteId: string) => shipKey('canonical', planetId, siteId)
+
 export function validateCarriedStock(stock: Readonly<ResourceInventory>) {
   if (Object.keys(stock.quantities).length) throw Error('Run provisioning requires counted stock')
   return resourceInventoryUsage(stock, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
@@ -135,8 +137,13 @@ export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports
           exteriorAvatar.position.every((coordinate, index) => coordinate === landedScout.position[index]) ||
           supportedPod.kind !== 'ship-local' || supportedPod.supportId !== shipId) throw Error('Invalid starter support')
       const { session } = records
-      await db.collection<{ _id: string; shipId: string }>('starter_site_reservations').insertOne(
-        { _id: shipKey(regionId, siteId), shipId }, { session })
+      const reservations = db.collection<{ _id: string; shipId: string }>('starter_site_reservations')
+      const canonicalKey = canonicalStarterSiteKey(landedScout.supportId, siteId)
+      const regionalKey = shipKey(regionId, siteId)
+      if (await reservations.findOne({ _id: manifest.version === 2 ? regionalKey : canonicalKey }, { session })) {
+        throw Error('Canonical starting site unavailable')
+      }
+      await reservations.insertOne({ _id: manifest.version === 2 ? canonicalKey : regionalKey, shipId }, { session })
       const inventory = { ...startingResourceInventory(), items: manifest.characterItems, equipment: starterEquipment(id) }
       const run = await records.createRun({ id, ownedShipId: shipId, frame: exteriorAvatar, inventory })
       const pod = await records.createPod(podId, shipId, supportedPod, startPodPower(podId, manifest.pod))

@@ -261,8 +261,17 @@ async function openRuntime<State, Command, Effect, Receipt>(
   const metrics = () => Object.fromEntries([...schedulers].map(([id, scheduler]) => [id, {
     ...scheduler.status(), ...persistence.get(id)?.metrics(),
   }]))
+  function isCurrentTick(regionId: string, tick: LiveTick) {
+    const status = schedulers.get(regionId)?.status()
+    return status?.ready === true && status.fence === tick.fence && status.tick === tick.tick
+  }
   return {
     advance,
+    /** Join a lifecycle write started by a trusted server service. */
+    async lockCurrentTick(regionId: string, supplied: LiveTick, session: ClientSession) {
+      const tick = { ...supplied }
+      return isCurrentTick(regionId, tick) && await lease.lock(fence, session) && isCurrentTick(regionId, tick)
+    },
     admit(region: string, command: Command, entities: readonly string[]) {
       const scheduler = schedulers.get(region)
       if (!scheduler) throw Error('Unknown simulation region')
@@ -276,10 +285,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
       catalog.requireSource(publication)
       const admitted = { ...tick }
       const requireCurrent = () => {
-        const status = schedulers.get(regionId)?.status()
-        if (!status?.ready || status.fence !== admitted.fence || status.tick !== admitted.tick) {
-          throw Error('Stale world observation tick')
-        }
+        if (!isCurrentTick(regionId, admitted)) throw Error('Stale world observation tick')
       }
       requireCurrent()
       const epoch = epochAt(BigInt(admitted.tick))

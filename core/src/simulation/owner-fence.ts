@@ -25,6 +25,12 @@ export function simulationOwnerFence(db: Db, timeline: string, leaseMs: number, 
   })
   const expiry = [{ $set: { expiresAt: { $add: ['$$NOW', leaseMs] } } }]
 
+  async function lock(fence: number, session: ClientSession) {
+    if (!session.inTransaction()) throw Error('Simulation fence requires an active transaction')
+    const locked = await records.updateOne(live(fence), { $set: { operation: randomUUID() } }, { session })
+    return locked.matchedCount === 1
+  }
+
   return {
     async acquire() {
       const hello = await db.command({ hello: 1 }, { timeoutMS: ioTimeoutMs })
@@ -50,10 +56,10 @@ export function simulationOwnerFence(db: Db, timeline: string, leaseMs: number, 
       await records.updateOne({ ...id, timeline, owner, fence },
         { $set: { owner: null, expiresAt: new Date(0) } }, { timeoutMS: ioTimeoutMs })
     },
+    lock,
     async transact<T>(fence: number, action: (session: ClientSession) => Promise<T>) {
       return db.client.withSession(session => session.withTransaction(async () => {
-        const locked = await records.updateOne(live(fence), { $set: { operation: randomUUID() } }, { session })
-        if (locked.matchedCount !== 1) throw Error('Stale simulation owner')
+        if (!await lock(fence, session)) throw Error('Stale simulation owner')
         const result = await action(session)
         if (!await records.findOne(live(fence), { session, projection: { _id: 1 } })) throw Error('Simulation lease expired')
         return result

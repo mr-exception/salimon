@@ -9,14 +9,14 @@ status: mixed-contract
 > **D1 owner-approved (2026-12-14):** [Character lifecycle D1](../../specifications/characters/character-lifecycle-d1.md) governs power/wear death, dynamic pod claims/unassignment (including offline PvP), confirmed logout, 60-second network grace, transfer codes, suitless arrival and primary items. Conflicting predecessor wording or TBDs below are superseded; unrelated open questions remain.
 
 
-**Status:** Approved future backend design, **not implemented** (2026-11-05). Companion to [backend authority, simulation and networking](backend-architecture.md). This describes NestJS/TypeScript + MongoDB server persistence, **not** the browser's current `ResourceSession` localStorage v4, nor the archived Rust/native whole-session save schema. Read [current client status](../../implementation/current-client-status.md), [resource/inventory](../../specifications/inventory/resource-inventory-and-gathering.md), and [cockpit/reconnect](../../specifications/navigation/cockpit-navigation-and-reconnect.md) for current implementation and gameplay precedence.
+**Status:** Approved checkpoint/recovery design baseline (2026-11-05). Internal durable custody, operation receipts and fenced scheduling exist; physical checkpoint publication, reconciliation and offline recovery are integration work. See [delivery status](../../STATUS.md#backend). This is the server persistence contract, not the browser-local save or archived native schema.
 
 ## 1. Explicit decisions and invariants
 
 1. **Recovery policy A: checkpoint recovery.** On unexpected server failure, a bounded interval of uncommitted *continuous* movement/physical motion may be lost. No successfully **confirmed critical outcome** may disappear or be applied twice.
-2. **Strict checkpoint-staleness policy (the selected "section 9" recommended A).** Target one verified checkpoint every **5 seconds** initially. If the newest verified checkpoint becomes older than a configured maximum age, **suspend affected gameplay admission/simulation** until a new checkpoint is verified. Five seconds is a target cadence, **not a guaranteed rollback bound**. The owner-approved maximum verified checkpoint age is **30 seconds**; suspend affected simulation/admission at that age until safe recovery. Safe suspend granularity and operational retry budgets remain TBD.
-3. **Durable before confirmation.** Raw-resource debits/credits, item transfers, ship-wide destruction/death, ownership changes and accepted irreversible machine jobs are critical and require an acknowledged durable commit before final presentation to clients.
-4. **Conservation and identity.** Each transfer changes the authoritative source and destination together, using integer grams and per-item count-stack rules, validated capacity, stable entity IDs, revision and one unique operation receipt. No item duplication, fractional counts, resource creation or partial credit on error.
+2. **Strict checkpoint-staleness policy (the selected "section 9" recommended A).** Target one verified checkpoint every **5 seconds** initially. If the newest verified checkpoint becomes older than a configured maximum age, **suspend affected gameplay admission/simulation** until a new checkpoint is verified. Five seconds is a target cadence, **not a guaranteed rollback bound**. The owner-approved maximum verified checkpoint age is **30 seconds**; suspend the entire gameplay simulation and new gameplay command admission at that age until safe recovery. Global suspension is owner-approved for the initial single-owner deployment (2026-12-21). Operational retry budgets remain TBD.
+3. **Durable before confirmation.** Counted resource debits/credits, item transfers, ship-wide destruction/death, ownership changes and accepted irreversible machine jobs are critical and require an acknowledged durable commit before final presentation to clients.
+4. **Conservation and identity.** Each transfer changes the authoritative source and destination together, using [R1](../../specifications/inventory/unified-item-inventory.md) integer item quantities, unique item instances, trusted unit mass and capacity rules, validated capacity, stable entity IDs, revision and one unique operation receipt. No item duplication, fractional counts, resource creation or partial credit on error.
 5. **No resurrection.** Ship destruction and death are terminal durable facts. A restored physical checkpoint must never revive a ship, player or expended source that a newer committed event invalidated.
 6. **Never invent safe progress.** Offline coasting, collision detection, power/machine processing and published canonical planet/catalog versions must be validated; missing source/epoch/geometry rejects resume or suspends affected entities. No blind post-crash movement extrapolation through possible collisions.
 7. **One writer per logical region.** Initially a single NestJS process owns the world. Generation-based fencing must prevent a stale owner from committing snapshots or terminal writes if another process is taking over.
@@ -29,7 +29,7 @@ These are correctness requirements, not statements that MongoDB guarantees all o
 | --- | --- | --- |
 | Ephemeral | WebSocket, open UI, key state, predicted movement, pending menu, camera, chair lease/session lock | Live process only; clear on disconnect/recovery |
 | Continuous checkpoint | Authoritative player/ship physical pose, velocity, orientation, tick/epoch, noncritical simulation state | Fixed-step in-memory state + periodic validated durable snapshots |
-| Durable current state | Accounts/characters, ownership, inventory, remaining source grams, registered stores, processing commitments, terminal ship/death status | MongoDB authoritative documents and revisions |
+| Durable current state | Accounts/characters, ownership, inventory, remaining source item counts (R1), registered stores, processing commitments, terminal ship/death status | MongoDB authoritative documents and revisions |
 | Durable operation receipt | Accepted source-to-inventory transfer, crafting reservation, death/destruction or ownership change | Stable `operationId` with deterministic result, affected IDs, revisions and causal tick |
 | Canonical immutable source | Published catalog/body/planet definition ID, version and digest | Pinned external/versioned source contract; checkpoint/region only references it |
 
@@ -76,15 +76,17 @@ type CheckpointHeader = {
 };
 ```
 
-The full document also contains complete validated physical/scheduler state needed to reconstruct at that tick, with stable IDs and reference-frame information. Astronomical position **split cells** and any integer outside JSON safe-number bounds must be losslessly encoded (for instance decimal strings); no flat `Number` galactic coordinates. Derived presentation caches, WebSocket sessions, held inputs, authoring sprites and browser-only state are excluded.
+The checkpoint manifest references the complete set of validated physical/scheduler state chunks needed to reconstruct at that tick, with stable IDs and reference-frame information. Astronomical position **split cells** and any integer outside JSON safe-number bounds must be losslessly encoded (for instance decimal strings); no flat `Number` galactic coordinates. Derived presentation caches, WebSocket sessions, held inputs, authoring sprites and browser-only state are excluded.
+
+**Owner-approved chunked storage (2026-12-21):** Store an immutable manifest for each checkpoint generation and separately persisted immutable, integrity-addressed chunks for ship state, character motion, active planetary regions, and active flight/machine scheduler state. The manifest binds every required chunk to one consistent simulation tick, epoch, schema, owner fence and durable watermark. Reuse unchanged chunk contents only when identity, schema, integrity and the manifest's tick-consistency checks prove they are applicable; never mutate a published chunk. Verify every required chunk before head publication. Retained manifests protect their referenced chunks from garbage collection, including reused chunks; unreferenced/incomplete candidates may be collected only after the current owner can prove that no live or recoverable manifest depends on them. Benchmark exact chunk sizes, compression and performance parameters before choosing operational limits; this is not gameplay tuning.
 
 **Safe writer protocol:**
 
 1. Capture an immutable, internally consistent tick/region snapshot and its associated durable operation watermark; do not serialize a partially advanced tick.
-2. Validate finite/physical values, unique stable identities, declared catalog/source digests, coordinate frames and state integrity. Serialize a candidate with schema/owner fence and digest.
-3. Write the candidate durably without modifying the previously active checkpoint generation.
-4. Confirm candidate was acknowledged and is readable/validated before atomically compare-and-setting `checkpoint_heads` to the new generation, using current owner fencing. Head publication itself must have the required write concern.
-5. Retain at least two **previously verified** generations for fallback; prune only after a newer head and its required durable-history coverage are safe.
+2. Validate finite/physical values, unique stable identities, declared catalog/source digests, coordinate frames and state integrity. Serialize immutable chunk candidates and a manifest with schema/owner fence, chunk references and digests.
+3. Write all required chunks and the manifest durably without modifying the previously active checkpoint generation.
+4. Confirm the manifest and every required chunk were acknowledged and are readable/validated before atomically compare-and-setting `checkpoint_heads` to the new generation, using current owner fencing. Head publication itself must have the required write concern.
+5. **Owner-approved retention (2026-12-21):** retain the latest twelve verified checkpoint generations (including the current head; approximately one minute at the normal five-second cadence). Automatically prune older checkpoints only after a newer head is verified and required durable-history coverage is safe. Fall back to the newest valid previous generation only when it can be safely reconciled; otherwise suspend. Preserve critical transaction records independently of checkpoint cleanup. Operational database backups are separate from rolling checkpoint retention.
 6. Any failed/unknown publication is **not** a valid freshness update; log it and keep existing verified head. A process crash mid-write cannot replace a valid head.
 
 A snapshot's `durableWatermark` is a **real committed-sequence barrier**, never inferred from elapsed simulation ticks or client acknowledgments. The snapshot must agree with the durable entity revisions visible at capture, or recovery must have sufficient history to reconcile their divergence.
@@ -100,7 +102,7 @@ Example: deposit/source -> player's 10 kg / 12-slot inventory. Approved browser 
 5. Confirm and broadcast only when a successful majority-acknowledged journaled commit is established (appropriate replica-set transaction write concern, along with transaction-level read concern/isolation requirements). A failed transaction cannot leak a provisional credit to gameplay clients.
 6. If two miners contend, only one can commit against the matching source revision at a time; re-evaluate against the now-current source quantity instead of overspending it. The final depleted resource remains a stable known entity.
 
-`processed_operations` records scoped unique ID, operation kind, initiator, affected stable IDs, causal tick, result, revisions, server owner fence and committed sequence. Its retry retention must cover the supported reconnection/retry window; for critical outcomes that must remain auditably immutable, preserve adequate durable event/history independently of receipt cleanup.
+`processed_operations` records scoped unique ID, operation kind, initiator, affected stable IDs, causal tick, result, revisions, server owner fence and committed sequence. Its retry retention must cover the supported reconnection/retry window. **Owner-approved receipt retention (2026-12-21):** successful operation receipts are retained for seven days after settlement; definitive failed/rejected receipts for 24 hours. Unreconciled or ambiguous transactions must remain until safely resolved and cannot be expired as definitive failures. Death, ship destruction and immutable ownership history remain permanent gameplay facts independently of receipt cleanup; account privacy obligations still apply. Keep any required underlying durable history until every retained recovery candidate that depends on it can be safely reconciled. After the supported retry window, reject expired operation identities rather than execute them as new operations. Enforce expiry using authoritative admission identity/sequence and server time, not a mutable client timestamp or absence of a receipt. The exact sequence/identity mechanism remains to be specified.
 
 **Event versus snapshot:** the transaction updates *canonical materialized critical state* and commits a compact durable event/receipt together. The event is for causality, recovery and outbound retries; do not interpret an uncommitted in-memory event as permanent. No requirement to event-source every ordinary 60 Hz movement tick.
 
@@ -163,7 +165,7 @@ Any invalid/unavailable stage -> RECOVERY_BLOCKED (no gameplay admission)
 - **Transient reset:** no lingering avatar for absent players, no held thrust/steering, mining or cockpit authority. Locks/chairs from dead sockets are cleared while independent queued production remains.
 - **Universe catch-up:** advance passive ship motion, approved independent machines and physical environmental time according to verified authoritative source versions. Do not retrospectively grant offline active player input. If a potentially intersected collision/event cannot be resolved, block affected recovery instead of assuming empty space.
 - **Publication:** privately reconstruct to a consistent current epoch, durably publish a new verified checkpoint and only then enable game commands. Observe whether a ship was destroyed while offline **before** admitting its passenger.
-- **Failure:** return actionable error/health status and preserve existing durable state and previous checkpoint. No automatic reset to a new character or recreated source on recovery error.
+- **Failure (owner-approved 2026-12-21):** if no retained checkpoint and durable history can reconstruct a safe authoritative state, keep gameplay globally suspended (`RECOVERY_BLOCKED`), surface actionable redacted diagnostics/health status and notify the operator. Preserve durable records and previous checkpoints; do not silently reset the universe, respawn characters, recreate sources, or invent missing physical states. Recover from independently maintained database backups only through an operator-controlled restore and verification/reconciliation path that protects confirmed progress. If sufficient history or evidence remains unavailable, do not resume without an explicitly approved recovery decision. Data integrity takes priority over availability.
 
 **Counted crafting prototype ([owner decision, December 16](https://github.com/mr-exception/salimon/issues/1102#issuecomment-7783507385)).** Pause machine work during an authority outage. Resume from the last committed counted snapshot and reconcile durable claim receipts. Bind the recovered owner and clock anchor before consuming new live ticks. Elapsed server downtime grants no machine work or fuel conversion. Player disconnect alone does not affect eligible jobs while authority is healthy. This provisional exception applies to counted machines only. The future verified epoch catch-up contract above still governs flight and environmental simulation and remains the target for any later elapsed-time machine catch-up. See [R1 qualification](../../specifications/inventory/unified-item-inventory.md#authoritative-offline-qualification-remaining).
 
@@ -174,11 +176,11 @@ Recovery after an **orderly deployment** first stops new command admission, drai
 The selected policy is **strict**, not best-effort.
 
 - Attempt checkpoints at the initial five-second cadence; record last *verified* persisted checkpoint age by region.
-- Define an explicit configurable maximum checkpoint staleness before implementation. When age exceeds that bound, suspend further affected simulation and command admission **before additional unverifiable motion increases recovery risk**. Do not merely report a warning while continuing indefinitely.
+- At **30 seconds** since the last verified checkpoint, suspend the entire gameplay simulation and new gameplay command admission for the initial single-owner deployment. Do not permit movement or other gameplay actions, even if some critical writes still work. Do not merely report a warning while continuing indefinitely.
 - If a critical transaction is unavailable/ambiguous, withhold confirmation and keep conflicting entities in a safe pending/paused state. It is forbidden to say "resource credited" or "ship destroyed" and later revoke that confirmed result.
 - If checkpoint publishing cannot make progress but critical writes still work, strict staleness still suspends affected gameplay when the freshness bound is crossed. Do not bypass this by disabling persistence.
 - Resume only after a safe verified snapshot/freshness state is established and pending operations are reconciled. Clients receive explicit temporary-unavailable/synchronizing status rather than silently diverging.
-- A single Node process makes a global pause a valid initial conservative fallback. More targeted per-region/per-entity suspension is a later performance design, **not** permission to let one affected dependency race ahead.
+- Global gameplay suspension is the required initial policy, not merely a fallback. Account/authentication capabilities may continue only while their own dependencies are healthy. Preserve the shared universe clock; after storage recovers, reconcile committed operations, validate the restored physical state and account safely for elapsed time before resuming. Use only supported causal advancement, never free energy, immunity or duplicated items. More targeted regional suspension is a future design requiring independent qualification; it must not allow affected dependencies to race ahead.
 - A checkpoint interval of five seconds does not itself guarantee five-second rollback. Bound the interval between verified heads, define the stale threshold, and record this in metrics/acceptance.
 
 Operational metrics: verified checkpoint age, write latency, failed attempts, blocked admissions, pending critical commits, reconciliation duration, universe catch-up backlog, owner fence, invariant failures, active region count and per-region tick lag.
@@ -188,10 +190,10 @@ Operational metrics: verified checkpoint age, write latency, failed attempts, bl
 The future [Stasis Pod contract](../../specifications/characters/stasis-pod-and-transfer.md) replaces reconnect-at-last-physical-anchor with reconnect-at-**one assigned functional pod**. A durable `spawn_bindings` identity (one per character/run, unique active target pod) is separate from physical `presence_records`/frame: authoritative planet-fixed and ship-local positions remain necessary for walking, boarding, checkpointing, exact loot placement and crash reconciliation, but do not become default login spawn positions.
 
 - **Safe exit** requires a committed interaction with the character's assigned functional pod; preserve ordinary carried belongings, suit and gear, then remove avatar and cancel interactions.
-- **Unsafe exit** must debit each ordinary inventory/equipped instance and credit **one recoverable physical loot record** at a validated departure frame in an idempotent transaction. Explicit unique/unobtainable **primary items** are exempt from unsafe exit and transfer loss, if ever defined; they are permanently lost on character death under D1.
+- **Unsafe exit** must debit all carried inventory/equipped instances and credit **one recoverable physical loot record** at a validated departure frame in an idempotent transaction. Unique, legendary and mission-critical items follow identical custody and loot rules; D1.7 supersedes the earlier protected exception.
 - **Transfer:** one-hour, single-use code belongs to living character/run; host submits at an accessible functional pod; the online invitee approves and the host confirms any offline occupant's permanent death. The server verifies the destination and atomically drops loot and equipment, switches the binding, settles any confirmed death, updates the frame, consumes the code and writes a receipt. Publish the new 2D spawn after durable success.
 - **Pod loss:** destroyed/dismantled assigned pod while offline causes irreversible death, not a rescue state. While online it invalidates binding but current play remains; absent reassignment by next login, restart the run. Friend must create an available pod and request a **new living character's** transfer after restart.
-- Recovery uses the journaled outcome for uncertain logout or transfer. [D2](../../specifications/characters/loot-wreck-recovery-d2.md) governs public recovery, retention and reconciliation of ship-local loot during terminal wreck conversion. Precise pod-local spawn geometry and distributed region handoff remain open.
+- Recovery uses the journaled outcome for uncertain logout or transfer. [D2](../../specifications/characters/loot-wreck-recovery-d2.md) governs public recovery, retention and reconciliation of ship-local loot during terminal wreck conversion. Pod arrival and departure-anchor policy is approved in D1/D2; qualify precise physical geometry and distributed region handoff.
 
 All operations must be idempotent with owner fencing. A checkpoint older than confirmed pod/binding/death/loot changes **must not overwrite them**. Verified checkpoints target **5 seconds** and gameplay suspends at **30 seconds** verified staleness.
 
@@ -258,13 +260,13 @@ Test with a real MongoDB replica-set fixture, transaction fault injection, actua
 
 ## 11. Implementation decisions still open
 
-- Verified checkpoint **5-second target and 30-second maximum age** are approved. Global-versus-partitioned safe suspension and measurement/retry budgets remain TBD.
-- Checkpoint storage chunking/size limits, compression, checksum canonicalization and garbage collection/history retention.
-- How long to retain idempotency receipts versus durable event/history, and exact operation/region sequence composition.
+- Verified checkpoint **5-second target and 30-second maximum age** are approved. Initial global gameplay suspension is approved; future regional suspension and measurement/retry budgets remain TBD.
+- Chunked immutable checkpoint manifests and reuse of unchanged validated chunks are approved. Benchmark chunk size limits, compression and performance parameters; specify checksum canonicalization and safe incomplete-candidate cleanup. Verified checkpoint retention is approved: twelve newest verified generations, pruned only after safe publication; preserve required durable history independently.
+- Exact authoritative operation/region sequence and retry-window identity composition, including rejection after receipt pruning. Receipt lifetimes and permanent gameplay history are approved above; they do not authorize pruning unresolved operations or required reconciliation history.
 - MongoDB topology, majority semantics under failover, transaction retry budget and backup/restore/RPO/RTO operational targets.
 - Exact isolation of physics tick versus critical commit barriers and crash reconciliation for mixed physical/transaction events.
 - Time source selection and clock health policy for server-wide epoch/offline catch-up; no guessing ephemeris coverage.
-- Precise safe Stasis Pod spawn geometry and exact departure-loot anchor fallback; session grace follows D1.
+- Qualify exact safe Stasis Pod geometry and departure-loot placement under the approved D1/D2 fail-closed custody policy; session grace follows D1.
 - Detailed multi-region ownership/lease handoff; phase one deliberately does not run >1 active owner.
 
 ## Internal character lifecycle records
@@ -301,7 +303,7 @@ confirmation in the same journaled transaction. A previous binding or loot
 anchor in another region requires the related owner to fence that region
 before the transition can proceed.
 
-Terminal loss uses the shared item policy. Protected instances are removed.
+Historical internal implementation: terminal loss uses the predecessor shared item policy; protected instances were removed. D1.7 now requires all physically recoverable items to enter recoverable custody, and this predecessor settlement must be revised.
 Ordinary stock and equipment move into a unique durable
 `character_loot_outcomes` record with exact mass and a validated recoverable
 frame and proof reference. If recoverable ordinary possessions exist and the
@@ -329,9 +331,7 @@ injected or deferred to their B6/world owners.
 Intentional unsafe logout requires a live session and an authoritative
 departure proof at the command tick. Its shared settlement commits carried
 debit and the recoverable `character_loot_outcomes` record with presence and
-the account-scoped receipt. A functional assignment keeps the run and its
-primary items. Otherwise terminal settlement removes protected instances
-without crediting them to loot. The cache keeps counted stock and the original
+the account-scoped receipt. The predecessor implementation kept the run and protected instances on a functional assignment, otherwise discarding protected instances. This behavior is superseded by D1.7: all carried physical items must enter recoverable loot, regardless of mission relevance or rarity; terminal run status remains separate. The cache keeps counted stock and the original
 equipment graph, departure support, authorizing operation and tick. Invalid
 support, missing related authority or failed writes leave custody in place.
 D2 owns materialization and access to the recovered cache.

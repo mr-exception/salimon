@@ -1,6 +1,6 @@
 # implementation
 
-[Main index](../README.md)
+[Main index](../README.md) · [Cross-project delivery status](../STATUS.md)
 
 - [current client status](current-client-status.md)
 - [playable 2d foundation](playable-2d-foundation.md)

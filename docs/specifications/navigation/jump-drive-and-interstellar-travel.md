@@ -6,14 +6,12 @@ status: mixed-contract
 
 # Spatial Jump Drive, sub-light travel and shared-time propulsion
 
-> **Scope boundary (2026-12-11):** The previously approved Jump Drive remains the extraordinary-distance mechanism; J1–J4 product design approved 2026-12-11; numerical balance and implementation pending. [Navigation redesign](navigation-design.md) retains funded-joule propulsion and the shared real-time clock. Authorized ordinary flight programs may continue offline under the approved N2–N4 design; owner-scheduled jumps can execute offline after server revalidation.
+> **Scope boundary (2026-12-11):** The previously approved Jump Drive remains the extraordinary-distance mechanism; J1–J4 product design approved 2026-12-11; see [delivery status](../../STATUS.md) for implemented slices and remaining integration. [Navigation redesign](navigation-design.md) retains funded-joule propulsion and the shared real-time clock. Authorized ordinary flight programs may continue offline under the approved N2–N4 design; owner-scheduled jumps can execute offline after server revalidation.
 
 > Historical native evidence is available in the [archive](../../decisions/2d-migration-register.md); current delivery is tracked in [browser status](../../implementation/current-client-status.md).
 
 
-Status: **Jump Drive/shared-time travel remains approved future design, not implemented**.
-The ordinary funded-impulse engine law is implemented by #493 in this revision;
-it does not deliver the Jump Drive, Fabricator module or universe clock. This
+Status: approved travel contract. The original engine-law delivery #493 did not itself deliver the Jump Drive, Fabricator module or universe clock; the later J1 deliveries are tracked in [delivery status](../../STATUS.md). This
 contract supersedes former blanket no-warp/FTL and future velocity-dependent
 relativity assumptions for the Jump Drive. Current compressed-world/offline
 simulation otherwise retains its existing owners.

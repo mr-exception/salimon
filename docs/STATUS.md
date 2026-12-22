@@ -1,0 +1,52 @@
+---
+title: "Salimon delivery status"
+domain: "implementation"
+status: implementation-record
+---
+
+# Delivery status
+
+Reviewed against main [76d7a51](https://github.com/mr-exception/salimon/tree/76d7a51f994855069481b9ef6dd4045db6507f81) on 2026-12-21. This is a capability index, not a specification, issue tracker or declaration of release readiness. [Open issues](https://github.com/mr-exception/salimon/issues?q=is%3Aissue+is%3Aopen) and [PRs](https://github.com/mr-exception/salimon/pulls) own work and evidence. Update this page when a capability boundary changes; link its owning contract rather than copying its rules.
+
+**State vocabulary:** browser-local = available on the current normal local client; internal = implemented/tested behind a domain or qualification boundary; integrated = composed at the actual production entry point with authoritative dependencies; qualified = acceptance evidence for the selected revision, including live/human gates where required. A merged PR or closed issue alone does not establish integration or qualification.
+
+## Browser
+
+The normal browser route remains an independently deployed local game until B8. See [browser source and validation](implementation/current-client-status.md). Legacy saves and isolated previews are not evidence of fresh-journey or online behavior.
+
+| Capability | Delivered boundary | Remaining |
+| --- | --- | --- |
+| 2D Scout/planet traversal, exploration, hazards and survival | Browser-local, including local persistence and cockpit presentation | Authority migration B4/B8 |
+| R1 inventory, gathering, storage, Core and crafting | Fresh browser journeys use counted items and direct machine sourcing; earlier saves retain predecessor paths | Authoritative transactions B4.3–4.4 and client migration; approved fresh-start cutover, no local-save import |
+| N1–N4 | World-view and site selection previews; funded shared physics, flight programs, takeoff/landing and offline qualification slices | Production flight/power/survival composition B4.5, shared restart B5.2, B8 |
+| J1–J4 | Jump Drive domain and construction/panel integration, module upgrade/wear/repair, energy economy and reserve/emergency/journal slices | Live funded programs, balance and B4.5/B8 migration |
+| Art, experience and audio | Browser deliveries and reference-scene validation | Product-specific future visual work and actual online acceptance |
+| Account UI | Opt-in private account preview ([#1203](https://github.com/mr-exception/salimon/issues/1203)), no gameplay admission | B8 shipping cutover |
+| Narrative, Archive/Hall, multiplayer interactions | Approved/deferred product scope where specified; not a claim of full playable delivery | Follow owning specifications and issue queue |
+
+## Backend
+
+The compiled Core entry point supports explicitly configured authentication; public registration and online gameplay are **not established** by this record. [Core README](../core/README.md), [B1 validation](../core/B1-validation.md), [architecture](architecture/backend/backend-architecture.md), [persistence](architecture/backend/backend-persistence-recovery.md).
+
+| Phase | Current boundary | Remaining work |
+| --- | --- | --- |
+| B1 accounts and mail | Deployable auth composition, encrypted recovery ingress, durable mail worker, SNS processing, migrations and maintenance; [PR #1228](https://github.com/mr-exception/salimon/pull/1228) | Owner-run staging provider, restore and rollback results not verified in [PR #1231](https://github.com/mr-exception/salimon/pull/1231) / [#1202](https://github.com/mr-exception/salimon/issues/1202) |
+| B2 character and pod | Internal atomic run provisioning, predecessor protected-item custody (now superseded by D1.7), lifecycle, power/wear, logout and transfer ([#1164](https://github.com/mr-exception/salimon/issues/1164), [#1167](https://github.com/mr-exception/salimon/issues/1167), [#1173](https://github.com/mr-exception/salimon/issues/1173)) | Live canonical allocation and session presence B3.2/B6.2; reconcile protected-item implementation with all-item loot/trade/drop policy before online integration |
+| B3 canonical world | Shared catalog, published site/frame/epoch and fenced arrival reader [PR #1232](https://github.com/mr-exception/salimon/pull/1232) | Live actor, scanner/reach and depletion dependencies [#1210](https://github.com/mr-exception/salimon/issues/1210), [#1211](https://github.com/mr-exception/salimon/issues/1211), [#1212](https://github.com/mr-exception/salimon/issues/1212); starter allocation [#1208](https://github.com/mr-exception/salimon/issues/1208) |
+| B4.1 scheduler | Internal 60 Hz simulation owner with explicit limits, fence and tick/TT epoch; [PR #1229](https://github.com/mr-exception/salimon/pull/1229) | Verified activation/recovery, actual domain composition, transport |
+| B4.2–4.5 gameplay | Existing movement, inventory, ship command, physics and equipment foundations | [#1211](https://github.com/mr-exception/salimon/issues/1211), [#1212](https://github.com/mr-exception/salimon/issues/1212), [#1213](https://github.com/mr-exception/salimon/issues/1213), [#1214](https://github.com/mr-exception/salimon/issues/1214) |
+| D2 / B4.6 | Internal physical loot and wreck custody, rendezvous, boarding, ship-to-ship docking and funded remote stabilization ([#1176](https://github.com/mr-exception/salimon/issues/1176), [#1177](https://github.com/mr-exception/salimon/issues/1177), [#1178](https://github.com/mr-exception/salimon/issues/1178), [#1179](https://github.com/mr-exception/salimon/issues/1179), [#1180](https://github.com/mr-exception/salimon/issues/1180), [#1181](https://github.com/mr-exception/salimon/issues/1181), [#1182](https://github.com/mr-exception/salimon/issues/1182); [PR #1230](https://github.com/mr-exception/salimon/pull/1230)) | Live composition [#1215](https://github.com/mr-exception/salimon/issues/1215); station-only follow-up [#1225](https://github.com/mr-exception/salimon/issues/1225) requires approved geometry/support rules |
+| B5 checkpoint and offline | Internal durable transactions, fenced scheduler and qualification harnesses | Physical checkpoint recovery [#1206](https://github.com/mr-exception/salimon/issues/1206), offline advancement [#1207](https://github.com/mr-exception/salimon/issues/1207) |
+| B6 transport and presence | Account session and internal lifecycle foundations | WebSocket/protocol [#1209](https://github.com/mr-exception/salimon/issues/1209), admission/presence [#1210](https://github.com/mr-exception/salimon/issues/1210) |
+| B7 integrated backend | Not yet qualified as a composed system | [#1216](https://github.com/mr-exception/salimon/issues/1216) |
+| B8 online client | Private account preview only | Authoritative world/movement [#1217](https://github.com/mr-exception/salimon/issues/1217), gameplay [#1218](https://github.com/mr-exception/salimon/issues/1218), authenticated fresh-start cutover (no local-save import; retain valid backend accounts) [#1219](https://github.com/mr-exception/salimon/issues/1219) |
+| B9 rollout | Not qualified | Owner-operated private rollout [#1220](https://github.com/mr-exception/salimon/issues/1220) |
+
+## Integration gates
+
+- Follow the actual GitHub dependencies, not numerical phase labels. The immediate critical path starts with B5.1 checkpoint recovery; B5.2, B3.2 and B6.1 are downstream of it.
+- [#1202](https://github.com/mr-exception/salimon/issues/1202) is closed after the staging runbook merged, but the delivering PR explicitly records all live acceptance criteria as unverified. Keep private rollout gated on revision-bound owner results.
+- [#1204](https://github.com/mr-exception/salimon/issues/1204) is closed after the fenced world reader merged; its PR records the live scanner/actor/reach acceptance as outstanding. B6.2/B4.2/B4.3 must supply those dependencies.
+- Hosted CI and live services were not rerun by this documentation reconciliation. Consult the corresponding PR validation record and owner reports.
+- [Pending decisions](pending/project-qa.md) route unresolved contracts; do not treat numerical examples or fixtures as production approval.
+

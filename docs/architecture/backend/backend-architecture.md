@@ -11,7 +11,7 @@ status: mixed-contract
 
 > **Navigation integration:** [orbital navigation design](../../specifications/navigation/navigation-design.md) and [flight physics/power](../../specifications/navigation/flight-physics-and-power.md) govern future ShipModule flight programs. Do not treat offline propulsion exemptions, scheduling, or new API signatures as decided until refined. Shared 1× server authority and existing persistence rules remain unchanged.
 
-**Status:** Approved design baseline, **not implemented** (2026-11-05). This is a future server specification for the active browser-first 2D Salimon. It does not claim that a NestJS service, online authentication, MongoDB state, client prediction, or multiplayer gameplay is already running. Production 3D panoramic observation remains cockpit-only; the orthographic radar is an isolated engineering fixture.
+**Status:** Approved authoritative backend design baseline (2026-11-05). Core now contains authentication, internal gameplay domains, canonical world readers and a fenced scheduler; see [delivery status](../../STATUS.md#backend). The public gameplay transport, integrated simulation and client cutover are not established by these components.
 
 **Decisions recorded:** NestJS + TypeScript + MongoDB; a modular monolith running simulation **inside the single NestJS Node.js process initially**; **fully server-authoritative** gameplay with client-side input prediction; one canonical persistent universe; and checkpoint-based crash recovery with strict staleness suspension. The companion [persistence/recovery contract](backend-persistence-recovery.md) owns durability, write ordering, failure modes, and restart behavior.
 
@@ -26,10 +26,10 @@ status: mixed-contract
 | Server | NestJS on Node.js, TypeScript | One process; framework only at adapters/composition |
 | Database | MongoDB, with Mongoose via `@nestjs/mongoose` proposed | Repositories and persistence coordinator own database access |
 | Game protocol | Native browser WebSocket via NestJS WS adapter proposed; REST for account/admin/static endpoints | Versioned typed commands and snapshots, no client-authoritative writes |
-| Session identity | JWT-based authenticated sessions proposed | Exact issuance/refresh, account policies and provider are future decisions |
+| Session identity | JWT-based authenticated sessions proposed | Account and session policies are specified in [B1](backend-authentication.md) |
 | Simulation | Fixed-step, framework-independent TypeScript game core | One logical authoritative writer per region, initially all owned by one process |
 | Client | Existing React/TypeScript overhead 2D + cockpit 3D radar | Predict local movement, render/interpolate, reconcile; never author canonical changes |
-| Packaging | `core/`, `shared/protocol/`, `shared/game-core/`, `docker/Dockerfile.server` proposed | No actual files/services are delivered by this document |
+| Packaging | `core/`, `shared/protocol/`, `shared/game-core/`, `docker/Dockerfile.server` proposed | These are target ownership boundaries; use the repository tree and delivery status for actual modules |
 | Deployment | Docker / Coolify; future root Compose service | **One active simulation-owning server replica** until handoff/fencing exists |
 
 Do **not** introduce Kafka, Redis, Kubernetes or microservices for the first vertical slice. Leaving domain interfaces extractable does not imply distributed execution is already supported. MongoDB transactions require replica-set or sharded deployment; a single-member replica set is suitable for local development **but not highly available**. Production backups, monitoring, TLS, secret handling and failover require implementation plans.
@@ -54,6 +54,8 @@ Do **not** introduce Kafka, Redis, Kubernetes or microservices for the first ver
 `SimulationModule` composes domain functions behind explicit interfaces. Domain code is a pure/controlled-state dependency leaf; NestJS adapters, Mongoose schemas, clock services, and sockets must not leak into `shared/game-core`. Avoid circular imports and broad "god service" dependencies. The composition layer alone joins player, ship, world and ledger invariants.
 
 ### Proposed repository layout (future, not created)
+
+Historical target layout (heading retained for existing links). `core/` exists; the diagram is not a current file inventory. See [Core](../../../core/README.md) and [delivery status](../../STATUS.md#backend).
 
 ```text
 client/                         # Existing 2D React client and panoramic cockpit
@@ -174,9 +176,9 @@ Later multiple workers need region owner handoff, lease fencing, cross-region ev
 Follow [Stasis Pod, logout, transfer and permadeath](../../specifications/characters/stasis-pod-and-transfer.md) as the **new future reconnect authority**, alongside [cockpit-navigation-and-reconnect](../../specifications/navigation/cockpit-navigation-and-reconnect.md) for chair and 2D/3D interaction:
 
 - Every character/run permanently owns **one distinct ship**, with an assigned starter pod on the Scout. A fresh run starts **outside** its landed Scout. Moving pod binding never reassigns ship ownership or grants a guest pilot rights. Ships of deceased characters remain in the world, intact if not physically destroyed.
-- Disconnect removes avatar/collider, cancels interactions/held inputs and releases chair/pilot controls; it does not stop committed jobs or ship motion. A **confirmed assigned-pod interaction** is the only safe logout and preserves ordinary inventory/equipment/suit.
-- An unsafe logout elsewhere **drops ordinary carried inventory, equipment and equipped suit into one recoverable loot cache at the departure frame** (primary items protected only if explicitly defined), then reconnect is to **the bound pod**, not the old planet-fixed/ship-local position.
-- One **single-use, one-hour code** entered in an available friend's pod creates an online approval request; on approval, an idempotent durable transfer drops ordinary gear/suit as loot, rebinds pod, relocates with a loading screen and preserves original ship ownership.
+- Disconnect removes avatar/collider, cancels interactions/held inputs and releases chair/pilot controls; it does not stop committed jobs or ship motion. A **confirmed assigned-pod interaction** is the only safe logout and preserves all carried inventory/equipment/suit.
+- An unsafe logout elsewhere **drops all carried inventory, equipment and equipped suit into one recoverable loot cache at the departure frame** including unique and mission-critical items, then reconnect is to **the bound pod**, not the old planet-fixed/ship-local position.
+- One **single-use, one-hour code** entered in an available friend's pod creates an online approval request; on approval, an idempotent durable transfer drops all carried items and gear/suit as loot, rebinds pod, relocates with a loading screen and preserves original ship ownership.
 - Offline loss of assigned pod through ship destruction or deliberate modular dismantling causes **permanent run death**; next login starts a **new** run. There is **no rescue-only state/deadline or post-death pod reassignment**. Online loss leaves the character alive in that session but requires a new assignment before the next login.
 - Keep actual frame-relative world positions for physical movement, boarding, causal transactions and loot/wreck reconstruction. These are **not the normal login spawn anchor** once Stasis Pods govern reconnect.
 - **Remaining TBD:** precise code rate limits, per-part salvage yields and Core-root decommission. Lifecycle rules are approved in [D1](../../specifications/characters/character-lifecycle-d1.md).
@@ -201,6 +203,6 @@ Production browser Playwright and Node/TypeScript tests are the active gates; re
 - Region borders, safe ownership handoff, horizontal scaling, service placement, and multiplayer combat rewind/lag compensation.
 - Precise blocked-anchor fallback; disconnect grace follows D1.
 - Core/Fabricator balance, full catalog/planet generation deployment, combat/economy/NPC and broader content delivery.
-- Verified checkpoint target is **every 5 seconds**; strict gameplay suspension is required at **30 seconds** since the latest verified checkpoint. Implementation-specific retry/monitoring budgets and safe partition scope remain TBD.
+- Verified checkpoint target is **every 5 seconds**; global gameplay suspension is required at **30 seconds** since the latest verified checkpoint for the initial single-owner deployment. Account operations remain independent if their dependencies are healthy; resume only through validated recovery and elapsed-time reconciliation. Future regional suspension and implementation-specific retry/monitoring budgets remain TBD.
 
 See [backend persistence and recovery](backend-persistence-recovery.md) for the fixed durability guarantees and open implementation knobs.

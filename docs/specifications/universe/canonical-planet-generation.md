@@ -123,6 +123,10 @@ revision migration and observed-surface preservation policies above still apply.
 No existing terrain-v1/resource/save identity changes are introduced.
 
 
+## Approved starting-zone placement (2026-12-21)
+
+Every fresh character run is allocated by the authoritative server to a randomly selected eligible canonical planet 40–75 light-years from Earth. The same planet can host multiple players in the shared universe; reserve and verify distinct non-overlapping safe landed Scout footprints and exterior avatar positions atomically. Use a valid published physical world/site and enough reachable resources for early-game progression; require environmental survivability with the actual starter equipment. Provision a functional assigned starter Stasis Pod inside the Scout and begin the narrative outside it. Reject allocation rather than use an unsafe, overlapping, invented, or unqualified fallback. Do not expose Earth's canonical position or the route to Earth through the player's navigation chart or allocation result. Vesper remains the historical immutable reference publication and development/qualification fixture, not the mandatory production starting planet. Concrete generation eligibility, balancing and starter geometry must be verified by the allocator; this policy does not supply new numeric tuning. See [#1208](https://github.com/mr-exception/salimon/issues/1208), [narrative](../narrative/narrative-and-lost-journey.md) and [starter provisioning](../../architecture/backend/backend-authentication.md#b22-internal-starter-provisioning).
+
 ## U11 permanent selected-world publication (#412)
 
 [Nacre Reach / Vesper](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-starting-system.md) now has a frozen full manifest
@@ -131,7 +135,7 @@ parameters, independent named seeds, subsystem/full-world hashes, stable authore
 outcrop IDs and ship-clearing arrival/walk paths. Its portable single height
 query is shared by surface-point evaluation. Visual overrides cannot affect
 terrain/deposits; resources explicitly depend on terrain anchoring. This publishes
-one immutable selected-world baseline, not all fictional planets or gameplay
+one immutable reference-world baseline, not the mandatory production start, all fictional planets or gameplay
 adapters. U10's catalog recipe references remain unchanged and distinct; U12
 packages the expanded sidecar. U23/U24 real-scale geometry/mining/arrival, U14
 evolving states, native checks and explicit revision migration remain required.

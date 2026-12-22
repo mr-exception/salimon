@@ -82,7 +82,9 @@ contracts, not a claim of migrated native gameplay. The
 
 ## Proposed authoritative backend (not implemented)
 
-The approved future NestJS/TypeScript + MongoDB modular-monolith design,
+Historical heading retained for compatibility. Backend foundations now exist; the default browser route is not yet migrated to authoritative gameplay. See [delivery status](../../STATUS.md#backend).
+
+The approved NestJS/TypeScript + MongoDB modular-monolith design,
 including server-only authoritative game state, 60 Hz fixed-step simulation
 targets, 2D client prediction, versioned WebSocket contracts and single-process
 ownership, is documented in [backend architecture](../backend/backend-architecture.md).

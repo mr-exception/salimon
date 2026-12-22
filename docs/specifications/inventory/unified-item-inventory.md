@@ -74,7 +74,7 @@ Validate backend/client compatibility and concurrent transfers, crafting, source
 
 ### Deferred legacy compatibility
 
-The owner deferred legacy-save compatibility, migration and old-data recovery until explicitly requested after public launch. This work is outside [#1100](https://github.com/mr-exception/salimon/issues/1100) and [#1101](https://github.com/mr-exception/salimon/issues/1101), including source migration. Validate the counted format using fresh isolated expeditions. Existing save bytes remain intact when the current reader rejects an earlier format. Any future migration must preserve original save bytes until verified success, conserve exact mass and reject unsupported states. Legacy gram balances may not divide by chosen unit masses, so a future policy must account for any remainder without silently rounding, discarding, minting or creating fractional gameplay items.
+The owner deferred legacy local-save format conversion until explicitly requested. The [approved B8 cutover](../../architecture/backend/backend-authentication.md#roadmap-and-isolation) is a fresh start: do not import local saves, inventory or character/ship progress into authoritative gameplay. This work is outside [#1100](https://github.com/mr-exception/salimon/issues/1100) and [#1101](https://github.com/mr-exception/salimon/issues/1101), including source migration. Validate the counted format using fresh isolated expeditions. Existing save bytes remain intact when the current reader rejects an earlier format. Any future migration must preserve original save bytes until verified success, conserve exact mass and reject unsupported states. Legacy gram balances may not divide by chosen unit masses, so a future policy must account for any remainder without silently rounding, discarding, minting or creating fractional gameplay items.
 
 ### Isolated foundation
 
@@ -94,16 +94,10 @@ Earlier saves retain the predecessor machine paths. Fresh journeys use the [coun
 
 ### D1 protected possessions in the shared domain
 
-Explicitly registered primary definitions use a separate catalog and
-character-bound instance records. They never enter counted stock or the
-equipment graph, so they contribute no carry slots or mass. The shared lifecycle
-partition validates the owning run and unique identities and preserves counts,
-equipment edges and exact recoverable mass. Safe logout keeps both groups.
-Unsafe logout and transfer retain only the protected instances with the
-character. Death discards them without marking them as recoverable loot.
-The production primary catalog is empty. D1 still requires a durable lifecycle
-owner before these transitions affect live gameplay.
+**Superseded implementation (#1165):** the former shared lifecycle partition supported a separate character-bound, zero-mass/slot protected catalog, retained those instances through unsafe logout/transfer, and discarded them on death. It is not the approved target. The production primary catalog was empty.
+
+Under the owner-approved [D1.7 revision](../characters/character-lifecycle-d1.md#d17--primary-items), all physical items use R1 inventory and transferable custody, including rare, unique and main-mission items. Use stable nonstacking instance identity where applicable. Remove protected retention/discard behavior from the lifecycle domain and integration before live delivery; verify exact custody, ordinary mass/slot limits, and contested loot without duplication.
 
 [D2](../characters/loot-wreck-recovery-d2.md) governs public recovery of
-ordinary dropped items and wreck contents. Apply the recipient's R1 stack,
+all recoverable dropped items and wreck contents. Apply the recipient's R1 stack,
 slot and mass limits to each recovery transaction.

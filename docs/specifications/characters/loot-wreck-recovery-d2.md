@@ -10,17 +10,19 @@ The owner approved D2.1–D2.6.1 on 2026-12-14. [#1175](https://github.com/mr-ex
 
 ## D2.1 — Public physical loot
 
-A recoverable death, unsafe exit or Stasis Transfer produces one physical container for all dropped ordinary items, preserving counts, instances, equipped items and installed modules. The container can hold the entire drop. Protected primary items follow D1 and never enter loot. Items still held in wreck storage are recovered from that wreck.
+A recoverable death, unsafe exit or Stasis Transfer produces one physical container for all dropped carried items, preserving counts, instances, equipped items and installed modules. The container can hold the entire drop, including unique, legendary and mission-critical items. [D1.7](character-lifecycle-d1.md#d17--primary-items) removes the former protected-item exception. Items still held in wreck storage are recovered from that wreck.
 
 The container is public immediately. Multiple actors can inspect and interact concurrently, subject to physical reach and eligibility. A recipient can take only what fits under their R1 slot, stack and mass limits. The authority validates current reach and custody and commits the withdrawal and recipient credit together. The container disappears when empty. Retries and recovery from checkpoints preserve committed custody.
 
-Surface loot stays in the authoritative surface frame. Ship-local loot moves with the ship. Free-space loot inherits authoritative pose and motion and evolves under physical forces. If the authority cannot establish a valid location, fail closed. Exact anchor fallback, interaction and container geometry remain open.
+Surface loot stays at the character's last validated physical departure position in the authoritative surface frame. Ship-local loot moves with the ship. Free-space loot inherits authoritative pose and velocity and evolves under physical forces. **Owner-approved 2026-12-22:** if the authority cannot establish a valid physical anchor, preserve custody durably and block affected placement until safe resolution; never delete, duplicate or teleport the loot to an invented fallback. Apply this to recoverable possessions from death, unsafe logout and Stasis Transfer. Interaction and container geometry require qualification.
 
 ## D2.2 — Valuation and retention
 
-Grade the contents from trusted base value, rarity, upgrades, condition, quantity and special weighting. Recompute the grade after contents change and measure retention from the original creation time. Support configurable retention and storage pressure handling while protecting significant loot from unapproved automatic deletion.
+Grade the contents from trusted base value, rarity, upgrades, condition, quantity and special weighting; include surviving modules, equipment and structure for wrecks. A single legendary item guarantees at least legendary grade and retention regardless of other contents. Recompute the grade after contents change and measure retention from the original creation time; do not extend age through withdrawal or revaluation. Unique and mission-critical physical items participate in valuation and loot. **Owner-approved (2026-12-22):** a container or wreck holding a trusted mission-critical physical item has indefinite retention while that item remains present, independent of other grade inputs. Automatic expiry and storage-pressure cleanup must not remove it. On withdrawal, recompute remaining contents' grade using the original creation age; preserve the transferred item's identity and continued non-expiring mission-critical status. Actual physical destruction can permanently end an instance; [D1.7](character-lifecycle-d1.md#d17--primary-items) governs verified terminal history and a delayed new discovery opportunity for genuinely destroyed mission-critical unique items. Automatic expiry, loss of tracking and unresolved custody are not destruction and must never trigger replacement. Support versioned retention policy and storage pressure handling while protecting significant loot from unapproved automatic deletion.
 
-| Illustrative grade | Illustrative lifetime |
+**Owner-approved initial retention policy (2026-12-21):**
+
+| Loot grade | Lifetime from original creation |
 | --- | --- |
 | Common | 1 day |
 | Uncommon | 7 days |
@@ -29,7 +31,7 @@ Grade the contents from trusted base value, rarity, upgrades, condition, quantit
 | Legendary | 365 days |
 | Exceptional | Indefinite |
 
-The table illustrates the intended range. The scoring formula, weights, thresholds, final lifetimes and storage pressure policy remain unapproved.
+The initial lifetimes are approved. Derive and qualify the scoring formula, weights and grade thresholds through reproducible simulations; storage-pressure cleanup policy remains open and cannot silently override the approved lifetimes, including indefinite exceptional retention.
 
 ## D2.3 — Wreck rendezvous and boarding
 
@@ -37,7 +39,9 @@ Approach under physical flight, maintain a close relative position and board by 
 
 ## D2.3.1 — Docking
 
-Compatible operational ports on intact ships and stations can dock and provide direct passage without EVA. This includes intact abandoned ships. Validate relative position, velocity and alignment plus structural and access state before docking. Pilot rights, ownership and access permissions remain governed by their existing contracts. Port geometry and numerical docking safety limits remain open.
+Compatible operational ports on intact ships and stations can dock and provide direct passage without EVA. This includes intact abandoned ships. Validate relative position, velocity and alignment plus structural and access state before docking. Pilot rights, ownership and access permissions remain governed by their existing contracts. Port geometry and numerical docking safety limits require simulation qualification.
+
+**Owner-approved station docking extension (2026-12-21):** reuse the ship-to-ship docking rules. A station may have multiple ports, each exclusively occupied by at most one compatible ship. The approach must physically match the station port's translational and rotational motion through funded control with verified clearance and permissions. Once latched, the rigid relative pose is maintained by the physical attachment, not continuous station-keeping thrust. Station-local traversal uses the verified station support identity and time-dependent frame transform; authorized players walk directly through a clear connected passage without EVA. Undocking must be denied during passage traversal and preserve physical momentum at release, including the moving port's local velocity. No grant of ownership, cargo access, or control follows from docking. Author stable compatible port mounts, clearance and numerical contact/release envelopes and validate them by simulation before live use. See [#1225](https://github.com/mr-exception/salimon/issues/1225).
 
 ## D2.4 — Terminal destruction and wreck custody
 
@@ -55,7 +59,9 @@ Rendezvous, velocity match, relative position hold and orientation match use the
 
 ## D2.6.1 — Remote Stabilization Module
 
-Deploy a limited number of upgradeable thruster units onto wrecks, ships or stations. They can stop, match, align or maintain rotation using finite Core-funded energy. Units have durability and use limits and can be damaged or destroyed. The target's own thrusters can counteract them. Deployment range, power, count, lifetime, durability and hostile-target permissions or PvP rules remain open.
+Deploy a limited number of upgradeable thruster units onto wrecks, ships or stations. They can stop, match, align or maintain rotation using finite Core-funded energy. Units have durability and use limits and can be damaged or destroyed. The target's own thrusters can counteract them. 
+
+**Owner-approved operating rules (2026-12-21):** units are craftable, reusable physical equipment. Deploy from the originating spaceship onto compatible target mounts within qualified range. Each unit has independent power, durability and upgrade levels and consumes actual granted energy from its originating ship's Core. Multiple units may cooperate through the same authoritative physical target step; their forces, torques, energy and wear must be accounted for without double settlement. Surviving units may be retrieved through authoritative physical access and conserved custody. Public wrecks require no owner permission for deployment; continue to validate physical access, mount compatibility and other safety conditions. Intact ships and stations require explicit authorized permission for deployment and continued operation. Hostile deployment is deferred to later PvP design. Qualify deployment range, power, maximum unit count, wear/endurance, geometry, recipes and crafting costs through balancing.
 
 The [internal Core operation](../../../core/src/stabilization/owner.ts)
 checks the current owner and a same-frame physical deployment proof.
@@ -77,8 +83,7 @@ The [fixture](../../../core/test/flight-program/stabilization-fixture.mts)
 uses a synthetic bidirectional couple, versioned mount ratings and
 controlled target/approach bodies. These inputs establish an internal test
 envelope. Live world composition belongs to #1215. The product still needs
-approved geometry, operating ratings, recipes and permissions before
-deployment becomes available to players.
+qualified geometry, operating ratings and recipes, and implementation of the approved permissions before deployment becomes available to players.
 
 ## Internal Core delivery
 

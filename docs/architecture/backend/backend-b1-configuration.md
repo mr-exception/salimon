@@ -6,11 +6,11 @@ status: mixed-contract
 
 # B1 — External configuration and owner handover
 
-Status: approved B1 direction; external configuration pending. No credentials belong in this document or in Git.
+Status: approved B1 configuration direction. Actual deployment and provider qualification are separate from implementation; see [delivery status](../../STATUS.md#backend). No credentials belong in this document or in Git.
 
 ## Repository and rollout boundary
 
-The owner confirmed that the backend will be initialized in `core/`, which is currently empty. Use NestJS, TypeScript, MongoDB and the existing [backend architecture](backend-architecture.md) and [persistence contract](backend-persistence-recovery.md). For new backend code, `core/` supersedes the older proposed `server/` directory. Do not initialize a second backend. Keep the existing client, its deployment and client-only gameplay operational until the explicit B8 integration milestone. B1 is backend-only.
+The owner confirmed `core/` as the backend location; the service is now implemented there. Use NestJS, TypeScript, MongoDB and the existing [backend architecture](backend-architecture.md) and [persistence contract](backend-persistence-recovery.md). For new backend code, `core/` supersedes the older proposed `server/` directory. Do not initialize a second backend. Keep the existing client, its deployment and client-only gameplay operational until the explicit B8 integration milestone. B1 is backend-only.
 
 External credentials are not a prerequisite for implementing B1. Use isolated local MongoDB, mock mail and OIDC providers, and test-only CAPTCHA configuration. Request real values from the owner only when staging or deployment needs them. Never commit secrets, paste them into issues or PRs, or expose them to client bundles. The owner should provision secrets directly into restricted Coolify environment settings or an approved secret manager.
 
@@ -33,33 +33,9 @@ Do not request root AWS credentials. SES sender permissions should be scoped to 
 
 ## Proposed runtime configuration contract
 
-Names below are proposed implementation defaults, not existing environment variables. Final names and validation belong in the core configuration module. A committed example environment file may contain placeholders only.
+The original proposed variable table is historical context, **not an environment reference**. For actual names, constraints and process-specific configuration, use the [Core B1 runbook](../../../core/B1-validation.md), [runtime validation](../../../core/src/auth/runtime-config.ts), and [local example](../../../core/.env.example). Never populate a deployment from the proposed names.
 
-| Variable | Secret? | Purpose |
-| --- | --- | --- |
-| NODE_ENV, PORT | No | Runtime mode and HTTP port |
-| API_PUBLIC_URL | No | Public API base URL |
-| CLIENT_PUBLIC_URL, CORS_ALLOWED_ORIGINS | No | Trusted client origins and safe redirect targets |
-| MONGODB_URI | Yes | MongoDB connection |
-| MONGODB_DATABASE | No | Logical database |
-| AUTH_JWT_PRIVATE_KEY | Yes | Access-token signing key, generated securely per environment |
-| AUTH_JWT_PUBLIC_KEY, AUTH_JWT_KEY_ID | No | Verification and key rotation |
-| AUTH_TOKEN_HASH_KEY | Yes | Keyed token hashing, if used by implementation |
-| AUTH_ACCESS_TTL_SECONDS | No | 21600 (6 hours) |
-| AUTH_REFRESH_TTL_SECONDS | No | 604800 (7 days, rolling) |
-| MAIL_PROVIDER | No | ses in production; mock or local mail in development |
-| AWS_REGION | No | eu-central-1 |
-| AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY | Restricted / secret | Only if external runtime cannot use short-lived AWS identity |
-| AWS_SESSION_TOKEN | Yes | When using temporary AWS credentials |
-| SES_FROM_EMAIL, SES_FROM_NAME | No | noreply@salimon.net; Salimon |
-| SES_CONFIGURATION_SET | No | SES delivery event configuration |
-| SES_SNS_TOPIC_ARN | No | Allowlisted event topic |
-| GOOGLE_CLIENT_ID | No | OAuth application identifier |
-| GOOGLE_CLIENT_SECRET | Yes | OAuth confidential client credential |
-| GOOGLE_REDIRECT_URI | No | Exact callback per environment. The production API origin is https://core.salimon.net. The staging origin and callback are still to be selected. |
-| TURNSTILE_SITE_KEY | No | Future frontend site key |
-| TURNSTILE_SECRET_KEY | Yes | Backend CAPTCHA verification |
-| TERMS_VERSION, PRIVACY_POLICY_VERSION | No | Accepted policy versions |
+The original proposed variable table is retained in [the previous revision](https://github.com/mr-exception/salimon/blob/76d7a51f994855069481b9ef6dd4045db6507f81/docs/architecture/backend/backend-b1-configuration.md#proposed-runtime-configuration-contract).
 
 Signing keys and other application-generated secrets need not be supplied manually by the owner if an authorized deployment operator can generate and inject them securely. Validate configuration at startup; production must fail closed if required security configuration is absent. Mock providers must not silently activate in production. Keep staging and production credentials and databases separate.
 
@@ -83,7 +59,7 @@ Provision shared mail and abuse keys where the runbook requires them.
 - Coolify: verify HTTPS, health/readiness endpoints, restricted Swagger, secret redaction, independent client availability and rollback.
 - Record configuration status and nonsecret identifiers only; never record actual secret values.
 
-No real external service setup is required to begin backend coding. Public registration is gated on successful staging validation and approved policies. Frontend authentication remains deferred until B8.
+No real external service setup is required to begin backend coding. Public registration is gated on successful staging validation and approved policies. The private account preview is available separately. Mandatory online gameplay authentication remains gated by B8.
 
 ## Private account preview
 

@@ -44,7 +44,7 @@ The [offline regression](../../../client/src/offlineEmergency.test.ts) verifies 
 
 ## Validation and dependencies
 
-Build on N1–N4 authoritative physics, power, queue, checkpoint and offline contracts. Verify exact funded wear, zero-power wear, failure boundaries, partial repairs and upgrade damage preservation, atomic energy/repair transactions, queue admission, safe offline reconnect, protected reserve accounting and journal idempotency. Validate economy using canonical starting planet and representative interstellar distances. Exact repair costs, module thresholds, upgrade caps, numeric precision, rescue and insurance specifications remain open. No runtime or balance completion claim.
+Build on N1–N4 authoritative physics, power, queue, checkpoint and offline contracts. Verify exact funded wear, zero-power wear, failure boundaries, partial repairs and upgrade damage preservation, atomic energy/repair transactions, queue admission, safe offline reconnect, protected reserve accounting and journal idempotency. Validate economy using representative eligible canonical starting planets and interstellar distances under the [approved simulation-based balancing approach](../navigation/flight-physics-and-power.md). Compare meaningful upgrade improvements, actual resource availability, energy and maintenance budgets; present candidate numerical balance for owner approval. Exact repair costs, module thresholds, upgrade caps, numeric precision, rescue and insurance specifications remain open. No runtime or balance completion claim.
 
 ### J2 domain qualification
 

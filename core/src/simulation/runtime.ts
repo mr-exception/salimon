@@ -5,6 +5,7 @@ import { worldEpochAfterTicks } from '../world/epoch'
 import { checkpointRuntime, type CheckpointedRegion } from './checkpoint-runtime'
 import { migrateCriticalOperations } from './critical-operations'
 import { simulationOwnerFence } from './owner-fence'
+import { qualifyRestartClock, type RestartClockPolicy, type UtcClockSample } from './restart-clock'
 import { RegionScheduler, simulationId, type Epoch, type RegionDomain, type RegionLimits, type SimulationTick } from './scheduler'
 
 export interface SimulationLimits extends RegionLimits {
@@ -33,6 +34,8 @@ interface ClockAnchor {
   /** Shared tick established by the activation/recovery owner at monotonicNs. */
   readonly liveTick: string
   readonly monotonicNs: bigint
+  /** Numerator of the fractional tick over one billion. */
+  readonly fractionalTick?: bigint
 }
 
 export interface CoreSimulation {
@@ -73,15 +76,28 @@ export async function openCheckpointedSimulation<State, Command, Effect>(
   return openRuntime<State, Command, Effect, never>(db, publication, anchor, settings, regions, now, true)
 }
 
+export async function openClockedCheckpointedSimulation<State, Command, Effect>(
+  db: Db, publication: WorldPublicationReference, epoch: Epoch, settings: SimulationLimits,
+  regions: readonly CheckpointedRegion<State, Command, Effect>[],
+  clock: { readonly readUtc: () => UtcClockSample; readonly policy: RestartClockPolicy }, now = process.hrtime.bigint,
+) {
+  await migrateCriticalOperations(db)
+  const qualified = qualifyRestartClock(epoch, clock.readUtc, clock.policy, now)
+  return openRuntime<State, Command, Effect, never>(db, publication, qualified.anchor, settings, regions, now, true,
+    qualified.assertHealthy)
+}
+
 async function openRuntime<State, Command, Effect, Receipt>(
   db: Db, publication: WorldPublicationReference, anchor: ClockAnchor, settings: SimulationLimits,
   regions: readonly (SimulationRegion<State, Command, Effect, Receipt> | CheckpointedRegion<State, Command, Effect>)[],
-  now: () => bigint, checkpointed: boolean,
+  now: () => bigint, checkpointed: boolean, assertClockHealthy?: () => void,
 ) {
   const limits = { ...settings }
   validateLimits(limits)
   const clockAnchor = structuredClone(anchor)
+  const fractionalTick = clockAnchor.fractionalTick ?? 0n
   if (!validTick(clockAnchor.liveTick) || typeof clockAnchor.monotonicNs !== 'bigint' || clockAnchor.monotonicNs < 0n ||
+      typeof fractionalTick !== 'bigint' || fractionalTick < 0n || fractionalTick >= 1_000_000_000n ||
       !regions.length || regions.length > limits.regions || new Set(regions.map(region => region.id)).size !== regions.length ||
       regions.some(region => !simulationId(region.id) || (!('checkpoint' in region) &&
         (!validTick(region.recoveredTick) || region.recoveredTick !== clockAnchor.liveTick)))) {
@@ -109,6 +125,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
   let closing: Promise<void> | undefined
   let failed = false
   let stopped = false
+  let clockRejected = false
   const persistence = new Map<string, {
     fresh(): boolean
     blockedAdmission(): void
@@ -117,12 +134,23 @@ async function openRuntime<State, Command, Effect, Receipt>(
     metrics(): object
   }>()
   const fresh = () => [...persistence.values()].every(region => region.fresh())
+  function requireHealthyClock() {
+    if (clockRejected) throw Error('Simulation clock is suspended')
+    try { assertClockHealthy?.() } catch (error) {
+      clockRejected = true
+      throw error
+    }
+  }
+  function clockHealthy() {
+    try { requireHealthyClock(); return true } catch { return false }
+  }
   const live = () => {
     const instant = now()
-    return !failed && !stopped && instant >= last && instant < validUntil && instant - last <= clockGap && fresh()
+    return !failed && !stopped && instant >= last && instant < validUntil && instant - last <= clockGap && fresh() && clockHealthy()
   }
   const schedulers = new Map<string, RegionScheduler<State, Command, Effect, (state: State) => State>>()
-  const checkpoints = checkpointRuntime(db, publication, epochAt(0n), lease.transact, limits.ioTimeoutMs, now)
+  const checkpoints = checkpointRuntime(db, publication, epochAt(0n), lease.transact, limits.ioTimeoutMs, now,
+    assertClockHealthy ? limits.tickDebt : undefined, requireHealthyClock)
 
   try {
     if (!checkpointed) {
@@ -138,6 +166,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
     for (const region of regions) {
       const context = (tick: bigint) => ({ regionId: region.id, fence, tick: tick.toString(), epoch: epochAt(tick) })
       const publish = (tick: SimulationTick, snapshot: Readonly<State>) => lease.transact(fence, async session => {
+        requireHealthyClock()
         const previous = await cursors.findOne({ _id: region.id }, { session })
         if (previous && BigInt(previous.tick) >= BigInt(tick.tick)) throw Error('Nonmonotone simulation publication')
         await region.publish(tick, snapshot, session)
@@ -170,9 +199,11 @@ async function openRuntime<State, Command, Effect, Receipt>(
     }
     if (checkpointed) {
       await lease.transact(fence, async session => {
+        requireHealthyClock()
         for (const region of regions) {
           await cursors.updateOne({ _id: region.id }, { $set: { fence, tick: clockAnchor.liveTick } }, { upsert: true, session })
         }
+        requireHealthyClock()
       })
     }
   } catch (error) {
@@ -189,7 +220,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
   function advance() {
     if (failed || stopped) return
     const instant = now()
-    if (instant < last || instant - last > clockGap) { suspend('clock'); return }
+    if (instant < last || instant - last > clockGap || !clockHealthy()) { suspend('clock'); return }
     if (instant >= validUntil) { suspend('ownership'); return }
     if (!fresh()) { suspend('checkpoint'); return }
     last = instant
@@ -202,7 +233,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
         renewAt = instant + heartbeat
       }).catch(() => suspend('ownership')).finally(() => { renewal = undefined })
     }
-    const due = clockStart + (instant - clockAnchor.monotonicNs) * 60n / 1_000_000_000n
+    const due = clockStart + ((instant - clockAnchor.monotonicNs) * 60n + fractionalTick) / 1_000_000_000n
     try { source.sample(epochAt(due)) } catch { suspend('clock'); return }
     for (const scheduler of schedulers.values()) scheduler.pulse(due)
     for (const region of persistence.values()) region.pulse()

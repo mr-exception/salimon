@@ -9,10 +9,12 @@ const { BSON, MongoClient } = require('mongodb')
 const { physicalCheckpointStore } = require('../../dist/simulation/checkpoints')
 const { criticalOperations, migrateCriticalOperations } = require('../../dist/simulation/critical-operations')
 const { simulationOwnerFence } = require('../../dist/simulation/owner-fence')
+const { qualifyRestartClock } = require('../../dist/simulation/restart-clock')
+const { openClockedCheckpointedSimulation } = require('../../dist/simulation/runtime')
 const { openWorldCatalog } = require('../../dist/world/catalog')
 const { worldEpochAfterTicks } = require('../../dist/world/epoch')
 const { localAuthMongoUri, requireLocalReplicaPrimary } = require('../local-auth-mongo.cjs')
-const { id, start, pack, unpack } = require('./checkpoint-worker.cjs')
+const { id, start, pack, unpack, limits, physicalFixture } = require('./checkpoint-worker.cjs')
 
 async function fixture(t) {
   const uri = localAuthMongoUri()
@@ -43,6 +45,67 @@ const manifestOf = async db => {
   const head = await headOf(db)
   return db.collection('simulation_checkpoint_manifests').findOne({ _id: head.entries[0].digest })
 }
+
+test('qualified UTC anchors remain on the same TT timeline and reject stale, stepped or unsynchronized samples', () => {
+  const epoch = { day: 20454, nanos: 69_184_000_000, scale: 'tt' }
+  const originUnixNs = 1_767_225_600_000_000_000n
+  const policy = { maxSampleAgeNs: 10_000_000n, maxUncertaintyNs: 1_000_000n, maxClockDisagreementNs: 2_000_000n }
+  let monotonicNs = 20_000_000n
+  let sample = { unixNs: originUnixNs + monotonicNs, monotonicNs, taiMinusUtcSeconds: 37,
+    uncertaintyNs: 1_000_000n, synchronized: true }
+  const qualify = () => qualifyRestartClock(epoch, () => sample, policy, () => monotonicNs)
+  const first = qualify()
+  assert.deepEqual(first.anchor, { epoch, monotonicNs, liveTick: '1', fractionalTick: 140_000_000n })
+  monotonicNs += 50_000_000n
+  assert.throws(first.assertHealthy, /Unverified restart clock/)
+  sample = { ...sample, monotonicNs, unixNs: originUnixNs + monotonicNs }
+  first.assertHealthy()
+  const successor = qualify()
+  assert.equal(successor.anchor.liveTick, '4')
+  assert.equal(successor.anchor.fractionalTick, first.anchor.fractionalTick)
+  sample.unixNs += 5_000_000n
+  assert.throws(first.assertHealthy, /disagrees with monotonic time/)
+  sample.synchronized = false
+  assert.throws(qualify, /Unverified restart clock/)
+})
+
+test('clocked Core blocks out-of-budget restart and drops admission on a UTC jump', async t => {
+  const { db, cleanups } = await fixture(t)
+  const catalog = await openWorldCatalog()
+  const publication = catalog.publication()
+  const epoch = catalog.requireSource(publication).referenceEpoch
+  const originUnixNs = 1_767_225_600_000_000_000n
+  const policy = { maxSampleAgeNs: 0n, maxUncertaintyNs: 0n, maxClockDisagreementNs: 0n }
+  let time = 0n, jump = 0n
+  const clock = { policy, readUtc: () => ({ unixNs: originUnixNs + time + jump, monotonicNs: time,
+    taiMinusUtcSeconds: 37, uncertaintyNs: 0n, synchronized: true }) }
+  const open = () => openClockedCheckpointedSimulation(db, publication, epoch,
+    { ...limits, catchUpSteps: 1, tickDebt: 1 }, [physicalFixture(db)], clock, () => time)
+  const first = await open()
+  await first.close()
+  const head = await headOf(db)
+  time = 35_000_000n
+  await assert.rejects(open(), error => {
+    assert.match(error.cause.message, /configured recovery bound/)
+    return true
+  })
+  assert.deepEqual(await headOf(db), head)
+
+  time = 20_000_000n
+  const successor = await open()
+  cleanups.push(() => successor.close())
+  assert.equal((await manifestOf(db)).tick, '1')
+  assert.equal(successor.ready(), true)
+  time = 33_333_334n
+  successor.advance()
+  assert.equal(successor.metrics()[id].tick, '2')
+  jump = 50_000_000n
+  assert.equal(successor.ready(), false)
+  jump = 0n
+  successor.advance()
+  assert.equal(successor.metrics()[id].reason, 'clock')
+  assert.throws(() => successor.admit(id, { kind: 'move' }, ['pilot']), /unavailable/)
+})
 
 test('verified cadence, global freshness gate and failed checkpoint writes through compiled runtime', async t => {
   const { db, cleanups } = await fixture(t)
@@ -85,6 +148,29 @@ test('verified cadence, global freshness gate and failed checkpoint writes throu
   await runtime.close()
 })
 
+test('restart preserves the verified head when the elapsed interval cannot be advanced', async t => {
+  const { db, cleanups } = await fixture(t)
+  const clock = () => 0n
+  const first = await start(db, clock)
+  await first.close()
+  const head = await headOf(db)
+  const publications = db.collection('simulation_publication_heads')
+  const publication = await publications.findOne({ _id: id })
+  const withoutAdvancement = region => [{ ...region, checkpoint: { ...region.checkpoint, advance: undefined } }]
+
+  await assert.rejects(start(db, clock, '1', undefined, withoutAdvancement), error => {
+    assert.match(error.message, /No verified physical checkpoint is recoverable/)
+    assert.match(error.cause.message, /Validated offline advancement is required/)
+    return true
+  })
+  assert.deepEqual(await headOf(db), head)
+  assert.deepEqual(await publications.findOne({ _id: id }), publication)
+
+  const sameTick = await start(db, clock, '0', undefined, withoutAdvancement)
+  cleanups.push(() => sameTick.close())
+  assert.equal(sameTick.ready(), true)
+})
+
 test('child termination preserves committed changes, discards uncommitted writes and recovers exactly once', async t => {
   const { db, uri, cleanups } = await fixture(t)
   const custody = db.collection('fixture_durable_custody')
@@ -121,7 +207,16 @@ test('child termination preserves committed changes, discards uncommitted writes
   await terminate(second)
 
   let time = 0n
-  const owner = await start(db, () => time, '3')
+  const owner = await start(db, () => time, '4', undefined, region => [{ ...region, checkpoint: {
+    ...region.checkpoint,
+    async advance(state, from, through, _session, evidence) {
+      assert.equal(evidence.watermark, '1')
+      assert.match(evidence.digest, /^[a-f0-9]{64}$/)
+      assert.equal(state.alive, through.tick === '3', 'terminal overlay belongs after the tick 3 interval')
+      assert.equal(from.tick, through.tick === '3' ? '1' : '3')
+      return state
+    },
+  } }])
   assert.equal(owner.metrics()[id].durableWatermark, '2')
   await owner.close()
   const manifest = await manifestOf(db)

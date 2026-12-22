@@ -305,9 +305,22 @@ blocked admissions, reconciliation duration and the restored tick with existing
 scheduler metrics. It targets 300 active ticks between writes, suspends all
 gameplay admission and stepping at 30 seconds from the last verified capture,
 and verifies a final checkpoint after draining a healthy owner. The checkpointed
-entry point can use a validated advancement adapter when the activation tick
-differs from the recovered physical tick. Live ship, machine and lifecycle
-advancement is tracked in [#1207](https://github.com/mr-exception/salimon/issues/1207).
+entry point advances privately to each committed outcome's causal tick before
+overlaying the outcome in sequence. It then advances the remaining interval.
+The advancement adapter receives the verified checkpoint digest, catalog and
+watermark so the domain can bind its evidence to the recovered snapshot. The
+adapter reads evidence under the recovery fence. Committing newly derived domain
+outcomes requires a domain settlement path.
+
+The [clocked entry point](../../../core/src/simulation/runtime.ts) accepts a
+deployment-owned UTC source with fresh synchronization, uncertainty and TAI
+offset evidence. It derives a conservative activation tick on the TT timeline
+already pinned by the owner fence and preserves the fractional tick for live
+monotonic scheduling. Clock disagreement or expired evidence closes admission.
+The configured tick-debt limit bounds each recovery attempt. Qualification uses
+injected clock samples. The deployment time provider and verified live ship,
+machine and lifecycle adapters remain part of
+[#1207](https://github.com/mr-exception/salimon/issues/1207).
 The default HTTP/authentication entry point still has no live gameplay regions.
 
 ## Internal character lifecycle records

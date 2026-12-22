@@ -8,6 +8,12 @@ import type { Epoch, RegionDomain, SimulationTick } from './scheduler'
 
 type OwnerTransaction = <T>(fence: number, action: (session: ClientSession) => Promise<T>) => Promise<T>
 
+interface RecoveryCheckpoint {
+  readonly digest: string
+  readonly watermark: string
+  readonly publication: WorldPublicationReference
+}
+
 export interface CheckpointedRegion<State, Command, Effect> {
   readonly id: string
   readonly domain: Pick<RegionDomain<State, Command, Effect, never>, 'step'>
@@ -21,8 +27,11 @@ export interface CheckpointedRegion<State, Command, Effect> {
     apply(state: State, recovery: string, causal: SimulationTick): State
     /** Validate canonical revisions, custody, terminal facts and physical invariants. */
     validate(state: Readonly<State>, context: SimulationTick, session: ClientSession): Promise<void>
-    /** Optional verified advancement; an older physical tick must otherwise block activation. */
-    advance?(state: State, physical: SimulationTick, activation: SimulationTick, session: ClientSession): Promise<State>
+    /** Reconstruct an open-closed interval privately using verified domain evidence. This callback
+     * reads durable evidence under the recovery fence and does not commit new durable outcomes.
+     */
+    advance?(state: State, from: SimulationTick, through: SimulationTick, session: ClientSession,
+      checkpoint: RecoveryCheckpoint): Promise<State>
   }
   identity(effect: Effect): CriticalIdentity
   /** A rejected operation must leave all canonical gameplay state untouched. */
@@ -31,7 +40,8 @@ export interface CheckpointedRegion<State, Command, Effect> {
 }
 
 export function checkpointRuntime(db: Db, publication: WorldPublicationReference, origin: Epoch,
-  transact: OwnerTransaction, ioTimeoutMs: number, now: () => bigint) {
+  transact: OwnerTransaction, ioTimeoutMs: number, now: () => bigint, maxRecoveryTicks?: number,
+  assertClockHealthy?: () => void) {
   const store = physicalCheckpointStore(db, publication, origin, transact, ioTimeoutMs)
   const operations = criticalOperations(db)
 
@@ -45,6 +55,7 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
       const state = checkpoint.clearTransient(structuredClone(checkpoint.initialState))
       const candidate = await store.stage(activation, '0', checkpoint.capture(state, activation))
       await store.publish(candidate, async session => {
+        assertClockHealthy?.()
         await operations.initialize(regionId, session)
         await checkpoint.validate(state, activation, session)
       })
@@ -59,15 +70,28 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
       }
       let reconciled: { state: State; watermark: string }
       try {
+        if (maxRecoveryTicks !== undefined && BigInt(activation.tick) - BigInt(physical.tick) > BigInt(maxRecoveryTicks)) {
+          throw Error('Offline advancement exceeds the configured recovery bound')
+        }
         const decoded = checkpoint.clearTransient(checkpoint.restore(retained.state, physical))
         reconciled = await transact(fence, async session => {
-          const recovered = await operations.reconcile(regionId, retained.manifest.watermark, physical.tick,
-            activation.tick, decoded, session,
-            async (current, payload, tick) => checkpoint.apply(current, payload, context(BigInt(tick))))
-          if (physical.tick !== activation.tick) {
+          assertClockHealthy?.()
+          let previous = physical
+          const evidence = { digest: retained.manifest._id, watermark: retained.manifest.watermark,
+            publication: retained.manifest.publication }
+          async function advance(state: State, through: SimulationTick) {
+            if (previous.tick === through.tick) return state
             if (!checkpoint.advance) throw Error('Validated offline advancement is required')
-            recovered.state = await checkpoint.advance(recovered.state, physical, activation, session)
+            const advanced = await checkpoint.advance(state, previous, through, session, evidence)
+            previous = through
+            return advanced
           }
+          const recovered = await operations.reconcile(regionId, retained.manifest.watermark, physical.tick,
+            activation.tick, decoded, session, async (current, payload, tick) => {
+              const causal = context(BigInt(tick))
+              return checkpoint.apply(await advance(current, causal), payload, causal)
+            })
+          recovered.state = await advance(recovered.state, activation)
           await checkpoint.validate(recovered.state, activation, session)
           return recovered
         })
@@ -76,7 +100,7 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
         continue
       }
       const candidate = await store.stage(activation, reconciled.watermark, checkpoint.capture(reconciled.state, activation))
-      await store.publish(candidate)
+      await store.publish(candidate, async () => assertClockHealthy?.())
       return { ...reconciled, began, restoredTick: physical.tick, reconciliationMs: elapsedMs(began) }
     }
     throw Error('No verified physical checkpoint is recoverable', { cause: rejected })
@@ -103,7 +127,10 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
         const chunks = definition.checkpoint.capture(state, tick)
         definition.checkpoint.restore(chunks, tick)
         const candidate = await store.stage(tick, watermark, chunks)
-        await store.publish(candidate, final ? session => definition.checkpoint.validate(state, tick, session) : undefined)
+        await store.publish(candidate, async session => {
+          assertClockHealthy?.()
+          if (final) await definition.checkpoint.validate(state, tick, session)
+        })
         verified = began
         writeMs = elapsedMs(began)
       }
@@ -112,8 +139,13 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
         state: recovered.state,
         commit(tick: SimulationTick, effect: Effect) {
           const identity = definition.identity(effect)
-          const operation = settlement.then(() => transact(tick.fence, session =>
-            operations.settle(tick.regionId, tick.tick, identity, session, () => definition.commit(tick, effect, session))))
+          const operation = settlement.then(() => transact(tick.fence, async session => {
+            assertClockHealthy?.()
+            const result = await operations.settle(tick.regionId, tick.tick, identity, session,
+              () => definition.commit(tick, effect, session))
+            assertClockHealthy?.()
+            return result
+          }))
           settlement = operation
           return operation.then(result => ({ result, tick }))
         },

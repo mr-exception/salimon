@@ -35,7 +35,7 @@ export interface RegionLimits {
   readonly snapshotEveryTicks: number
 }
 
-type StopReason = 'clock' | 'ownership' | 'debt' | 'storage' | 'domain' | 'shutdown'
+type StopReason = 'clock' | 'ownership' | 'checkpoint' | 'debt' | 'storage' | 'domain' | 'shutdown'
 type Pending<Receipt> = {
   readonly entities: readonly string[]
   readonly task: Promise<void>
@@ -138,6 +138,18 @@ export class RegionScheduler<State, Command, Effect, Receipt> {
   }
 
   stop(reason: StopReason) { this.reason ??= reason }
+
+  settledSnapshot(earliestTick = 0n) {
+    if ((this.reason && this.reason !== 'shutdown') || this.tick < earliestTick) return null
+    try {
+      this.reconcile()
+      if (this.pending.length) return null
+      return { tick: this.context(this.tick), state: structuredClone(this.state) }
+    } catch {
+      this.stop('domain')
+      return null
+    }
+  }
 
   async drain() {
     await Promise.all([...this.pending.map(effect => effect.task), this.publishing])

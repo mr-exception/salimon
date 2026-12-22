@@ -9,7 +9,7 @@ status: mixed-contract
 > **D1 owner-approved (2026-12-14):** [Character lifecycle D1](../../specifications/characters/character-lifecycle-d1.md) governs power/wear death, dynamic pod claims/unassignment (including offline PvP), confirmed logout, 60-second network grace, transfer codes, suitless arrival and primary items. Conflicting predecessor wording or TBDs below are superseded; unrelated open questions remain.
 
 
-**Status:** Approved checkpoint/recovery design baseline (2026-11-05). Internal durable custody, operation receipts and fenced scheduling exist; physical checkpoint publication, reconciliation and offline recovery are integration work. See [delivery status](../../STATUS.md#backend). This is the server persistence contract, not the browser-local save or archived native schema.
+**Status:** Approved checkpoint/recovery design baseline (2026-11-05). Internal durable custody, operation receipts, fenced scheduling and physical checkpoint recovery are available in Core. Offline advancement and live domain composition remain integration work. See [delivery status](../../STATUS.md#backend). This is the server persistence contract, not the browser-local save or archived native schema.
 
 ## 1. Explicit decisions and invariants
 
@@ -102,7 +102,14 @@ Example: deposit/source -> player's 10 kg / 12-slot inventory. Approved browser 
 5. Confirm and broadcast only when a successful majority-acknowledged journaled commit is established (appropriate replica-set transaction write concern, along with transaction-level read concern/isolation requirements). A failed transaction cannot leak a provisional credit to gameplay clients.
 6. If two miners contend, only one can commit against the matching source revision at a time; re-evaluate against the now-current source quantity instead of overspending it. The final depleted resource remains a stable known entity.
 
-`processed_operations` records scoped unique ID, operation kind, initiator, affected stable IDs, causal tick, result, revisions, server owner fence and committed sequence. Its retry retention must cover the supported reconnection/retry window. **Owner-approved receipt retention (2026-12-21):** successful operation receipts are retained for seven days after settlement; definitive failed/rejected receipts for 24 hours. Unreconciled or ambiguous transactions must remain until safely resolved and cannot be expired as definitive failures. Death, ship destruction and immutable ownership history remain permanent gameplay facts independently of receipt cleanup; account privacy obligations still apply. Keep any required underlying durable history until every retained recovery candidate that depends on it can be safely reconciled. After the supported retry window, reject expired operation identities rather than execute them as new operations. Enforce expiry using authoritative admission identity/sequence and server time, not a mutable client timestamp or absence of a receipt. The exact sequence/identity mechanism remains to be specified.
+`processed_operations` records scoped unique ID, operation kind, initiator, affected stable IDs, causal tick, result, revisions, server owner fence and committed sequence. Its retry retention must cover the supported reconnection/retry window. **Owner-approved receipt retention (2026-12-21):** successful operation receipts are retained for seven days after settlement; definitive failed/rejected receipts for 24 hours. Unreconciled or ambiguous transactions must remain until safely resolved and cannot be expired as definitive failures. Death, ship destruction and immutable ownership history remain permanent gameplay facts independently of receipt cleanup; account privacy obligations still apply. Keep any required underlying durable history until every retained recovery candidate that depends on it can be safely reconciled. After the supported retry window, reject expired operation identities rather than execute them as new operations. Enforce expiry using authoritative admission identity/sequence and server time, not a mutable client timestamp or absence of a receipt. The owner approved a single committed-outcome sequence per region for B5.1. The
+owner increments it in the transaction that changes canonical state and commits
+the recovery record, receipt and operation marker. Checkpoints may cover only
+the last contiguous sequence already applied to physical state. A permanent
+marker keyed by region, authenticated scope and operation ID binds the
+normalized intent and settlement. Receipt cleanup never makes that ID eligible
+for execution again. Definitive rejection leaves canonical gameplay state and
+the committed sequence untouched.
 
 **Event versus snapshot:** the transaction updates *canonical materialized critical state* and commits a compact durable event/receipt together. The event is for causality, recovery and outbound retries; do not interpret an uncommitted in-memory event as permanent. No requirement to event-source every ordinary 60 Hz movement tick.
 
@@ -262,12 +269,46 @@ Test with a real MongoDB replica-set fixture, transaction fault injection, actua
 
 - Verified checkpoint **5-second target and 30-second maximum age** are approved. Initial global gameplay suspension is approved; future regional suspension and measurement/retry budgets remain TBD.
 - Chunked immutable checkpoint manifests and reuse of unchanged validated chunks are approved. Benchmark chunk size limits, compression and performance parameters; specify checksum canonicalization and safe incomplete-candidate cleanup. Verified checkpoint retention is approved: twelve newest verified generations, pruned only after safe publication; preserve required durable history independently.
-- Exact authoritative operation/region sequence and retry-window identity composition, including rejection after receipt pruning. Receipt lifetimes and permanent gameplay history are approved above; they do not authorize pruning unresolved operations or required reconciliation history.
 - MongoDB topology, majority semantics under failover, transaction retry budget and backup/restore/RPO/RTO operational targets.
-- Exact isolation of physics tick versus critical commit barriers and crash reconciliation for mixed physical/transaction events.
+- Domain-specific physical codecs, recovery anchors and safe offline advancement for the live gameplay owners.
 - Time source selection and clock health policy for server-wide epoch/offline catch-up; no guessing ephemeris coverage.
 - Qualify exact safe Stasis Pod geometry and departure-loot placement under the approved D1/D2 fail-closed custody policy; session grace follows D1.
 - Detailed multi-region ownership/lease handoff; phase one deliberately does not run >1 active owner.
+
+## Internal Core checkpoint composition
+
+The [checkpointed simulation entry point](../../../core/src/simulation/runtime.ts)
+takes explicit region owners and enables gameplay admission after each region has
+published verified recovered state. Region adapters encode physical data as
+versioned, deterministic bytes and validate frames, identities, canonical revisions
+and custody. Every manifest binds ordered references for ship, character, planetary
+and scheduler chunks to the pinned catalog, TT tick, fence and sequence watermark.
+The [storage codec](../../../core/src/simulation/checkpoints.ts) hashes the fixed,
+versioned JSON tuple of each chunk's metadata and base64 bytes and the ordered
+manifest tuple with SHA-256. A fenced transaction stages immutable records. A
+second fenced transaction verifies the staged records and replaces the head only
+if the previous head still matches. It retains twelve verified manifests and
+reuses identical chunks. Unreferenced chunk and orphan-candidate cleanup await
+an operational policy.
+
+The [critical operations journal](../../../core/src/simulation/critical-operations.ts)
+stores permanent recovery records and markers independently of TTL-managed
+receipts. The checkpoint entry point applies additive indexes and recognizes
+version 1 records. Unknown schemas, invalid state and incomplete sequence
+history fail closed unless another retained candidate can be verified and
+reconciled. Existing domain-specific custody and receipt collections remain
+authoritative for their source facts. Initial state requires explicit provisioning
+and cannot replace a region with an established operation sequence.
+
+The runtime records verified checkpoint age, write latency, failed attempts,
+blocked admissions, reconciliation duration and the restored tick with existing
+scheduler metrics. It targets 300 active ticks between writes, suspends all
+gameplay admission and stepping at 30 seconds from the last verified capture,
+and verifies a final checkpoint after draining a healthy owner. The checkpointed
+entry point can use a validated advancement adapter when the activation tick
+differs from the recovered physical tick. Live ship, machine and lifecycle
+advancement is tracked in [#1207](https://github.com/mr-exception/salimon/issues/1207).
+The default HTTP/authentication entry point still has no live gameplay regions.
 
 ## Internal character lifecycle records
 

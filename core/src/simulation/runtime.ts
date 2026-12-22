@@ -2,6 +2,8 @@ import type { ClientSession, Db } from 'mongodb'
 import type { LiveTick } from '../ship/ship-custody'
 import { openWorldCatalog, type WorldPublicationReference } from '../world/catalog'
 import { worldEpochAfterTicks } from '../world/epoch'
+import { checkpointRuntime, type CheckpointedRegion } from './checkpoint-runtime'
+import { migrateCriticalOperations } from './critical-operations'
 import { simulationOwnerFence } from './owner-fence'
 import { RegionScheduler, simulationId, type Epoch, type RegionDomain, type RegionLimits, type SimulationTick } from './scheduler'
 
@@ -52,20 +54,37 @@ function validateLimits(limits: SimulationLimits) {
       values.some(n => n > 2_147_483_647)) throw Error('Invalid simulation limits')
 }
 
-/** Production Core composition for internal simulation owners. No gameplay or
- * checkpoint policy is inferred from host time or a missing recovery record.
- */
-export async function openSimulation<State, Command, Effect, Receipt>(
+/** Existing internal scheduler composition for already recovered, externally owned regions. */
+export function openSimulation<State, Command, Effect, Receipt>(
   db: Db, publication: WorldPublicationReference, anchor: ClockAnchor, settings: SimulationLimits,
   regions: readonly SimulationRegion<State, Command, Effect, Receipt>[], now = process.hrtime.bigint,
+) {
+  return openRuntime(db, publication, anchor, settings, regions, now, false)
+}
+
+/** Production persistence composition. Activation requires a verified checkpoint
+ * for every region before the global owner can admit commands or observation.
+ */
+export async function openCheckpointedSimulation<State, Command, Effect>(
+  db: Db, publication: WorldPublicationReference, anchor: ClockAnchor, settings: SimulationLimits,
+  regions: readonly CheckpointedRegion<State, Command, Effect>[], now = process.hrtime.bigint,
+) {
+  await migrateCriticalOperations(db)
+  return openRuntime<State, Command, Effect, never>(db, publication, anchor, settings, regions, now, true)
+}
+
+async function openRuntime<State, Command, Effect, Receipt>(
+  db: Db, publication: WorldPublicationReference, anchor: ClockAnchor, settings: SimulationLimits,
+  regions: readonly (SimulationRegion<State, Command, Effect, Receipt> | CheckpointedRegion<State, Command, Effect>)[],
+  now: () => bigint, checkpointed: boolean,
 ) {
   const limits = { ...settings }
   validateLimits(limits)
   const clockAnchor = structuredClone(anchor)
   if (!validTick(clockAnchor.liveTick) || typeof clockAnchor.monotonicNs !== 'bigint' || clockAnchor.monotonicNs < 0n ||
       !regions.length || regions.length > limits.regions || new Set(regions.map(region => region.id)).size !== regions.length ||
-      regions.some(region => !simulationId(region.id) || !validTick(region.recoveredTick) ||
-        BigInt(region.recoveredTick) !== BigInt(clockAnchor.liveTick))) {
+      regions.some(region => !simulationId(region.id) || (!('checkpoint' in region) &&
+        (!validTick(region.recoveredTick) || region.recoveredTick !== clockAnchor.liveTick)))) {
     throw Error('Simulation requires regions recovered at the verified shared activation tick')
   }
   const clockStart = BigInt(clockAnchor.liveTick)
@@ -90,39 +109,78 @@ export async function openSimulation<State, Command, Effect, Receipt>(
   let closing: Promise<void> | undefined
   let failed = false
   let stopped = false
+  const persistence = new Map<string, {
+    fresh(): boolean
+    blockedAdmission(): void
+    pulse(): void
+    close(): Promise<void>
+    metrics(): object
+  }>()
+  const fresh = () => [...persistence.values()].every(region => region.fresh())
   const live = () => {
     const instant = now()
-    return !failed && !stopped && instant >= last && instant < validUntil && instant - last <= clockGap
+    return !failed && !stopped && instant >= last && instant < validUntil && instant - last <= clockGap && fresh()
   }
-  const schedulers = new Map<string, RegionScheduler<State, Command, Effect, Receipt>>()
+  const schedulers = new Map<string, RegionScheduler<State, Command, Effect, (state: State) => State>>()
+  const checkpoints = checkpointRuntime(db, publication, epochAt(0n), lease.transact, limits.ioTimeoutMs, now)
 
   try {
-    await lease.transact(fence, async session => {
-      for (const region of regions) {
-        const previous = await cursors.findOne({ _id: region.id }, { session })
-        if (previous && (!validTick(previous.tick) || BigInt(previous.tick) > clockStart)) {
-          throw Error('Simulation recovery predates published authority')
+    if (!checkpointed) {
+      await lease.transact(fence, async session => {
+        for (const region of regions) {
+          const previous = await cursors.findOne({ _id: region.id }, { session })
+          if (previous && (!validTick(previous.tick) || BigInt(previous.tick) > clockStart)) {
+            throw Error('Simulation recovery predates published authority')
+          }
         }
-      }
-    })
+      })
+    }
     for (const region of regions) {
       const context = (tick: bigint) => ({ regionId: region.id, fence, tick: tick.toString(), epoch: epochAt(tick) })
-      const scheduler = new RegionScheduler(clockStart, structuredClone(region.state), region.domain, limits, context, live,
-        (tick, effect) => lease.transact(fence, session => region.commit(tick, effect, session)),
-        (tick, snapshot) => lease.transact(fence, async session => {
-          const previous = await cursors.findOne({ _id: region.id }, { session })
-          if (previous && BigInt(previous.tick) >= BigInt(tick.tick)) throw Error('Nonmonotone simulation publication')
-          await region.publish(tick, snapshot, session)
-          await cursors.updateOne({ _id: region.id }, { $set: { fence, tick: tick.tick } }, { upsert: true, session })
-        }))
+      const publish = (tick: SimulationTick, snapshot: Readonly<State>) => lease.transact(fence, async session => {
+        const previous = await cursors.findOne({ _id: region.id }, { session })
+        if (previous && BigInt(previous.tick) >= BigInt(tick.tick)) throw Error('Nonmonotone simulation publication')
+        await region.publish(tick, snapshot, session)
+        await cursors.updateOne({ _id: region.id }, { $set: { fence, tick: tick.tick } }, { upsert: true, session })
+      })
+      const owner = 'checkpoint' in region ? await checkpoints.open(region, context(clockStart), context) : undefined
+      const state = 'checkpoint' in region ? owner!.state : structuredClone(region.state)
+      const scheduler = new RegionScheduler<State, Command, Effect, (state: State) => State>(
+        clockStart, state, {
+          step: (state, tick, commands, blocked) => region.domain.step(state, tick, commands, blocked),
+          reconcile: (state, apply) => apply(state),
+        }, limits, context, live, async (tick, effect) => {
+          if ('checkpoint' in region) {
+            const entry = await owner!.commit(tick, effect)
+            return state => owner!.apply(state, entry.result, entry.tick)
+          }
+          const receipt = await lease.transact(fence, session => region.commit(tick, effect, session))
+          return state => region.domain.reconcile(state, receipt)
+        }, publish)
+      if (owner) {
+        persistence.set(region.id, {
+          fresh: owner.fresh,
+          blockedAdmission: owner.blockedAdmission,
+          pulse: () => owner.maybeCheckpoint(earliest => scheduler.settledSnapshot(earliest)),
+          close: () => owner.close(() => scheduler.settledSnapshot()),
+          metrics: owner.metrics,
+        })
+      }
       schedulers.set(region.id, scheduler)
+    }
+    if (checkpointed) {
+      await lease.transact(fence, async session => {
+        for (const region of regions) {
+          await cursors.updateOne({ _id: region.id }, { $set: { fence, tick: clockAnchor.liveTick } }, { upsert: true, session })
+        }
+      })
     }
   } catch (error) {
     await lease.release(fence).catch(() => undefined)
     throw error
   }
 
-  function suspend(reason: 'clock' | 'ownership') {
+  function suspend(reason: 'clock' | 'ownership' | 'checkpoint') {
     failed = true
     if (timer) clearInterval(timer)
     for (const scheduler of schedulers.values()) scheduler.stop(reason)
@@ -133,6 +191,7 @@ export async function openSimulation<State, Command, Effect, Receipt>(
     const instant = now()
     if (instant < last || instant - last > clockGap) { suspend('clock'); return }
     if (instant >= validUntil) { suspend('ownership'); return }
+    if (!fresh()) { suspend('checkpoint'); return }
     last = instant
     if (instant >= renewAt && !renewal) {
       renewal = lease.renew(fence).then(renewed => {
@@ -146,15 +205,21 @@ export async function openSimulation<State, Command, Effect, Receipt>(
     const due = clockStart + (instant - clockAnchor.monotonicNs) * 60n / 1_000_000_000n
     try { source.sample(epochAt(due)) } catch { suspend('clock'); return }
     for (const scheduler of schedulers.values()) scheduler.pulse(due)
+    for (const region of persistence.values()) region.pulse()
   }
 
-  const metrics = () => Object.fromEntries([...schedulers].map(([id, scheduler]) => [id, scheduler.status()]))
+  const metrics = () => Object.fromEntries([...schedulers].map(([id, scheduler]) => [id, {
+    ...scheduler.status(), ...persistence.get(id)?.metrics(),
+  }]))
   return {
     advance,
     admit(region: string, command: Command, entities: readonly string[]) {
       const scheduler = schedulers.get(region)
       if (!scheduler) throw Error('Unknown simulation region')
-      return scheduler.admit(command, entities)
+      try { return scheduler.admit(command, entities) } catch (error) {
+        persistence.get(region)?.blockedAdmission()
+        throw error
+      }
     },
     async observe<T>(regionId: string, tick: LiveTick, publication: WorldPublicationReference,
       read: (epoch: Epoch, session: ClientSession) => Promise<T>) {
@@ -189,8 +254,14 @@ export async function openSimulation<State, Command, Effect, Receipt>(
         stopped = true
         if (timer) clearInterval(timer)
         for (const scheduler of schedulers.values()) scheduler.stop('shutdown')
-        await Promise.all([renewal, ...[...schedulers.values()].map(scheduler => scheduler.drain())])
-        await lease.release(fence)
+        try {
+          await Promise.all([renewal, ...[...schedulers.values()].map(scheduler => scheduler.drain())])
+          if (!failed) {
+            for (const region of persistence.values()) await region.close()
+          }
+        } finally {
+          await lease.release(fence)
+        }
       })()
     },
   }

@@ -25,10 +25,10 @@ export type LifecycleIntent =
   | MachineRevisions & { readonly kind: 'start-job'; readonly machine: Machine; readonly recipeId: string }
   /** Take a loose suit into the bench and restore an exact amount of its durability, written as a reduced fraction. */
   | MachineRevisions & { readonly kind: 'repair-suit'; readonly gearId: string; readonly amount: string }
-  /** Restore the Core at the Core, or the thrusters at the cockpit, at once with whole carried minerals. */
+  /** Restore the Core at the Core, the thrusters at the cockpit or an empty pod at the pod, at once with whole carried minerals. */
   | MachineRevisions & { readonly kind: 'repair-module'; readonly module: WearingModule; readonly minerals: number }
   /** Buy the next level of a module with carried materials. The Core has it at once. The thrusters, at the cockpit, and
-   * the storage are out of use until the ship has paid for the work. */
+   * the storage are out of use until the ship has paid for the work. A pod stays usable and is only worked on while it is empty. */
   | MachineRevisions & { readonly kind: 'upgrade-module'; readonly module: UpgradedModule; readonly property: UpgradedProperty; readonly level: number }
   /** Improve the character's own gathering tool at a bench, with carried materials only. */
   | { readonly kind: 'upgrade-tool'; readonly recipeId: string; readonly carriedRevision: string }
@@ -147,7 +147,7 @@ export interface MachineView {
   readonly output?: { readonly jobId: number; readonly recipeId: string }
 }
 
-const wearingModules = ['core', 'thruster'] as const
+const wearingModules = ['core', 'thruster', 'pod'] as const
 export type WearingModule = typeof wearingModules[number]
 const moduleStatuses = ['normal', 'warning', 'critical', 'broken'] as const
 
@@ -156,7 +156,7 @@ const upgradedProperties = ['capacity', 'generation', 'durability'] as const
 type UpgradedModule = typeof upgradedModules[number]
 type UpgradedProperty = typeof upgradedProperties[number]
 
-/** Levels bought so far. A module that is being upgraded is out of use until its work is done. */
+/** Levels bought so far, and the work on the next one. */
 export interface UpgradeView {
   readonly levels: Readonly<Partial<Record<UpgradedProperty, number>>>
   readonly upgrading?: { readonly property: UpgradedProperty; readonly progress: number }

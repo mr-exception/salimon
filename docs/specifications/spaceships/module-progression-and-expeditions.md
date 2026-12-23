@@ -75,6 +75,9 @@ Container capacity in both weight and slots. Core upgrades are instant and use n
 from the start until blueprints can be discovered. A durability upgrade keeps the condition the module has and
 does not fill the added room.
 
+Core keeps a pod usable during its upgrade, and the work waits while someone is inside. This choice was not part of
+the approval. Thrusters and storage are out of use until their work is done.
+
 Left out until they matter: thruster power, pod efficiency, Fabricator wear and upgrades, Jump Drive, scanner and
 crafted repair kits. The [study](../../../core/test/ship-balance/modules.test.mts) checks the values against the
 [approved ship balance](../navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23) and

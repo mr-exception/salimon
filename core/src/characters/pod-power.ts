@@ -66,7 +66,7 @@ export function servicePodPower(pod: PodPowerState, rating: PodRating, repair: n
   return result
 }
 
-const loadId = (id: string) => 'stasis-pod-' + id
+export const podLoadId = (id: string) => 'stasis-pod-' + id
 
 export function podPowerRequests(loads: readonly PodLoad[]): PowerRequest[] {
   const seen = new Set<string>()
@@ -81,7 +81,7 @@ export function podPowerRequests(loads: readonly PodLoad[]): PowerRequest[] {
     }
     occupants.add(occupant.runId)
     if (!pod.durability || pod.failure?.runId === occupant.runId) return []
-    return [{ consumerId: loadId(pod.podId), eligibility: 'life-support', priority: pod.rating.priority,
+    return [{ consumerId: podLoadId(pod.podId), eligibility: 'life-support', priority: pod.rating.priority,
       watts: pod.rating.watts, shortage: 'degrade' }]
   })
 }
@@ -96,7 +96,7 @@ function applyGrants(loads: readonly PodLoad[], grants: readonly Grant[], tick: 
       return { load: { occupant, pod: { ...pod, operational } }, fundedQ: 0 }
     }
     const previousFailure = pod.failure?.runId === occupant.runId ? pod.failure : undefined
-    const grant = byId.get(loadId(pod.podId))
+    const grant = byId.get(podLoadId(pod.podId))
     const fundedQ = grant?.fundedQ ?? 0
     const funded = fundedQ === pod.rating.watts
     const durability = funded ? Math.max(0, pod.durability - pod.rating.wearPerTick) : pod.durability

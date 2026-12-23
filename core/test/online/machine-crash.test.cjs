@@ -3,8 +3,8 @@ const { randomUUID } = require('node:crypto')
 const { test } = require('node:test')
 const { setTimeout: delay } = require('node:timers/promises')
 const { gameplayPath } = require('../../dist/gameplay-network/protocol')
-const { atMachine, drawnBetween, inBay, itemJ, machine, move, newCharacter, prepare, run, systemsJ } = require('./cargo-fixture.cjs')
-const { briefLease, connect, database, entryPoint, settings, until } = require('./fixture.cjs')
+const { act, atMachine, drawnBetween, inBay, itemJ, machine, move, newCharacter, prepare, run, systemsJ } = require('./cargo-fixture.cjs')
+const { briefLease, connect, database, entryPoint, rewriteCheckpoint, settings, until } = require('./fixture.cjs')
 
 const recipeId = 'module:radiation:t1'
 const jobJ = 30_000
@@ -20,15 +20,16 @@ async function killable(t, place, items) {
   await prepare(env, person, place(shipId), items)
   let revision = 0
 
-  async function restart() {
+  async function restart(meanwhile = async () => {}, wake = true) {
     assert.ok(process.child.kill('SIGKILL'))
     assert.deepEqual(await process.exited, [null, 'SIGKILL'])
     await person.client.closed
     await env.endAbandonedTransactions()
     await until(async () => (await env.db.collection('simulation_metadata').findOne({ _id: 'universe' })).expiresAt < new Date())
+    await meanwhile()
     process = await start()
     person.client = await until(async () => core.connect(await person.account.login()).catch(() => null))
-    await enter()
+    if (wake) await enter()
   }
   async function enter() {
     await person.client.ask({ kind: 'enter' })
@@ -120,4 +121,41 @@ test('killing Core around a module upgrade spends its materials once and keeps t
   assert.equal((await person.client.ask(move(person.client, 'store'))).status, 'rejected')
   const { state: { stores } } = await env.db.collection('ship_custody').findOne({ shipId })
   assert.deepEqual([shown().storage[0].capacityGrams, stores['cargo:' + shipId].capacityGrams], [75_000, 75_000])
+})
+
+test('killing Core around pod work, sleep and death settles each once and never wakes the dead', { timeout: 120_000 }, async t => {
+  const beside = shipId => ({ kind: 'ship-local', supportId: shipId, position: [-1.2, 0, .5] })
+  const { env, person, restart, killDuring } = await killable(t, beside, { mineral: 5, biomass: 2 })
+  const { shipId, podId, runId } = person
+  const pods = env.db.collection('stasis_pods')
+  await killDuring(machine(person.client, 'upgrade-module', { module: 'pod', property: 'durability', level: 1 }), 'committed')
+  assert.deepEqual((await pods.findOne({ _id: podId })).upgrade.commissioning, { property: 'durability', remainingQ: 18_000_000 })
+  assert.deepEqual(person.client.last().self.cargo.items, { mineral: 1 })
+
+  assert.equal((await act(person.client, 'enter-pod', podId)).status, 'accepted')
+  const { confirmationId } = (await person.client.ask({ kind: 'prepare-logout' })).result
+  assert.equal((await person.client.ask({ kind: 'confirm-logout', confirmationId })).result.kind, 'safe-logout')
+  await restart()
+  assert.equal((await run(env, runId)).status, 'alive')
+  const { pod } = person.client.last().self.ship.modules
+  assert.ok(pod.condition >= 999 && pod.upgrading, JSON.stringify(pod))
+
+  // Asleep again, with four seconds of pod life left in a checkpoint that already has the upgrade.
+  const again = (await person.client.ask({ kind: 'prepare-logout' })).result
+  assert.equal((await person.client.ask({ kind: 'confirm-logout', confirmationId: again.confirmationId })).result.kind, 'safe-logout')
+  await delay(6000)
+  await restart(() => rewriteCheckpoint({ db: env.db, collection: name => env.db.collection(name) }, { edit: chunks => chunks.map(chunk => {
+    if (chunk.kind !== 'scheduler') return chunk
+    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    for (const { machines } of entries) machines.pod.power.durability = 4 * 60
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+  }) }), false)
+  await until(async () => (await run(env, runId)).status === 'dead').catch(() => until(async () => (await run(env, runId)).status === 'dead'))
+  await restart(undefined, false)
+  const { result } = await person.client.ask({ kind: 'enter' })
+  assert.deepEqual([result.kind, result.outcome.cause], ['terminal', 'wear'])
+  assert.equal(await env.db.collection('character_terminal_outcomes').countDocuments(), 1)
+  const loot = await env.db.collection('character_loot_outcomes').find().toArray()
+  assert.deepEqual(loot.map(({ frame, items }) => [frame.supportId, items]), [[shipId, { mineral: 1 }]])
+  assert.equal((await pods.findOne({ _id: podId })).status, 'disabled')
 })

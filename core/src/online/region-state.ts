@@ -1,9 +1,10 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
 import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
 import type { ShipFlight } from '../flight/scout-flight'
-import type { Point2 } from '../movement/scout-geometry'
+import { SCOUT_POD_BERTH, type Point2 } from '../movement/scout-geometry'
 import type { PhysicalChunk } from '../simulation/checkpoints'
 import type { Cargo, StoredCargo } from '../ship/item-custody'
+import { podFailed, type LivePod } from '../ship/live-pod'
 import { runMachines, type LiveMachines } from '../ship/machine-custody'
 import { freshSurvival, type SurvivalState } from '../survival/survival'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
@@ -113,10 +114,13 @@ export interface GatherRequest {
 /** A ship that hit the ground too fast, as of the tick it did. */
 export interface CrashEvent { readonly kind: 'crash'; readonly shipId: string; readonly tick: string }
 
+/** A pod that lost its power or its last condition with an offline character inside. */
+export interface PodFailureEvent { readonly kind: 'pod-failure'; readonly shipId: string; readonly podId: string; readonly runId: string; readonly tick: string }
+
 type AvatarEvent = { readonly kind: 'disconnect' | 'expire' | 'die'; readonly avatar: Avatar }
 
 export interface LifecycleEffect {
-  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | GatherRequest
+  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest
   /** Physical facts at the causal tick. No other lifecycle outcome can settle before this one. */
   readonly world: World
   /** Ship machines after their work at the causal tick. */
@@ -164,6 +168,8 @@ export interface WorldChange {
   readonly machines?: readonly LiveMachines[]
   /** Ships in flight at the causal tick, for the machines above. Live ships have flown on since then. */
   readonly flown?: readonly LandedShip[]
+  /** Pods whose offline occupant or condition this outcome set, beside the machines above. */
+  readonly pods?: readonly { readonly shipId: string; readonly sleeper: string | null; readonly power?: LivePod['power'] }[]
   /** A character that ate one ration. */
   readonly fed?: string
   readonly gathered?: { readonly runId: string; readonly depositId: string; readonly remaining: number; readonly work: number }
@@ -205,6 +211,9 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   // Nobody aboard can act before the crash is settled.
   const wrecked = Object.values(ships).find(crashed)
   if (wrecked) request = { kind: 'crash', shipId: wrecked.shipId, tick: wrecked.flight!.tick }
+  const failing = !request && Object.values(state.machines).find(({ machines: { pod } }) => pod && podFailed(pod))
+  if (failing) request = { kind: 'pod-failure', shipId: failing.shipId, podId: failing.machines.pod!.power.podId,
+    runId: failing.machines.pod!.occupant!.runId, tick: tick.tick }
   const dead = !request && Object.values(avatars).find(avatar => inWorld(avatar, tick.fence) && avatar.vitals?.health === 0)
   if (dead) request = { kind: 'die', avatar: dead }
   const expired = !request && Object.values(avatars).find(avatar => inWorld(avatar, tick.fence) && avatar.grace &&
@@ -228,11 +237,23 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
     effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships }, machines: state.machines } }] : [] }
 }
 
+export const inBerth = ({ kind, position: [x, , z] }: LifecycleFrame) => kind === 'ship-local' && x === SCOUT_POD_BERTH[0] && z === SCOUT_POD_BERTH[1]
+
+function occupied(live: LiveMachines, inside: ReadonlyMap<string, string>): LiveMachines {
+  const { machines, shipId } = live
+  const { pod } = machines
+  if (!pod || pod.occupant?.presence === 'offline') return live
+  const runId = inside.get(shipId)
+  if (pod.occupant?.runId === runId) return live
+  return { ...live, machines: { ...machines, pod: { ...pod, occupant: runId === undefined ? null : { runId, presence: 'online' } } } }
+}
+
 /** Run every ship's machines for one live tick. */
 export function stepMachines(state: OnlineState, tick: string): OnlineState {
   let { machines } = state
+  const inside = new Map(Object.values(state.avatars).filter(({ frame }) => inBerth(frame)).map(({ frame, runId }) => [frame.supportId, runId]))
   for (const [shipId, live] of Object.entries(machines)) {
-    const next = runMachines(live)
+    const next = runMachines(occupied(live, inside))
     if (next !== live) machines = { ...machines, [shipId]: next }
   }
   return { ...state, machines, machineTick: tick }
@@ -281,6 +302,11 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     // A ship that this outcome placed flies on from there, so thrust since then never happened.
     const used = recovering || change.ships?.some(({ shipId }) => shipId === live.shipId) ? undefined : state.thrust[live.shipId]
     machines[live.shipId] = used ? { ...ran, machines: repay(ran.machines, used) } : ran
+  }
+  for (const { shipId, sleeper, power } of change.pods ?? []) {
+    const live = machines[shipId], pod = live?.machines.pod
+    if (pod) machines[shipId] = { ...live, machines: { ...live.machines, pod: { ...pod, ...(power && { power }),
+      occupant: sleeper === null ? null : { runId: sleeper, presence: 'offline' } } } }
   }
   for (const shipId of change.destroyed ?? []) {
     delete ships[shipId]

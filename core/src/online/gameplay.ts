@@ -13,6 +13,7 @@ import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import type { openCheckpointedSimulation } from '../simulation/runtime'
 import { depositItems, type Cargo, type StoredCargo } from '../ship/item-custody'
 import type { ShipMachines } from '../ship/machines'
+import { podView } from '../ship/live-pod'
 import { moduleView, upgradeView } from '../ship/scout-modules'
 import { METER } from '../survival/survival'
 import { starterWorldPublication } from '../world/catalog'
@@ -56,7 +57,7 @@ const machineView = (job: { readonly id: number; readonly recipeId: string; read
   ...(output && { output: { jobId: output.jobId, recipeId: output.recipeId } }) })
 
 /** What the ship's own panels show aboard. */
-function shipView(stores: readonly StoredCargo[], { power, fuel, fabricator, bench, modules }: ShipMachines): ShipView {
+function shipView(stores: readonly StoredCargo[], { power, fuel, fabricator, bench, modules, pod }: ShipMachines): ShipView {
   const { shipId, revision } = stores[0]!
   const stock: Record<string, number> = {}
   for (const { inventory: { items } } of stores) for (const [id, count] of Object.entries(items)) stock[id] = (stock[id] ?? 0) + count
@@ -65,7 +66,7 @@ function shipView(stores: readonly StoredCargo[], { power, fuel, fabricator, ben
       remaining: 1 - Number(slot.generatedJ60) / (60 * scoutFuelCatalog(fuel.catalogVersion).get(slot.itemId).yieldJoules) }),
     fabricator: machineView(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
     bench: machineView(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray),
-    modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage') } }
+    modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) } }
 }
 
 function visible(kind: 'character' | 'ship' | 'object', id: string, revision: number, frame: Frame): VisibleEntity {

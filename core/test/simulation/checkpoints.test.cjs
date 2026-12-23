@@ -227,8 +227,12 @@ test('offline pod failure, death, receipt and checkpoint publish atomically acro
         payload: { id: 'pod-failure', kind: outcome.failure.cause, pod: outcome.load.pod } }] : [] }
   }
   let coverage = false
+  let duplicateEffect = false
   const region = { ...seeded,
-    domain: { step: podStep },
+    domain: { step(state, tick) {
+      const step = podStep(state, tick)
+      return duplicateEffect ? { ...step, effects: [...step.effects, ...step.effects] } : step
+    } },
     checkpoint: { ...seeded.checkpoint, initialState: initial,
       capture(state) {
         return ['ships', 'characters', 'planetary-regions', 'scheduler'].map(kind =>
@@ -276,6 +280,12 @@ test('offline pod failure, death, receipt and checkpoint publish atomically acro
     return true
   })
   coverage = true
+  duplicateEffect = true
+  await assert.rejects(open(), error => {
+    assert.match(error.cause.message, /Overlapping simulation effects/)
+    return true
+  })
+  duplicateEffect = false
   await assert.rejects(open(), { code: 121 })
   assert.deepEqual(await headOf(db), original)
   assert.equal(await manifests.countDocuments(), 2)

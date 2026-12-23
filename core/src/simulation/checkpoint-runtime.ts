@@ -4,7 +4,7 @@ import {
   checkpointIntervalTicks, checkpointStaleAfterMs, physicalCheckpointStore, type PhysicalChunk,
 } from './checkpoints'
 import { criticalOperations, type CriticalIdentity, type CriticalOutcome } from './critical-operations'
-import type { Epoch, RegionDomain, SimulationTick } from './scheduler'
+import { verifyEffectEntities, type Epoch, type RegionDomain, type SimulationTick } from './scheduler'
 
 type OwnerTransaction = <T>(fence: number, action: (session: ClientSession) => Promise<T>) => Promise<T>
 
@@ -108,11 +108,13 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
               if (!await checkpoint.verifyOfflineTick(recovered.state, tick, session, evidence)) {
                 throw Error('Offline simulation coverage is unavailable')
               }
-              const stepped = region.domain.step(recovered.state, tick, [], new Set())
+              const pending = new Set<string>()
+              const stepped = region.domain.step(recovered.state, tick, [], pending)
               if (!stepped) throw Error('Offline simulation could not advance safely')
               if (!Array.isArray(stepped.effects) || stepped.effects.length > clock.maxEffectsPerTick) {
                 throw Error('Offline settlement exceeds the configured effect bound')
               }
+              verifyEffectEntities(stepped.effects, pending)
               recovered.state = stepped.state
               for (const effect of stepped.effects) {
                 const settled = await operations.settle(regionId, tick.tick, region.identity(effect.payload), session,

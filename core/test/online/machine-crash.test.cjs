@@ -48,6 +48,8 @@ test('killing Core while machines run never loses, repeats or reverts a job, its
     if (moment === 'settling') await delay(15)
     if (moment === 'committed') await until(async () => (await run(env, runId)).carried.revision > revision)
     await restart()
+    // The crash can take unfinished checkpoint progress back, so output that was shown may need a moment to finish again.
+    if (intent.kind === 'claim-output') await person.client.see(({ self: { ship } }) => ship.bench.output || ship.revision !== String(revision))
     const answer = await person.client.ask(intent, operationId)
     assert.equal(answer.status, 'accepted')
     revision++

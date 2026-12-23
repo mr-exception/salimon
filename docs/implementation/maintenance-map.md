@@ -261,7 +261,9 @@ authorized domain command, cockpit exit and blur. Command/progress UI is L04.
 open/closed/occupied feedback. Original artifacts stay in ignored test output.
 The shared 2D world is owned by `topDownRuntime.ts`/`topDownFrames.ts`, collision
 and reach by `topDownInteraction.ts`, doorway ownership/location snapshots by
-`topDownTraversal.ts`, Scout anchors/footprints by `scoutLayout.ts`,
+`topDownTraversal.ts`, Scout artwork/labels by `scoutLayout.ts`,
+walking step, swept collision, aft threshold and Scout footprints by the shared
+`core/src/movement/` (tested in `core/test/movement/`),
 fixed site/source identity and outdoor spawn by `planetarySite.ts`,
 local cockpit occupancy/power/control by `cockpit.ts`,
 whole-litre/gram resource arithmetic by `resourceInventory.ts`, gathering/save

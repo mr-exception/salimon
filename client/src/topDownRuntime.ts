@@ -1,3 +1,4 @@
+import { slidingSweeps, WALK_SPEED_MPS, WALK_STEP_S, walkDisplacement } from '../../core/src/movement/walking.ts'
 import { cancelGroundMovement, groundPositionClear, terrainMovementFraction, type GroundCommand } from './topDownNavigation.ts'
 import type { ObjectCommand } from './topDownCommands.ts'
 import { advanceWorldCamera, followWorldCamera, type WorldCamera } from './topDownCamera.ts'
@@ -30,8 +31,8 @@ export interface TopDownState {
   readonly entities: readonly Entity2D[]
   readonly camera: WorldCamera
 }
-export const STEP_2D = 1 / 60
-export const PLAYER_SPEED_MPS = 2.4
+export const STEP_2D = WALK_STEP_S
+export const PLAYER_SPEED_MPS = WALK_SPEED_MPS
 export const PLAYER_ID = 'person:player'
 const entity = (id: string, frame: Anchor['frame'], x: number, y: number, layer: Layer, appearance: Appearance): Entity2D =>
   ({ id, anchor: { frame, point: point2(x, y) }, layer, appearance })
@@ -80,17 +81,16 @@ export function stepTopDown(state: TopDownState, direction: Point2, speedMultipl
     }
   }
   const [x, y] = state.player.mode === 'seated' || state.scoutLocation.ship.mode === 'destroyed' ? [0, 0] : direction
-  if (![x, y].every(Number.isFinite)) throw new RangeError('Expected finite movement')
-  const length = Math.hypot(x, y), scale = length > 0 ? PLAYER_SPEED_MPS * speedMultiplier * STEP_2D / Math.max(1, length) : 0
+  const displacement = walkDisplacement([x, y], speedMultiplier), length = Math.hypot(x, y)
   const player = state.entities.find(e => e.id === PLAYER_ID)!
   let anchor = player.anchor
   let terrainBlocked = false
   const angle = anchor.frame === state.frames.ship.id ? state.frames.ship.angle : 0
-  const local = rotate2([x * scale, y * scale], -angle)
+  const local = rotate2(displacement, -angle)
   // Routes must sweep the same diagonal edge validated by the planner. Axis
   // splitting can clip a nearby corner that the diagonal legally clears.
   // Direct keyboard movement retains its existing wall sliding.
-  const deltas: readonly Point2[] = command?.status === 'moving' ? [local] : [[local[0], 0], [0, local[1]]]
+  const deltas: readonly Point2[] = command?.status === 'moving' ? [local] : slidingSweeps(local)
   for (const delta of deltas) {
     const terrainFraction = terrainMovementFraction(state, anchor, rotate2(delta, angle))
     const fraction = Math.min(allowedMove(anchor, rotate2(delta, angle), state.entities, state.frames), terrainFraction)
@@ -103,7 +103,7 @@ export function stepTopDown(state: TopDownState, direction: Point2, speedMultipl
   anchor = doorBlocked ? player.anchor : crossed
   if (command?.status === 'moving') {
     const actual = relativeAnchor(anchor, player.anchor, state.frames)
-    if (Math.hypot(actual[0] - x * scale, actual[1] - y * scale) > 1e-6) {
+    if (Math.hypot(actual[0] - displacement[0], actual[1] - displacement[1]) > 1e-6) {
       state = { ...state, groundCommand: { ...command, status: 'failed', feedbackTick: state.tick, waypoints: [] }, feedback: 'Route blocked. Choose another destination.' }
     }
   }

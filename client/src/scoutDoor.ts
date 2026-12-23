@@ -1,12 +1,13 @@
 import { takeoffDenial } from './scoutLocation.ts'
-import { relativeM } from './coordinates.ts'
-import { SCOUT_ANCHORS, SCOUT_ENTRY_HALF_WIDTH_M, SCOUT_ENTRY_REACH_M } from './scoutLayout.ts'
-import { PLAYER_RADIUS_M, interactionInReach } from './topDownInteraction.ts'
+import { SCOUT_ENTRY_HALF_DEPTH_M, SCOUT_ENTRY_HALF_WIDTH_M, SCOUT_ENTRY_ID, SCOUT_ENTRY_REACH_M } from '../../core/src/movement/scout-geometry.ts'
+import { occupiesScoutEntry } from '../../core/src/movement/walking.ts'
+import { ORIGIN, relativeM } from './coordinates.ts'
+import { interactionInReach } from './topDownInteraction.ts'
 import { convertAnchor } from './topDownFrames.ts'
 import type { TopDownState } from './topDownRuntime.ts'
 
-export const BOARDING_DOOR_ID = 'scout:entry'
-export const BOARDING_DOOR_HALF_DEPTH_M = .15
+export const BOARDING_DOOR_ID = SCOUT_ENTRY_ID
+export const BOARDING_DOOR_HALF_DEPTH_M = SCOUT_ENTRY_HALF_DEPTH_M
 export function doorDenial(world: TopDownState, requireReach = true, requireClear = true): string | null {
   const location = world.scoutLocation
   if (location.ship.mode !== 'grounded' || !location.binding || location.maneuver !== null || world.frames.ship.parent === null)
@@ -18,8 +19,8 @@ export function doorDenial(world: TopDownState, requireReach = true, requireClea
   // Never close a collider through a person standing across the threshold.
   if (requireClear && location.boardingDoor === 'open' && world.entities.some(e => {
     if (e.appearance !== 'player' && e.layer !== 'people') return false
-    const [x, y] = relativeM(convertAnchor(e.anchor, world.frames.ship.id, world.frames).point, SCOUT_ANCHORS.entry!.point)
-    return Math.abs(x) < SCOUT_ENTRY_HALF_WIDTH_M + PLAYER_RADIUS_M && Math.abs(y) < BOARDING_DOOR_HALF_DEPTH_M + PLAYER_RADIUS_M
+    const [x, y] = relativeM(convertAnchor(e.anchor, world.frames.ship.id, world.frames).point, ORIGIN)
+    return occupiesScoutEntry([x, y])
   })) return 'Boarding doorway occupied. Step clear before closing the door.'
   return null
 }

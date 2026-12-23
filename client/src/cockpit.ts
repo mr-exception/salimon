@@ -1,3 +1,4 @@
+import { SCOUT_CHAIR_EXIT } from '../../core/src/movement/scout-geometry.ts'
 import { SCOUT_ANCHORS } from './scoutLayout.ts'
 import { interactionInReach } from './topDownInteraction.ts'
 import { point2, type Anchor } from './topDownFrames.ts'
@@ -30,7 +31,7 @@ export function enterCockpit(state: TopDownState, actorId = LOCAL_PLAYER): TopDo
 }
 export function leaveCockpit(state: TopDownState): TopDownState {
   if (state.cockpit.occupantId !== LOCAL_PLAYER) return state
-  const anchor: Anchor = { frame: state.frames.ship.id, point: point2(0, -3.1) }
+  const anchor: Anchor = { frame: state.frames.ship.id, point: point2(...SCOUT_CHAIR_EXIT) }
   return { ...place(state, anchor, false), cockpit: { ...state.cockpit, occupantId: null, view: 'world' }, feedback: 'Standing beside cockpit · chair released.' }
 }
 export function setCockpitPower(state: TopDownState, powered: boolean): TopDownState {

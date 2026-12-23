@@ -197,8 +197,8 @@ The [maintained acoustics contract](https://github.com/mr-exception/salimon/blob
 The current browser development fixture now implements a strict-overhead Scout
 outline, exposed cabin/cockpit/cargo floors, physical partitions with open cargo
 and aft entry passages, a desk/chair, bunk, Core, Fabricator and one 50 kg / 50 L
-storage placeholder. `client/src/scoutLayout.ts` owns ship-local module/entry
-anchors and visible collision footprints, consumed by the shared 2D runtime/SVG
+storage placeholder. `core/src/movement/scout-geometry.ts` owns ship-local module/entry
+anchors and collision footprints. `client/src/scoutLayout.ts` adds their artwork and labels, consumed by the shared 2D runtime/SVG
 adapter. Interior contents remain present from the exterior fixture viewpoint.
 This is a compact authored layout, not the historical GLB or delivery of the
 full habitation/customization/audio target above. Inspections have no machinery

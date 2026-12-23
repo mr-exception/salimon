@@ -84,7 +84,7 @@ No query invents collectible sources.
 
 `authoredSurface.ts` owns immutable physical positions and boxes. Artwork in
 `planetarySite.ts` reads them instead of choosing collision from sprites.
-`surfacePhysics.ts` is the common metre-scale surface query used by the canonical
+`surfacePhysics.ts` re-exports `core/src/movement/surface-physics.ts`, the common metre-scale surface query used by the canonical
 adapter and existing swept walking in `topDownInteraction.ts`, including ship
 fixtures in their local frame. `validateSurfaceClearance` now consumes the
 canonical adapter. Both paths use the same physical boxes and collision arithmetic;

@@ -198,6 +198,9 @@ function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplemen
     benchGrams: bench?.job?.reservedGrams ?? 0 }
 }
 
+/** Every stock of a ship that a damage manifest has to place. */
+export const wreckStockIds = (ship: Ship<FabricatorCustody>) => [...stockFromShip(ship).stock.keys()]
+
 function ensureMotion(pose: Motion, regionId: string) {
   if (pose.regionId !== regionId || pose.kind === 'ship-local' || pose.kind === 'station-local' || pose.kind === 'wreck-local' ||
       !Array.isArray(pose.velocity) || pose.velocity.length !== 3 ||
@@ -256,7 +259,7 @@ export function openTerminalWrecks(db: Db, ports: TerminalWreckPorts, recoveryPo
         for (const [id, grams] of reservations) {
           if (!grams) continue
           const part = id && byPart.get(id)
-          if (!part || part.kind !== 'module') throw Error('Missing terminal process support')
+          if (!part) throw Error('Missing terminal process support')
           process.push({ partId: part.id, grams, retained: part.status !== 'lost' })
           if (part.status === 'lost') lost += grams
           else { retained += grams; retainedProcessGrams += grams }
@@ -271,8 +274,10 @@ export function openTerminalWrecks(db: Db, ports: TerminalWreckPorts, recoveryPo
           const outcome = allocations.get(id)
           const support = outcome && byPart.get(outcome.partId)
           if (!outcome || !support) throw Error('Missing storage support in damage outcome')
-          const survives = support.status === 'intact' || support.status === 'damaged'
-          if (survives !== (outcome.fate === 'retained') || !['retained', 'released', 'lost'].includes(outcome.fate)) {
+          // Destroyed storage may still hold its contents. Only a part that is gone cannot.
+          const survives = outcome.fate === 'retained'
+          if ((survives ? support.status === 'lost' : support.status === 'intact' || support.status === 'damaged') ||
+              !['retained', 'released', 'lost'].includes(outcome.fate)) {
             throw Error('Storage fate contradicts support damage')
           }
           stockGrams += contents.grams

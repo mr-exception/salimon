@@ -34,7 +34,7 @@ Funded electrical energy E = P·dt (J); impulse = kE (N·s), k = 1 N·s/J at bas
 | Landing admission speed / range | 20 m/s surface-relative / 0.15 body radii | Same prototype thresholds; orbital admission TBD |
 | Destructive contact | 100 m/s relative | 100 m/s prototype |
 
-These are **existing values, not newly approved balanced flight tuning**. At 100 MW a 2 MJ reserve lasts only 0.02 s, excluding other loads and generation. Reconcile parameters before connecting real propulsion; the current energy values were approved for the browser resource slice, not orbital endurance.
+These are **existing values, not newly approved balanced flight tuning**. The [approved balance](#approved-starter-scout-balance-2026-12-23) replaces the contact limits for the live Scout. At 100 MW a 2 MJ reserve lasts only 0.02 s, excluding other loads and generation. Reconcile parameters before connecting real propulsion; the current energy values were approved for the browser resource slice, not orbital endurance.
 
 The [Core/Fabricator contract](../../implementation/browser-core-fabricator-vertical-slice.md) owns browser energy accounting: 50 kg raw material buffer, biomass 2,000 J/g and mineral 500 J/g, highest eligible yield first with stable ID tie-break, integer grams and exact sixtieth-joule accounting, 60 Hz shared tick, consumer draw before conversion, pause conversion at full reserve and retain unconverted materials. Fabricator pauses without progress if funding is insufficient. Capacity and generation upgrades are distinct; previous instant paid-material Core upgrade (no shutdown/timer/free charge) remains approved in principle, old numerical tiers are historical. The current one-consumer API is not a multi-consumer priority system.
 
@@ -121,6 +121,7 @@ its own values.
 | Default orbit height on the starting planet | 100 km |
 | Touchdown | Aim for 1 m/s, refuse a landing forecast above 5 m/s |
 | Turn rate | 5° per second |
+| Ground contact | Unharmed at 20 m/s or less. Above that the ship is destroyed, everyone aboard dies and the [wreck keeps its cargo](../characters/loot-wreck-recovery-d2.md#d24--terminal-destruction-and-wreck-custody) |
 
 The [balance study](../../../core/test/ship-balance/study.mts) flies the same
 kernel and power ledger with [these values](../../../core/test/ship-balance/simulation.mts).

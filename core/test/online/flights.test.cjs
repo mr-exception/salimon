@@ -4,10 +4,10 @@ const { freshGearBench } = require('../../dist/crafting/gear-bench')
 const { freshFabricator } = require('../../dist/crafting/scoutFabricator')
 const { openFlights } = require('../../dist/online/flights')
 const { freshScoutModules } = require('../../dist/ship/scout-modules')
-const { applyChange, captureOnline, emptyWorld, restoreOnline, stepMachines } = require('../../dist/online/region-state')
+const { applyChange, captureOnline, emptyWorld, restoreOnline, stepMachines, stepOnline } = require('../../dist/online/region-state')
 const { openWalking } = require('../../dist/online/walking')
 const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
-const { reserveFlight } = require('../../dist/power/powerLedger')
+const { releaseFlight, reserveFlight } = require('../../dist/power/powerLedger')
 const { SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 const { worldEpochAfterTicks } = require('../../dist/world/epoch')
@@ -106,4 +106,36 @@ test('people walk aboard a ship in flight, and nobody enters its site or sees it
   assert.deepEqual(seen(aboard), [['aboard', 'other'], [shipId]])
   assert.deepEqual(seen(walked.avatars.beside), [['beside'], []])
   assert.equal(walking.act(walked, fence, { connectionId: 'other', action: 'open', targetId: shipId + ':entry' }), null)
+})
+
+test('a program ends early only where the ship stays whole, and returns its energy from that tick', () => {
+  const at100 = run(launched(reserveQ), 0, 100), low = run(at100, 100, 200), high = run(low, 200, 3000)
+  assert.equal(flights.cancel(high.ships.scout.flight), null)
+  // One metre up, the ship falls back onto its site unharmed.
+  const { flight } = at100.ships.scout, free = flights.cancel(flight)
+  assert.equal(free.program, undefined)
+  assert.deepEqual(free.motion, flight.motion)
+  assert.equal(flights.cancel(free), null)
+  const { scout } = at100.machines
+  const { state: power } = releaseFlight(scout.machines.power, scout.machines.power.revision, 'thrust')
+  const outcome = { ships: [{ ...at100.ships.scout, flight: free }], machines: [{ ...scout, since: { fence, tick: '100' }, machines: { ...scout.machines, power } }] }
+  // The program kept burning while the outcome settled. That flight never happened.
+  const settled = applyChange(run({ ...at100, thrust: {} }, 100, 160), outcome)
+  assert.equal(stored(settled), stored(at100) - 60 * 5000)
+  const down = run(settled, 160, 600)
+  assert.equal(down.ships.scout.flight, undefined)
+  assert.equal(stored(down), stored(settled) - 440 * 5000)
+})
+
+test('a hard contact settles as one crash before anything else, and a contact at 20 m/s does not', () => {
+  const landed = launched(reserveQ), { flight } = landed.ships.scout
+  const { program, ...free } = flight
+  const crash = speedMps => stepOnline({ ...landed, ships: { scout: { ...landed.ships.scout, flight: { ...free, down: { speedMps } } } },
+    queue: [{ kind: 'intent', token: 'later' }] }, at(1), [], new Set())
+  assert.deepEqual(crash(20.01).effects[0].payload.request, { kind: 'crash', shipId, tick: '0' })
+  assert.equal(crash(20.01).state.queue.length, 1)
+  assert.equal(crash(20).effects[0].payload.request.token, 'later')
+  const storage = { other: [{ shipId, containerId: 'hold' }, { shipId: 'else', containerId: 'hold' }] }
+  const gone = applyChange({ ...landed, storage }, { removed: [], destroyed: [shipId] })
+  assert.deepEqual([gone.ships, gone.machines, gone.storage], [{}, {}, { other: [storage.other[1]] }])
 })

@@ -7,6 +7,8 @@ export const SCOUT_FLIGHT = {
   /** Forecast energy that a program sets aside before it starts, as a multiple. */
   budget: 1.25,
   orbitAltitudeM: 100_000, touchdownMps: 1, maxTouchdownMps: 5,
+  /** The hull takes a contact up to this speed unharmed. Above it the ship is destroyed. */
+  safeContactMps: 20,
 } as const
 /** Approved with the values above. */
 export const SCOUT_TURN_RAD_PER_S = 5 * Math.PI / 180
@@ -180,7 +182,7 @@ export function stepFlight(flight: ShipFlight, world: FlightWorld, ticks: number
   const next: ShipFlight = { ...rest, heading, motion: step.state, ...(program && { program }), ...(orbiting && !thrust && { orbiting }) }
   if (step.kind === 'contact') {
     const speedMps = length(step.state.velocityMps)
-    const safe = length(sub(step.state.positionM, scale(plan.up, plan.siteM))) <= siteToleranceM && speedMps <= SCOUT_FLIGHT.maxTouchdownMps
+    const safe = length(sub(step.state.positionM, scale(plan.up, plan.siteM))) <= siteToleranceM && speedMps <= SCOUT_FLIGHT.safeContactMps
     if (safe && program?.kind === 'takeoff') {
       // The ground still carries a ship whose thrust has not lifted it yet.
       return { kind: 'flying', flight: { ...next, motion: standing(plan, world, massKg, epochS + seconds) } }
@@ -192,6 +194,21 @@ export function stepFlight(flight: ShipFlight, world: FlightWorld, ticks: number
     return { kind: 'flying', flight: inOrbit(step.state, world, plan) ? { ...coasting, orbiting: true } : coasting }
   }
   return { kind: 'flying', flight: next }
+}
+
+/** End a program early. Null refuses it where the ship would then fall to its destruction: the running program is
+ * already its way to a safe orbit or landing. */
+export function cancelFlight({ program, ...free }: ShipFlight, world: FlightWorld): ShipFlight | null {
+  if (!program) return null
+  if (free.orbiting || inOrbit(free.motion, world, free.plan)) return { ...free, orbiting: true }
+  // A fall that the hull survives lasts a few seconds.
+  let flight: ShipFlight = free
+  for (let left = 30 * 60; left > 0; left -= forecastStepTicks) {
+    const next = stepFlight(flight, world, forecastStepTicks, () => false)
+    if (next.kind !== 'flying') return next.kind === 'landed' ? free : null
+    flight = next.flight
+  }
+  return null
 }
 
 export interface FlightForecast {
@@ -221,7 +238,7 @@ export async function forecastFlight(start: ShipFlight, world: FlightWorld, paus
     }
     const next = stepFlight(flight, world, step, fund)
     ticks += step
-    if (next.kind === 'landed') return done(next.speedMps)
+    if (next.kind === 'landed') return next.speedMps <= SCOUT_FLIGHT.maxTouchdownMps ? done(next.speedMps) : null
     if (next.kind === 'contact') return null
     flight = next.flight
     if (steps % 250 === 0) await pause()

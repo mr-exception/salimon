@@ -3,7 +3,7 @@ import type { CraftingStore } from '../crafting/craftingSources'
 import { freshGearBench, type GearBench } from '../crafting/gear-bench'
 import type { FabricatorState } from '../crafting/scoutFabricator'
 import type { CountedFuelCustody } from '../power/countedCore'
-import { reserveFlight, type PowerLedger } from '../power/powerLedger'
+import { releaseFlight, reserveFlight, type PowerLedger } from '../power/powerLedger'
 import { OperationRejected } from '../simulation/critical-operations'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
 import { cargoOf, grantedContainers, storedCargo, validateCountedCargo, type Cargo, type StoredCargo } from './item-custody'
@@ -35,6 +35,8 @@ export interface MachineRevisions {
   readonly shipRevision: number
 }
 
+type Pilot = Pick<CharacterBinding, 'regionId' | 'actorId'>
+
 /** The ledger account that pays for a ship's own thrust. */
 export const THRUST_ID = 'thrust'
 
@@ -47,6 +49,11 @@ export function committedMachines({ shipId, state: { funding, fabricator, module
   const { power, fuel, systemsWatts, clock } = funding
   return { shipId, since: clock && { fence: clock.fence, tick: clock.tick },
     machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench, modules }) }
+}
+
+/** The ship record with its machines as they are at one tick. */
+function recorded({ state }: MachineShip, { power, fuel, fabricator, bench, modules }: ShipMachines, clock: LiveTick): MachineShip['state'] {
+  return { ...state, fabricator, bench, modules, funding: { ...state.funding, power, fuel, clock } }
 }
 
 /** Run machines for some live ticks. Idle machines keep their identity. */
@@ -73,6 +80,22 @@ export function openMachineCustody(db: Db) {
   const characters = new CharacterCustody(db, validateCountedCargo)
   const ships = db.collection<MachineShip>('ship_custody')
 
+  const storedFor = (ship: MachineShip, actorId: string) => grantedContainers(ship, actorId).map(id => storedCargo(ship, id))
+
+  /** Commit live machines after one change to their energy. A null revision accepts whatever is committed. */
+  async function commitLive(regionId: string, live: LiveMachines, shipRevision: number | null, tick: LiveTick, session: ClientSession,
+    change: (power: PowerLedger) => PowerLedger) {
+    verifyShipTick(tick)
+    const { shipId } = live
+    const ship = await ships.findOne({ _id: shipKey(regionId, shipId), regionId, shipId }, { session })
+    if (!ship || !continuesCommitted(live, ship)) throw new MachineCustodyConflict('Live machines do not continue the committed ship')
+    if (shipRevision !== null && ship.revision !== shipRevision) throw Error('Stale flight request revision')
+    const machines = { ...live.machines, power: change(live.machines.power) }
+    const state = recorded(ship, machines, tick)
+    const { revision } = await commitShipCustody(db, ship, state, session)
+    return { ship: { ...ship, revision, state }, revision, live: { shipId, since: tick, machines } satisfies LiveMachines }
+  }
+
   return {
     async settle(binding: CharacterBinding, live: LiveMachines, request: MachineRequest, observed: MachineRevisions,
       tick: LiveTick, session: ClientSession): Promise<{ carried: Cargo; stored: StoredCargo[]; live: LiveMachines; revision: number }> {
@@ -94,10 +117,8 @@ export function openMachineCustody(db: Db) {
       // Every record is valid here, so any error comes from what the player asked for.
       try { next = requestMachines(goods, request, shipId) }
       catch (error) { throw new OperationRejected((error as Error).message) }
-      const { power, fuel, fabricator, bench, modules } = next.machines
       await characters.replace(binding, carried.revision, next.inventory, session)
-      const state = { ...ship.state, stores: { ...ship.state.stores, ...next.stores }, fabricator, bench, modules,
-        funding: { ...ship.state.funding, power, fuel, clock: tick } }
+      const state = { ...recorded(ship, next.machines, tick), stores: { ...ship.state.stores, ...next.stores } }
       const { revision } = await commitShipCustody(db, ship, state, session)
       return { revision, carried: { ...carried, revision: carried.revision + 1, inventory: next.inventory },
         stored: containers.map(id => storedCargo({ ...ship, revision, state }, id)),
@@ -105,21 +126,27 @@ export function openMachineCustody(db: Db) {
     },
 
     /** Set energy aside for one flight program of the acting character's ship. */
-    async setAside({ regionId, actorId }: Pick<CharacterBinding, 'regionId' | 'actorId'>, live: LiveMachines, quanta: number, shipRevision: number,
-      tick: LiveTick, session: ClientSession): Promise<{ stored: StoredCargo[]; live: LiveMachines; revision: number }> {
-      verifyShipTick(tick)
-      const { shipId, machines } = live
-      const ship = await ships.findOne({ _id: shipKey(regionId, shipId), regionId, shipId }, { session })
-      if (!ship || !continuesCommitted(live, ship)) throw new MachineCustodyConflict('Live machines do not continue the committed ship')
-      if (ship.revision !== shipRevision) throw Error('Stale flight request revision')
-      const reserved = reserveFlight(machines.power, machines.power.revision, THRUST_ID, quanta)
-      if (reserved.kind !== 'accepted') throw new OperationRejected('Not enough energy for this flight')
-      const next = { ...machines, power: reserved.state }
-      const { power, fuel, fabricator, bench, modules } = next
-      const state = { ...ship.state, fabricator, bench, modules, funding: { ...ship.state.funding, power, fuel, clock: tick } }
-      const { revision } = await commitShipCustody(db, ship, state, session)
-      return { revision, live: { shipId, since: tick, machines: next },
-        stored: grantedContainers(ship, actorId).map(id => storedCargo({ ...ship, revision, state }, id)) }
+    async setAside({ regionId, actorId }: Pilot, live: LiveMachines, quanta: number, shipRevision: number, tick: LiveTick, session: ClientSession) {
+      const { power } = live.machines
+      const reserved = reserveFlight(power, power.revision, THRUST_ID, quanta)
+      const { ship, revision, live: next } = await commitLive(regionId, live, shipRevision, tick, session, () => {
+        if (reserved.kind !== 'accepted') throw new OperationRejected('Not enough energy for this flight')
+        return reserved.state
+      })
+      return { revision, live: next, stored: storedFor(ship, actorId) }
+    },
+
+    /** Return what is left of the energy that a cancelled program set aside. */
+    async giveBack({ regionId, actorId }: Pilot, live: LiveMachines, shipRevision: number, tick: LiveTick, session: ClientSession) {
+      const { power } = live.machines
+      const released = releaseFlight(power, power.revision, THRUST_ID)
+      const { ship, revision, live: next } = await commitLive(regionId, live, shipRevision, tick, session, () => released.kind === 'accepted' ? released.state : power)
+      return { revision, live: next, stored: storedFor(ship, actorId) }
+    },
+
+    /** Commit the live progress of a ship that is about to end, and return its last revision. */
+    async record(regionId: string, live: LiveMachines, tick: LiveTick, session: ClientSession) {
+      return (await commitLive(regionId, live, null, tick, session, power => power)).revision
     },
   }
 }

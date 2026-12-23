@@ -277,8 +277,24 @@ People aboard keep walking and working, and the door stays shut. A flight does n
 after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
 its position from the planet's centre, with its `flight` status, velocity and heading.
 
-Not live yet: cancelling a program, landing on another site, free manoeuvres, damage from a crash, thruster wear,
-and energy for turning. A ship that hits the ground outside a safe landing rests there with the status `down`.
+Not live yet: landing on another site, free manoeuvres, thruster wear, and energy for turning. A ship that touches
+the ground slowly away from its site would rest there with the status `down`. No live program leads there.
+
+`cancel-flight` ends the running program and returns the energy that is left, in one durable outcome. The ship keeps
+its momentum. It is accepted while a landing still waits in orbit, and near the site where the ship would fall back
+unharmed. Everywhere else it is refused, because the running program is itself the way to a safe orbit or landing.
+
+A contact at 20 m/s or less on its site is a landing. A faster one anywhere destroys the ship, as
+[approved on 2026-12-23](../../specifications/characters/loot-wreck-recovery-d2.md#d24--terminal-destruction-and-wreck-custody).
+The [crash](../../../core/src/online/crashes.ts) settles before any other lifecycle outcome, in one transaction:
+
+- Everyone aboard dies with the cause `crash`, also someone whose connection was lost. What they carried stays in the wreck.
+- The pod is destroyed. A character asleep in it dies with the cause `destroyed`. An owner who is online elsewhere lives on without a pod.
+- The ship's live progress is committed, and its custody becomes a wreck that keeps the cargo, fuel and machine contents.
+- A restart cannot repeat or undo it. After a crash during downtime it settles at the first tick.
+
+The Scout has no approved parts list, so its wreck is one salvageable part of 100 t without a yield. Players cannot see
+or reach a wreck yet, because ships only land on their own site. A starter site with a wreck on it is not given out.
 
 ### Live gathering
 

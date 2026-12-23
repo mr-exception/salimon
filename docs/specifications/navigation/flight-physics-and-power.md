@@ -60,7 +60,7 @@ These contain detailed equations, fixtures, error budgets, source provenance and
 
 ## N4 approved integration (2026-12-10)
 
-Provisional Scout targets: 100 t dry mass, 60 GJ capacity, 45 GJ initial charge, 20 MW maximum generation, 100 MW Ahead and 50 MW Reverse. These are starting targets, not validated or final production balance. **Owner-approved balancing approach (2026-12-21):** use reproducible automated simulations across representative eligible canonical starting planets and their supported landing sites. Qualify the starter Scout's safe ascent, orbit/capture and landing with actual mass, gravity, energy, auxiliary loads and reachable resources; reject unsafe or underfunded maneuvers. A full starter Core must sustain the assigned Stasis Pod for at least ten days with no other loads. Verify meaningful expedition improvements from upgrades. Adjust provisional ratings and resource values only as explicit versioned candidates, without changing the approved physics or bypassing funded accounting. Record inputs, trajectories, failures, safety margins, energy and resource budgets, and compare candidates; present the resulting balance for owner approval before adoption as production tuning. No change to current browser constants implied. Use existing impulse coefficient and exact funded accounting. At full ahead power without generation, 60 GJ lasts 600 s.
+Provisional Scout targets, superseded by the [approved balance](#approved-starter-scout-balance-2026-12-23): 100 t dry mass, 60 GJ capacity, 45 GJ initial charge, 20 MW maximum generation, 100 MW Ahead and 50 MW Reverse. These are starting targets, not validated or final production balance. **Owner-approved balancing approach (2026-12-21):** use reproducible automated simulations across representative eligible canonical starting planets and their supported landing sites. Qualify the starter Scout's safe ascent, orbit/capture and landing with actual mass, gravity, energy, auxiliary loads and reachable resources; reject unsafe or underfunded maneuvers. A full starter Core must sustain the assigned Stasis Pod for at least ten days with no other loads. Verify meaningful expedition improvements from upgrades. Adjust provisional ratings and resource values only as explicit versioned candidates, without changing the approved physics or bypassing funded accounting. Record inputs, trajectories, failures, safety margins, energy and resource budgets, and compare candidates; present the resulting balance for owner approval before adoption as production tuning. No change to current browser constants implied. Use existing impulse coefficient and exact funded accounting. At full ahead power without generation, 60 GJ lasts 600 s.
 
 All connected modules request power based on state; life support and critical systems have priority, noncritical priorities configurable. Flight reservations isolate stored charge from ordinary consumers; require safety reserve and release unspent charge on completion/cancellation. Critical reserve interactions must be tested. Insufficient funding pauses or degrades modules; generation continues while eligible material and capacity permit. Core UI exposes generation, consumption, reservations and endurance; independent storage and generation upgrades. Rotation uses 3D angular acceleration/braking, inertia, installed maneuvering system limits and paid energy. Automatic programs align the ship.
 
@@ -98,6 +98,40 @@ attempt with a larger charge exercises the same route with an empty fuel
 queue. The reference tracker assumes instantaneous commanded point-thrust
 direction. Hull clearance, attitude and torque, the gameplay landing
 handoff and final numerical balance remain separate qualification.
+
+### Approved starter Scout balance (2026-12-23)
+
+The owner approved these values. They replace the provisional Scout targets
+above and the interim fuel yields once #1214 adopts them. Until then the live
+world and the browser keep their current values. Adopt the tank, generation,
+fuel and ship-systems values together.
+
+| Value | Approved |
+| --- | --- |
+| Dry mass | 100 t (unchanged) |
+| Core capacity / starting charge | 60 GJ / 45 GJ |
+| Maximum generation | 20 MW |
+| Fuel yield per item | Biomass 1 GJ, mineral 500 MJ |
+| Ahead / Reverse maximum power | 20 MW / 10 MW |
+| Ship systems draw, cockpit and artificial gravity together | 5 kW |
+| Protected emergency reserve | 3 GJ |
+| Launch admission | Forecast energy plus 25%, set aside before departure |
+| Default orbit height on the starting planet | 100 km |
+| Touchdown | Aim for 1 m/s, refuse a landing forecast above 5 m/s |
+
+The [balance study](../../../core/test/ship-balance/study.mts) flies the same
+kernel and power ledger with [these values](../../../core/test/ship-balance/simulation.mts).
+
+It covers the live starting planet with its published terrain and motion, and 14
+airless spheres with the rounded radius and gravity of the archived U10 cohort's
+rocky planets between 2 and 12 m/s². From `core/`, run `npm run test:ship-balance` for the
+checks and `node --experimental-strip-types test/ship-balance/report.mts` for the
+full tables. Each world is flown nominally and with 5% errors in mass and
+delivered thrust, and the starting planet also with thrust lost at every second.
+
+The study uses a point ship with an assumed 5°/s turn rate, which is not part of the approval. Hull shape, ground slope,
+atmosphere, turning energy, thruster wear, capture from an approach, and planet
+rotation remain unqualified. The crossing estimate ignores the star's gravity.
 
 ### Internal D2.6 relative-flight qualification
 

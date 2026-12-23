@@ -3,7 +3,7 @@ const { before, test } = require('node:test')
 const { freshGearBench } = require('../../dist/crafting/gear-bench')
 const { freshFabricator } = require('../../dist/crafting/scoutFabricator')
 const { openFlights } = require('../../dist/online/flights')
-const { freshScoutModules } = require('../../dist/ship/scout-modules')
+const { energyLeft, freshScoutModules, SCOUT_MODULE_BALANCE, wearByEnergy } = require('../../dist/ship/scout-modules')
 const { applyChange, captureOnline, emptyWorld, restoreOnline, stepMachines, stepOnline } = require('../../dist/online/region-state')
 const { openWalking } = require('../../dist/online/walking')
 const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
@@ -61,6 +61,7 @@ test('an outcome that settles while the ship flies loses no spent energy, live a
   const settled = applyChange(onward, outcome)
   assert.equal(settled.ships.scout, onward.ships.scout)
   assert.equal(stored(settled), stored(onward))
+  assert.deepEqual(settled.machines.scout.machines.modules, onward.machines.scout.machines.modules)
   // Recovery starts from an earlier or a later checkpoint and flies on from the outcome.
   for (const checkpoint of [run(launched(reserveQ), 0, 40), onward]) {
     const recovered = flights.recover(applyChange({ ...restoreOnline(captureOnline(checkpoint)) }, outcome), at(160))
@@ -122,6 +123,7 @@ test('a program ends early only where the ship stays whole, and returns its ener
   // The program kept burning while the outcome settled. That flight never happened.
   const settled = applyChange(run({ ...at100, thrust: {} }, 100, 160), outcome)
   assert.equal(stored(settled), stored(at100) - 60 * 5000)
+  assert.deepEqual(settled.machines.scout.machines.modules, scout.machines.modules)
   const down = run(settled, 160, 600)
   assert.equal(down.ships.scout.flight, undefined)
   assert.equal(stored(down), stored(settled) - 440 * 5000)
@@ -138,4 +140,25 @@ test('a hard contact settles as one crash before anything else, and a contact at
   const storage = { other: [{ shipId, containerId: 'hold' }, { shipId: 'else', containerId: 'hold' }] }
   const gone = applyChange({ ...landed, storage }, { removed: [], destroyed: [shipId] })
   assert.deepEqual([gone.ships, gone.machines, gone.storage], [{}, {}, { other: [storage.other[1]] }])
+})
+
+test('thrust wears the thrusters by exactly its energy, and worn-out thrusters end the program', () => {
+  const lifeQ = SCOUT_MODULE_BALANCE.thrusterLifeJ * 60, wear = state => state.machines.scout.machines.modules
+  const start = launched(reserveQ), later = run(start, 0, 600), used = later.thrust.scout.quanta
+  assert.ok(used > 0)
+  assert.equal(energyLeft(wear(later), 'thruster'), lifeQ - used)
+  // Leave exactly the wear for these ten seconds. The eleventh second has no thrust.
+  const { scout } = start.machines
+  const worn = { ...start, machines: { scout: { ...scout, machines: { ...scout.machines, modules: wearByEnergy(wear(start), 'thruster', lifeQ - used) } } } }
+  const spent = run(worn, 0, 600)
+  assert.deepEqual(spent.ships, later.ships)
+  assert.equal(energyLeft(wear(spent), 'thruster'), 0)
+  const after = step(spent, 601)
+  assert.equal(after.ships.scout.flight.program, undefined)
+  assert.deepEqual(after.machines.scout.machines.power.reservations, [])
+  // Coasting costs no wear.
+  const coasting = run(later, 600, 601)
+  const { program, ...free } = coasting.ships.scout.flight
+  const drifting = { ...coasting, ships: { scout: { ...coasting.ships.scout, flight: free } } }
+  assert.equal(wear(run(drifting, 601, 700)).thruster, wear(drifting).thruster)
 })

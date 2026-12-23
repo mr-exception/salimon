@@ -4,6 +4,8 @@ const { act, inBay, move, newCharacter, prepare, run } = require('./cargo-fixtur
 const { online, rewriteCheckpoint } = require('./fixture.cjs')
 
 const entity = (client, id) => client.last().entities.find(entry => entry.id === id)
+const divisor = (a, b) => b ? divisor(b, a % b) : a
+const reduced = (a, b) => `${a / divisor(a, b)}/${b / divisor(a, b)}`
 const flightOf = (client, shipId) => entity(client, shipId)?.flight
 
 test('only the seated owner flies a closed Scout to orbit and back, through restarts, for exactly the energy it used', { timeout: 120_000 }, async t => {
@@ -33,6 +35,8 @@ test('only the seated owner flies a closed Scout to orbit and back, through rest
 
   const { result: quote } = await client.ask({ kind: 'forecast-flight', program: 'takeoff' })
   assert.equal(quote.kind, 'flight-forecast')
+  // 5 points for every GJ.
+  assert.ok(Math.abs(quote.thrusterWear - quote.energyJ * 5 / 1e9) < 1e-6)
   assert.ok(Math.abs(quote.reserveJ / quote.energyJ - 1.25) < 1e-6 && quote.reserveJ < quote.freeJ)
   assert.equal(revision(), '0')
   const before = client.last()
@@ -57,6 +61,7 @@ test('only the seated owner flies a closed Scout to orbit and back, through rest
   const radius = Math.hypot(...entity(pilot, shipId).position.offsets.map(Number))
   assert.ok(Math.abs(radius - 2_741_085 - 100_000) < 1000)
   const usedJ = before.self.ship.chargeJ - pilot.last().self.ship.chargeJ
+  assert.equal(pilot.last().self.ship.modules.thruster.condition, Math.floor(1000 - quote.thrusterWear))
   assert.ok(usedJ > quote.energyJ * .99 && usedJ < quote.energyJ * 1.01 + 5e6)
 
   assert.equal((await act(pilot, 'sit', shipId + ':cockpit')).status, 'accepted')
@@ -91,7 +96,7 @@ test('only the seated owner flies a closed Scout to orbit and back, through rest
   assert.equal(core.simulation.ready(), true)
 })
 
-test('a Scout without the energy for a flight and its margin stays on its site', { timeout: 60_000 }, async t => {
+test('a Scout without the energy or the thruster life for a flight and its margin stays on its site', { timeout: 60_000 }, async t => {
   const world = await online(t)
   let core = await world.start()
   const account = await world.account('Broke')
@@ -101,10 +106,11 @@ test('a Scout without the energy for a flight and its margin stays on its site',
   await prepare(world, owner, { kind: 'ship-local', supportId: shipId, position: [.9, 0, -3.6] })
   assert.equal(await core.close(), undefined)
   // Close the door and leave exactly one joule less than takeoff sets aside.
-  let freeQ = 40e9 * 60
+  let freeQ = 40e9 * 60, thruster = '1000/1'
   const edit = chunks => chunks.map(chunk => {
     const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
     if (chunk.kind === 'ships') entries[0].door = 'closed'
+    if (chunk.kind === 'scheduler') entries[0].machines.modules.thruster.durability = thruster
     if (chunk.kind === 'scheduler') Object.assign(entries[0].machines, { systemsWatts: 0, power: { ...entries[0].machines.power, freeQ } })
     return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
   })
@@ -124,6 +130,11 @@ test('a Scout without the energy for a flight and its margin stays on its site',
   const { result, start } = await board()
   assert.equal(result.freeJ, reserveJ - 1)
   assert.equal((await start()).status, 'rejected')
+  assert.equal(await core.close(), undefined)
+  // Enough energy again, but the thrusters would last for the forecast and not for its margin.
+  freeQ = 40e9 * 60
+  thruster = reduced(BigInt(Math.floor(result.reserveJ * 60) - 100), 12_000_000_000n)
+  assert.equal((await (await board()).start()).status, 'rejected')
   assert.equal(core.simulation.ready(), true)
   assert.equal((await world.collection('ship_custody').findOne({ shipId })).revision, 0)
 })

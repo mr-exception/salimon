@@ -1,11 +1,13 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
 import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
+import type { ShipFlight } from '../flight/scout-flight'
 import type { Point2 } from '../movement/scout-geometry'
 import type { PhysicalChunk } from '../simulation/checkpoints'
 import type { Cargo, StoredCargo } from '../ship/item-custody'
 import { runMachines, type LiveMachines } from '../ship/machine-custody'
 import { freshSurvival, type SurvivalState } from '../survival/survival'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
+import { repay } from './flights'
 import { fed } from './vitals'
 
 /** One living online character's place in the world. */
@@ -28,9 +30,19 @@ export interface Avatar {
   readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
 }
 
+/** A ship away from its site, as it was at one tick. */
+export interface LiveFlight extends ShipFlight {
+  readonly tick: string
+  /** It hit the ground outside a safe landing and rests there. */
+  readonly down?: { readonly speedMps: number }
+}
+
 export interface LandedShip {
   readonly shipId: string
+  /** The site it stands on. The site stays closed to others while the ship is away. */
   readonly frame: LifecycleFrame
+  /** Present while the ship is away from its site. */
+  readonly flight?: LiveFlight
   /** The aft door is open unless closed. */
   readonly door?: 'closed'
 }
@@ -120,6 +132,8 @@ export interface OnlineState extends World {
   /** The last tick that machines ran under this owner. It is never checkpointed. */
   readonly machineTick?: string
   readonly queue: readonly LifecycleRequest[]
+  /** Energy that each ship's thrust used, and whether it gave the rest back, since the pending outcome began. Never checkpointed. */
+  readonly thrust: Readonly<Record<string, { readonly quanta: number; readonly released: boolean }>>
   /** Transient input by run. It is never checkpointed or recovered. */
   readonly walks: Readonly<Record<string, Walk>>
   readonly tools: Readonly<Record<string, Gathering>>
@@ -142,6 +156,8 @@ export interface WorldChange {
   readonly access?: { readonly runId: string; readonly storage: readonly StoredCargo[] }
   readonly stored?: readonly StoredCargo[]
   readonly machines?: readonly LiveMachines[]
+  /** Ships in flight at the causal tick, for the machines above. Live ships have flown on since then. */
+  readonly flown?: readonly LandedShip[]
   /** A character that ate one ration. */
   readonly fed?: string
   readonly gathered?: { readonly runId: string; readonly depositId: string; readonly remaining: number; readonly work: number }
@@ -149,7 +165,7 @@ export interface WorldChange {
 
 /** Lifecycle outcomes settle one at a time, so every effect sees the preceding one. */
 export const lifecycleScope = 'character-lifecycle'
-export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], walks: {}, tools: {}, deposits: {}, cargo: {}, storage: {} }
+export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, cargo: {}, storage: {} }
 
 export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Avatar => avatar?.fence === fence
 
@@ -197,6 +213,8 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   }
   let next: OnlineState = { ...state, avatars, queue, walks, tools }
   if (!request) ({ state: next, request } = gathered(next, tick.tick))
+  // No outcome is pending, so what thrust used is already part of these machines.
+  next = { ...next, thrust: {} }
   return { state: next,
     effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships }, machines: state.machines } }] : [] }
 }
@@ -241,15 +259,18 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     delete cargo[runId]
     delete storage[runId]
   }
-  for (const ship of change.ships ?? []) ships[ship.shipId] = ship
+  const { machineTick } = state
+  const recovering = machineTick === undefined
+  for (const ship of [...change.ships ?? [], ...(recovering ? change.flown ?? [] : [])]) ships[ship.shipId] = ship
   for (const { runId, ...carried } of change.cargo ?? []) cargo[runId] = carried
   if (change.access) storage[change.access.runId] = change.access.storage
   const machines = { ...state.machines }
   for (const live of change.machines ?? []) {
     // The outcome holds the machines at its causal tick. They kept running while it settled.
     // During recovery nothing ran, and downtime earns no progress.
-    const { machineTick } = state
-    machines[live.shipId] = runMachines(live, machineTick !== undefined && live.since ? Number(BigInt(machineTick) - BigInt(live.since.tick)) : 0)
+    const ran = runMachines(live, !recovering && live.since ? Number(BigInt(machineTick) - BigInt(live.since.tick)) : 0)
+    const used = recovering ? undefined : state.thrust[live.shipId]
+    machines[live.shipId] = used ? { ...ran, machines: { ...ran.machines, power: repay(ran.machines.power, used) } } : ran
   }
   // Recovery records from before live machines hold one container without a list.
   for (const stored of [change.stored ?? []].flat()) {

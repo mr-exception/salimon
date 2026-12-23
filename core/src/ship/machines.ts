@@ -85,9 +85,11 @@ export function stepShipMachines(machines: ShipMachines, shipId: string): ShipMa
 }
 
 const inventoryGrams = (inventory: ResourceInventory) => resourceInventoryUsage(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG).grams
-const goodsGrams = ({ inventory, stores, machines: { fuel, fabricator, bench } }: MachineGoods) =>
-  inventoryGrams(inventory) + countedFuelGrams(fuel) + fabricatorGrams(fabricator) + benchGrams(bench) +
+/** Everything that one ship holds. */
+export const aboardGrams = ({ stores, machines: { fuel, fabricator, bench } }: Omit<MachineGoods, 'inventory'>) =>
+  countedFuelGrams(fuel) + fabricatorGrams(fabricator) + benchGrams(bench) +
   Object.values(stores).reduce((total, { items = {}, capacitySlots = 0, ...store }) => total + inventoryGrams({ ...store, items, capacitySlots }), 0)
+const goodsGrams = (goods: MachineGoods) => inventoryGrams(goods.inventory) + aboardGrams(goods)
 
 function transition(goods: MachineGoods, request: MachineRequest, shipId: string): MachineGoods {
   const { inventory, stores, machines } = goods

@@ -113,7 +113,7 @@ test('loopback gameplay snapshots preserve exact coordinates and apply interest 
   assert.equal(current.messages[0].kind, 'connected')
   assert.deepEqual(current.messages[1].entities, [entity('visible'), entity('contact', 'scanner-contact')])
   assert.equal(current.messages[1].tick, '90071992547409931234')
-  current.ws.send(command('1', { kind: 'interact', targetId: 'visible' }))
+  current.ws.send(command('1', { kind: 'interact', action: 'open', targetId: 'visible' }))
   current.ws.send(command('2'))
   await until(() => current.messages.filter(message => message.kind === 'receipt').length === 2)
   const receipts = current.messages.filter(message => message.kind === 'receipt')

@@ -16,7 +16,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(snapshot)), snapshot)
   const command = {
     version: 1, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
-    intent: { kind: 'interact', targetId: 'target-1' },
+    intent: { kind: 'interact', action: 'open', targetId: 'target-1' },
   } as const
   assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(command)), command)
   assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...snapshot, version: 2 })), /Unsupported/)
@@ -28,11 +28,18 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(entered)), entered)
   assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...entered, self: { characterId: 'run-1', lastProcessedInputSequence: '7', frame: 'hidden' } })), /Invalid/)
   assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...entered, self: { characterId: 'run-1' } })), /Invalid/)
+  const seen = (value: object) => JSON.stringify({ ...snapshot, entities: [{ ...snapshot.entities[0], ...value }] })
+  assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'character', posture: 'seated' })))
+  assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'ship', door: 'closed' })))
+  for (const value of [{ kind: 'character', posture: 'open' }, { kind: 'character', door: 'open' }, { kind: 'ship', door: 'seated' }]) {
+    assert.throws(() => decodeGameplayMessage(seen(value)), /Invalid/)
+  }
   const envelope = { version: 1, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',
     intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const
-  for (const value of [enter, review]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
+  const walk = { ...envelope, intent: { kind: 'walk-to', frameId: 'ship:one', x: 1, y: -2 } } as const
+  for (const value of [enter, review, walk]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
   // Entry belongs to its connection; durable lifecycle operations always carry a retry identity.
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...enter, operationId: 'enter-1' })), /Invalid/)
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...envelope, intent: { kind: 'provision' } })), /Invalid/)

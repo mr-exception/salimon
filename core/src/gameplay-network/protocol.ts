@@ -13,13 +13,19 @@ export type LifecycleIntent =
       readonly offlineRunId: string }
   | { readonly kind: 'commit-transfer'; readonly proposalId: string }
 
+export type PhysicalAction = 'open' | 'close' | 'stand'
+
 export type GameplayIntent =
   | LifecycleIntent
   /** Bound to this connection. A new connection always enters again. */
   | { readonly kind: 'enter' }
   /** Walking direction in ground axes, held until the next move. The server owns speed and position. */
   | { readonly kind: 'move'; readonly x: number; readonly y: number }
-  | { readonly kind: 'interact'; readonly targetId: string }
+  /** Walk around obstacles to a spot, given by its x and z offsets in a visible frame. */
+  | { readonly kind: 'walk-to'; readonly frameId: string; readonly x: number; readonly y: number }
+  /** `open` and `close` use `<shipId>:entry`, `sit` and `stand` use `<shipId>:cockpit`, `enter-pod` uses the pod ID.
+   * Actions name the wanted state, so a repeated request never undoes itself. */
+  | { readonly kind: 'interact'; readonly action: PhysicalAction | 'sit' | 'enter-pod'; readonly targetId: string }
   | { readonly kind: 'sync' }
 
 export interface GameplayCommand {
@@ -41,6 +47,10 @@ export interface VisibleEntity {
     readonly cells: Triple
     readonly offsets: Triple
   }
+  /** Characters only. */
+  readonly posture?: 'standing' | 'seated' | 'in-pod'
+  /** Ships only: the aft boarding door. */
+  readonly door?: 'open' | 'closed'
 }
 
 export interface VisibleSnapshot {
@@ -52,6 +62,8 @@ export interface VisibleSnapshot {
     readonly characterId: string
     /** Sequence of the latest move applied at this tick, or 0. Clients replay only later input. */
     readonly lastProcessedInputSequence: string
+    /** Progress of the latest walk-to. */
+    readonly route?: 'planning' | 'moving' | 'arrived' | 'failed'
     readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
   }
 }
@@ -72,6 +84,7 @@ const counter = (value: unknown) => typeof value === 'string' && /^(0|[1-9][0-9]
 const cell = (value: unknown) => typeof value === 'string' && /^-?(0|[1-9][0-9]{0,39})$/.test(value) && value !== '-0'
 const coordinate = (value: unknown) => typeof value === 'string' &&
   /^-?(0|[1-9][0-9]{0,39})(\.[0-9]{1,40})?([eE][+-]?[0-9]{1,3})?$/.test(value)
+const metres = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e6
 const axis = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1
 
 function fields(value: unknown): Fields | null {
@@ -108,7 +121,12 @@ function readIntention(value: unknown): GameplayIntent {
   if (intent?.kind === 'move' && exact(intent, ['kind', 'x', 'y']) && axis(intent.x) && axis(intent.y)) {
     return intent as unknown as GameplayIntent
   }
-  if (intent?.kind === 'interact' && exact(intent, ['kind', 'targetId']) && id(intent.targetId)) {
+  if (intent?.kind === 'walk-to' && exact(intent, ['kind', 'frameId', 'x', 'y']) && id(intent.frameId) &&
+      metres(intent.x) && metres(intent.y)) {
+    return intent as unknown as GameplayIntent
+  }
+  if (intent?.kind === 'interact' && exact(intent, ['kind', 'action', 'targetId']) && id(intent.targetId) &&
+      ['open', 'close', 'sit', 'stand', 'enter-pod'].includes(intent.action as string)) {
     return intent as unknown as GameplayIntent
   }
   if (intent?.kind === 'sync' && exact(intent, ['kind'])) return { kind: 'sync' }
@@ -136,9 +154,14 @@ export function encodeGameplayCommand(command: GameplayCommand) {
 const triple = (value: unknown, validate: (part: unknown) => boolean) =>
   Array.isArray(value) && value.length === 3 && value.every(validate)
 
+const details = { posture: ['standing', 'seated', 'in-pod'], door: ['open', 'closed'] }
+
 function validEntity(value: unknown) {
   const entity = fields(value)
-  if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position']) || !id(entity.id) ||
+  const detail = entity?.kind === 'character' ? 'posture' : entity?.kind === 'ship' ? 'door' : undefined
+  const described = detail !== undefined && entity !== null && Object.hasOwn(entity, detail)
+  if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position', ...(described ? [detail] : [])]) ||
+      described && !details[detail].includes(entity[detail] as string) || !id(entity.id) ||
       !counter(entity.revision) || !['character', 'ship', 'object', 'scanner-contact'].includes(entity.kind as string)) return false
   const position = fields(entity.position)
   return position && exact(position, ['frameId', 'cells', 'offsets']) && id(position.frameId) &&
@@ -148,9 +171,14 @@ function validEntity(value: unknown) {
 function validSelf(value: unknown) {
   const self = fields(value)
   if (!self || !id(self.characterId) || !counter(self.lastProcessedInputSequence)) return false
-  if (!Object.hasOwn(self, 'transferRequest')) return exact(self, ['characterId', 'lastProcessedInputSequence'])
+  const expected = ['characterId', 'lastProcessedInputSequence']
+  if (Object.hasOwn(self, 'route')) {
+    if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
+    expected.push('route')
+  }
+  if (!Object.hasOwn(self, 'transferRequest')) return exact(self, expected)
   const request = fields(self.transferRequest)
-  return exact(self, ['characterId', 'lastProcessedInputSequence', 'transferRequest']) && request !== null &&
+  return exact(self, [...expected, 'transferRequest']) && request !== null &&
     exact(request, ['proposalId', 'expiresAt']) && id(request.proposalId) &&
     typeof request.expiresAt === 'string' && Number.isFinite(Date.parse(request.expiresAt))
 }

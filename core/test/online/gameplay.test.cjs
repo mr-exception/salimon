@@ -317,3 +317,79 @@ test('characters see each other walk, board through the aft door, stop on connec
   assert.deepEqual(at(back, walker.runId), stopped)
   assert.equal(core.simulation.ready(), true)
 })
+
+async function walkTo(world, core, client, frameId, [x, y]) {
+  const { status, sequence } = await client.ask({ kind: 'walk-to', frameId, x, y })
+  assert.equal(status, 'accepted')
+  await world.elapse(core, 10)
+  await client.see(({ self }) => self?.lastProcessedInputSequence === sequence && ['arrived', 'failed'].includes(self.route))
+  return client.last().self.route
+}
+const act = (client, action, targetId) => client.ask({ kind: 'interact', action, targetId })
+const entity = (client, id) => client.last().entities.find(entry => entry.id === id)
+
+test('a new character walks to its own pod, logs out safely and keeps its gear', options, async t => {
+  const world = await online(t)
+  const core = await world.start()
+  const account = await world.account('Homebody')
+  const { client, runId, shipId, podId } = await newCharacter(core, account)
+  await client.ask({ kind: 'enter' })
+  const { carried } = await run(world, runId)
+  assert.equal((await act(client, 'enter-pod', podId)).status, 'rejected')
+  assert.equal(await walkTo(world, core, client, 'ship:' + shipId, [-1.2, .5]), 'arrived')
+  assert.equal((await client.ask({ kind: 'prepare-logout' })).status, 'rejected')
+  assert.equal((await act(client, 'enter-pod', 'another-pod')).status, 'rejected')
+  assert.equal((await act(client, 'enter-pod', podId)).result.kind, 'in-pod')
+  await client.see(() => entity(client, runId)?.posture === 'in-pod')
+  const { confirmationId } = (await client.ask({ kind: 'prepare-logout' })).result
+  assert.equal((await client.ask({ kind: 'confirm-logout', confirmationId })).result.kind, 'safe-logout')
+  assert.equal((await client.ask({ kind: 'move', x: 1, y: 0 })).status, 'rejected')
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 0)
+  assert.deepEqual((await run(world, runId)).carried, carried)
+})
+
+test('only the owner takes a powered pilot chair, and a guest can use the door', options, async t => {
+  const world = await online(t)
+  let core = await world.start()
+  const account = await world.account('Captain')
+  const owner = await newCharacter(core, account)
+  const guest = await newCharacter(core, await world.account('Passenger'))
+  const frame = 'ship:' + owner.shipId, chair = owner.shipId + ':cockpit', door = owner.shipId + ':entry'
+  // Start the guest at the owner's Scout. The zone's sites can lie beyond one route.
+  await place(world, { runId: guest.runId, shipId: owner.shipId }, [-1.2, 0, 1.9])
+  await owner.client.ask({ kind: 'enter' })
+  await guest.client.ask({ kind: 'enter' })
+  assert.equal((await act(owner.client, 'sit', chair)).status, 'rejected')
+  assert.equal(await walkTo(world, core, owner.client, frame, [.9, -3.6]), 'arrived')
+
+  const ships = world.collection('ship_custody')
+  const { state: { funding: { power } } } = await ships.findOne({ shipId: owner.shipId })
+  const setPower = value => ships.updateOne({ shipId: owner.shipId }, { $set: { 'state.funding.power': value } })
+  await setPower({ ...power, freeQ: 0, safetyQ: 0 })
+  assert.equal((await act(owner.client, 'sit', chair)).status, 'rejected')
+  await setPower(power)
+  assert.equal((await act(owner.client, 'sit', chair)).result.kind, 'seated')
+  await guest.client.see(() => entity(guest.client, owner.runId)?.posture === 'seated')
+
+  assert.equal((await act(guest.client, 'close', door)).status, 'rejected')
+  assert.equal(await walkTo(world, core, guest.client, frame, [0, 4.6]), 'arrived')
+  assert.equal((await act(guest.client, 'close', door)).status, 'accepted')
+  await owner.client.see(() => entity(owner.client, owner.shipId)?.door === 'closed')
+  assert.equal(await walkTo(world, core, guest.client, frame, [0, 7]), 'failed')
+  assert.equal(await walkTo(world, core, guest.client, frame, [.9, -3.6]), 'arrived')
+  assert.equal((await act(guest.client, 'sit', chair)).status, 'rejected')
+
+  assert.equal((await act(owner.client, 'stand', chair)).status, 'accepted')
+  await guest.client.see(() => entity(guest.client, owner.runId)?.posture === 'standing')
+  assert.equal((await act(owner.client, 'sit', chair)).status, 'accepted')
+  owner.client.ws.terminate()
+  await guest.client.see(() => entity(guest.client, owner.runId)?.posture === 'standing')
+
+  // The door is physical state, so a clean restart keeps it closed.
+  assert.equal(await core.close(), undefined)
+  core = await world.start()
+  const back = await core.connect(await account.login())
+  await back.ask({ kind: 'enter' })
+  await back.see(() => entity(back, owner.shipId)?.door === 'closed')
+  assert.equal(entity(back, owner.runId).posture, 'standing')
+})

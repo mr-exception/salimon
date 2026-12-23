@@ -189,7 +189,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
           storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines) }), ...(tool && { gathering: tool }),
-        ...(own.vitals && { vitals: { health: own.vitals.health, fatigue: own.vitals.fatigue / METER } }),
+        ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
       interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }
     },

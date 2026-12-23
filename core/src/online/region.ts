@@ -11,12 +11,13 @@ import { assertLifecycleFrame, type LifecycleFrame, type PodModule, type SpawnBi
   type TerminalOutcome } from '../characters/run-persistence'
 import { openSafeLogout, type SafeLogoutPorts } from '../characters/safe-logout'
 import { openStasisTransfer, type StasisTransferPorts } from '../characters/stasis-transfer'
-import { openUnsafeLogout } from '../characters/unsafe-logout'
+import { openLiveDeath, openUnsafeLogout } from '../characters/unsafe-logout'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { applyGearCommand } from '../crafting/gear-command'
 import { nextToolUpgrade } from '../crafting/gear-recipes'
 import { GATHERING_REACH_M } from '../crafting/resourceGathering'
 import { removeCountItem } from '../crafting/resourceInventory'
+import { RATION_ID } from '../crafting/scoutFabricator'
 import type { Machine } from '../gameplay-network/protocol'
 import { openItemCustody } from '../ship/item-custody'
 import { committedMachines, continuesCommitted, openMachineCustody, type MachineShip } from '../ship/machine-custody'
@@ -220,6 +221,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }, clock)
   const safe = openSafeLogout(db, ports, clock)
   const unsafe = openUnsafeLogout(db, ports, clock)
+  const die = openLiveDeath(db, ports)
   const grace = openDisconnectGrace(db, ports, options.graceSeconds, clock)
   const transfer = openStasisTransfer(db, ports, key, clock)
   const { invitations } = transfer
@@ -274,6 +276,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (!inWorld(avatar, context.tick.fence) || avatar.grace || avatar.connectionId !== connectionId) {
       throw Error('This connection has no character in the world')
     }
+    // Its death is due and settles next.
+    if (avatar.vitals?.health === 0) throw Error('Character is dying')
     const { runId, presenceRevision } = avatar
     const withoutRequest = (runId: string): WorldChange => {
       const invitee = world.avatars[runId]
@@ -385,6 +389,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
             : { kind: 'switch', id: gearId, from, equippedId: intent.wornId, unequipTo: { kind: 'inventory' } }) } }
         })
       }
+      case 'eat': {
+        const { itemId, carriedRevision } = intent
+        if (itemId !== RATION_ID) throw Error('Item is not food')
+        const { result, change } = await rearrange(avatar, intent.kind, carriedRevision, session, ({ inventory }) =>
+          ({ inventory: removeCountItem(inventory, itemId, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG) }))
+        return { result, change: { ...change, fed: runId } }
+      }
       case 'upgrade-tool': {
         const { recipeId, carriedRevision } = intent
         const shipId = avatar.frame.supportId
@@ -468,9 +479,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       change: { cargo: [{ runId, ...settled.carried }], gathered: { runId, depositId, remaining: settled.remaining, work } } }
   }
 
-  async function settleAvatar(kind: 'disconnect' | 'expire', avatar: Avatar, context: GameplayContext, session: ClientSession):
+  async function settleAvatar(kind: 'disconnect' | 'expire' | 'die', avatar: Avatar, context: GameplayContext, session: ClientSession):
     Promise<{ result: Result; change: WorldChange }> {
     const { runId, presenceRevision } = avatar
+    if (kind === 'die') {
+      return { result: await die(context, { runId, presenceRevision }, 'starvation'), change: { removed: [runId] } }
+    }
     if (kind === 'expire') {
       const result = await grace.expire(context, { runId, presenceRevision })
       await retire(avatar, session)

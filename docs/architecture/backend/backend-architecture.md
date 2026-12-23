@@ -229,18 +229,27 @@ seated pilot's view, because continuous pod power and wear settlement belongs to
 [#1214](https://github.com/mr-exception/salimon/issues/1214). Admission respects
 committed pod loss and death, but no live tick drains a pod yet.
 
-### Live health and tiredness
+### Live health, hunger and tiredness
 
-Every character in the world has [health and fatigue](../../../core/src/online/vitals.ts) by the
+Every character in the world has [health, hunger and fatigue](../../../core/src/online/vitals.ts) by the
 [shared survival rules](../../../core/src/survival/survival.ts), also during a disconnect grace
 window. A rested character lasts 18 hours. Below half its rest it walks slower, and work slows
 as in the browser. An exhausted character can walk and rest, but cannot gather, move items, change
-gear, use machines or take the pilot chair. `self.vitals` shows the health in HP and the rest left.
+gear, use machines or take the pilot chair. `self.vitals` shows the health in HP, and
+the food and rest left.
 
 Time out of the world is rest, three times as fast as tiring, for up to six hours. That covers
 logout and Core outages, and is measured on the universe clock. The condition is checkpointed with
 the character and stored in its record when it leaves the world. A crash can take back up to the
-newest five seconds. Nothing live lowers health yet, and hunger stays off until live food exists.
+newest five seconds.
+
+In the live world a full stomach lasts three hours, as
+[approved on 2026-12-23](../../specifications/spaceships/spaceship-building-and-survival.md#live-rations-approved-2026-12-23).
+The browser keeps its 30 minutes. `eat` consumes one carried ration in the owner's transaction and
+restores 40 of 100 points, and what does not fit is wasted. Anyone awake can eat, also when exhausted.
+Hunger waits while a character is out of the world. An empty stomach costs 1 HP every 10 seconds,
+so a healthy character starves in about 33 minutes. Its death settles as a server event that no pod
+prevents: it ends the run with the cause `starvation` and leaves the carried items where it died.
 
 ### Live gathering
 
@@ -263,7 +272,7 @@ committed load.
 
 Recovery compares every outcrop balance with its depletion record and refuses to start
 on a difference. The starter zone is published free of exposure hazards, so gathering
-has no hazard check there. Tiredness slows gathering, and `exhausted` stops it. Hunger and hazard
+has no hazard check there. Hunger and tiredness slow gathering, and `exhausted` stops it. Hazard
 limits on work wait for the rest of live survival in [#1214](https://github.com/mr-exception/salimon/issues/1214).
 
 `upgrade-tool` improves the character's own gathering tool once, for 2 carried mineral, at the

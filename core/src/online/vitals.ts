@@ -1,8 +1,10 @@
-import { advanceSurvival, freshSurvival, recoverOffline, survivalPolicy, type SurvivalState } from '../survival/survival'
+import { advanceSurvival, freshSurvival, METER, recoverOffline, survivalPolicy, type SurvivalState } from '../survival/survival'
 import { inWorld, type Avatar, type OnlineState } from './region-state'
 
-// Hunger stays off until live characters can get food.
-const liveHungerPerTick = 0
+/** Approved for the live world: a full stomach lasts three hours. */
+const liveHungerPerTick = METER / (3 * 3600 * 60)
+/** Approved: one ration restores 40 of 100 points. */
+const rationHunger = METER * .4
 
 /** Survival keeps absolute times in milliseconds. Here they follow the universe clock, not the host's. */
 const timeAt = (tick: string) => Number(BigInt(tick) * 50n / 3n)
@@ -14,6 +16,10 @@ export const abilities = ({ vitals }: Pick<Avatar, 'vitals'>) => survivalPolicy(
 
 /** Time out of the world is rest. */
 export const rested = (character: Pick<Avatar, 'vitals'>, tick: string) => recoverOffline(vitalsOf(character, tick), timeAt(tick))
+
+/** Eat one ration. What does not fit is wasted. */
+export const fed = (vitals: SurvivalState): SurvivalState =>
+  ({ ...vitals, hunger: Math.min(METER, vitals.hunger + rationHunger), starvationTicks: 0 })
 
 /** One tick awake for every character in the world, also while its connection is briefly lost. */
 export function stepVitals(state: OnlineState, fence: number, tick: string): OnlineState {

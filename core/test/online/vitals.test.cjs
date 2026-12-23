@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { applyChange, captureOnline, emptyWorld, restoreOnline } = require('../../dist/online/region-state')
+const { applyChange, captureOnline, emptyWorld, restoreOnline, stepOnline } = require('../../dist/online/region-state')
 const { openGathering } = require('../../dist/online/gathering')
 const { abilities, rested, stepVitals } = require('../../dist/online/vitals')
 const { openWalking } = require('../../dist/online/walking')
@@ -13,15 +13,35 @@ const avatar = (runId, extra) => ({ runId, accountId: runId, actorId: runId, ses
 const world = (...avatars) => ({ ...emptyWorld, avatars: Object.fromEntries(avatars.map(entry => [entry.runId, entry])) })
 const tired = fatigue => ({ ...freshSurvival(), fatigue: Math.round(METER * fatigue) })
 
-test('only characters in the world tire, also during grace, and hunger stays off', () => {
+test('only characters in the world tire and get hungry, also during grace', () => {
   let state = world(avatar('a'), avatar('waiting', { grace: { expiresAtTick: '9' } }), avatar('withdrawn', { fence: 2, vitals: tired(.5) }))
   for (let tick = 1; tick <= 60; tick++) state = stepVitals(state, fence, String(tick))
   for (const runId of ['a', 'waiting']) {
     const { hunger, fatigue, health, activeTicks, offlineAtMs } = state.avatars[runId].vitals
-    assert.deepEqual([hunger, fatigue, health, activeTicks, offlineAtMs], [METER, METER - 60, 200, 60, 1000])
+    assert.deepEqual([hunger, fatigue, health, activeTicks, offlineAtMs], [METER - 360, METER - 60, 200, 60, 1000])
   }
   assert.deepEqual(state.avatars.withdrawn.vitals, tired(.5))
   assert.deepEqual(restoreOnline(captureOnline(state)).avatars, state.avatars)
+})
+
+test('a full stomach lasts three hours, a ration restores 40 points at most to full, and an empty one ends in death', () => {
+  const hungry = share => ({ ...freshSurvival(), hunger: METER * share })
+  const eat = share => applyChange(world(avatar('a', { vitals: hungry(share) })), { fed: 'a' }).avatars.a.vitals.hunger / METER
+  assert.deepEqual([0, .5, .75, 1].map(eat), [.4, .9, 1, 1])
+  assert.deepEqual(applyChange(emptyWorld, { fed: 'gone' }).avatars, {})
+  assert.equal(METER / 6, 3 * 3600 * 60)
+
+  const dying = { ...hungry(0), health: 1, recoveryTicks: 0, starvationTicks: 598 }
+  const due = (state, tick) => stepOnline(state, { regionId: 'zone', tick, fence }, [], new Set()).effects.map(({ payload }) => payload.request.kind)
+  const starving = stepVitals(world(avatar('a', { vitals: dying, grace: { expiresAtTick: '1' } })), fence, '1')
+  assert.equal(starving.avatars.a.vitals.health, 1)
+  assert.deepEqual(due({ ...starving, avatars: { a: { ...starving.avatars.a, grace: undefined } } }, '1'), [])
+  const dead = stepVitals(starving, fence, '2')
+  assert.equal(dead.avatars.a.vitals.health, 0)
+  // Death settles before an expiry that is due as well.
+  assert.deepEqual(due(dead, '2'), ['die'])
+  // A meal in time starts the count again.
+  assert.equal(stepVitals(applyChange(starving, { fed: 'a' }), fence, '2').avatars.a.vitals.health, 1)
 })
 
 test('six hours out of the world restore a character fully, and no rest is counted twice', () => {

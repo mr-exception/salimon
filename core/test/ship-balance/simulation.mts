@@ -4,7 +4,7 @@ import { allocatePowerTick, configureSafetyReserve, reserveFlight, type PowerLed
 import { add, cross, dot, length, normal, rotateVector, scale, sub, type Vec3 } from '../../src/world/vector.ts'
 import type { World } from './worlds.mts'
 
-/** Starter values the owner approved on 2026-12-23, except the assumed turn rate. Core and the browser do not read them yet. */
+/** Starter values the owner approved on 2026-12-23, except the assumed turn rate. Live flight has the same values, and `scout-flight.test.mts` compares them. */
 export interface Candidate {
   readonly dryMassKg: number
   readonly capacityJ: number

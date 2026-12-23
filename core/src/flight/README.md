@@ -2,7 +2,8 @@
 
 This is the N4 kernel shared by the browser and Core. The kernel has no
 dependency on the renderer, current flight controls, inventory or saves.
-Neither the live Core region nor the normal browser route runs it yet. See
+[Live flight](../../../docs/architecture/backend/backend-architecture.md#live-flight) runs it in Core
+through the programs in `scout-flight.ts`. The normal browser route does not run it yet. See
 [flight physics and power](../../../docs/flight-physics-and-power.md) and
 [canonical planetary generation](../../../docs/canonical-planet-generation.md).
 

@@ -181,7 +181,9 @@ async function online(t, options = {}) {
       await until(() => metrics().checkpointAgeMs < 5000 && metrics().lagTicks === '0')
     }
   }
-  return { ...env, start, elapse, collection: name => db.collection(name) }
+  /** Let time pass while Core is down. */
+  const skip = seconds => { offset += BigInt(seconds) * 1_000_000_000n }
+  return { ...env, start, elapse, skip, collection: name => db.collection(name) }
 }
 
 /** Leave a stopped database with one checkpoint, as another version of Core would have written it.

@@ -21,13 +21,14 @@ import { RATION_ID } from '../crafting/scoutFabricator'
 import type { Machine } from '../gameplay-network/protocol'
 import { openItemCustody } from '../ship/item-custody'
 import { committedMachines, continuesCommitted, openMachineCustody, type MachineShip } from '../ship/machine-custody'
-import { machineLoadPhases, type MachineRequest } from '../ship/machines'
+import { aboardGrams, machineLoadPhases, type MachineRequest } from '../ship/machines'
 import { shipKey, type LiveTick } from '../ship/ship-custody'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
 import type { SimulationTick } from '../simulation/scheduler'
 import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
 import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
+import { openFlights } from './flights'
 import { openGathering, type PlacedDeposit } from './gathering'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
   type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World, type WorldChange } from './region-state'
@@ -36,12 +37,14 @@ import { openWalking, posture } from './walking'
 
 type StarterShip = MachineShip & { readonly state: { readonly starter: { readonly landed: LifecycleFrame } } }
 type Intent = Extract<LifecycleRequest, { kind: 'intent' }>
+type FlightIntent = Extract<Intent['intent'], { kind: 'forecast-flight' | 'start-flight' }>
 type Result = Readonly<Record<string, unknown>>
 type Point = LifecycleFrame['position']
 
 interface Commit {
   readonly session: ClientSession
   readonly tick: LiveTick
+  readonly epoch: SimulationTick['epoch']
   readonly effect: LifecycleEffect
   /** Ship admitted by this transaction's verified starter allocation. */
   allocatedShip?: string
@@ -70,7 +73,7 @@ const occupies = (avatar: Avatar, pod: PodModule) =>
 
 /** Compose the durable character lifecycle with the starter zone's fenced region owner. */
 export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
-  const { source, world: publication } = await openStarterCatalog()
+  const { source, world: publication, flight: kernel } = await openStarterCatalog()
   const { starter: { regionId }, resources } = publication as { starter: { regionId: string };
     resources: { outcrops: readonly { id: string }[] } }
   const planetId = source.arrival.bodyId
@@ -87,6 +90,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return { id, itemId: material as PlacedDeposit['itemId'], initialGrams,
       frame: { version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: positionM } }
   }))
+  const flights = openFlights(kernel, source.sampleTtOffsetS(0).bodies.find(({ id }) => id === planetId)!.muM3PerS2)
   const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
   const machinery = openMachineCustody(db)
   const presence = openPresence(db)
@@ -179,7 +183,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         loads.push({ pod: module.power, occupant: binding && row?.state === 'offline'
           ? { runId: binding.runId, presence: 'offline' } : null })
       }
-      // No flight load is live yet. The D1 warning threshold is still an owner decision,
+      // Flight only uses energy that was set aside for it. The D1 warning threshold is still an owner decision,
       // so only a forecast that exhausts the reserve is reported as low.
       return { power: live.machines.power, loads, phases: machineLoadPhases(live.machines, TEN_DAY_TICKS), warningReserveQ: 0 }
     },
@@ -195,9 +199,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     // No live system can start combat or deal damage yet. Its owner must supply these facts when it is composed.
     async combat() { return { active: false, lastDamageTick: null } },
     async arrival(_run, pod, tick) {
-      // Provisioning only admits starter sites whose published exterior is free of exposure hazards.
+      // Provisioning only admits starter sites whose published exterior is free of exposure hazards. Space is not.
       return { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick.tick, ready: !occupantOf(pod),
-        habitable: operationalPod(pod), outsideUnsafe: false }
+        habitable: operationalPod(pod), outsideUnsafe: Boolean(current().effect.world.ships[pod.shipId]?.flight) }
     },
     async offlineLootAnchor(_run, pod, tick) { return { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick.tick } },
     async exitHazard() { return false },
@@ -389,6 +393,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
             : { kind: 'switch', id: gearId, from, equippedId: intent.wornId, unequipTo: { kind: 'inventory' } }) } }
         })
       }
+      case 'forecast-flight':
+      case 'start-flight': return planFlight(avatar, intent, commit)
       case 'eat': {
         const { itemId, carriedRevision } = intent
         if (itemId !== RATION_ID) throw Error('Item is not food')
@@ -444,6 +450,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return { result: { kind, carriedRevision: String(carried.revision) }, change: { cargo: [{ runId, ...carried }] } }
   }
 
+  /** Machines pay for flight, so a recovered outcome of a flying ship holds both. */
+  const flownWith = ({ world }: LifecycleEffect, shipId: string): Pick<WorldChange, 'flown'> =>
+    world.ships[shipId]?.flight ? { flown: [world.ships[shipId]] } : {}
+
   /** Settle one request to a machine of the ship the character stands in, together with the live progress it builds on. */
   async function useMachines(avatar: Avatar, fixture: 'core' | Machine, request: MachineRequest,
     { kind, carriedRevision, shipRevision }: { readonly kind: string; readonly carriedRevision: string; readonly shipRevision: string },
@@ -457,7 +467,30 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const settled = await machinery.settle(carrier(run), live, request,
       { carriedRevision: Number(carriedRevision), shipRevision: Number(shipRevision) }, tick, session)
     return { result: { kind, shipId: supportId, carriedRevision: String(settled.carried.revision), shipRevision: String(settled.revision) },
-      change: { cargo: [{ runId, ...settled.carried }], stored: settled.stored, machines: [settled.live] } }
+      change: { cargo: [{ runId, ...settled.carried }], stored: settled.stored, machines: [settled.live], ...flownWith(effect, supportId) } }
+  }
+
+  /** Only the seated owner of a closed, powered Scout can plan or start its flight. */
+  async function planFlight(avatar: Avatar, intent: FlightIntent, { session, tick, epoch, effect }: Commit): Promise<{ result: Result; change?: WorldChange }> {
+    const { program } = intent
+    const shipId = avatar.ownedShipId
+    const ship = shipId === undefined ? undefined : effect.world.ships[shipId], live = shipId === undefined ? undefined : effect.machines[shipId]
+    if (!avatar.seated || !ship || !live || avatar.frame.supportId !== shipId) throw Error('Only the seated owner can fly a Scout')
+    requireAwake(avatar)
+    if (ship.door !== 'closed') throw Error('Close the entry door first')
+    const run = await requireLive(avatar, session)
+    const committed = await ships.findOne({ _id: shipKey(regionId, shipId) }, { session })
+    if (!committed) throw Error('Ship is unavailable')
+    const flight = flights.prepare(ship, program, aboardGrams({ stores: committed.state.stores, machines: live.machines }) / 1000, { ...tick, epoch })
+    if (!flight) throw Error(program === 'takeoff' ? 'Ship is already away' : 'Landing starts from a verified orbit')
+    const forecast = await flights.forecast(flight)
+    if (!forecast) throw Error('No safe flight was found')
+    const { seconds, thrustQ, reserveQ, touchdownMps } = forecast
+    const quoted = { program, seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60), ...(touchdownMps !== undefined && { touchdownMps }) }
+    if (intent.kind === 'forecast-flight') return { result: { kind: 'flight-forecast', ...quoted, freeJ: Math.floor(live.machines.power.freeQ / 60) } }
+    const reserved = await machinery.setAside(carrier(run), live, reserveQ, Number(intent.shipRevision), tick, session)
+    return { result: { kind: 'flight-started', ...quoted, shipRevision: String(reserved.revision) },
+      change: { ships: [{ ...ship, flight }], machines: [reserved.live], stored: reserved.stored } }
   }
 
   /** Join this transaction to the account's live session and the character's current presence. */
@@ -519,7 +552,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       actorId: request.kind === 'intent' ? 'actor:' + accountId : request.avatar.actorId,
       sessionId: request.kind === 'intent' ? request.sessionId : request.avatar.sessionId }
     if (active) throw Error('Overlapping lifecycle settlement')
-    active = { session, tick: live, effect }
+    active = { session, tick: live, epoch: tick.epoch, effect }
     try {
       const { result, change = {} } = request.kind === 'intent' ? await perform(request, context, active) :
         request.kind === 'gather' ? await settleGathered(request, session) :
@@ -545,7 +578,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     domain: {
       step(state, tick, commands, blocked) {
         // Machines run first, so a request at this tick builds on the work that this tick paid for.
-        const next = stepOnline(stepVitals(stepMachines(state, tick.tick), tick.fence, tick.tick), tick, commands, blocked, gathering.complete)
+        const flown = flights.step(stepMachines(state, tick.tick), tick)
+        const next = stepOnline(stepVitals(flown, tick.fence, tick.tick), tick, commands, blocked, gathering.complete)
         let world = walking.walk(next.state, tick.fence, tick.tick)
         for (const { command } of commands) {
           if (command.kind !== 'act') continue
@@ -561,16 +595,16 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       initialState: emptyWorld,
       capture: captureOnline,
       restore: restoreOnline,
-      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {}, machineTick: undefined }),
+      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {}, thrust: {}, machineTick: undefined }),
       apply: (state, recovery) => applyChange(state, JSON.parse(recovery) as WorldChange),
-      /** Every recovered avatar belongs to an earlier owner and stays withdrawn. Landed ships are at rest,
-       * and machines earn no progress for downtime. */
-      async advance(state, _from, _through, session) {
+      /** Every recovered avatar belongs to an earlier owner and stays withdrawn. Ships in flight fly on through
+       * the downtime, and machines earn no progress for it. */
+      async advance(state, _from, through, session) {
         // Checkpoints from before live machines hold none. Their committed state is still current.
         const missing = Object.keys(state.ships).filter(shipId => !Object.hasOwn(state.machines, shipId))
-        if (!missing.length) return state
+        if (!missing.length) return flights.recover(state, through)
         const committed = await ships.find({ regionId, shipId: { $in: missing } }, { session }).toArray()
-        return { ...state, machines: { ...state.machines, ...Object.fromEntries(committed.map(ship => [ship.shipId, committedMachines(ship)])) } }
+        return flights.recover({ ...state, machines: { ...state.machines, ...Object.fromEntries(committed.map(ship => [ship.shipId, committedMachines(ship)])) } }, through)
       },
       async validate(state, _tick, session) {
         const online = await presences.find({ regionId, state: 'online' }, { session }).toArray()

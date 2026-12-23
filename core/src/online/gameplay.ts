@@ -15,6 +15,7 @@ import { depositItems, type Cargo, type StoredCargo } from '../ship/item-custody
 import type { ShipMachines } from '../ship/machines'
 import { METER } from '../survival/survival'
 import { starterWorldPublication } from '../world/catalog'
+import { flightStatus } from './flights'
 import { openOnlineRegion } from './region'
 import { posture } from './walking'
 import { inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World } from './region-state'
@@ -175,7 +176,10 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const walk = held?.connectionId === connectionId ? held : undefined
       const entities = [
         ...avatars.map(avatar => ({ ...visible('character', avatar.runId, avatar.presenceRevision, avatar.frame), posture: posture(avatar) })),
-        ...ships.map(ship => ({ ...visible('ship', ship.shipId, 0, ship.frame), door: ship.door ?? 'open' as const })),
+        // The planet does not turn, so flight uses the same axes as the ground, from the planet's centre.
+        ...ships.map(({ shipId, frame, door = 'open' as const, flight }) => ({
+          ...visible('ship', shipId, 0, flight ? { ...frame, position: flight.motion.positionM } : frame), door,
+          ...(flight && { flight: { status: flightStatus(flight), velocity: flight.motion.velocityMps, heading: flight.heading } }) })),
         ...deposits.map(deposit => {
           const remaining = gathering.remaining(world, deposit)
           return { ...visible('object', deposit.id, depositItems(deposit) - remaining, deposit.frame), deposit: { itemId: deposit.itemId, remaining } }

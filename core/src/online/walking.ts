@@ -4,6 +4,7 @@ import { planRoute } from '../movement/routing'
 import { SCOUT_CHAIR_EXITS, SCOUT_ENTRY_DOOR, SCOUT_ENTRY_REACH_M, SCOUT_FIXTURES, SCOUT_POD_BERTH, SCOUT_POD_EXITS,
   SCOUT_POINTS, type Point2 } from '../movement/scout-geometry'
 import { samplePhysicalSurface, WALK_RADIUS_M, type SurfaceObstacle } from '../movement/surface-physics'
+import { length, sub, type Vec3 } from '../world/vector'
 import { crossesScoutEntry, occupiesScoutEntry, slidingSweeps, WALK_SPEED_MPS, WALK_STEP_S, walkDisplacement } from '../movement/walking'
 import { abilities } from './vitals'
 import { inWorld, type ActCommand, type Avatar, type LandedShip, type OnlineState, type Walk, type World } from './region-state'
@@ -52,7 +53,17 @@ export function openWalking(ground: WalkingGround) {
   function groundPoint({ ships }: World, frame: LifecycleFrame): Point2 | undefined {
     if (frame.kind === 'planet-fixed') return tangent(frame)
     const ship = frame.kind === 'ship-local' ? ships[frame.supportId] : undefined
-    return ship && plus(tangent(ship.frame), local(frame))
+    // Aboard a ship in flight, nobody is on this ground.
+    return ship && !ship.flight ? plus(tangent(ship.frame), local(frame)) : undefined
+  }
+
+  const surfaceOf = (point: Point2) => ground.surfacePointM(point) as Vec3
+  /** Where a frame is around the planet's centre. */
+  function place(world: World, frame: LifecycleFrame): Vec3 | undefined {
+    const flight = frame.kind === 'ship-local' ? world.ships[frame.supportId]?.flight : undefined
+    if (flight) return flight.motion.positionM
+    const point = groundPoint(world, frame)
+    return point && surfaceOf(point)
   }
 
   /** Everything around one character, in that character's own support frame. */
@@ -67,7 +78,8 @@ export function openWalking(ground: WalkingGround) {
     }
     // A character in a pod or chair is within that fixture's own footprint.
     const people = Object.values(avatars).flatMap((other): SurfaceObstacle[] => {
-      const at = other.runId === runId || !inWorld(other, fence) || posture(other) !== 'standing' ? undefined : inFrame(other.frame)
+      const at = other.runId === runId || !inWorld(other, fence) || posture(other) !== 'standing' ||
+        onShip?.flight && other.frame.supportId !== onShip.shipId ? undefined : inFrame(other.frame)
       return at ? [{ id: other.runId, x: at[0], y: at[1], halfWidth: WALK_RADIUS_M, halfHeight: WALK_RADIUS_M }] : []
     })
     return { onShip, origin, inFrame, people, start: onShip ? local(frame) : tangent(frame) }
@@ -99,8 +111,9 @@ export function openWalking(ground: WalkingGround) {
       if (exit) return { frame: aboard(onShip.shipId, exit), walk }
       return following ? end('failed') : idle
     }
-    const ships = Object.keys(world.ships).sort().map(id => world.ships[id]!)
-    const permitted = (point: Point2) => Math.hypot(...plus(origin, point)) <= limitM
+    // A ship in flight has only itself around. Its site stays closed on the ground, as if it still stood there.
+    const ships = Object.keys(world.ships).sort().map(id => world.ships[id]!).filter(ship => !onShip?.flight || ship === onShip)
+    const permitted = (point: Point2) => Boolean(onShip?.flight) || Math.hypot(...plus(origin, point)) <= limitM
 
     let next = walk
     let sweeps: readonly Point2[]
@@ -159,15 +172,12 @@ export function openWalking(ground: WalkingGround) {
      * A Scout carrying a listed character is always listed, so every ship frame can be resolved. */
     nearby<Fixed extends { readonly frame: LifecycleFrame }>(world: World, fence: number, viewer: Avatar, distanceM: number,
       fixed: readonly Fixed[] = []) {
-      const centre = groundPoint(world, viewer.frame)
-      const near = (frame: LifecycleFrame) => {
-        const point = groundPoint(world, frame)
-        return centre !== undefined && point !== undefined && Math.hypot(...minus(point, centre)) <= distanceM
-      }
+      const centre = place(world, viewer.frame)
+      const near = (at: Vec3 | undefined) => centre !== undefined && at !== undefined && length(sub(at, centre)) <= distanceM
       const avatars = Object.values(world.avatars).filter(avatar =>
-        inWorld(avatar, fence) && (avatar.runId === viewer.runId || near(avatar.frame)))
+        inWorld(avatar, fence) && (avatar.runId === viewer.runId || near(place(world, avatar.frame))))
       const carriers = new Set(avatars.map(({ frame }) => frame.kind === 'ship-local' ? frame.supportId : undefined))
-      return { avatars, fixed: fixed.filter(({ frame }) => near(frame)), ships: Object.values(world.ships).filter(ship => carriers.has(ship.shipId) || near(ship.frame)) }
+      return { avatars, fixed: fixed.filter(({ frame }) => near(place(world, frame))), ships: Object.values(world.ships).filter(ship => carriers.has(ship.shipId) || near(ship.flight?.motion.positionM ?? place(world, ship.frame))) }
     },
 
     /** Characters move in a stable order, and each one sees the moves before it. */
@@ -211,7 +221,7 @@ export function openWalking(ground: WalkingGround) {
         return frame && { ...state, avatars: { ...state.avatars, [avatar.runId]: { ...rest, frame } } }
       }
       const ship = Object.values(state.ships).find(entry => entry.shipId + ':entry' === targetId)
-      if (!ship || posture(avatar) !== 'standing') return null
+      if (!ship || ship.flight || posture(avatar) !== 'standing') return null
       const at = around.inFrame(ship.frame)!
       const position = minus(around.start, at)
       if (Math.hypot(...minus(position, SCOUT_POINTS.entry)) > SCOUT_ENTRY_REACH_M + 1e-9) return null

@@ -141,6 +141,17 @@ export interface MachineView {
   readonly output?: { readonly jobId: number; readonly recipeId: string }
 }
 
+const wearingModules = ['core', 'thruster'] as const
+export type WearingModule = typeof wearingModules[number]
+const moduleStatuses = ['normal', 'warning', 'critical', 'broken'] as const
+
+/** Whole points of condition left. Only thrusters warn before they break. */
+export interface ModuleView {
+  readonly condition: number
+  readonly maximum: number
+  readonly status: typeof moduleStatuses[number]
+}
+
 /** A ship that this character is aboard and may use. */
 export interface ShipView {
   readonly id: string
@@ -154,6 +165,7 @@ export interface ShipView {
   readonly stock: Readonly<Record<string, number>>
   readonly fabricator: MachineView
   readonly bench: MachineView
+  readonly modules: Readonly<Record<WearingModule, ModuleView>>
 }
 
 export interface VisibleSnapshot {
@@ -328,10 +340,21 @@ function validMachine(value: unknown) {
     (finished === undefined || output !== null && exact(output, ['jobId', 'recipeId']) && amount(output.jobId) && id(output.recipeId))
 }
 
+function validModule(value: unknown) {
+  const module = fields(value)
+  return module !== null && exact(module, ['condition', 'maximum', 'status']) && amount(module.condition) && amount(module.maximum) &&
+    (module.condition as number) <= (module.maximum as number) && moduleStatuses.includes(module.status as ModuleView['status'])
+}
+
+function validModules(value: unknown) {
+  const modules = fields(value)
+  return modules !== null && exact(modules, wearingModules) && wearingModules.every(name => validModule(modules[name]))
+}
+
 function validShip(value: unknown) {
   const ship = fields(value)
-  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench']) && id(ship.id) && counter(ship.revision) &&
-    amount(ship.chargeJ) && amount(ship.capacityJ) &&
+  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench', 'modules']) && id(ship.id) && counter(ship.revision) &&
+    amount(ship.chargeJ) && amount(ship.capacityJ) && validModules(ship.modules) &&
     validItems(ship.stock) && validMachine(ship.fabricator) && validMachine(ship.bench) && Array.isArray(ship.fuel) && ship.fuel.every(slot => {
       if (slot === null) return true
       const fuel = fields(slot)

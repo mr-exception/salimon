@@ -8,6 +8,7 @@ import { OperationRejected } from '../simulation/critical-operations'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
 import { cargoOf, grantedContainers, storedCargo, validateCountedCargo, type Cargo, type StoredCargo } from './item-custody'
 import { requestMachines, stepShipMachines, validateShipMachines, type MachineGoods, type MachineRequest, type ShipMachines } from './machines'
+import type { ScoutModules } from './scout-modules'
 import { commitShipCustody, shipKey, verifyShipTick, type LiveTick, type Ship } from './ship-custody'
 
 /** One ship's machines as its region owner runs them. */
@@ -24,6 +25,7 @@ export type MachineShip = Ship<{
   readonly fabricator: FabricatorState
   /** Absent on ships provisioned before the live bench. */
   readonly bench?: GearBench
+  readonly modules: ScoutModules
   readonly funding: { readonly power: PowerLedger; readonly fuel: CountedFuelCustody; readonly systemsWatts: number; readonly clock: LiveTick | null }
 }>
 
@@ -41,10 +43,10 @@ const sameTick = (a: LiveTick | null, b: LiveTick | null) => a?.fence === b?.fen
 /** The live record and the durable one no longer describe the same machines. No player request can cause this. */
 class MachineCustodyConflict extends Error {}
 
-export function committedMachines({ shipId, state: { funding, fabricator, bench = freshGearBench() } }: MachineShip): LiveMachines {
+export function committedMachines({ shipId, state: { funding, fabricator, modules, bench = freshGearBench() } }: MachineShip): LiveMachines {
   const { power, fuel, systemsWatts, clock } = funding
   return { shipId, since: clock && { fence: clock.fence, tick: clock.tick },
-    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench }) }
+    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench, modules }) }
 }
 
 /** Run machines for some live ticks. Idle machines keep their identity. */
@@ -92,9 +94,9 @@ export function openMachineCustody(db: Db) {
       // Every record is valid here, so any error comes from what the player asked for.
       try { next = requestMachines(goods, request, shipId) }
       catch (error) { throw new OperationRejected((error as Error).message) }
-      const { power, fuel, fabricator, bench } = next.machines
+      const { power, fuel, fabricator, bench, modules } = next.machines
       await characters.replace(binding, carried.revision, next.inventory, session)
-      const state = { ...ship.state, stores: { ...ship.state.stores, ...next.stores }, fabricator, bench,
+      const state = { ...ship.state, stores: { ...ship.state.stores, ...next.stores }, fabricator, bench, modules,
         funding: { ...ship.state.funding, power, fuel, clock: tick } }
       const { revision } = await commitShipCustody(db, ship, state, session)
       return { revision, carried: { ...carried, revision: carried.revision + 1, inventory: next.inventory },
@@ -113,8 +115,8 @@ export function openMachineCustody(db: Db) {
       const reserved = reserveFlight(machines.power, machines.power.revision, THRUST_ID, quanta)
       if (reserved.kind !== 'accepted') throw new OperationRejected('Not enough energy for this flight')
       const next = { ...machines, power: reserved.state }
-      const { power, fuel, fabricator, bench } = next
-      const state = { ...ship.state, fabricator, bench, funding: { ...ship.state.funding, power, fuel, clock: tick } }
+      const { power, fuel, fabricator, bench, modules } = next
+      const state = { ...ship.state, fabricator, bench, modules, funding: { ...ship.state.funding, power, fuel, clock: tick } }
       const { revision } = await commitShipCustody(db, ship, state, session)
       return { revision, live: { shipId, since: tick, machines: next },
         stored: grantedContainers(ship, actorId).map(id => storedCargo({ ...ship, revision, state }, id)) }

@@ -3,6 +3,7 @@ const { before, test } = require('node:test')
 const { freshGearBench } = require('../../dist/crafting/gear-bench')
 const { freshFabricator } = require('../../dist/crafting/scoutFabricator')
 const { openFlights } = require('../../dist/online/flights')
+const { freshScoutModules } = require('../../dist/ship/scout-modules')
 const { applyChange, captureOnline, emptyWorld, restoreOnline, stepMachines } = require('../../dist/online/region-state')
 const { openWalking } = require('../../dist/online/walking')
 const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
@@ -25,7 +26,7 @@ before(async () => {
 const at = tick => ({ regionId: frame.regionId, tick: String(tick), fence, epoch: worldEpochAfterTicks(reference, String(tick)) })
 const machines = (freeQ = 45e9 * 60) => ({ power: { version: 1, revision: 0, capacityQ, safetyTargetQ: 0, freeQ, safetyQ: 0, reservations: [] },
   fuel: { catalogVersion: SCOUT_FUEL_CATALOG_VERSION, maxWatts: 20e6, converted: {}, queue: [...emptyCoreFuelQueue()] },
-  systemsWatts: 5000, fabricator: freshFabricator(), bench: freshGearBench() })
+  systemsWatts: 5000, fabricator: freshFabricator(), bench: freshGearBench(), modules: freshScoutModules() })
 function launched(reserveQ, tick = 0) {
   const ship = { shipId, frame, door: 'closed' }, ready = machines()
   const { state: power } = reserveFlight(ready.power, 0, 'thrust', reserveQ)

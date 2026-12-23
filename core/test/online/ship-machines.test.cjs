@@ -4,6 +4,7 @@ const { act, atMachine, drawnBetween, inBay, itemJ, machine, move, newCharacter,
 const { online, rewriteCheckpoint } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
+const unworn = { condition: 1000, maximum: 1000, status: 'normal' }
 const shipOf = (world, shipId) => world.collection('ship_custody').findOne({ shipId })
 
 test('a player loads and takes Core fuel, and the ship is charged with exactly the converted energy', options, async t => {
@@ -18,7 +19,8 @@ test('a player loads and takes Core fuel, and the ship is charged with exactly t
   await client.see(({ self }) => self?.ship)
   const opening = client.last()
   const { chargeJ, ...shown } = opening.self.ship
-  assert.deepEqual(shown, { id: shipId, revision: '0', capacityJ: 60_000_000_000, fuel: Array(5).fill(null), stock: {}, fabricator: {}, bench: {} })
+  assert.deepEqual(shown, { id: shipId, revision: '0', capacityJ: 60_000_000_000, fuel: Array(5).fill(null), stock: {}, fabricator: {}, bench: {},
+    modules: { core: unworn, thruster: unworn } })
   assert.ok(systemsJ(opening) > 0 && systemsJ(opening) <= drawnBetween({ tick: '0' }, opening) + 1, String(chargeJ))
   const at = revision => client.see(({ self: { cargo, ship } }) => cargo.revision === revision && ship.revision === revision)
 
@@ -80,6 +82,9 @@ test('a player loads and takes Core fuel, and the ship is charged with exactly t
   const { state } = await shipOf(world, shipId)
   assert.ok(Math.abs(state.funding.power.freeQ / 60 + reserveJ - back.last().self.ship.chargeJ) < itemJ.biomass / 2)
   assert.deepEqual(state.funding.fuel.converted, { mineral: 2 })
+  // Two mineral hold 1 GJ, and the Core lasts 600 GJ. The biomass has barely started.
+  const [points, share] = state.modules.core.durability.split('/').map(Number)
+  assert.ok(points / share <= 1000 - 1000 / 600 && points / share > 1000 - 1500 / 600, state.modules.core.durability)
   assert.deepEqual((await run(world, runId)).carried.inventory.items, { mineral: 1 })
 
   // Out of reach the panel stays visible, but fuel does not move.

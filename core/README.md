@@ -96,7 +96,8 @@ npm run migrate:starter-world
 ```
 
 The command keeps every character, Scout and reserved site. It gives Scouts from
-before the approved balance the current starter Core at its starting charge. It makes
+before the approved balance the current starter Core at its starting charge, adds unworn
+modules and lengthens the life of every pod to the approved 60 days. It makes
 no change if it fails, if the database is new or if it has already been moved. An
 older Core cannot open a moved database. To go back, restore the backup.
 

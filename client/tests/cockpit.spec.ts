@@ -1,7 +1,7 @@
 import { PNG } from 'pngjs'
 import { test, expect } from '@playwright/test'
 import { compareImages, POLICY } from '../scripts/visual-comparison.ts'
-import { boot, scene, walkTo, walkTicks, position } from './worldJourney'
+import { boot, scene, waitForWorldCapture, walkTo, walkTicks, position } from './worldJourney'
 
 // Original captures and raw state are explicit below; avoid synchronizing every
 // software WebGL frame for a trace filmstrip. Failure action traces remain.
@@ -106,6 +106,8 @@ test('COCKPIT-1 panoramic round trip, reserved seat, blackout and persistent sim
       expect(exited.position).toEqual(before.position); expect(exited.contact.bodyId).toBe('vesper')
       expect(exited.yaw).toBe(before.yaw); expect(exited.pitch).toBe(before.pitch)
       await expect(main).toHaveAttribute('data-player-mode', 'standing'); await expect(main).toHaveAttribute('data-occupant', '')
+      // Leaving the cockpit remounts the cabin sprites; wait for them before comparing.
+      await waitForWorldCapture(page)
       await capture('standing-return')
       const continued = await ship()
       expect(continued.throttle).toBe(0); expect(continued.tick).toBeGreaterThan(exited.tick); expect(continued.position).toEqual(exited.position)

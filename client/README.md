@@ -135,6 +135,9 @@ input cleanup, production radar isolation and byte-identical fresh-run captures.
 Captures are new baseline candidates, not promoted navigation references.
 Renderer readiness waits for authored sprites and exposes only a read-only flag;
 asset caching never changes entity IDs, collision footprints, anchors or gameplay.
+Leaving the cockpit remounts those sprites, so call `waitForWorldCapture` before
+comparing a world capture. The `cockpit` and `top-down` projects repaint whole
+tiles (`--disable-partial-raster`) so repeats do not depend on earlier repaints.
 World traces retain actions, screenshots and sources; explicit state JSON replaces
 redundant per-action snapshots of immutable image assets.
 

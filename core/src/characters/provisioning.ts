@@ -11,13 +11,12 @@ import { SCOUT_FUEL_CATALOG_VERSION } from '../power/scoutFuelCatalog'
 import { allocatePowerTick, validatePowerLedger, type PowerLedger } from '../power/powerLedger'
 import type { FabricatorCustody } from '../ship/fabricator-boundary'
 import { nonnegative, shipKey, type LiveTick, type Ship } from '../ship/ship-custody'
-import { podPowerRequests, startPodPower, type PodRating } from './pod-power'
-import { requireLifecycleIds, RunPersistence, type LifecycleAuthority, type LifecycleFrame } from './run-persistence'
+import { forecastPodSurvival, podPowerRequests, startPodPower, TEN_DAY_TICKS, type PodRating } from './pod-power'
+import { requireLifecycleIds, requireLifecyclePlanetId, RunPersistence, type LifecycleAuthority,
+  type LifecycleFrame } from './run-persistence'
 
-export interface StarterManifest {
-  readonly version: 1
+interface StarterSupply {
   readonly id: string
-  readonly startingPlanetId: string
   readonly characterItems: Readonly<Record<string, number>>
   readonly cargoItems: Readonly<Record<string, number>>
   readonly cargoCapacityGrams: number
@@ -26,7 +25,12 @@ export interface StarterManifest {
   readonly pod: PodRating
 }
 
-interface Allocation {
+export type StarterManifest = StarterSupply & (
+  { readonly version: 1; readonly startingPlanetId: string } |
+  { readonly version: 2; readonly startingPlanetIds: readonly string[] }
+)
+
+export interface StarterAllocation {
   readonly version: 1
   /** One collision-free place in the canonical starting world, supplied by B3. */
   readonly siteId: string
@@ -36,7 +40,7 @@ interface Allocation {
   readonly supportedPod: LifecycleFrame
 }
 
-interface ProvisioningAdmission {
+export interface ProvisioningAdmission {
   readonly accountId: string
   readonly sessionId: string
   readonly actorId: string
@@ -49,9 +53,9 @@ interface ProvisioningPorts extends LifecycleAuthority {
    * Resolve a verified B1 session and current owner context. The caller supplies only the operation ID
    * to the resulting service. B6 owns transport/admission and revalidation through authorize().
    */
-  readonly allocate: (context: ProvisioningAdmission, shipId: string, session: ClientSession) => Promise<Allocation | null>
+  readonly allocate: (context: ProvisioningAdmission, shipId: string, session: ClientSession) => Promise<StarterAllocation | null>
   // Confirm the allocated hull support, exterior clearance and accessible pod mount together.
-  readonly verifyAllocation: (site: Allocation, context: ProvisioningAdmission, shipId: string,
+  readonly verifyAllocation: (site: StarterAllocation, context: ProvisioningAdmission, shipId: string,
     session: ClientSession) => Promise<boolean>
 }
 
@@ -59,6 +63,8 @@ interface StarterScoutState extends FabricatorCustody {
   readonly starter: { readonly version: 1; readonly manifestId: string; readonly siteId: string; readonly proofId: string;
     readonly runId: string; readonly podId: string; readonly landed: LifecycleFrame }
 }
+
+export const canonicalStarterSiteKey = (planetId: string, siteId: string) => shipKey('canonical', planetId, siteId)
 
 export function validateCarriedStock(stock: Readonly<ResourceInventory>) {
   if (Object.keys(stock.quantities).length) throw Error('Run provisioning requires counted stock')
@@ -79,9 +85,14 @@ function starterEquipment(runId: string): EquipmentState {
 
 export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports: ProvisioningPorts, clock: Clock = utcClock) {
   const manifest = structuredClone(supplied)
-  if (manifest.version !== 1 || !nonnegative(manifest.core.maxWatts) || !manifest.core.maxWatts ||
+  if ((manifest.version !== 1 && manifest.version !== 2) || !nonnegative(manifest.core.maxWatts) || !manifest.core.maxWatts ||
       manifest.core.power.revision !== 0 || manifest.core.power.reservations.length) throw Error('Invalid starter manifest')
-  requireLifecycleIds(manifest.id, manifest.startingPlanetId)
+  const planets = manifest.version === 1 ? [manifest.startingPlanetId] : manifest.startingPlanetIds
+  if (!Array.isArray(planets) || !planets.length || new Set(planets).size !== planets.length) {
+    throw Error('Invalid starter manifest planets')
+  }
+  requireLifecycleIds(manifest.id)
+  for (const planet of planets) requireLifecyclePlanetId(planet)
   validateItems(manifest.characterItems)
   validateItems(manifest.cargoItems)
   validatePowerLedger(manifest.core.power)
@@ -94,6 +105,13 @@ export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports
   const draw = allocatePowerTick(manifest.core.power, 0, requests, { maxWatts: 0, availableQ: 0 })
   if (draw.grants[0]?.fundedQ !== manifest.pod.watts || testPod.durability <= manifest.pod.wearPerTick) {
     throw Error('Starter pod cannot be funded by the starter manifest')
+  }
+  if (manifest.version === 2) {
+    const power = manifest.core.power
+    const fullPower = { ...power, freeQ: power.capacityQ - power.safetyTargetQ, safetyQ: power.safetyTargetQ }
+    const forecast = forecastPodSurvival(fullPower, [{ pod: testPod, occupant: { runId: 'qualification', presence: 'offline' } }],
+      testPod.podId, [{ ticks: TEN_DAY_TICKS, other: [] }], 0)
+    if (forecast.survivedTicks !== TEN_DAY_TICKS) throw Error('Starter pod fails the ten-day endurance requirement')
   }
 
   return async function provision(admitted: ProvisioningAdmission, request: { readonly operationId: string }) {
@@ -116,12 +134,18 @@ export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports
       requireLifecycleIds(siteId, proofId)
       if (!await ports.verifyAllocation(site, context, shipId, records.session)) throw Error('Unverified canonical starting site')
       for (const frame of [landedScout, exteriorAvatar, supportedPod]) await records.verifyFrame(frame)
-      if ([landedScout, exteriorAvatar].some(frame => frame.kind !== 'planet-fixed' || frame.supportId !== manifest.startingPlanetId) ||
+      if (landedScout.kind !== 'planet-fixed' || exteriorAvatar.kind !== 'planet-fixed' ||
+          !planets.includes(landedScout.supportId) || exteriorAvatar.supportId !== landedScout.supportId ||
           exteriorAvatar.position.every((coordinate, index) => coordinate === landedScout.position[index]) ||
           supportedPod.kind !== 'ship-local' || supportedPod.supportId !== shipId) throw Error('Invalid starter support')
       const { session } = records
-      await db.collection<{ _id: string; shipId: string }>('starter_site_reservations').insertOne(
-        { _id: shipKey(regionId, siteId), shipId }, { session })
+      const reservations = db.collection<{ _id: string; shipId: string }>('starter_site_reservations')
+      const canonicalKey = canonicalStarterSiteKey(landedScout.supportId, siteId)
+      const regionalKey = shipKey(regionId, siteId)
+      if (await reservations.findOne({ _id: manifest.version === 2 ? regionalKey : canonicalKey }, { session })) {
+        throw Error('Canonical starting site unavailable')
+      }
+      await reservations.insertOne({ _id: manifest.version === 2 ? canonicalKey : regionalKey, shipId }, { session })
       const inventory = { ...startingResourceInventory(), items: manifest.characterItems, equipment: starterEquipment(id) }
       const run = await records.createRun({ id, ownedShipId: shipId, frame: exteriorAvatar, inventory })
       const pod = await records.createPod(podId, shipId, supportedPod, startPodPower(podId, manifest.pod))

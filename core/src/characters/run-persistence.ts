@@ -25,8 +25,13 @@ function finiteVector(value: unknown, length: number): value is readonly number[
 
 export function assertLifecycleFrame(frame: LifecycleFrame) {
   if (!frame || frame.version !== 1 || !finiteVector(frame.position, 3)) throw Error('Invalid lifecycle frame')
-  requireLifecycleIds(frame.supportId, frame.regionId)
-  if (frame.kind === 'planet-fixed' || frame.kind === 'ship-local' || frame.kind === 'wreck-local') return
+  requireLifecycleIds(frame.regionId)
+  if (frame.kind === 'planet-fixed') {
+    requireLifecyclePlanetId(frame.supportId)
+    return
+  }
+  requireLifecycleIds(frame.supportId)
+  if (frame.kind === 'ship-local' || frame.kind === 'wreck-local') return
   if (frame.kind !== 'open-space' || !finiteVector(frame.velocity, 3) ||
       !finiteVector(frame.angularVelocity, 3) || !finiteVector(frame.orientation, 4) ||
       Math.abs(Math.hypot(...frame.orientation) - 1) > 1e-10) throw Error('Invalid lifecycle frame')
@@ -141,6 +146,12 @@ export function requireLifecycleIds(...ids: string[]) {
   if (ids.some(id => typeof id !== 'string' || !/^[A-Za-z0-9:_-]{1,128}$/.test(id))) {
     throw Error('Invalid lifecycle identity')
   }
+}
+
+export function requireLifecyclePlanetId(id: string) {
+  // Published fictional bodies retain their permanent dotted catalog identifiers.
+  if (typeof id === 'string' && id.length <= 128 && /^salimon-fiction:[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/.test(id)) return
+  requireLifecycleIds(id)
 }
 
 function nextRevision(revision: number) {

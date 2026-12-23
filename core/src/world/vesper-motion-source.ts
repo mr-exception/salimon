@@ -12,6 +12,7 @@ interface TtEpoch {
 }
 
 interface MotionPublication {
+  readonly world_sha256: string
   readonly reference_epoch: TtEpoch
   readonly semi_major_axis_meters: number
   readonly period_seconds: number
@@ -108,10 +109,13 @@ function vesperTerrain(world: WorldPublication, verifiedBytes: string) {
 }
 
 /** Read-only analytic gravity, motion and radial terrain inputs. */
-export async function openVesperMotionSource(worldBytes: string, motionBytes: string) {
+export async function openVesperMotionSource(worldBytes: string, motionBytes: string,
+  referenceDigests = { worldDigest, motionDigest }) {
+  const { worldDigest, motionDigest } = referenceDigests
   const [world, motion] = await Promise.all([
     readPinned<WorldPublication>(worldBytes, worldDigest), readPinned<MotionPublication>(motionBytes, motionDigest),
   ])
+  if (motion.world_sha256 !== worldDigest) throw Error('Canonical motion does not match world')
   const reference = motion.reference_epoch
   const [axisX, axisZ] = motion.axes
   const angular = 2 * Math.PI / motion.period_seconds

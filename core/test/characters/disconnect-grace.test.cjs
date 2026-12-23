@@ -3,7 +3,6 @@ const { test } = require('node:test')
 const { openDisconnectGrace } = require('../../dist/characters/disconnect-grace.js')
 const { frame } = require('./fixture.cjs')
 const { context, ports, setup } = require('./safe-logout-fixture.cjs')
-const { catalog } = require('./pod-binding-fixture.cjs')
 
 const source = { runId: 'run-a', presenceRevision: 0 }
 const inGrace = { ...source, presenceRevision: 1 }
@@ -21,7 +20,7 @@ function runtime(db) {
     async avatarFrame() { return avatar },
     async departure(_run, _row, tick) { return { frame: avatar, tick, proofId: 'last-avatar-tick' } },
   }
-  return { avatar, state, newService: () => openDisconnectGrace(db, owner, 60, catalog) }
+  return { avatar, state, newService: () => openDisconnectGrace(db, owner, 60) }
 }
 
 test('loss creates one 60-second window, preserves avatar, and reconnects before deadline at current pose', async t => {
@@ -114,7 +113,7 @@ test('previously committed avatar death survives later expiry and reconnect with
     const binding = await records.bindingForRun(runId)
     const pod = await records.pod(binding.podId)
     const { inventory, lootId } = await stageLoot(records, run, { reason: 'death', cause: 'hazard' },
-      async () => ({ frame: run.frame, proofId: 'verified-hazard-anchor' }), catalog)
+      async () => ({ frame: run.frame, proofId: 'verified-hazard-anchor' }))
     const released = await records.release(run, binding, pod)
     return records.commitTerminal(released.run, 'hazard', inventory, lootId)
   })

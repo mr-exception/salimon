@@ -5,7 +5,6 @@ import { openPodBinding } from '../characters/pod-binding'
 import { validateCarriedStock } from '../characters/provisioning'
 import { RunPersistence, requireLifecycleIds, type LifecycleAuthority, type LifecycleCommand, type LifecycleFrame,
   type PodModule } from '../characters/run-persistence'
-import type { PrimaryItemCatalog } from '../crafting/primaryItems'
 import { WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { FABRICATOR_GRAMS, validateFabricator } from '../crafting/scoutFabricator'
 import { exactLoot } from '../loot/physical-recovery'
@@ -69,7 +68,6 @@ export interface TerminalWreckPorts extends LifecycleAuthority {
   resolveDamage(ship: Ship<FabricatorCustody>, eventId: string, tick: LiveTick,
     session: ClientSession): Promise<Manifest | null>
   readonly pods: PodPorts
-  readonly primary?: PrimaryItemCatalog
   /** Read-only proof of current authenticated physical access to this wreck. */
   mayInspect(context: Context, wreck: Wreck, session: ClientSession): Promise<boolean>
 }
@@ -197,7 +195,7 @@ function ensureMotion(pose: Motion, regionId: string) {
 
 export function openTerminalWrecks(db: Db, ports: TerminalWreckPorts, recoveryPolicy?: LootRetention) {
   const runs = new RunPersistence(db, ports, validateCarriedStock)
-  const pods = openPodBinding(db, ports.pods, ports.primary)
+  const pods = openPodBinding(db, ports.pods)
   const terminal = db.collection<Terminal>('ship_terminal_outcomes')
   const wrecks = db.collection<Wreck>('wreck_custody')
   const active = db.collection<Ship<FabricatorCustody>>('ship_custody')

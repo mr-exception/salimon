@@ -1,6 +1,5 @@
 import type { ClientSession, Db } from 'mongodb'
 import type { Clock } from '../accounts/lifecycle'
-import type { PrimaryItemCatalog } from '../crafting/primaryItems'
 import { nonnegative, type LiveTick } from '../ship/ship-custody'
 import { stageLoot, type LootAnchor } from './loot-custody'
 import { gameplayCommand, gameplayRuns, openPresence, operationalPod, ownedRun,
@@ -21,7 +20,7 @@ interface ExitRequest {
 
 /** Shared transaction boundary for intentional logout and the authoritative grace expiry service. */
 export async function settleUnsafeExit(records: Records, run: Run, row: Presence,
-  ports: UnsafeLogoutPorts, primary?: PrimaryItemCatalog) {
+  ports: UnsafeLogoutPorts) {
   const tick = records.command.tick
   if (run.status !== 'alive' || run._id !== row._id || row.state !== 'online' ||
       row.regionId !== records.command.regionId || row.regionId !== run.frame.regionId) {
@@ -39,7 +38,7 @@ export async function settleUnsafeExit(records: Records, run: Run, row: Presence
   requireLifecycleIds(anchor.proofId)
   await records.verifyFrame(anchor.frame)
   const loot = await stageLoot(records, run, survives ? { reason: 'unsafe-logout' } :
-    { reason: 'death', cause: 'unsafe-logout', ...(pod && { podId: pod._id }) }, async () => anchor, primary)
+    { reason: 'death', cause: 'unsafe-logout', ...(pod && { podId: pod._id }) }, async () => anchor)
   const next = await openPresence(records.db).change(run, row, { state: 'offline', sessionId: null }, records.session)
   const result = { runId: run._id, presenceRevision: next.revision, anchor: anchor.frame,
     lootId: loot.lootId ?? null, controls: 'clear' as const, avatar: 'remove' as const }
@@ -52,7 +51,7 @@ export async function settleUnsafeExit(records: Records, run: Run, row: Presence
   return { kind: 'terminal' as const, outcome, ...result }
 }
 
-export function openUnsafeLogout(db: Db, ports: UnsafeLogoutPorts, primary?: PrimaryItemCatalog, clock?: Clock) {
+export function openUnsafeLogout(db: Db, ports: UnsafeLogoutPorts, clock?: Clock) {
   const presence = openPresence(db)
   return function logout(admitted: GameplayContext, request: ExitRequest) {
     const { runId, presenceRevision, carriedRevision } = request
@@ -64,7 +63,7 @@ export function openUnsafeLogout(db: Db, ports: UnsafeLogoutPorts, primary?: Pri
       const run = await ownedRun(records, runId)
       if (run.status !== 'alive' || run.carried.revision !== carriedRevision) throw Error('Departure custody changed')
       const row = await presence.requireOnline(run, records.session, context.sessionId, presenceRevision)
-      return settleUnsafeExit(records, run, row, ports, primary)
+      return settleUnsafeExit(records, run, row, ports)
     })
   }
 }

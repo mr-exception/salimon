@@ -3,7 +3,6 @@ const { test } = require('node:test')
 const { openUnsafeLogout } = require('../../dist/characters/unsafe-logout.js')
 const { frame } = require('./fixture.cjs')
 const { context, ports, setup } = require('./safe-logout-fixture.cjs')
-const { catalog } = require('./pod-binding-fixture.cjs')
 
 function actions(db, getAnchor) {
   const resolved = {
@@ -12,13 +11,13 @@ function actions(db, getAnchor) {
       return getAnchor(run, tick, session)
     },
   }
-  return openUnsafeLogout(db, resolved, catalog)
+  return openUnsafeLogout(db, resolved)
 }
 
 const anchor = (frame, tick) => ({ frame, tick, proofId: 'live-departure' })
 const request = { runId: 'run-a', presenceRevision: 0, carriedRevision: 0 }
 
-test('intentional exit deposits exact carried items at independently owned ship-local anchor and retains protected items', async t => {
+test('intentional exit deposits exact carried items at independently owned ship-local anchor', async t => {
   const { db, safe, runId } = await setup(t)
   await safe.admit(context('initial'), runId, null)
   const departure = frame('ship-local', 'visiting-ship')
@@ -36,7 +35,6 @@ test('intentional exit deposits exact carried items at independently owned ship-
   assert.equal(cache.operationId, 'logout')
   assert.deepEqual(cache.tick, context('logout').tick)
   const after = await records.findOne({ _id: runId })
-  assert.deepEqual(after.primaryItems, before.primaryItems)
   assert.deepEqual(after.carried.inventory.items, {})
   assert.deepEqual(after.carried.inventory.equipment.instances, [])
   assert.equal(after.ownedShipId, before.ownedShipId)
@@ -49,25 +47,27 @@ test('intentional exit deposits exact carried items at independently owned ship-
   assert.equal(admission.controls, 'clear')
 })
 
-test('living run without functional binding loses primary items only on terminal commit', async t => {
+test('living run without functional binding deposits every carried item on terminal commit', async t => {
   const { db, runId, podId, safe, pods } = await setup(t)
   await safe.admit(context('initial'), runId, null)
   const pod = await db.collection('stasis_pods').findOne({ _id: podId })
   await pods.commit(context('destroy'), { podId, kind: 'destroyed', expectedPodRevision: pod.revision })
   const departure = frame('planet-fixed', 'landing')
   const logout = actions(db, (_run, tick) => anchor(departure, tick))
+  const before = await db.collection('characters').findOne({ _id: runId })
   const result = await logout(context('terminal-logout'), request)
   assert.equal(result.kind, 'terminal')
   assert.equal(result.outcome.cause, 'unsafe-logout')
   const row = await db.collection('characters').findOne({ _id: runId })
-  assert.deepEqual(row.primaryItems, [])
+  assert.deepEqual(row.carried.inventory.items, {})
+  assert.deepEqual(row.carried.inventory.equipment.instances, [])
   assert.equal(row.status, 'dead')
   assert.deepEqual(await db.collection('character_ship_ownership').findOne({ runId }),
     { _id: row.ownedShipId, runId, version: 1 })
   const loot = await db.collection('character_loot_outcomes').findOne({ _id: result.lootId })
   assert.equal(loot.frame.kind, 'planet-fixed')
   assert.deepEqual(loot.items, { mineral: 2 })
-  assert.ok(loot.equipment.every(item => item.id !== 'protected-a'))
+  assert.deepEqual(loot.equipment, before.carried.inventory.equipment.instances)
   assert.equal((await safe.admit(context('return'), runId, result.presenceRevision)).kind, 'terminal')
 })
 

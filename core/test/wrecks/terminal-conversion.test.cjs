@@ -9,7 +9,7 @@ const { freshFabricator } = require('../../dist/crafting/scoutFabricator.js')
 const { startingResourceInventory } = require('../../dist/crafting/resourceInventory.js')
 const { shipKey } = require('../../dist/ship/ship-custody.js')
 const { frame, fixture, command } = require('../characters/fixture.cjs')
-const { catalog, setup, fixturePorts } = require('../characters/pod-binding-fixture.cjs')
+const { setup, fixturePorts } = require('../characters/pod-binding-fixture.cjs')
 
 const shipId = 'ship-a'
 const eventId = 'fatal-contact'
@@ -60,7 +60,7 @@ async function scenario(t) {
       { id: 'lost', partId: 'support', fate: 'lost' },
     ] }
   function service(database = db, verified = manifest) {
-    return openTerminalWrecks(database, { ...fixturePorts(database), pods: fixturePorts(database), primary: catalog,
+    return openTerminalWrecks(database, { ...fixturePorts(database), pods: fixturePorts(database),
       async resolveDamage(_ship, _eventId, tick) { return verified && { ...verified, tick } },
       async mayInspect(context) { return context.actorId === 'actor-b' },
     }, retention())

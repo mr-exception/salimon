@@ -1,13 +1,10 @@
 const { validateCarriedStock } = require('../../dist/characters/provisioning.js')
 const { startPodPower, settlePodPowerTick } = require('../../dist/characters/pod-power.js')
 const { openPodBinding } = require('../../dist/characters/pod-binding.js')
-const { registerPrimaryItems } = require('../../dist/crafting/primaryItems.js')
-const { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } = require('../../dist/crafting/catalog.js')
 const { startingResourceInventory } = require('../../dist/crafting/resourceInventory.js')
 const { freshEquipment } = require('../../dist/crafting/equipment.js')
 const { frame, command } = require('./fixture.cjs')
 
-const catalog = registerPrimaryItems({ 'fixture-only': { classification: 'primary', name: 'Test' } }, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
 const rating = { watts: 2, priority: 1, maximumDurability: 10, wearPerTick: 1 }
 
 function fixturePorts(db) {
@@ -49,7 +46,7 @@ function fixturePorts(db) {
 async function setup(t, fixture) {
   const env = await fixture(t, validateCarriedStock)
   const { db, runs } = env
-  const pods = openPodBinding(db, fixturePorts(db), catalog)
+  const pods = openPodBinding(db, fixturePorts(db))
   async function seed(letter, presence, withLoot = false) {
     const shipId = 'ship-' + letter
     const id = 'run-' + letter
@@ -60,8 +57,6 @@ async function setup(t, fixture) {
       const pod = await records.createPod(podId, shipId, frame('ship-local', shipId), startPodPower(podId, rating))
       await records.bind(run, pod)
       await db.collection('fixture_presence').insertOne({ _id: id, state: presence, revision: 0 }, { session: records.session })
-      if (withLoot) await db.collection('characters').updateOne({ _id: id },
-        { $set: { primaryItems: [{ id: 'protected-' + letter, runId: id, definitionId: 'fixture-only' }] } }, { session: records.session })
       return { id }
     })
   }
@@ -79,4 +74,4 @@ async function setup(t, fixture) {
   return { ...env, pods, seed, action, context, active, flags, setPresence }
 }
 
-module.exports = { fixturePorts, catalog, setup }
+module.exports = { fixturePorts, setup }

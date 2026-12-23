@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import type { ClientSession, Db } from 'mongodb'
-import { PRIMARY_ITEM_CATALOG } from '../crafting/catalog'
-import type { PrimaryItemCatalog } from '../crafting/primaryItems'
 import { stageLoot, type Loot, type LootAnchor } from './loot-custody'
 import type { ResourceInventory } from '../crafting/resourceInventory'
 import { nonnegative, type LiveTick } from '../ship/ship-custody'
@@ -120,22 +118,22 @@ function fingerprint(action: Action, target: Target) {
 }
 
 async function terminateBinding(records: Records, run: Run, binding: SpawnBinding, pod: PodModule, cause: DeathCause,
-  ports: BindingPorts, primary: PrimaryItemCatalog) {
+  ports: BindingPorts) {
   const { inventory, lootId } = await stageLoot(records, run, { reason: 'death', cause, podId: pod._id },
-    loot => ports.validateLoot(run, loot, records.command.tick, records.session), primary)
+    loot => ports.validateLoot(run, loot, records.command.tick, records.session))
   return records.terminate(run, binding, pod, cause, inventory, lootId)
 }
 
-async function destroyPod(records: Records, action: Action, ports: BindingPorts, primary: PrimaryItemCatalog) {
+async function destroyPod(records: Records, action: Action, ports: BindingPorts) {
   const { binding, assigned, fatal, pod } = await readTarget(records, action, ports)
   const released = binding && assigned ? fatal
-    ? await terminateBinding(records, assigned, binding, pod, 'destroyed', ports, primary)
+    ? await terminateBinding(records, assigned, binding, pod, 'destroyed', ports)
     : await records.release(assigned, binding, pod) : { pod }
   const changed = await records.changePod(released.pod, 'destroyed')
   return { podRevision: changed.revision, terminalRunId: fatal ? assigned!._id : null }
 }
 
-export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItemCatalog = PRIMARY_ITEM_CATALOG) {
+export function openPodBinding(db: Db, ports: BindingPorts) {
   const runs = new RunPersistence(db, ports, validateCarriedStock)
   const confirmations = db.collection<Confirmation>('pod_loss_confirmations')
 
@@ -147,7 +145,7 @@ export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItem
   return {
     /** Use within a bounded terminal ship settlement whose owner already fences the causal event. */
     stageDestruction(records: Records, requested: Omit<Action, 'kind'>) {
-      return destroyPod(records, prepareAction({ ...requested, kind: 'destroyed' }), ports, primary)
+      return destroyPod(records, prepareAction({ ...requested, kind: 'destroyed' }), ports)
     },
     prepare(context: Context, requested: Action) {
       const action = prepareAction(requested)
@@ -178,7 +176,7 @@ export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItem
       return runs.execute({ ...context, intent: { phase: 'commit', action, ...(scope && { confirmationId }) } }, async records => {
         if (action.kind === 'destroyed') {
           if (scope) throw Error('Fresh explicit confirmation of offline death required')
-          return destroyPod(records, action, ports, primary)
+          return destroyPod(records, action, ports)
         }
         const target = await readTarget(records, action, ports)
         const { binding, assigned, actor, previous, previousPod, occupant } = target
@@ -205,7 +203,7 @@ export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItem
             throw Error('Invalid simulated pod failure')
           }
           if (planned && binding && assigned) {
-            pod = (await terminateBinding(records, assigned, binding, pod, planned.cause, ports, primary)).pod
+            pod = (await terminateBinding(records, assigned, binding, pod, planned.cause, ports)).pod
           }
           const changed = await records.changePod(pod, result.pod.operational ? 'functional' : 'disabled', result.pod)
           return { podRevision: changed.revision, terminalRunId: planned?.runId ?? null }
@@ -217,7 +215,7 @@ export function openPodBinding(db: Db, ports: BindingPorts, primary: PrimaryItem
           if (target.fatal) {
             const cause = action.kind === 'claim' ? 'reassigned' : action.kind === 'dismantle' ? 'dismantled' :
               'unassigned'
-            pod = (await terminateBinding(records, assigned, binding, pod, cause, ports, primary)).pod
+            pod = (await terminateBinding(records, assigned, binding, pod, cause, ports)).pod
           } else {
             pod = (await records.release(assigned, binding, pod)).pod
           }

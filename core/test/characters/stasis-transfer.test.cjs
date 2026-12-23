@@ -12,7 +12,6 @@ const { validateCarriedStock } = require('../../dist/characters/provisioning.js'
 const { startPodPower } = require('../../dist/characters/pod-power.js')
 const { freshEquipment } = require('../../dist/crafting/equipment.js')
 const { frame } = require('./fixture.cjs')
-const { catalog } = require('./pod-binding-fixture.cjs')
 const { party, setupTransfer } = require('./transfer-invitation-fixture.cjs')
 const { transferPorts } = require('./stasis-transfer-fixture.cjs')
 
@@ -35,7 +34,7 @@ async function setup(t, region) {
   const { db, secret, clock } = env
   const state = { accessRevision: 0 }
   const owners = transferPorts(db, state)
-  return { ...env, state, owners, fresh: () => openStasisTransfer(db, owners, secret, catalog, clock) }
+  return { ...env, state, owners, fresh: () => openStasisTransfer(db, owners, secret, clock) }
 }
 
 test('cross-region transfer is atomic, suitless and conserves identity through a later permitted gift', async t => {
@@ -71,7 +70,6 @@ test('cross-region transfer is atomic, suitless and conserves identity through a
   assert.equal(arrived.health, 47)
   assert.deepEqual(arrived.exposure, before.exposure)
   assert.deepEqual(arrived.progress, before.progress)
-  assert.deepEqual(arrived.primaryItems, before.primaryItems)
   assert.deepEqual(arrived.carried.inventory.items, {})
   assert.deepEqual(arrived.carried.inventory.equipment.instances, [])
   assert.deepEqual(await db.collection('character_ship_ownership').find().sort({ _id: 1 }).toArray(), ownership)
@@ -186,12 +184,12 @@ test('provisioned run claims, exits, reconnects, transfers, and cannot return af
   const returned = await safe.admit(step('safe-return', 7), runId, safeResult.presenceRevision)
   assert.equal(returned.frame.supportId, shipId)
 
-  const unsafe = openUnsafeLogout(db, owners, catalog, clock)
+  const unsafe = openUnsafeLogout(db, owners, clock)
   const intentional = await unsafe(step('unsafe-exit', 8), { runId, presenceRevision: returned.presenceRevision, carriedRevision: 0 })
   assert.equal(intentional.kind, 'offline')
   assert.ok(intentional.lootId)
   const afterUnsafe = await safe.admit(step('unsafe-return', 9), runId, intentional.presenceRevision)
-  const grace = openDisconnectGrace(db, owners, 60, catalog, clock)
+  const grace = openDisconnectGrace(db, owners, 60, clock)
   const loss = await grace.disconnect(step('lost-first', 10), { runId, presenceRevision: afterUnsafe.presenceRevision })
   const resumed = await grace.reconnect(step('recovered-first', 11), { runId, presenceRevision: loss.presenceRevision })
   const second = await grace.disconnect(step('lost-second', 12), { runId, presenceRevision: resumed.presenceRevision })
@@ -226,7 +224,7 @@ test('provisioned run claims, exits, reconnects, transfers, and cannot return af
 test('approved transfer competes with disconnect, and stale approvals cannot win reconnect or expiry', async t => {
   const { db, fresh, owners, clock } = await setup(t)
   const service = fresh()
-  const grace = openDisconnectGrace(db, owners, 60, catalog, clock)
+  const grace = openDisconnectGrace(db, owners, 60, clock)
   const request = await approve(service)
   const at = (id, tick) => party('a', id, String(tick))
   const outcomes = await Promise.allSettled([

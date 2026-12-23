@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { act, inBay, move, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
+const { act, inBay, move, machine, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
 const { online, rewriteCheckpoint } = require('./fixture.cjs')
 
 const entity = (client, id) => client.last().entities.find(entry => entry.id === id)
@@ -15,7 +15,7 @@ test('only the seated owner flies a closed Scout to orbit and back, through rest
   const owner = await newCharacter(core, accounts[0]), guest = await newCharacter(core, accounts[1])
   const { shipId } = owner
   const aboard = position => ({ kind: 'ship-local', supportId: shipId, position })
-  await prepare(world, owner, aboard([.9, 0, -3.6]))
+  await prepare(world, owner, aboard([.9, 0, -3.6]), { mineral: 1 })
   await prepare(world, guest, aboard([0, 0, 4.6]))
   for (const { client } of [owner, guest]) await client.ask({ kind: 'enter' })
   const { client } = owner
@@ -72,10 +72,21 @@ test('only the seated owner flies a closed Scout to orbit and back, through rest
   const planned = await land(), charge = pilot.last().self.ship.chargeJ
   await pilot.see(() => flightOf(pilot, shipId).status === 'landing')
   await refused(pilot, { ...cancel(), shipRevision: '0' })
+  // Any flight program keeps the thrusters busy, but coasting leaves them free for a repair.
+  const chair = shipId + ':cockpit', repair = () => machine(pilot, 'repair-module', { module: 'thruster', minerals: 1 })
+  assert.equal((await act(pilot, 'stand', chair)).status, 'accepted')
+  await refused(pilot, repair())
+  assert.equal((await act(pilot, 'sit', chair)).status, 'accepted')
   // While the landing still waits for its place in the orbit, it can be called off.
   assert.equal((await pilot.ask(cancel())).result.kind, 'flight-cancelled')
   await pilot.see(() => flightOf(pilot, shipId).status === 'orbit')
   assert.ok(Math.abs(pilot.last().self.ship.chargeJ - charge) < planned.result.energyJ / 100)
+  assert.equal((await act(pilot, 'stand', chair)).status, 'accepted')
+  const { result: repaired } = await pilot.ask(repair())
+  assert.equal(repaired.kind, 'repair-module')
+  await pilot.see(({ self: { ship } }) => ship.revision === repaired.shipRevision &&
+    ship.modules.thruster.condition === Math.min(1000, Math.floor(1100 - quote.thrusterWear)))
+  assert.equal((await act(pilot, 'sit', chair)).status, 'accepted')
   const landing = await land()
   assert.equal(landing.result.kind, 'flight-started')
   assert.ok(landing.result.touchdownMps < 5)

@@ -25,6 +25,8 @@ export type LifecycleIntent =
   | MachineRevisions & { readonly kind: 'start-job'; readonly machine: Machine; readonly recipeId: string }
   /** Take a loose suit into the bench and restore an exact amount of its durability, written as a reduced fraction. */
   | MachineRevisions & { readonly kind: 'repair-suit'; readonly gearId: string; readonly amount: string }
+  /** Restore the Core at the Core, or the thrusters at the cockpit, at once with whole carried minerals. */
+  | MachineRevisions & { readonly kind: 'repair-module'; readonly module: WearingModule; readonly minerals: number }
   /** Improve the character's own gathering tool at a bench, with carried materials only. */
   | { readonly kind: 'upgrade-tool'; readonly recipeId: string; readonly carriedRevision: string }
   /** Fly the character's own Scout from its pilot chair. A forecast changes nothing. Starting sets aside the forecast energy and a margin. */
@@ -250,6 +252,7 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['eat', { itemId: id, carriedRevision: counter }],
   ['upgrade-tool', { recipeId: id, carriedRevision: counter }],
   ['repair-suit', { gearId: id, amount: durability, ...machineRevisions }],
+  ['repair-module', { module: value => wearingModules.includes(value as WearingModule), minerals: value => amount(value) && value !== 0, ...machineRevisions }],
   ['load-fuel', { slot: amount, itemId: id, ...machineRevisions }],
   ['take-fuel', { slot: amount, ...machineRevisions }],
   ['start-job', { machine: value => machines.includes(value as Machine), recipeId: id, ...machineRevisions }],

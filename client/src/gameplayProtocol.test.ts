@@ -79,9 +79,11 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { ...take, intent: { kind: 'switch-suit', gearId: 'gear:0:other', wornId: suit.id, carriedRevision: '4' } },
     { ...take, intent: { kind: 'move-gear', containerId: 'cargo:1', direction: 'store', gearId: suit.id, carriedRevision: '4', storedRevision: '2' } },
     { ...take, intent: { kind: 'repair-suit', gearId: suit.id, amount: '1/2', carriedRevision: '4', shipRevision: '2' } },
-    { ...take, intent: { kind: 'upgrade-tool', recipeId: 'tool-v1', carriedRevision: '4' } }]
+    { ...take, intent: { kind: 'upgrade-tool', recipeId: 'tool-v1', carriedRevision: '4' } },
+    { ...take, intent: { kind: 'repair-module', module: 'thruster', minerals: 2, carriedRevision: '4', shipRevision: '2' } }]
   for (const value of gear) assert.deepEqual(decodeGameplayCommand(JSON.stringify(value)), value)
   for (const intent of [{ ...place.intent, to: { kind: 'drawer' } }, { ...place.intent, to: { kind: 'equipped', suitId: suit.id } }, { ...gear[4]!.intent, amount: '1' },
+    { ...gear[6]!.intent, minerals: 0 }, { ...gear[6]!.intent, module: 'storage' },
     { ...claim.intent, machine: 'core' }, { ...claim.intent, jobId: '1' }, { ...start.intent, ingredients: {} }, { ...take.intent, slot: -1 }, { ...take.intent, itemId: 'mineral' }, { ...load.intent, shipRevision: 2 }, { ...load.intent, shipId: 'other' }]) {
     assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)
   }

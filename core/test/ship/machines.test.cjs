@@ -5,6 +5,7 @@ const { freshFabricator, FABRICATOR_RECIPE_ID, RATION_ID } = require('../../dist
 const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
 const { PLAYTEST_FUEL_CATALOG_VERSION, SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
 const { machineLoadPhases, requestMachines, stepShipMachines, validateShipMachines } = require('../../dist/ship/machines')
+const { freshScoutModules, moduleView, wearByEnergy } = require('../../dist/ship/scout-modules')
 const { refitStarterCore } = require('../../dist/ship/starter-refit')
 
 const shipId = 'scout', hold = 'cargo:scout', locker = 'cargo:locker'
@@ -16,7 +17,7 @@ const store = (id, items) => ({ id, shipId, capacityGrams: 50_000, capacitySlots
 const machines = ({ chargeQ = 30_000_000, capacityQ = 120_000_000 } = {}) => ({
   power: { version: 1, revision: 0, capacityQ, freeQ: chargeQ, safetyTargetQ: 0, safetyQ: 0, reservations: [] },
   fuel: { catalogVersion: PLAYTEST_FUEL_CATALOG_VERSION, maxWatts: 10_000, queue: [...emptyCoreFuelQueue()], converted: {} },
-  systemsWatts: 0, fabricator: freshFabricator(), bench: freshGearBench() })
+  systemsWatts: 0, fabricator: freshFabricator(), bench: freshGearBench(), modules: freshScoutModules() })
 const goods = (items, stored = {}, extra = {}) => ({ inventory: load(items), machines: machines(),
   stores: Object.fromEntries(Object.entries(stored).map(([id, held]) => [id, store(id, held)])), ...extra })
 const ask = (state, request) => requestMachines(state, request, shipId)
@@ -139,6 +140,31 @@ test('a refit gives an earlier Scout the current starter Core and keeps its fuel
   assert.equal(refitStarterCore(after, starter), after)
   const reservations = [{ consumerId: 'flight', remainingQ: 1 }]
   assert.throws(() => refitStarterCore({ ...before, power: { ...before.power, reservations } }, starter), /reserved/)
+})
+
+test('the Core wears by exactly the energy it converts and stops at the end of its life', () => {
+  const life = 600e9 * 60
+  const loaded = ask(goods({ mineral: 1 }), { kind: 'load', slot: 0, itemId: 'mineral' })
+  const working = run(loaded, 9)
+  assert.equal(working.machines.modules.core.durability, '399999999/400000')
+  assert.equal(working.machines.modules.thruster, loaded.machines.modules.thruster)
+  // Nine quanta short of its end, it converts nine more and then only keeps what it has.
+  const worn = { ...loaded, machines: { ...loaded.machines, modules: wearByEnergy(loaded.machines.modules, 'core', life - 9) } }
+  assert.deepEqual(moduleView(worn.machines.modules, 'core'), { condition: 0, maximum: 1000, status: 'normal' })
+  const broken = run(worn, 2)
+  assert.equal(stored(broken), 30_000_009)
+  assert.deepEqual([broken.machines.fuel.queue[0].generatedJ60, broken.machines.fuel.maxWatts], ['9', 10_000])
+  assert.equal(moduleView(broken.machines.modules, 'core').status, 'broken')
+  assert.equal(stepShipMachines(broken.machines, shipId), broken.machines)
+  assert.throws(() => wearByEnergy(broken.machines.modules, 'core', 1), /wear budget/)
+})
+
+test('thrusters warn at a quarter and a tenth of their life', () => {
+  const after = spent => moduleView(wearByEnergy(freshScoutModules(), 'thruster', spent * 60), 'thruster')
+  assert.deepEqual([0, 149e9, 150e9, 180e9, 200e9].map(spent => after(spent).status), ['normal', 'normal', 'warning', 'critical', 'broken'])
+  assert.deepEqual(after(150e9), { condition: 250, maximum: 1000, status: 'warning' })
+  const { storage, ...missing } = freshScoutModules()
+  assert.throws(() => validateShipMachines({ ...machines(), modules: missing }), /Invalid ship modules/)
 })
 
 test('a repair holds the suit and its module, restores exactly the paid amount and hands both back', () => {

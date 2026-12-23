@@ -1,6 +1,9 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db } from 'mongodb'
+import { servicePodPower, type PodRating } from '../characters/pod-power'
+import type { PodModule } from '../characters/run-persistence'
 import type { LiveMachines, MachineShip } from '../ship/machine-custody'
+import { freshScoutModules } from '../ship/scout-modules'
 import { shipTransaction } from '../ship/ship-custody'
 import { refitStarterCore, type StarterCore } from '../ship/starter-refit'
 import { physicalCheckpointStore } from '../simulation/checkpoints'
@@ -19,14 +22,17 @@ interface OwnerRecord {
 
 /** Move a stopped universe from a superseded starter publication to the current one. Sites, ships, runs
  * and reservations keep their identities because every publication contains the earlier ones unchanged.
- * Scouts from before the approved balance get the current starter Core, in their committed record, the
- * last verified checkpoint and every later outcome that recovery would replay on it.
+ * Scouts from before the approved balance get the current starter Core, and Scouts from before module wear
+ * get unworn modules, in their committed record, the last verified checkpoint and every later outcome that
+ * recovery would replay on it. Every pod gets the current starter life and keeps the wear it has.
  * That checkpoint is republished under the current publication at its own tick.
  */
 export async function migrateStarterWorld(db: Db, ioTimeoutMs: number): Promise<'fresh' | 'current' | 'migrated'> {
   const { world } = await openStarterCatalog()
-  const { regionId, manifest: { core } } = (world as { starter: { regionId: string; manifest: { core: StarterCore } } }).starter
-  const refit = (live: LiveMachines): LiveMachines => ({ ...live, machines: refitStarterCore(live.machines, core) })
+  const { regionId, manifest: { core, pod: rating } } = (world as { starter: { regionId: string;
+    manifest: { core: StarterCore; pod: PodRating } } }).starter
+  const refit = (live: LiveMachines): LiveMachines => ({ ...live, machines: { ...refitStarterCore(live.machines, core),
+    modules: live.machines.modules ?? freshScoutModules() } })
   const owners = db.collection<OwnerRecord>('simulation_metadata')
 
   async function migrate(session: ClientSession) {
@@ -55,8 +61,15 @@ export async function migrateStarterWorld(db: Db, ioTimeoutMs: number): Promise<
       await criticalOperations(db).rewrite(regionId, watermark, recovery => refitRecovery(recovery, refit), session)
     }
     const ships = db.collection<MachineShip>('ship_custody')
-    for (const { _id, state: { funding } } of await ships.find({ regionId }, { session, projection: { 'state.funding': 1 } }).toArray()) {
-      await ships.updateOne({ _id }, { $set: { 'state.funding': refitStarterCore(funding, core) } }, { session })
+    for (const { _id, state: { funding, modules = freshScoutModules() } } of await ships.find({ regionId },
+      { session, projection: { 'state.funding': 1, 'state.modules': 1 } }).toArray()) {
+      await ships.updateOne({ _id }, { $set: { 'state.funding': refitStarterCore(funding, core), 'state.modules': modules } }, { session })
+    }
+    const pods = db.collection<PodModule>('stasis_pods')
+    for (const { _id, power } of await pods.find({ 'frame.regionId': regionId }, { session, projection: { power: 1 } }).toArray()) {
+      if (!power) continue
+      const longer = rating.maximumDurability - power.rating.maximumDurability
+      await pods.updateOne({ _id }, { $set: { power: servicePodPower(power, rating, longer) } }, { session })
     }
     const { revision, worldDigest, motionDigest } = superseded
     await db.collection('world_outcrop_depletion').updateMany({ 'publication.revision': revision,

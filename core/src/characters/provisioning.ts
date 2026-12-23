@@ -11,6 +11,7 @@ import { emptyCoreFuelQueue, encodeCoreFuelQueue } from '../power/coreFuelQueue'
 import { SCOUT_FUEL_CATALOG_VERSION } from '../power/scoutFuelCatalog'
 import { allocatePowerTick, validatePowerLedger } from '../power/powerLedger'
 import type { FabricatorCustody } from '../ship/fabricator-boundary'
+import { freshScoutModules, type ScoutModules } from '../ship/scout-modules'
 import { nonnegative, shipKey, type LiveTick, type Ship } from '../ship/ship-custody'
 import type { StarterCore } from '../ship/starter-refit'
 import { forecastPodSurvival, podPowerRequests, startPodPower, TEN_DAY_TICKS, type PodRating } from './pod-power'
@@ -63,6 +64,7 @@ interface ProvisioningPorts extends LifecycleAuthority {
 
 interface StarterScoutState extends FabricatorCustody {
   readonly bench: GearBench
+  readonly modules: ScoutModules
   readonly starter: { readonly version: 1; readonly manifestId: string; readonly siteId: string; readonly proofId: string;
     readonly runId: string; readonly podId: string; readonly landed: LifecycleFrame }
 }
@@ -156,7 +158,7 @@ export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports
       const pod = await records.createPod(podId, shipId, supportedPod, startPodPower(podId, manifest.pod))
       const cargoId = 'cargo:' + shipId
       const state: StarterScoutState = { shipId, starter: { version: 1, manifestId: manifest.id, siteId, proofId,
-        runId: id, podId, landed: landedScout }, fabricator: freshFabricator(), bench: freshGearBench(),
+        runId: id, podId, landed: landedScout }, fabricator: freshFabricator(), bench: freshGearBench(), modules: freshScoutModules(),
         stores: { [cargoId]: { id: cargoId, shipId, ...cargo } },
         funding: { power: manifest.core.power, systemsWatts: manifest.core.systemsWatts, clock: null, fuel: { catalogVersion: SCOUT_FUEL_CATALOG_VERSION,
           queue: encodeCoreFuelQueue(emptyCoreFuelQueue()), converted: {}, maxWatts: manifest.core.maxWatts } } }

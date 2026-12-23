@@ -66,8 +66,10 @@ With the approved browser resource-slice Core at 2 MJ, no generation and no
 competing loads, each candidate integer request of 1 or 2 W has enough stored
 energy for ten days at 60 Hz. At one durability unit of wear per funded tick,
 the qualification uses 51,840,001 initial units so the pod remains operational
-after 51,840,000 ticks. These bounds qualify candidate profiles. Pod wattage,
-durability scale, wear rate and reserve-warning threshold remain owner decisions.
+after 51,840,000 ticks. These bounds qualify candidate profiles. The [approved
+starter pod](../spaceships/module-progression-and-expeditions.md#approved-scout-module-balance-2026-12-23)
+draws 2 W and lasts 60 occupied days, which is 311,040,001 initial units. The
+reserve-warning threshold remains an owner decision.
 The [starter Core](../navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23)
 is approved.
 

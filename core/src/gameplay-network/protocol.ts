@@ -27,6 +27,8 @@ export type LifecycleIntent =
   | MachineRevisions & { readonly kind: 'repair-suit'; readonly gearId: string; readonly amount: string }
   /** Improve the character's own gathering tool at a bench, with carried materials only. */
   | { readonly kind: 'upgrade-tool'; readonly recipeId: string; readonly carriedRevision: string }
+  /** Eat one carried ration. What does not fit in the stomach is wasted. */
+  | { readonly kind: 'eat'; readonly itemId: string; readonly carriedRevision: string }
   /** Move one loose suit, with its modules, or one loose module. */
   | { readonly kind: 'move-gear'; readonly containerId: string; readonly direction: 'store' | 'take'; readonly gearId: string;
       readonly carriedRevision: string; readonly storedRevision: string }
@@ -160,8 +162,8 @@ export interface VisibleSnapshot {
     /** Present while the gathering tool is in hand. Work that ends by itself says why. */
     readonly gathering?: { readonly targetId?: string; readonly progress?: number;
       readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' | 'exhausted' }
-    /** Health in HP out of 200. Fatigue is the rest left, from 0 to 1. */
-    readonly vitals?: { readonly health: number; readonly fatigue: number }
+    /** Health in HP out of 200. Hunger is the food left and fatigue the rest left, from 0 to 1. */
+    readonly vitals?: { readonly health: number; readonly hunger: number; readonly fatigue: number }
     readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
   }
 }
@@ -216,6 +218,7 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
     carriedRevision: counter, storedRevision: counter }],
   ['place-gear', { gearId: id, to: gearPlace, carriedRevision: counter }],
   ['switch-suit', { gearId: id, wornId: id, carriedRevision: counter }],
+  ['eat', { itemId: id, carriedRevision: counter }],
   ['upgrade-tool', { recipeId: id, carriedRevision: counter }],
   ['repair-suit', { gearId: id, amount: durability, ...machineRevisions }],
   ['load-fuel', { slot: amount, itemId: id, ...machineRevisions }],
@@ -333,8 +336,8 @@ function validGathering(value: unknown) {
 
 function validVitals(value: unknown) {
   const vitals = fields(value)
-  return vitals !== null && exact(vitals, ['health', 'fatigue']) && typeof vitals.health === 'number' && vitals.health >= 0 &&
-    vitals.health <= MAX_HEALTH && axis(vitals.fatigue) && (vitals.fatigue as number) >= 0
+  return vitals !== null && exact(vitals, ['health', 'hunger', 'fatigue']) && typeof vitals.health === 'number' && vitals.health >= 0 &&
+    vitals.health <= MAX_HEALTH && [vitals.hunger, vitals.fatigue].every(share => axis(share) && (share as number) >= 0)
 }
 
 const oneOf = (...values: unknown[]) => (value: unknown) => values.includes(value)

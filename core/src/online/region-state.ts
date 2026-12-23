@@ -4,8 +4,9 @@ import type { Point2 } from '../movement/scout-geometry'
 import type { PhysicalChunk } from '../simulation/checkpoints'
 import type { Cargo, StoredCargo } from '../ship/item-custody'
 import { runMachines, type LiveMachines } from '../ship/machine-custody'
-import type { SurvivalState } from '../survival/survival'
+import { freshSurvival, type SurvivalState } from '../survival/survival'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
+import { fed } from './vitals'
 
 /** One living online character's place in the world. */
 export interface Avatar {
@@ -97,7 +98,7 @@ export interface GatherRequest {
   readonly work: number
 }
 
-type AvatarEvent = { readonly kind: 'disconnect' | 'expire'; readonly avatar: Avatar }
+type AvatarEvent = { readonly kind: 'disconnect' | 'expire' | 'die'; readonly avatar: Avatar }
 
 export interface LifecycleEffect {
   readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | GatherRequest
@@ -141,6 +142,8 @@ export interface WorldChange {
   readonly access?: { readonly runId: string; readonly storage: readonly StoredCargo[] }
   readonly stored?: readonly StoredCargo[]
   readonly machines?: readonly LiveMachines[]
+  /** A character that ate one ration. */
+  readonly fed?: string
   readonly gathered?: { readonly runId: string; readonly depositId: string; readonly remaining: number; readonly work: number }
 }
 
@@ -177,7 +180,9 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   const { ships } = state
   let { avatars } = state
   let request: LifecycleEffect['request'] | undefined
-  const expired = Object.values(avatars).find(avatar => inWorld(avatar, tick.fence) && avatar.grace &&
+  const dead = Object.values(avatars).find(avatar => inWorld(avatar, tick.fence) && avatar.vitals?.health === 0)
+  if (dead) request = { kind: 'die', avatar: dead }
+  const expired = !request && Object.values(avatars).find(avatar => inWorld(avatar, tick.fence) && avatar.grace &&
     BigInt(tick.tick) >= BigInt(avatar.grace.expiresAtTick))
   if (expired) request = { kind: 'expire', avatar: expired }
   while (!request && queue.length) {
@@ -252,6 +257,9 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     storage = Object.fromEntries(Object.entries(storage).map(([runId, stores]) => [runId, stores.map(store =>
       store.shipId !== stored.shipId ? store : store.containerId === stored.containerId ? stored : { ...store, revision: stored.revision })]))
   }
+  const eater = change.fed === undefined ? undefined : avatars[change.fed]
+  // The meal adds to the condition of now, which may be later than the one it was decided from.
+  if (eater) avatars[eater.runId] = { ...eater, vitals: fed(eater.vitals ?? freshSurvival()) }
   if (change.gathered) {
     const { runId, depositId, remaining, work: spent } = change.gathered
     const { [runId]: before = 0, ...others } = deposits[depositId]?.work ?? {}

@@ -3,7 +3,7 @@ import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { exactCraftingCounts, reserveCraftingStock, type CraftingStore, type CraftingStoreDefinition } from '../crafting/craftingSources'
 import type { GearBench } from '../crafting/gear-bench'
 import { resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory'
-import { claimFabricatorOutput, FABRICATOR_GRAMS, FABRICATOR_RECIPE_ID, FABRICATOR_INPUT_ID,
+import { claimFabricatorOutput, fabricatorGrams, fabricatorRecipe, FABRICATOR_INPUT_ID,
   startCountedFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator'
 import { countedFuelGrams, exchangeCoreFuel } from '../power/countedCore'
 import type { CharacterBinding } from './character-custody'
@@ -34,7 +34,6 @@ export function openFabricatorBoundary<T extends Tick>(db: Db, regionId: string,
       Object.values(stores).some(store => store.shipId !== shipId || store.capacitySlots === undefined)) {
     throw Error('Invalid counted Fabricator store definitions')
   }
-  const materials = exactCraftingCounts({ mineral: FABRICATOR_GRAMS }, WHOLE_ITEM_CATALOG)
   function grams(inventory: ResourceInventory) {
     if (Object.keys(inventory.quantities).length) throw Error('Fabricator custody requires counted stock')
     return resourceInventoryUsage(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG).grams
@@ -45,7 +44,7 @@ export function openFabricatorBoundary<T extends Tick>(db: Db, regionId: string,
     if (state.shipId !== shipId || Object.keys(state.stores).length !== Object.keys(stores).length) {
       throw Error('Invalid Fabricator ship custody')
     }
-    let total = grams(inventory) + (f.job?.reservedGrams ?? 0) + (f.tray ? FABRICATOR_GRAMS * f.tray.count : 0)
+    let total = grams(inventory) + fabricatorGrams(f)
     for (const [id, definition] of Object.entries(stores)) {
       const saved = Object.hasOwn(state.stores, id) ? state.stores[id] : undefined
       if (!saved?.items || saved.id !== id || saved.shipId !== shipId || saved.capacityGrams !== definition.capacityGrams ||
@@ -87,7 +86,7 @@ export function openFabricatorBoundary<T extends Tick>(db: Db, regionId: string,
           inventory = claimed.inventory
           nextState = { ...state, fabricator: claimed.fabricator }
         } else {
-          if (intent.recipeId !== FABRICATOR_RECIPE_ID) throw Error('Unknown Fabricator recipe')
+          const materials = exactCraftingCounts(fabricatorRecipe(intent.recipeId).materials, WHOLE_ITEM_CATALOG)
           const reserved = reserveCraftingStock({ inventory: carried, stores: state.stores }, stores,
             { shipId, authorizedContainerIds: new Set(access.authorizedContainerIds) }, materials, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
           inventory = reserved.inventory

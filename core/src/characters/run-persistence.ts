@@ -72,7 +72,7 @@ export interface SpawnBinding {
 }
 
 export type DeathCause = 'reassigned' | 'unassigned' | 'destroyed' | 'dismantled' | 'power' | 'wear' | 'unsafe-logout' |
-  'hazard' | 'combat'
+  'hazard' | 'combat' | 'starvation'
 
 export interface TerminalOutcome {
   readonly _id: string

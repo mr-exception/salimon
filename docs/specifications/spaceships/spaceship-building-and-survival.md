@@ -551,6 +551,14 @@ Basic ration restores 40 hunger; medkit's provisional +25 ordinary health over
 constant. Full-save/clock activation is #371, native Q wheel #377 and advanced
 food definitions/unlocks #378. No recipe resource, mass or power policy changes.
 
+### Live rations (approved 2026-12-23)
+
+For the live world the owner approved a simpler ration than the proposal above. The Fabricator turns
+1 whole biomass into 1 ration, eating one restores 40 of 100 hunger points, and a full stomach lasts
+three hours. A ration keeps the 0.5 kg of its biomass, so no mass appears or disappears. It takes the
+20 seconds and 5 kW of the Fabricator's existing recipe. See the
+[live rules](../../architecture/backend/backend-architecture.md#live-health-hunger-and-tiredness).
+
 ## Approved future travel: Core impulse and Spatial Jump Drive (2026-10-21)
 
 The ordinary engine conversion below records historical #493 implementation. The [shared-time, engine conversion and Jump Drive design](../navigation/jump-drive-and-interstellar-travel.md) defines the approved future Jump Drive. Its implementation and numerical balance remain pending.

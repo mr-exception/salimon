@@ -1,3 +1,4 @@
+import type { EquipmentState } from './equipment.ts'
 import { countItemDefinition, removeCountItem, wholeMaterialCount, type CountItemCatalog, type ResourceCatalog, type ResourceInventory } from './resourceInventory.ts'
 export interface CraftingStoreDefinition {
   readonly shipId: string
@@ -9,6 +10,8 @@ export interface CraftingStoreDefinition {
 export interface CraftingStore extends Omit<CraftingStoreDefinition, 'constructionRequirements'> {
   readonly id: string
   readonly items?: Readonly<Record<string, number>>
+  /** Loose gear, with each stored suit's own modules. */
+  readonly equipment?: EquipmentState
   readonly quantities: Readonly<Record<string, number>>
 }
 type Stores = Readonly<Record<string, CraftingStore>>

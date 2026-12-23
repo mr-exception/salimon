@@ -6,7 +6,7 @@ import type { CountedFuelCustody } from '../power/countedCore'
 import type { PowerLedger } from '../power/powerLedger'
 import { OperationRejected } from '../simulation/critical-operations'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
-import { grantedContainers, storedCargo, validateCountedCargo, type Cargo, type StoredCargo } from './item-custody'
+import { cargoOf, grantedContainers, storedCargo, validateCountedCargo, type Cargo, type StoredCargo } from './item-custody'
 import { requestMachines, stepShipMachines, validateShipMachines, type MachineGoods, type MachineRequest, type ShipMachines } from './machines'
 import { commitShipCustody, shipKey, verifyShipTick, type LiveTick, type Ship } from './ship-custody'
 
@@ -77,7 +77,7 @@ export function openMachineCustody(db: Db) {
       const ship = await ships.findOne({ _id: shipKey(regionId, shipId), regionId, shipId }, { session })
       if (!ship?.craftingGrants.some(grant => grant.actorId === actorId)) throw Error('Ship machines are not authorized')
       if (!continuesCommitted(live, ship)) throw new MachineCustodyConflict('Live machines do not continue the committed ship')
-      const carried = await characters.read(binding, session)
+      const carried = cargoOf(await characters.read(binding, session))
       if (carried.revision !== observed.carriedRevision || ship.revision !== observed.shipRevision) {
         throw Error('Stale machine request revision')
       }
@@ -94,7 +94,7 @@ export function openMachineCustody(db: Db) {
       const state = { ...ship.state, stores: { ...ship.state.stores, ...next.stores }, fabricator, bench,
         funding: { ...ship.state.funding, power, fuel, clock: tick } }
       const { revision } = await commitShipCustody(db, ship, state, session)
-      return { revision, carried: { revision: carried.revision + 1, inventory: next.inventory },
+      return { revision, carried: { ...carried, revision: carried.revision + 1, inventory: next.inventory },
         stored: containers.map(id => storedCargo({ ...ship, revision, state }, id)),
         live: { shipId, since: tick, machines: next.machines } }
     },

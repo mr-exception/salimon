@@ -34,6 +34,12 @@ export const TOOL_UPGRADES: readonly ToolUpgradeRecipe[] = Object.freeze([
   Object.freeze({ id: 'r1-playtest-gathering-tool-v1', ingredients: Object.freeze({ mineral: 2 }), workUnitsPerTick: 24 }),
 ])
 
+/** The next upgrade after those already made. */
+export function nextToolUpgrade(made: readonly string[]) {
+  if (made.some((id, index) => TOOL_UPGRADES[index]?.id !== id)) throw Error('Invalid tool upgrades')
+  return TOOL_UPGRADES[made.length]
+}
+
 interface Repair { readonly amount: string }
 const ceil = (v: q.Exact) => Number((v[0] + v[1] - 1n) / v[1])
 /** Paid energy of a repair in 1/60 J: 6,000 for each restored HP. */

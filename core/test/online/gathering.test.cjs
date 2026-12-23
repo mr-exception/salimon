@@ -73,6 +73,11 @@ test('an item takes its full work, and nothing is credited before its outcome se
   const waiting = run(state, 200, new Set([lifecycleScope]))
   assert.deepEqual(waiting.requests, [])
   assert.equal(waiting.state.deposits.ore.work.a, 2 * request.work)
+
+  // The tool upgrade shortens the same work from 60 ticks to 40.
+  const upgraded = { ...start, cargo: { a: { ...start.cargo.a, toolUpgrades: ['r1-playtest-gathering-tool-v1'] } } }
+  assert.deepEqual(run(upgraded, 40).requests, [])
+  assert.equal(run(upgraded, 41).requests.length, 1)
   const done = settled(waiting.state, request)
   assert.equal(done.deposits.ore.remaining, 59)
   assert.equal(done.cargo.a.revision, 1)

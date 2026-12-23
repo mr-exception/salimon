@@ -144,14 +144,18 @@ test('a wreck keeps the suit under repair and loses only the repair material wit
     { id: 'gear:0:module', definitionId: 'module:temperature:t1', remaining: '900/1', location: { kind: 'installed', suitId: 'gear:0:worn', slot: 0 } }]
   const bench = startGearJob(freshGearBench(), 'repair', 1000, { amount: '600/1', gear })
   await db.collection('ship_custody').updateOne({ _id: key }, { $set: { 'state.bench': bench } })
+  const stored = { id: 'gear:0:stored', definitionId: 'module:poison:t1', remaining: '1000/1', location: { kind: 'inventory' } }
+  await db.collection('ship_custody').updateOne({ _id: key }, { $set: { 'state.stores.retained.equipment': { version: 1, generation: 0, instances: [stored] } } })
   const storage = [...manifest.storage, { id: 'wreck-gear-bench', partId: 'locker', fate: 'retained',
     anchor: { frame: frame('ship-local', shipId), proofId: 'bench' } }]
   await assert.rejects(service(db, manifest).convert(context('incomplete'), request), /Incomplete storage/)
   await assert.rejects(service(db, { ...manifest, storage }).convert(context('unsupported'), request), /Missing terminal process support/)
   const { wreckId, materialGrams } = await service(db, { ...manifest, storage, benchModuleId: 'support' }).convert(context('wreck'), request)
-  assert.deepEqual(materialGrams, { opening: 28000, retained: 20500, released: 1500, lost: 6000 })
+  assert.deepEqual(materialGrams, { opening: 28500, retained: 21000, released: 1500, lost: 6000 })
   const kept = await db.collection('character_loot_outcomes').findOne({ wreckId, sourceStoreId: 'wreck-gear-bench' })
   assert.deepEqual(kept.equipment, gear)
+  const locker = await db.collection('character_loot_outcomes').findOne({ wreckId, sourceStoreId: 'retained' })
+  assert.deepEqual([locker.items, locker.equipment], [{ mineral: 2 }, [stored]])
 })
 
 test('non-terminal ships, unknown damage and mislabeled custody fail closed', async t => {

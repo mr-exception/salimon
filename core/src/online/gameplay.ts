@@ -6,7 +6,7 @@ import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { gearJobTicks } from '../crafting/gear-bench'
 import { resourceInventoryUsage } from '../crafting/resourceInventory'
 import { FABRICATOR_TICKS } from '../crafting/scoutFabricator'
-import { isPhysicalAction, type CargoView, type GameplayResult, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
+import { isPhysicalAction, type CargoView, type GameplayResult, type GearView, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
 import { validatePowerLedger } from '../power/powerLedger'
 import { scoutCountedFuelCatalog } from '../power/scoutFuelCatalog'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
@@ -40,9 +40,11 @@ const supportOf = (id: string, regionId: string) =>
   id.startsWith('ship:') ? id.slice(5) : id === 'planet:' + regionId ? null : undefined
 
 function contents({ revision, inventory }: Cargo): CargoView {
-  const { items, capacityGrams, capacitySlots } = inventory
+  const { items, capacityGrams, capacitySlots, equipment } = inventory
+  // Destroyed modules only keep their identity from being used again.
+  const gear = equipment?.instances.filter(({ location }) => location.kind !== 'destroyed') as readonly GearView[] | undefined
   return { revision: String(revision), items, ...resourceInventoryUsage(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG),
-    capacityGrams, capacitySlots }
+    capacityGrams, capacitySlots, ...(gear?.length && { gear }) }
 }
 
 const machineView = (job: { readonly id: number; readonly recipeId: string; readonly remainingTicks: number; readonly powerPaused: boolean } | null,
@@ -184,7 +186,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const tool = gathering.progress(world, own.runId)
       return { snapshot: { ...snapshot, entities, self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
-        ...(cargo && { cargo: contents(cargo) }), ...(storage.length && {
+        ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
           storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines) }), ...(tool && { gathering: tool }),
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
       interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }

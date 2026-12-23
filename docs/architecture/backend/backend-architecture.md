@@ -251,8 +251,12 @@ committed load.
 Recovery compares every outcrop balance with its depletion record and refuses to start
 on a difference. The starter zone is published free of exposure hazards, so gathering
 has no hazard check there. Hunger, fatigue and hazard limits on work wait for live
-survival in [#1214](https://github.com/mr-exception/salimon/issues/1214), and tool
-upgrades for [#1213](https://github.com/mr-exception/salimon/issues/1213).
+survival in [#1214](https://github.com/mr-exception/salimon/issues/1214).
+
+`upgrade-tool` improves the character's own gathering tool once, for 2 carried mineral, at the
+Gear Bench of a ship it may use. The [playtest recipe](../../../core/src/crafting/gear-recipes.ts)
+raises the pace from 16 to 24 work units per tick. The upgrade stays with the character, also
+after unsafe logout, and a new character starts without it. `self.toolUpgrades` lists it.
 
 ### Live item transfers
 
@@ -272,6 +276,26 @@ The [crash test](../../../core/test/online/cargo-crash.test.cjs) kills the compi
 while one player transfers and another gathers, and checks every balance after each
 restart. A killed Core can leave a MongoDB transaction open. Its replacement can then wait
 for the server's transaction lifetime, a minute by default, before it can start.
+
+### Live gear
+
+`self.cargo.gear` and each entry of `self.storage` list suits and modules with their identity,
+exact durability and place. Loose gear shares the slots and capacity of its container, a suit
+always brings its own modules, and worn gear uses no carry capacity. Every change settles like
+an item transfer, against the revisions the player saw.
+
+- `place-gear` wears, installs or takes off one piece, and `switch-suit` exchanges the worn suit
+  for a carried one. Both need a character standing inside a Scout. An occupied place or a full
+  load refuses them. Nothing is swapped or dropped silently.
+- `move-gear` stores or takes one loose piece at the ship's storage.
+- `repair-suit` puts a loose suit with its modules into the Gear Bench and restores exactly the
+  requested durability. It uses 1 mineral for up to 1,000 HP, sourced like a crafting recipe, and
+  its result is collected with `claim-output`.
+
+No live hazard damages suits or modules yet
+([#1214](https://github.com/mr-exception/salimon/issues/1214)). Ship module upgrades, wear and
+repairs have shared rules but no approved recipes, wear rates, blueprints or level caps, so they
+are not live. See [module progression](../../specifications/spaceships/module-progression-and-expeditions.md#validation-and-dependencies).
 
 ### Live ship machines
 

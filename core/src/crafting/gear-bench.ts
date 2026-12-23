@@ -31,7 +31,7 @@ export const gearGrams = (gear: readonly GearInstance[]) =>
 export const benchGrams = ({ job, tray }: GearBench) =>
   (job?.reservedGrams ?? 0) + gearGrams(job?.repair?.gear ?? []) + gearGrams(tray?.gear ?? [])
 
-const jobTicks = ({ recipeId, repair }: Pick<GearJob, 'recipeId' | 'repair'>) =>
+export const gearJobTicks = ({ recipeId, repair }: Pick<GearJob, 'recipeId' | 'repair'>) =>
   repair ? repairTicks(repair) : GEAR_RECIPES[recipeId]!.ticks
 const known = (recipeId: string, gear: readonly GearInstance[] | undefined) => recipeId === SUIT_REPAIR_ID
   ? gear?.[0] !== undefined && GEAR_DEFINITIONS[gear[0].definitionId]?.kind === 'suit' : Object.hasOwn(GEAR_RECIPES, recipeId)
@@ -42,7 +42,7 @@ export function validateGearBench(bench: GearBench): GearBench {
       started - completed !== (job ? 1 : 0) || completed - claimed !== (tray ? 1 : 0) || job && tray ||
       job && (job.id !== started || !known(job.recipeId, job.repair?.gear) || (job.recipeId === SUIT_REPAIR_ID) !== (job.repair !== undefined) ||
         job.reservedGrams !== ingredientsGrams(jobIngredients(job)) ||
-        !Number.isSafeInteger(job.remainingTicks) || job.remainingTicks < 1 || job.remainingTicks > jobTicks(job)) ||
+        !Number.isSafeInteger(job.remainingTicks) || job.remainingTicks < 1 || job.remainingTicks > gearJobTicks(job)) ||
       tray && (tray.jobId !== completed || !known(tray.recipeId, tray.gear) || !tray.gear.length)) throw Error('Invalid gear bench')
   return bench
 }
@@ -63,7 +63,7 @@ export function startGearJob(bench: GearBench, recipeId: string, reservedGrams: 
   if (repair) validateRepairAmount(repair.amount, repair.gear[0]!.remaining)
   const id = bench.started + 1
   return validateGearBench({ ...bench, started: id, job: { id, recipeId, reservedGrams, powerPaused: false,
-    remainingTicks: jobTicks({ recipeId, repair }), ...(repair && { repair }) } })
+    remainingTicks: gearJobTicks({ recipeId, repair }), ...(repair && { repair }) } })
 }
 
 /** Advance one tick if it is paid in full. `gearId` names what this ship's job makes. */

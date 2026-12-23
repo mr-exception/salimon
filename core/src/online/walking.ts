@@ -1,4 +1,5 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
+import type { Machine } from '../gameplay-network/protocol'
 import { planRoute } from '../movement/routing'
 import { SCOUT_CHAIR_EXITS, SCOUT_ENTRY_DOOR, SCOUT_ENTRY_REACH_M, SCOUT_FIXTURES, SCOUT_POD_BERTH, SCOUT_POD_EXITS,
   SCOUT_POINTS, type Point2 } from '../movement/scout-geometry'
@@ -186,7 +187,7 @@ export function openWalking(ground: WalkingGround) {
     },
 
     /** Whether the character can use a fixture of the ship it is aboard. */
-    reaches({ frame }: Avatar, shipId: string, fixture: 'pod' | 'cockpit' | 'storage' | 'core') {
+    reaches({ frame }: Avatar, shipId: string, fixture: 'pod' | 'cockpit' | 'storage' | 'core' | Machine) {
       if (frame.kind !== 'ship-local' || frame.supportId !== shipId) return false
       const points: readonly (readonly [Point2, number])[] = fixture === 'pod' ? [[SCOUT_POD_BERTH, 1.9]]
         : fixture === 'cockpit' ? [[SCOUT_POINTS.cockpit, 1.9], [SCOUT_POINTS.chair, 1]]

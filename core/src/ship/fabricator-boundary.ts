@@ -1,6 +1,7 @@
 import type { ClientSession, Db } from 'mongodb'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { exactCraftingCounts, reserveCraftingStock, type CraftingStore, type CraftingStoreDefinition } from '../crafting/craftingSources'
+import type { GearBench } from '../crafting/gear-bench'
 import { resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory'
 import { claimFabricatorOutput, FABRICATOR_GRAMS, FABRICATOR_RECIPE_ID, FABRICATOR_INPUT_ID,
   startCountedFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator'
@@ -14,6 +15,7 @@ export interface FabricatorCustody {
   readonly shipId: string
   readonly funding?: FabricatorFunding
   readonly fabricator: FabricatorState
+  readonly bench?: GearBench
   readonly stores: Readonly<Record<string, CraftingStore>>
 }
 

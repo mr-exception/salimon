@@ -19,6 +19,12 @@ export type LifecycleIntent =
   /** Move one whole fuel item between the character's own load and a Core position in reach. */
   | MachineRevisions & { readonly kind: 'load-fuel'; readonly slot: number; readonly itemId: string }
   | MachineRevisions & { readonly kind: 'take-fuel'; readonly slot: number }
+  /** Ingredients come from the character's own load first, then from the ship storage it may use. */
+  | MachineRevisions & { readonly kind: 'start-job'; readonly machine: Machine; readonly recipeId: string }
+  | MachineRevisions & { readonly kind: 'claim-output'; readonly machine: Machine; readonly jobId: number }
+
+const machines = ['fabricator', 'bench'] as const
+export type Machine = typeof machines[number]
 
 /** The load and ship that the player saw. A request never settles against anything newer. */
 interface MachineRevisions {
@@ -87,6 +93,12 @@ export interface StorageView extends CargoView {
   readonly id: string
 }
 
+/** One job at a time. Finished output stays in the machine until someone claims it by its job. */
+export interface MachineView {
+  readonly job?: { readonly id: number; readonly recipeId: string; readonly progress: number; readonly paused: boolean }
+  readonly output?: { readonly jobId: number; readonly recipeId: string }
+}
+
 /** A ship that this character is aboard and may use. */
 export interface ShipView {
   readonly id: string
@@ -96,6 +108,10 @@ export interface ShipView {
   readonly capacityJ: number
   /** Core positions. Waiting fuel has 1 remaining and can be taken. The item being converted has less. */
   readonly fuel: readonly (null | { readonly itemId: string; readonly remaining: number })[]
+  /** Whole items in all storage that jobs may draw from. The character's own load is not included. */
+  readonly stock: Readonly<Record<string, number>>
+  readonly fabricator: MachineView
+  readonly bench: MachineView
 }
 
 export interface VisibleSnapshot {
@@ -160,6 +176,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
     count: value => amount(value) && value !== 0, carriedRevision: counter, storedRevision: counter }],
   ['load-fuel', { slot: amount, itemId: id, ...machineRevisions }],
   ['take-fuel', { slot: amount, ...machineRevisions }],
+  ['start-job', { machine: value => machines.includes(value as Machine), recipeId: id, ...machineRevisions }],
+  ['claim-output', { machine: value => machines.includes(value as Machine), jobId: amount, ...machineRevisions }],
 ])
 
 export const isLifecycleIntent = (intent: GameplayIntent): intent is LifecycleIntent => lifecycle.has(intent.kind)
@@ -216,20 +234,36 @@ function validDeposit(value: unknown) {
   return deposit !== null && exact(deposit, ['itemId', 'remaining']) && id(deposit.itemId) && amount(deposit.remaining)
 }
 
+function validItems(value: unknown) {
+  const items = fields(value)
+  return items !== null && Object.entries(items).every(([item, count]) => id(item) && amount(count) && count !== 0)
+}
+
 function validCargo(value: unknown, ...identity: string[]) {
   const cargo = fields(value)
-  const items = fields(cargo?.items)
-  return cargo !== null && items !== null && exact(cargo, [...identity, 'revision', 'items', 'grams', 'slots', 'capacityGrams', 'capacitySlots']) &&
+  return cargo !== null && exact(cargo, [...identity, 'revision', 'items', 'grams', 'slots', 'capacityGrams', 'capacitySlots']) &&
     identity.every(name => id(cargo[name])) && counter(cargo.revision) && [cargo.grams, cargo.slots, cargo.capacityGrams, cargo.capacitySlots].every(amount) &&
-    Object.entries(items).every(([item, count]) => id(item) && amount(count) && count !== 0)
+    validItems(cargo.items)
 }
 
 const validStorage = (value: unknown) => Array.isArray(value) && value.every(store => validCargo(store, 'id'))
 
+function validMachine(value: unknown) {
+  const machine = fields(value)
+  if (!machine) return false
+  const { job: running, output: finished } = machine
+  const job = fields(running), output = fields(finished)
+  return exact(machine, [...(running === undefined ? [] : ['job']), ...(finished === undefined ? [] : ['output'])]) &&
+    (running === undefined || job !== null && exact(job, ['id', 'recipeId', 'progress', 'paused']) && amount(job.id) && id(job.recipeId) &&
+      axis(job.progress) && (job.progress as number) >= 0 && typeof job.paused === 'boolean') &&
+    (finished === undefined || output !== null && exact(output, ['jobId', 'recipeId']) && amount(output.jobId) && id(output.recipeId))
+}
+
 function validShip(value: unknown) {
   const ship = fields(value)
-  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel']) && id(ship.id) && counter(ship.revision) &&
-    amount(ship.chargeJ) && amount(ship.capacityJ) && Array.isArray(ship.fuel) && ship.fuel.every(slot => {
+  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench']) && id(ship.id) && counter(ship.revision) &&
+    amount(ship.chargeJ) && amount(ship.capacityJ) &&
+    validItems(ship.stock) && validMachine(ship.fabricator) && validMachine(ship.bench) && Array.isArray(ship.fuel) && ship.fuel.every(slot => {
       if (slot === null) return true
       const fuel = fields(slot)
       return fuel !== null && exact(fuel, ['itemId', 'remaining']) && id(fuel.itemId) && axis(fuel.remaining) && (fuel.remaining as number) > 0

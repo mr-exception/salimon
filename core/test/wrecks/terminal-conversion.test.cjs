@@ -5,6 +5,7 @@ const { openTerminalWrecks } = require('../../dist/wrecks/terminal-conversion.js
 const { openLootRecovery } = require('../../dist/loot/physical-recovery.js')
 const { openPresence } = require('../../dist/characters/presence.js')
 const { compileLootRetention } = require('../../dist/loot/valuation.js')
+const { freshGearBench, startGearJob } = require('../../dist/crafting/gear-bench.js')
 const { freshFabricator } = require('../../dist/crafting/scoutFabricator.js')
 const { startingResourceInventory } = require('../../dist/crafting/resourceInventory.js')
 const { shipKey } = require('../../dist/ship/ship-custody.js')
@@ -135,6 +136,22 @@ test('terminal conversion preserves real motion, custody, original ownership and
   assert.deepEqual(await restarted.convert(context('same-damage-event'), request), result)
   assert.equal((await restarted.terminalOutcome(shipId)).wreckId, result.wreckId)
   await assert.rejects(restarted.convert(context('stale-restore'), { ...request, eventId: 'conflicting' }), /already terminal/)
+})
+
+test('a wreck keeps the suit under repair and loses only the repair material with its bench', async t => {
+  const { db, context, service, manifest } = await scenario(t)
+  const gear = [{ id: 'gear:0:worn', definitionId: 'suit:basic', remaining: '400/1', location: { kind: 'inventory' } },
+    { id: 'gear:0:module', definitionId: 'module:temperature:t1', remaining: '900/1', location: { kind: 'installed', suitId: 'gear:0:worn', slot: 0 } }]
+  const bench = startGearJob(freshGearBench(), 'repair', 1000, { amount: '600/1', gear })
+  await db.collection('ship_custody').updateOne({ _id: key }, { $set: { 'state.bench': bench } })
+  const storage = [...manifest.storage, { id: 'wreck-gear-bench', partId: 'locker', fate: 'retained',
+    anchor: { frame: frame('ship-local', shipId), proofId: 'bench' } }]
+  await assert.rejects(service(db, manifest).convert(context('incomplete'), request), /Incomplete storage/)
+  await assert.rejects(service(db, { ...manifest, storage }).convert(context('unsupported'), request), /Missing terminal process support/)
+  const { wreckId, materialGrams } = await service(db, { ...manifest, storage, benchModuleId: 'support' }).convert(context('wreck'), request)
+  assert.deepEqual(materialGrams, { opening: 28000, retained: 20500, released: 1500, lost: 6000 })
+  const kept = await db.collection('character_loot_outcomes').findOne({ wreckId, sourceStoreId: 'wreck-gear-bench' })
+  assert.deepEqual(kept.equipment, gear)
 })
 
 test('non-terminal ships, unknown damage and mislabeled custody fail closed', async t => {

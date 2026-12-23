@@ -38,7 +38,9 @@ function move(client, direction, count = 1, itemId = 'mineral') {
 }
 
 /** A place beside one of a Scout's machines. */
-const machinePlaces = { core: [.9, 0, 1.8] }
+const machinePlaces = { core: [.9, 0, 1.8], fabricator: [-.6, 0, 3.9],
+  /** Also within reach of the Core. */
+  bench: [1, 0, .9] }
 const atMachine = (shipId, machine) => ({ kind: 'ship-local', supportId: shipId, position: machinePlaces[machine] })
 
 /** A machine request against the load and ship that this client currently sees. */

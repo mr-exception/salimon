@@ -14,6 +14,7 @@ import { openStasisTransfer, type StasisTransferPorts } from '../characters/stas
 import { openUnsafeLogout } from '../characters/unsafe-logout'
 import { WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { GATHERING_REACH_M } from '../crafting/resourceGathering'
+import type { Machine } from '../gameplay-network/protocol'
 import { validatePowerLedger } from '../power/powerLedger'
 import { openItemCustody } from '../ship/item-custody'
 import { committedMachines, continuesCommitted, openMachineCustody, type MachineShip } from '../ship/machine-custody'
@@ -353,6 +354,14 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         return useMachines(avatar, 'core', intent.kind === 'load-fuel' ? { kind: 'load', slot, itemId: intent.itemId } : { kind: 'take', slot },
           intent, commit)
       }
+      case 'start-job': {
+        const { machine, recipeId } = intent
+        return useMachines(avatar, machine, { kind: 'start', machine, recipeId }, intent, commit)
+      }
+      case 'claim-output': {
+        const { machine, jobId } = intent
+        return useMachines(avatar, machine, { kind: 'claim', machine, jobId }, intent, commit)
+      }
       case 'commit-transfer': {
         const result = await transfer.commit(context, { runId, proposalId: intent.proposalId })
         const { transferRequest, seated, ...rest } = avatar
@@ -364,7 +373,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** Settle one request to a machine of the ship the character stands in, together with the live progress it builds on. */
-  async function useMachines(avatar: Avatar, fixture: 'core', request: MachineRequest,
+  async function useMachines(avatar: Avatar, fixture: 'core' | Machine, request: MachineRequest,
     { kind, carriedRevision, shipRevision }: { readonly kind: string; readonly carriedRevision: string; readonly shipRevision: string },
     { session, tick, effect }: Commit): Promise<{ result: Result; change: WorldChange }> {
     const { runId, frame: { supportId } } = avatar
@@ -523,9 +532,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     (storage[avatar.runId] ?? []).filter(({ shipId }) => walking.reaches(avatar, shipId, 'storage'))
   /** The ship that a character is aboard and may use. */
   const shipInUse = ({ storage, machines }: OnlineState, { runId, frame }: Avatar) => {
-    const usable = frame.kind === 'ship-local' && storage[runId]?.find(({ shipId }) => shipId === frame.supportId)
+    const stores = frame.kind === 'ship-local' ? (storage[runId] ?? []).filter(({ shipId }) => shipId === frame.supportId) : []
     const live = machines[frame.supportId]
-    return usable && live ? { revision: usable.revision, ...live } : undefined
+    return stores.length && live ? { stores, machines: live.machines } : undefined
   }
   return { ...region, gathering, storageInReach, shipInUse, nearby: walking.nearby }
 }

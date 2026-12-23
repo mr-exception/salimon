@@ -229,6 +229,19 @@ seated pilot's view, because continuous pod power and wear settlement belongs to
 [#1214](https://github.com/mr-exception/salimon/issues/1214). Admission respects
 committed pod loss and death, but no live tick drains a pod yet.
 
+### Live health and tiredness
+
+Every character in the world has [health and fatigue](../../../core/src/online/vitals.ts) by the
+[shared survival rules](../../../core/src/survival/survival.ts), also during a disconnect grace
+window. A rested character lasts 18 hours. Below half its rest it walks slower, and work slows
+as in the browser. An exhausted character can walk and rest, but cannot gather, move items, change
+gear, use machines or take the pilot chair. `self.vitals` shows the health in HP and the rest left.
+
+Time out of the world is rest, three times as fast as tiring, for up to six hours. That covers
+logout and Core outages, and is measured on the universe clock. The condition is checkpointed with
+the character and stored in its record when it leaves the world. A crash can take back up to the
+newest five seconds. Nothing live lowers health yet, and hunger stays off until live food exists.
+
 ### Live gathering
 
 Every published outcrop is a shared visible object with one balance of whole items. A
@@ -250,8 +263,8 @@ committed load.
 
 Recovery compares every outcrop balance with its depletion record and refuses to start
 on a difference. The starter zone is published free of exposure hazards, so gathering
-has no hazard check there. Hunger, fatigue and hazard limits on work wait for live
-survival in [#1214](https://github.com/mr-exception/salimon/issues/1214).
+has no hazard check there. Tiredness slows gathering, and `exhausted` stops it. Hunger and hazard
+limits on work wait for the rest of live survival in [#1214](https://github.com/mr-exception/salimon/issues/1214).
 
 `upgrade-tool` improves the character's own gathering tool once, for 2 carried mineral, at the
 Gear Bench of a ship it may use. The [playtest recipe](../../../core/src/crafting/gear-recipes.ts)

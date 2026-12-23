@@ -5,6 +5,7 @@ import { SCOUT_CHAIR_EXITS, SCOUT_ENTRY_DOOR, SCOUT_ENTRY_REACH_M, SCOUT_FIXTURE
   SCOUT_POINTS, type Point2 } from '../movement/scout-geometry'
 import { samplePhysicalSurface, WALK_RADIUS_M, type SurfaceObstacle } from '../movement/surface-physics'
 import { crossesScoutEntry, occupiesScoutEntry, slidingSweeps, WALK_SPEED_MPS, WALK_STEP_S, walkDisplacement } from '../movement/walking'
+import { abilities } from './vitals'
 import { inWorld, type ActCommand, type Avatar, type LandedShip, type OnlineState, type Walk, type World } from './region-state'
 
 export interface WalkingGround {
@@ -21,7 +22,6 @@ const scoutNearM = 10
 // Planet-fixed positions round to about a nanometre. Contact keeps a wider gap so that
 // rounding can never leave a character inside an obstacle, where a sweep would ignore it.
 const contactGapM = 1e-6
-const stepM = WALK_SPEED_MPS * WALK_STEP_S
 
 const minus = (a: Point2, b: Point2): Point2 => [a[0] - b[0], a[1] - b[1]]
 const plus = (a: Point2, b: Point2): Point2 => [a[0] + b[0], a[1] + b[1]]
@@ -92,6 +92,8 @@ export function openWalking(ground: WalkingGround) {
     const around = surroundings(world, avatar)
     if (!around || avatar.seated) return following ? end('failed') : idle
     const { onShip, origin, inFrame, people, start } = around
+    const { movement } = abilities(avatar)
+    const stepM = WALK_SPEED_MPS * WALK_STEP_S * movement
     if (onShip && berthed(frame)) {
       const exit = SCOUT_POD_EXITS.find(point => !touching(point, people))
       if (exit) return { frame: aboard(onShip.shipId, exit), walk }
@@ -119,8 +121,8 @@ export function openWalking(ground: WalkingGround) {
       next = { ...next, waypoints: waypoints.map(waypoint => plus(origin, waypoint)) }
       // A routed step sweeps the planned edge itself. Sliding could clip a corner that the edge clears.
       const remaining = minus(waypoints[0]!, start)
-      sweeps = [Math.hypot(...remaining) < stepM ? remaining : walkDisplacement([remaining[0] / stepM, remaining[1] / stepM])]
-    } else sweeps = slidingSweeps(walkDisplacement(walk.direction!))
+      sweeps = [Math.hypot(...remaining) < stepM ? remaining : walkDisplacement([remaining[0] / stepM, remaining[1] / stepM], movement)]
+    } else sweeps = slidingSweeps(walkDisplacement(walk.direction!, movement))
 
     const nearby = ships.flatMap(ship => {
       const at = inFrame(ship.frame)!

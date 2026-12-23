@@ -30,6 +30,7 @@ import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
 import { openGathering, type PlacedDeposit } from './gathering'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
   type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World, type WorldChange } from './region-state'
+import { abilities, rested, stepVitals } from './vitals'
 import { openWalking, posture } from './walking'
 
 type StarterShip = MachineShip & { readonly state: { readonly starter: { readonly landed: LifecycleFrame } } }
@@ -255,7 +256,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       change: { cargo: [{ runId: run._id, ...await items.carried(carrier(run), session) }],
         access: { runId: run._id, storage: await items.stored(regionId, run.actorId, session) },
         avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
-          fence: context.tick.fence, frame, ownedShipId: run.ownedShipId }] } }
+          fence: context.tick.fence, frame, ownedShipId: run.ownedShipId, vitals: rested(avatar ?? run, context.tick.tick) }] } }
   }
 
   async function perform(request: Intent, context: GameplayContext, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
@@ -298,6 +299,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         }
         const shipId = avatar.ownedShipId
         if (action !== 'sit' || !shipId || targetId !== shipId + ':cockpit') throw Error('Only the owner can take the pilot chair')
+        requireAwake(avatar)
         if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'cockpit')) throw Error('Cockpit is out of reach')
         const live = machines[shipId]
         // One owner and one living character per ship, so the chair cannot hold anyone else.
@@ -308,12 +310,16 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'leave': {
         const run = await runs.findOne({ _id: runId }, { session })
         const result = await unsafe(context, { runId, presenceRevision, carriedRevision: run!.carried.revision })
+        await retire(avatar, session)
         return { result: { ...result, exit: 'unsafe-logout' }, change: { removed: [runId] } }
       }
       case 'prepare-logout':
         return { result: { kind: 'confirm-logout', ...await safe.prepare(context, await podExit()) } }
-      case 'confirm-logout':
-        return { result: await safe.confirm(context, await podExit(), intent.confirmationId, true), change: { removed: [runId] } }
+      case 'confirm-logout': {
+        const result = await safe.confirm(context, await podExit(), intent.confirmationId, true)
+        await retire(avatar, session)
+        return { result, change: { removed: [runId] } }
+      }
       case 'cancel-logout':
         return { result: await safe.cancel(context, runId, intent.confirmationId) }
       case 'issue-transfer-code': {
@@ -343,6 +349,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'move-gear': {
         const { kind, ...request } = intent
         const shipId = avatar.frame.supportId
+        requireAwake(avatar)
         if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'storage')) throw Error('Storage is out of reach')
         const run = await requireLive(avatar, session)
         const { carried, stored } = await items.transfer(carrier(run), shipId, { ...request,
@@ -367,6 +374,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'place-gear':
       case 'switch-suit': {
         const { gearId, carriedRevision } = intent
+        requireAwake(avatar)
         if (posture(avatar) !== 'standing' || avatar.frame.kind !== 'ship-local') throw Error('Gear can only be changed standing inside a Scout')
         return rearrange(avatar, intent.kind, carriedRevision, session, ({ inventory }) => {
           const { equipment } = inventory
@@ -380,6 +388,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'upgrade-tool': {
         const { recipeId, carriedRevision } = intent
         const shipId = avatar.frame.supportId
+        requireAwake(avatar)
         if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'bench') ||
             !await ships.findOne({ _id: shipKey(regionId, shipId), 'craftingGrants.actorId': avatar.actorId }, { session })) {
           throw Error('Gear Bench is out of reach')
@@ -405,6 +414,16 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     }
   }
 
+  /** An exhausted character can still walk, use doors and rest in its pod. */
+  function requireAwake(avatar: Avatar) {
+    if (!abilities(avatar).canWork) throw Error('Character is too exhausted to work')
+  }
+
+  /** Keep the condition of a character that leaves the world alive, so that its time away counts as rest. */
+  async function retire({ runId, vitals }: Avatar, session: ClientSession) {
+    if (vitals) await runs.updateOne({ _id: runId, version: 1, status: 'alive' }, { $set: { vitals } }, { session })
+  }
+
   /** Settle one change that only concerns the character's own load. */
   async function rearrange(avatar: Avatar, kind: string, carriedRevision: string, session: ClientSession,
     change: Parameters<typeof items.rearrange>[3]): Promise<{ result: Result; change: WorldChange }> {
@@ -419,6 +438,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     { kind, carriedRevision, shipRevision }: { readonly kind: string; readonly carriedRevision: string; readonly shipRevision: string },
     { session, tick, effect }: Commit): Promise<{ result: Result; change: WorldChange }> {
     const { runId, frame: { supportId } } = avatar
+    requireAwake(avatar)
     if (posture(avatar) !== 'standing' || !walking.reaches(avatar, supportId, fixture)) throw Error('Ship machine is out of reach')
     const live = effect.machines[supportId]
     if (!live) throw Error('Ship machines are unavailable')
@@ -448,11 +468,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       change: { cargo: [{ runId, ...settled.carried }], gathered: { runId, depositId, remaining: settled.remaining, work } } }
   }
 
-  async function settleAvatar(kind: 'disconnect' | 'expire', avatar: Avatar, context: GameplayContext):
+  async function settleAvatar(kind: 'disconnect' | 'expire', avatar: Avatar, context: GameplayContext, session: ClientSession):
     Promise<{ result: Result; change: WorldChange }> {
     const { runId, presenceRevision } = avatar
     if (kind === 'expire') {
-      return { result: await grace.expire(context, { runId, presenceRevision }), change: { removed: [runId] } }
+      const result = await grace.expire(context, { runId, presenceRevision })
+      await retire(avatar, session)
+      return { result, change: { removed: [runId] } }
     }
     const result = await grace.disconnect(context, { runId, presenceRevision })
     const { transferRequest, ...rest } = unseat(avatar)
@@ -487,7 +509,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     try {
       const { result, change = {} } = request.kind === 'intent' ? await perform(request, context, active) :
         request.kind === 'gather' ? await settleGathered(request, session) :
-        await settleAvatar(request.kind, request.avatar, context)
+        await settleAvatar(request.kind, request.avatar, context, session)
       const inPlace = (change.avatars ?? []).filter(({ runId, frame, seated }) => {
         const before = effect.world.avatars[runId]
         return before?.frame === frame && before.seated === seated
@@ -509,7 +531,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     domain: {
       step(state, tick, commands, blocked) {
         // Machines run first, so a request at this tick builds on the work that this tick paid for.
-        const next = stepOnline(stepMachines(state, tick.tick), tick, commands, blocked, gathering.complete)
+        const next = stepOnline(stepVitals(stepMachines(state, tick.tick), tick.fence, tick.tick), tick, commands, blocked, gathering.complete)
         let world = walking.walk(next.state, tick.fence, tick.tick)
         for (const { command } of commands) {
           if (command.kind !== 'act') continue

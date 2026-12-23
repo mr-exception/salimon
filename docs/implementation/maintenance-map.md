@@ -288,7 +288,8 @@ hunger, fatigue and health. `core/src/ship/module-progression.ts` owns module we
 upgrades and repair, using item costs from `core/src/crafting/counted-maintenance.ts`.
 Compiled checks are in `core/test/flight/`, `core/test/survival/` and
 `core/test/ship/module-progression.test.cjs`; detailed cases stay beside the client
-re-exports. The live region does not run these rules yet (#1214).
+re-exports. The live region runs health and fatigue in `core/src/online/vitals.ts`.
+It does not run the other rules yet (#1214).
 `simulation.ts`, `contact.ts`, `takeoff.ts` and `landing.ts` remain the browser's
 unlimited-energy prototype.
 Resource conservation is owned by `resourceLedger.ts` (validated graph, exact

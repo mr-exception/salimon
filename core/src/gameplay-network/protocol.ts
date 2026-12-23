@@ -1,3 +1,5 @@
+import { MAX_HEALTH } from '../survival/survival.ts'
+
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
 export const gameplayVersion = 1
 export const gameplaySubprotocol = 'salimon.gameplay.v1'
@@ -157,7 +159,9 @@ export interface VisibleSnapshot {
     readonly ship?: ShipView
     /** Present while the gathering tool is in hand. Work that ends by itself says why. */
     readonly gathering?: { readonly targetId?: string; readonly progress?: number;
-      readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' }
+      readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' | 'exhausted' }
+    /** Health in HP out of 200. Fatigue is the rest left, from 0 to 1. */
+    readonly vitals?: { readonly health: number; readonly fatigue: number }
     readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
   }
 }
@@ -324,7 +328,13 @@ function validGathering(value: unknown) {
   const stopped = Object.hasOwn(gathering, 'stopped')
   return exact(gathering, [...(working ? ['targetId', 'progress'] : []), ...(stopped ? ['stopped'] : [])]) &&
     (!working || id(gathering.targetId) && axis(gathering.progress) && (gathering.progress as number) >= 0) &&
-    (!stopped || ['moved', 'depleted', 'full', 'refused'].includes(gathering.stopped as string))
+    (!stopped || ['moved', 'depleted', 'full', 'refused', 'exhausted'].includes(gathering.stopped as string))
+}
+
+function validVitals(value: unknown) {
+  const vitals = fields(value)
+  return vitals !== null && exact(vitals, ['health', 'fatigue']) && typeof vitals.health === 'number' && vitals.health >= 0 &&
+    vitals.health <= MAX_HEALTH && axis(vitals.fatigue) && (vitals.fatigue as number) >= 0
 }
 
 const oneOf = (...values: unknown[]) => (value: unknown) => values.includes(value)
@@ -351,7 +361,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

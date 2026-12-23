@@ -21,6 +21,9 @@ export const SCOUT_POINTS = {
   entry: [0, 5.5],
 } as const satisfies Readonly<Record<string, Point2>>
 
+/** An assigned pod replaces the bed. Its occupant steps out to the clear cabin side. */
+export const SCOUT_POD_BERTH: Point2 = [-2.2, .5]
+export const SCOUT_POD_EXIT: Point2 = [-1.28, .5]
 /** Where a pilot stands after leaving the chair. */
 export const SCOUT_CHAIR_EXIT: Point2 = [0, -3.1]
 export const SCOUT_ENTRY_ID = 'scout:entry'
@@ -37,7 +40,7 @@ const fixture = (id: string, [x, y]: Point2, halfWidth: number, halfHeight: numb
 export const SCOUT_FIXTURES: readonly ScoutFixture[] = [
   fixture('scout:desk', SCOUT_POINTS.cockpit, 1.5, .5, 1.9),
   fixture('scout:chair', SCOUT_POINTS.chair, .35, .35, 1),
-  fixture('scout:bed', [-2.2, .5], .45, 1.2),
+  fixture('scout:bed', SCOUT_POD_BERTH, .45, 1.2),
   // A shallow wall-mounted bench keeps the full crate-to-cockpit passage clear.
   fixture('scout:gear-bench', SCOUT_POINTS.bench, .2, .65, 1.9),
   fixture('scout:core', SCOUT_POINTS.core, .4, .7, 1.9),

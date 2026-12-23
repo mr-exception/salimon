@@ -186,10 +186,22 @@ loss, void any running window and let the player resume at the recovered positio
 A snapshot carries the entities on the character's own support frame and, for the
 invitee alone, the pending transfer request.
 
-Walking and interaction reach belong to
+A `move` intent holds a walking direction in ground axes until the same connection
+replaces it or ends. The [walking step](../../../core/src/online/walking.ts) moves
+each character at the fixed tick with the browser's shared rules in
+`core/src/movement/`. It resolves Scout walls and fixtures, other characters and the
+edge of the authored flat ground, 80 m from the zone centre. Only the aft opening
+changes between ground and ship frames. A character leaves its pod in one step to
+the cabin side and stays inside while that spot is occupied. Input is transient: it
+is never checkpointed, and disconnection, replacement and restarts clear it. Walking
+continues while a lifecycle request settles, and the outcome keeps the walked
+position unless it relocates the character. `self.lastProcessedInputSequence` names
+the latest move applied at the snapshot's tick. Mineral and biomass outcrops have no
+published footprint, so they do not block walking.
+
+Interaction reach, doors and the cockpit seat belong to
 [#1211](https://github.com/mr-exception/salimon/issues/1211). Until then a
-character can only use a pod it arrived in, and a host must already stand beside
-its pod. Continuous pod power and wear settlement belongs to
+character can only log out from a pod it arrived in. Continuous pod power and wear settlement belongs to
 [#1214](https://github.com/mr-exception/salimon/issues/1214). Admission respects
 committed pod loss and death, but no live tick drains a pod yet.
 

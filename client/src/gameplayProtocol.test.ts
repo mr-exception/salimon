@@ -23,10 +23,11 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...snapshot, owner: 'server-only' })), /Invalid/)
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...command, sessionId: 'client-selected' })), /Invalid/)
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...command, intent: { ...command.intent, health: 1 } })), /Invalid/)
-  const entered = { ...snapshot, self: { characterId: 'run-1',
+  const entered = { ...snapshot, self: { characterId: 'run-1', lastProcessedInputSequence: '7',
     transferRequest: { proposalId: 'proposal-1', expiresAt: '2026-12-23T10:00:00.000Z' } } } as const
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(entered)), entered)
-  assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...entered, self: { characterId: 'run-1', frame: 'hidden' } })), /Invalid/)
+  assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...entered, self: { characterId: 'run-1', lastProcessedInputSequence: '7', frame: 'hidden' } })), /Invalid/)
+  assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...entered, self: { characterId: 'run-1' } })), /Invalid/)
   const envelope = { version: 1, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',

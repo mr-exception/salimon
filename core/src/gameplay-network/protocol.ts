@@ -17,6 +17,7 @@ export type GameplayIntent =
   | LifecycleIntent
   /** Bound to this connection. A new connection always enters again. */
   | { readonly kind: 'enter' }
+  /** Walking direction in ground axes, held until the next move. The server owns speed and position. */
   | { readonly kind: 'move'; readonly x: number; readonly y: number }
   | { readonly kind: 'interact'; readonly targetId: string }
   | { readonly kind: 'sync' }
@@ -49,6 +50,8 @@ export interface VisibleSnapshot {
   /** Present while this connection controls a character in the world. */
   readonly self?: {
     readonly characterId: string
+    /** Sequence of the latest move applied at this tick, or 0. Clients replay only later input. */
+    readonly lastProcessedInputSequence: string
     readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
   }
 }
@@ -144,10 +147,10 @@ function validEntity(value: unknown) {
 
 function validSelf(value: unknown) {
   const self = fields(value)
-  if (!self || !id(self.characterId)) return false
-  if (!Object.hasOwn(self, 'transferRequest')) return exact(self, ['characterId'])
+  if (!self || !id(self.characterId) || !counter(self.lastProcessedInputSequence)) return false
+  if (!Object.hasOwn(self, 'transferRequest')) return exact(self, ['characterId', 'lastProcessedInputSequence'])
   const request = fields(self.transferRequest)
-  return exact(self, ['characterId', 'transferRequest']) && request !== null &&
+  return exact(self, ['characterId', 'lastProcessedInputSequence', 'transferRequest']) && request !== null &&
     exact(request, ['proposalId', 'expiresAt']) && id(request.proposalId) &&
     typeof request.expiresAt === 'string' && Number.isFinite(Date.parse(request.expiresAt))
 }

@@ -6,6 +6,7 @@ import { validateCarriedStock } from '../characters/provisioning'
 import { RunPersistence, requireLifecycleIds, type LifecycleAuthority, type LifecycleCommand, type LifecycleFrame,
   type PodModule } from '../characters/run-persistence'
 import { WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { validateGearBench } from '../crafting/gear-bench'
 import { FABRICATOR_GRAMS, validateFabricator } from '../crafting/scoutFabricator'
 import { exactLoot } from '../loot/physical-recovery'
 import { lootSubjects, type LootRetention } from '../loot/valuation'
@@ -53,6 +54,7 @@ interface Manifest {
   readonly supplementalStorage?: readonly { readonly id: string; readonly contents: Loot }[]
   readonly coreModuleId?: string
   readonly fabricatorModuleId?: string
+  readonly benchModuleId?: string
 }
 
 type PodPorts = Parameters<typeof openPodBinding>[1]
@@ -145,12 +147,15 @@ function classifyParts(parts: readonly Part[], outcomes: readonly PartOutcome[])
   })
 }
 
+/** Stock that wreck conversion takes out of machines. No other container may use these names. */
+const machineStock = ['wreck-core-waiting', 'wreck-fabricator-tray', 'wreck-gear-bench']
+
 function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplementalStorage'] = []) {
   const stock = new Map<string, Loot>()
   for (const [id, store] of Object.entries(ship.state.stores)) {
     requireLifecycleIds(id)
     if (store.id !== id || store.shipId !== ship.shipId || Object.keys(store.quantities).length || !store.items ||
-        id === 'wreck-fabricator-tray' || id === 'wreck-core-waiting') throw Error('Invalid wreck store custody')
+        machineStock.includes(id)) throw Error('Invalid wreck store custody')
     if (Object.keys(store.items).length) stock.set(id, exactLoot(store.items, []))
   }
   const fabrication = validateFabricator(ship.state.fabricator)
@@ -167,9 +172,14 @@ function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplemen
   }
   if (Object.keys(waiting).length) stock.set('wreck-core-waiting', exactLoot(waiting, []))
   const identities = new Set<string>()
+  const bench = ship.state.bench && validateGearBench(ship.state.bench)
+  // A suit under repair is still whole. Only the repair material is lost to the process.
+  const benched = bench?.tray?.gear ?? bench?.job?.repair?.gear ?? []
+  if (benched.length) stock.set('wreck-gear-bench', exactLoot({}, [...benched]))
+  for (const gear of benched) identities.add(gear.id)
   for (const { id, contents } of extra) {
     requireLifecycleIds(id)
-    if (stock.has(id) || Object.hasOwn(ship.state.stores, id) || ['wreck-core-waiting', 'wreck-fabricator-tray'].includes(id)) {
+    if (stock.has(id) || Object.hasOwn(ship.state.stores, id) || machineStock.includes(id)) {
       throw Error('Duplicate wreck storage custody')
     }
     const canonical = exactLoot(contents.items, contents.equipment)
@@ -180,7 +190,8 @@ function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplemen
     }
     stock.set(id, canonical)
   }
-  return { identities, stock, activeFuelGrams, fabricationGrams: fabrication.job ? FABRICATOR_GRAMS : 0 }
+  return { identities, stock, activeFuelGrams, fabricationGrams: fabrication.job ? FABRICATOR_GRAMS : 0,
+    benchGrams: bench?.job?.reservedGrams ?? 0 }
 }
 
 function ensureMotion(pose: Motion, regionId: string) {
@@ -227,7 +238,7 @@ export function openTerminalWrecks(db: Db, ports: TerminalWreckPorts, recoveryPo
         await records.verifyFrame(manifest.pose)
         const parts = classifyParts(manifest.parts, manifest.outcomes)
         const byPart = new Map(parts.map(part => [part.id, part]))
-        const { stock, identities, activeFuelGrams, fabricationGrams } = stockFromShip(ship, manifest.supplementalStorage)
+        const { stock, identities, activeFuelGrams, fabricationGrams, benchGrams } = stockFromShip(ship, manifest.supplementalStorage)
         const allocations = new Map(manifest.storage.map(outcome => [outcome.id, outcome]))
         if (stock.size !== allocations.size || allocations.size !== manifest.storage.length) throw Error('Incomplete storage damage outcome')
         const priorParts = exactSum(parts.map(partMass))
@@ -236,7 +247,8 @@ export function openTerminalWrecks(db: Db, ports: TerminalWreckPorts, recoveryPo
         let retained = keptMass, lost = priorParts - keptMass, released = 0, stockGrams = 0
         let retainedProcessGrams = 0
         const process: Terminal['process'][number][] = []
-        const reservations = [[manifest.coreModuleId, activeFuelGrams], [manifest.fabricatorModuleId, fabricationGrams]] as const
+        const reservations = [[manifest.coreModuleId, activeFuelGrams], [manifest.fabricatorModuleId, fabricationGrams],
+          [manifest.benchModuleId, benchGrams]] as const
         for (const [id, grams] of reservations) {
           if (!grams) continue
           const part = id && byPart.get(id)
@@ -308,7 +320,7 @@ export function openTerminalWrecks(db: Db, ports: TerminalWreckPorts, recoveryPo
           if (migrated.modifiedCount !== 1) throw Error('Attached loot custody changed')
         }
 
-        const opening = exactSum([priorParts, stockGrams, fabricationGrams, activeFuelGrams])
+        const opening = exactSum([priorParts, stockGrams, fabricationGrams, benchGrams, activeFuelGrams])
         if (exactSum([retained, lost, released]) !== opening) throw Error('Terminal custody mass failed conservation')
         const materialGrams = { opening, retained, released, lost }
         const sequence = await nextShipOperationSequence(db, ship, session)

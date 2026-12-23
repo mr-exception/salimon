@@ -275,28 +275,39 @@ for the server's transaction lifetime, a minute by default, before it can start.
 
 ### Live ship machines
 
-The region owner runs the Energy Core of every ship at the fixed tick, with the
+The region owner runs the Energy Core, Fabricator and Gear Bench of every ship at the fixed tick, with the
 [shared machine rules](../../../core/src/ship/machines.ts). Loads draw from stored charge
 first. Loaded fuel then converts into the free capacity and pauses while the Core is full.
 Machines keep running while their players are away. Each tick changes memory only, so an
-idle or converting ship writes nothing to the database.
+idle or working ship writes nothing to the database.
 
 `load-fuel` and `take-fuel` move one whole item between the character's own load and one of
 the five Core positions. The character must stand within the published 1.9 m of the Core and
 hold a grant for the ship. Only waiting fuel can be taken. `self.ship` shows the charge and
 Core positions of the ship that a permitted character is aboard.
 
+`start-job` begins a Fabricator or bench recipe, and `claim-output` collects the result of one
+job by its number. Each needs the character within 1.9 m of that machine. A job takes its whole
+recipe from the character's own load first and then from the ship storage that character may
+use. The Fabricator draws before the bench. A machine without enough energy for its tick pauses
+and keeps its work. Finished output stays in the machine, for anyone with a grant, until one
+claim settles. `self.ship` also lists the usable storage totals and each machine's job and output.
+
 A request names the load and ship revisions the player saw. It settles like an item
 transfer, all or nothing with its receipt, and commits the fuel, energy and all machine
 progress up to its tick in the [ship record](../../../core/src/ship/machine-custody.ts).
 Machines keep running while a request settles, so the owner replays the ticks in between on
-top of the outcome. Conversion alone never makes a player's request stale.
+top of the outcome. Conversion and machine work alone never make a player's request stale.
 
 The ship record holds the machines at their last commit. Newer progress lives in the
 five-second [physical checkpoint](backend-persistence-recovery.md#machine-progress).
 Anything outside the region owner that needs current charge, fuel or jobs, such as terminal
 ship damage in [#1215](https://github.com/mr-exception/salimon/issues/1215), must commit the
-live machines first. The older internal ship command boundary and Fabricator settlement open
+live machines first. Wreck conversion already keeps bench output and a suit under repair.
+
+The [machine crash test](../../../core/test/online/machine-crash.test.cjs) kills the compiled
+Core around fuel, start and claim requests and during paid work. It checks energy, materials and
+single outcomes after each restart. The older internal ship command boundary and Fabricator settlement open
 their own transactions and are not used by the live region.
 
 ### Command and snapshot contract (illustrative)

@@ -3,14 +3,16 @@ import type { Db } from 'mongodb'
 import type { Clock } from '../accounts/lifecycle'
 import type { ConnectionEnd, GameplayAuthority, GameplayConnection, GameplayTransport } from '../gameplay-network/gateway'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { gearJobTicks } from '../crafting/gear-bench'
 import { resourceInventoryUsage } from '../crafting/resourceInventory'
-import { isPhysicalAction, type CargoView, type GameplayResult, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
+import { FABRICATOR_TICKS } from '../crafting/scoutFabricator'
+import { isPhysicalAction, type CargoView, type GameplayResult, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
 import { validatePowerLedger } from '../power/powerLedger'
 import { scoutCountedFuelCatalog } from '../power/scoutFuelCatalog'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import type { openCheckpointedSimulation } from '../simulation/runtime'
-import { depositItems, type Cargo } from '../ship/item-custody'
-import type { LiveMachines } from '../ship/machine-custody'
+import { depositItems, type Cargo, type StoredCargo } from '../ship/item-custody'
+import type { ShipMachines } from '../ship/machines'
 import { starterWorldPublication } from '../world/catalog'
 import { openOnlineRegion } from './region'
 import { posture } from './walking'
@@ -43,11 +45,21 @@ function contents({ revision, inventory }: Cargo): CargoView {
     capacityGrams, capacitySlots }
 }
 
+const machineView = (job: { readonly id: number; readonly recipeId: string; readonly remainingTicks: number; readonly powerPaused: boolean } | null,
+  ticks: number, output: MachineView['output'] | null): MachineView => ({
+  ...(job && { job: { id: job.id, recipeId: job.recipeId, progress: 1 - job.remainingTicks / ticks, paused: job.powerPaused } }),
+  ...(output && { output: { jobId: output.jobId, recipeId: output.recipeId } }) })
+
 /** What the ship's own panels show aboard. */
-function shipView({ shipId, revision, machines: { power, fuel } }: LiveMachines & { readonly revision: number }): ShipView {
-  return { id: shipId, revision: String(revision), chargeJ: Math.floor(validatePowerLedger(power) / 60), capacityJ: Math.floor(power.capacityQ / 60),
+function shipView(stores: readonly StoredCargo[], { power, fuel, fabricator, bench }: ShipMachines): ShipView {
+  const { shipId, revision } = stores[0]!
+  const stock: Record<string, number> = {}
+  for (const { inventory: { items } } of stores) for (const [id, count] of Object.entries(items)) stock[id] = (stock[id] ?? 0) + count
+  return { id: shipId, revision: String(revision), stock, chargeJ: Math.floor(validatePowerLedger(power) / 60), capacityJ: Math.floor(power.capacityQ / 60),
     fuel: fuel.queue.map(slot => slot && { itemId: slot.itemId,
-      remaining: 1 - Number(slot.generatedJ60) / (60 * scoutCountedFuelCatalog.get(slot.itemId).yieldJoules) }) }
+      remaining: 1 - Number(slot.generatedJ60) / (60 * scoutCountedFuelCatalog.get(slot.itemId).yieldJoules) }),
+    fabricator: machineView(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
+    bench: machineView(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray) }
 }
 
 function visible(kind: 'character' | 'ship' | 'object', id: string, revision: number, frame: Frame): VisibleEntity {
@@ -173,7 +185,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       return { snapshot: { ...snapshot, entities, self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(cargo && { cargo: contents(cargo) }), ...(storage.length && {
-          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship) }), ...(tool && { gathering: tool }),
+          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines) }), ...(tool && { gathering: tool }),
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
       interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }
     },

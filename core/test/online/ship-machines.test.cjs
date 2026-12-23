@@ -16,7 +16,8 @@ test('a player loads and takes Core fuel, and the ship is charged with exactly t
   await prepare(world, stranger, { ...atMachine(shipId, 'core'), position: [.4, 0, 3] }, { mineral: 1 })
   for (const person of [owner, stranger]) await person.client.ask({ kind: 'enter' })
   await client.see(({ self }) => self?.ship)
-  assert.deepEqual(client.last().self.ship, { id: shipId, revision: '0', chargeJ: 500_000, capacityJ: 2_000_000, fuel: Array(5).fill(null) })
+  assert.deepEqual(client.last().self.ship, { id: shipId, revision: '0', chargeJ: 500_000, capacityJ: 2_000_000, fuel: Array(5).fill(null),
+    stock: {}, fabricator: {}, bench: {} })
   const at = revision => client.see(({ self: { cargo, ship } }) => cargo.revision === revision && ship.revision === revision)
 
   const first = machine(client, 'load-fuel', { slot: 0, itemId: 'mineral' })
@@ -118,4 +119,89 @@ test('a checkpoint from before live machines starts them from the committed ship
   await client.ask({ kind: 'enter' })
   await client.see(({ self }) => self?.ship?.chargeJ === 0)
   assert.equal((await act(client, 'sit', shipId + ':cockpit')).status, 'rejected')
+})
+
+test('two people craft from shared stock on shared power and claim each result once', options, async t => {
+  const world = await online(t)
+  let core = await world.start()
+  const accounts = [await world.account('Maker'), await world.account('Helper')]
+  const maker = await newCharacter(core, accounts[0]), helper = await newCharacter(core, accounts[1])
+  const { shipId } = maker
+  const containerId = 'cargo:' + shipId
+  const { actorId } = await run(world, helper.runId)
+  await world.collection('ship_custody').updateOne({ shipId }, { $push: { craftingGrants: { actorId, containerIds: [containerId] } },
+    $set: { [`state.stores.${containerId}.items`]: { mineral: 1, biomass: 1 } } })
+  await prepare(world, maker, atMachine(shipId, 'bench'), { mineral: 3 })
+  await prepare(world, helper, atMachine(shipId, 'fabricator'))
+  for (const { client } of [maker, helper]) await client.ask({ kind: 'enter' })
+  const at = revision => Promise.all([maker, helper].map(({ client }) => client.see(({ self }) => self?.ship?.revision === revision)))
+  const start = (client, name, recipeId) => machine(client, 'start-job', { machine: name, recipeId })
+  const claim = (client, name, jobId) => machine(client, 'claim-output', { machine: name, jobId })
+  const refused = async requests => {
+    for (const [client, request] of requests) assert.equal((await client.ask(request)).status, 'rejected', JSON.stringify(request))
+  }
+  await at('0')
+  const [make, help] = [maker.client, helper.client]
+  const temperature = 'module:temperature:t1', marker = 'field-marker-kit:v1'
+  await refused([[make, start(make, 'fabricator', marker)], [help, start(help, 'bench', temperature)], [make, start(make, 'bench', 'repair')],
+    [make, start(make, 'bench', 'module:poison:t3')], [help, start(help, 'fabricator', temperature)], [make, claim(make, 'bench', 0)]])
+
+  // The maker's own mineral goes first, and the biomass comes from the hold.
+  const first = start(make, 'bench', temperature)
+  const started = await make.ask(first, 'start')
+  assert.equal(started.status, 'accepted')
+  assert.deepEqual((await make.ask(first, 'start')).result, started.result)
+  await at('1')
+  assert.deepEqual([make.last().self.cargo.items, make.last().self.ship.stock], [{ mineral: 2 }, { mineral: 1 }])
+  await refused([[make, start(make, 'bench', 'module:radiation:t1')]])
+  assert.equal((await help.ask(start(help, 'fabricator', marker))).status, 'accepted')
+  await at('2')
+  assert.deepEqual(help.last().self.ship.stock, {})
+  assert.deepEqual([help.last().self.ship.fabricator.job.recipeId, help.last().self.ship.bench.job.id], [marker, 1])
+  await refused([[make, claim(make, 'bench', 1)]])
+  await world.elapse(core, 21)
+  await help.see(({ self: { ship } }) => ship.fabricator.output && ship.bench.output)
+  assert.equal(help.last().self.ship.chargeJ, 500_000 - 100_000 - 30_000)
+
+  // Finished work waits in its machine through a restart.
+  assert.equal(await core.close(), undefined)
+  // Leave energy for a third of the next job.
+  await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
+    if (chunk.kind !== 'scheduler') return chunk
+    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    for (const { machines } of entries) machines.power.freeQ = 2000 * 300
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+  }) })
+  core = await world.start()
+  const people = await Promise.all(accounts.map(async account => core.connect(await account.login())))
+  for (const client of people) await client.ask({ kind: 'enter' })
+  for (const client of people) await client.see(({ self }) => self?.ship)
+  const [back, partner] = people
+  assert.deepEqual(back.last().self.ship.bench, { output: { jobId: 1, recipeId: temperature } })
+  await refused([[back, start(back, 'bench', 'module:radiation:t1')], [back, claim(back, 'bench', 2)], [partner, claim(partner, 'bench', 1)]])
+  const answers = await Promise.all([1, 2].map(() => back.ask(claim(back, 'bench', 1))))
+  assert.deepEqual(answers.map(({ status }) => status).sort(), ['accepted', 'rejected'])
+  await partner.see(({ self }) => self.ship.revision === '3')
+  await refused([[back, claim(back, 'bench', 1)]])
+  assert.equal((await partner.ask(claim(partner, 'fabricator', 1))).status, 'accepted')
+  await back.see(({ self }) => self.ship.revision === '4')
+  assert.deepEqual((await run(world, helper.runId)).carried.inventory.items, { [marker]: 1 })
+  const { inventory } = (await run(world, maker.runId)).carried
+  assert.deepEqual(inventory.equipment.instances.filter(({ id }) => id.includes('bench')),
+    [{ id: `gear:0:bench-${shipId}-1`, definitionId: temperature, remaining: '1000/1', location: { kind: 'inventory' } }])
+
+  // A job pauses without energy, keeps its work, and resumes when the Core has fuel.
+  assert.equal((await back.ask(start(back, 'bench', 'module:radiation:t1'))).status, 'accepted')
+  await world.elapse(core, 8)
+  await back.see(({ self }) => self.ship.bench.job?.paused)
+  const { progress } = back.last().self.ship.bench.job
+  assert.ok(Math.abs(progress - 1 / 3) < 1e-9)
+  await world.elapse(core, 20)
+  assert.deepEqual([back.last().self.ship.bench.job.progress, back.last().self.ship.chargeJ], [progress, 0])
+  assert.equal((await back.ask(machine(back, 'load-fuel', { slot: 0, itemId: 'mineral' }))).status, 'accepted')
+  await world.elapse(core, 11)
+  await back.see(({ self }) => self.ship.bench.output?.jobId === 2)
+  const { ship } = back.last().self
+  assert.ok(Math.abs(ship.chargeJ + 20_000 - 500_000 * (1 - ship.fuel[0].remaining)) <= 1)
+  assert.equal(core.simulation.ready(), true)
 })

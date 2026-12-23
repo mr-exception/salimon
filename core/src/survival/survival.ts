@@ -34,14 +34,17 @@ export function validateSurvival(value: unknown): SurvivalState {
   if (s.hunger > 0 && s.starvationTicks !== 0 || (s.hunger < METER * .7 || s.fatigue < METER * .5) && s.recoveryTicks !== 0) throw new Error('Invalid survival timer')
   return { ...s }
 }
-export function advanceSurvival(state: SurvivalState, ticks: number, damage?: (state: SurvivalState) => void | boolean): SurvivalState {
+/** Hunger units spent per tick: a full stomach lasts 30 minutes. */
+export const HUNGER_PER_TICK = 36
+export function advanceSurvival(state: SurvivalState, ticks: number, damage?: (state: SurvivalState) => void | boolean,
+  hungerPerTick = HUNGER_PER_TICK): SurvivalState {
   if (!Number.isSafeInteger(ticks) || ticks < 0) throw new RangeError('Invalid survival ticks')
   const s = validateSurvival(state)
   // A run lasts at most 228,000 ticks without consumables. Terminal time freezes.
   for (let i = 0; i < ticks && s.health > 0; i++) {
     if (!Number.isSafeInteger(s.activeTicks + 1)) throw new RangeError('Survival clock overflow')
     const starving = s.hunger === 0
-    s.hunger = Math.max(0, s.hunger - 36)
+    s.hunger = Math.max(0, s.hunger - hungerPerTick)
     s.fatigue = Math.max(0, s.fatigue - 1)
     s.activeTicks++
     if (starving && ++s.starvationTicks === 600) { setHealth(s, exact.sub(healthValue(s), exact.ONE)); s.starvationTicks = 0 }

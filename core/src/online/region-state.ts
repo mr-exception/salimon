@@ -4,6 +4,7 @@ import type { Point2 } from '../movement/scout-geometry'
 import type { PhysicalChunk } from '../simulation/checkpoints'
 import type { Cargo, StoredCargo } from '../ship/item-custody'
 import { runMachines, type LiveMachines } from '../ship/machine-custody'
+import type { SurvivalState } from '../survival/survival'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
 
 /** One living online character's place in the world. */
@@ -20,6 +21,8 @@ export interface Avatar {
   /** The Scout this run owns for life. Only its owner may take its pilot chair. */
   readonly ownedShipId?: string
   readonly seated?: true
+  /** Health and tiredness. Absent until the first live tick. */
+  readonly vitals?: SurvivalState
   readonly grace?: { readonly expiresAtTick: string }
   readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
 }
@@ -74,7 +77,7 @@ export interface Gathering {
   /** A finished item is waiting for its durable outcome. */
   readonly settling?: true
   /** Why work last ended without the player asking. */
-  readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused'
+  readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' | 'exhausted'
 }
 
 /** An outcrop that someone has worked. Partial work belongs to one character and holds no item. */
@@ -211,9 +214,11 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   const deposits = { ...state.deposits }
   const cargo = { ...state.cargo }
   let storage = { ...state.storage }
-  for (const avatar of change.avatars ?? []) {
-    const { runId, fence } = avatar
+  for (const changed of change.avatars ?? []) {
+    const { runId, fence } = changed
     const present = avatars[runId]
+    // The character stayed awake while the outcome settled. During recovery the outcome is the later one.
+    const avatar = present?.vitals && present.vitals.activeTicks > (changed.vitals?.activeTicks ?? 0) ? { ...changed, vitals: present.vitals } : changed
     if (present?.fence === fence && change.inPlace?.includes(runId)) {
       const { seated, ...rest } = avatar
       avatars[runId] = { ...rest, frame: present.frame, ...(present.seated && { seated: true }) }

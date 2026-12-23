@@ -12,13 +12,13 @@ export interface WorldPublicationReference {
 type WorldSource = Awaited<ReturnType<typeof openVesperMotionSource>>
 
 export const starterWorldPublication: WorldPublicationReference = Object.freeze({
-  revision: 'starter-zone-s000007-v3',
-  worldDigest: 'ba64c6471c8b7de7d25ccf8f54dfc477245e1ba66dcd19a6b649f4f253a0e2e5',
-  motionDigest: 'baaacea45bd3e14a49f3ae651bd6341f190d83af16959e56dfd685314742bf7d',
+  revision: 'starter-zone-s000007-v4',
+  worldDigest: '0f69b8fab7d66a1928a10d0411a9f87546745793dfcb4c341b9cfad8ce2e3115',
+  motionDigest: '97ba920b80e38f9c216aff5c39c75c84a27f8b1e1aff7871cfd1f2efbb82f65a',
 })
 
 /** Earlier publications of the same zone. Terrain, motion, sites and outcrops never changed: version 2 added
- * sites and outcrops, and version 3 only changes what a new Scout is given.
+ * sites and outcrops, and versions 3 and 4 only change what a new Scout is given.
  */
 export const supersededStarterPublications: readonly WorldPublicationReference[] = Object.freeze([
   Object.freeze({
@@ -31,13 +31,18 @@ export const supersededStarterPublications: readonly WorldPublicationReference[]
     worldDigest: '8e5aca4f91b0f3724684b8839baac2c82b4e0be6a45db0d703369ebef33ae092',
     motionDigest: 'dd94c4330a5326febd94a0a6612349d042846e27a6e798f69490b30f727482df',
   }),
+  Object.freeze({
+    revision: 'starter-zone-s000007-v3',
+    worldDigest: 'ba64c6471c8b7de7d25ccf8f54dfc477245e1ba66dcd19a6b649f4f253a0e2e5',
+    motionDigest: 'baaacea45bd3e14a49f3ae651bd6341f190d83af16959e56dfd685314742bf7d',
+  }),
 ])
 
 async function loadWorld(starter: boolean) {
   const root = join(__dirname, 'publications')
   const [worldBytes, motionBytes] = await Promise.all([
-    readFile(join(root, starter ? 'starter-zone-s000007-v3.json' : 'starting-world-v1.json'), 'utf8'),
-    readFile(join(root, starter ? 'starter-zone-s000007-motion-v3.json' : 'starting-motion-v1.json'), 'utf8'),
+    readFile(join(root, starter ? 'starter-zone-s000007-v4.json' : 'starting-world-v1.json'), 'utf8'),
+    readFile(join(root, starter ? 'starter-zone-s000007-motion-v4.json' : 'starting-motion-v1.json'), 'utf8'),
   ])
   const source = await openVesperMotionSource(worldBytes, motionBytes, starter ? starterWorldPublication : undefined)
   const publication: WorldPublicationReference = {

@@ -11,6 +11,7 @@ import { claimFabricatorOutput, fabricatorGrams, fabricatorRecipe, FABRICATOR_WA
 import { countedFuelGrams, exchangeCoreFuel, settleCoreTick, validateCountedFuel, type CoreFuelExchange,
   type CountedFuelCustody } from '../power/countedCore.ts'
 import { validatePowerLedger, type PowerLedger, type PowerRequest } from '../power/powerLedger.ts'
+import { energyLeft, validateScoutModules, wearByEnergy, type ScoutModules } from './scout-modules.ts'
 
 /** Everything aboard one ship that changes with paid time. All values survive JSON unchanged. */
 export interface ShipMachines {
@@ -20,6 +21,8 @@ export interface ShipMachines {
   readonly systemsWatts: number
   readonly fabricator: FabricatorState
   readonly bench: GearBench
+  /** Condition and levels of what is installed. */
+  readonly modules: ScoutModules
 }
 
 /** The goods that one request can move: a character's load, the ship stores it may use, and the machines. */
@@ -41,6 +44,7 @@ export function validateShipMachines(machines: ShipMachines): ShipMachines {
   if (!Number.isSafeInteger(machines.systemsWatts) || machines.systemsWatts < 0) throw Error('Invalid ship systems draw')
   validateFabricator(machines.fabricator)
   validateGearBench(machines.bench)
+  validateScoutModules(machines.modules)
   return machines
 }
 
@@ -73,14 +77,17 @@ export function machineLoadPhases({ systemsWatts, fabricator, bench }: ShipMachi
 
 /** One live tick. Loads draw first, then fuel converts into the free capacity. The same object means nothing changed. */
 export function stepShipMachines(machines: ShipMachines, shipId: string): ShipMachines {
-  const { power, fuel, systemsWatts, fabricator, bench } = machines
+  const { power, fuel, systemsWatts, fabricator, bench, modules } = machines
+  // A worn-out Core keeps its charge and its fuel, but converts nothing.
+  const rated = Math.min(fuel.maxWatts, energyLeft(modules, 'core'))
   const working = fabricator.job || bench.job || (systemsWatts && power.freeQ)
-  const converting = fuel.queue.some(slot => slot !== null) && validatePowerLedger(power) < power.capacityQ
+  const converting = rated > 0 && fuel.queue.some(slot => slot !== null) && validatePowerLedger(power) < power.capacityQ
   if (!working && !converting) return machines
   const loads = requests(machines)
-  const { allocation, ...converted } = settleCoreTick(power, fuel, loads)
+  const { allocation, ...converted } = settleCoreTick(power, { ...fuel, maxWatts: rated }, loads)
   const paid = (consumerId: string) => allocation.grants.find(grant => grant.consumerId === consumerId)?.fundedQ ?? 0
-  return { power: allocation.state, fuel: converted.fuel ?? fuel, systemsWatts, fabricator: stepFabricator(fabricator, paid('fabricator')),
+  return { power: allocation.state, fuel: converted.fuel ? { ...converted.fuel, maxWatts: fuel.maxWatts } : fuel, systemsWatts,
+    modules: wearByEnergy(modules, 'core', allocation.generatedQ), fabricator: stepFabricator(fabricator, paid('fabricator')),
     bench: stepGearBench(bench, paid('gear-bench'), jobId => `gear:0:bench-${shipId}-${jobId}`) }
 }
 

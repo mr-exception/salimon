@@ -44,10 +44,44 @@ The [offline regression](../../../client/src/offlineEmergency.test.ts) verifies 
 
 ## Validation and dependencies
 
-Build on N1–N4 authoritative physics, power, queue, checkpoint and offline contracts. Verify exact funded wear, zero-power wear, failure boundaries, partial repairs and upgrade damage preservation, atomic energy/repair transactions, queue admission, safe offline reconnect, protected reserve accounting and journal idempotency. Validate economy using representative eligible canonical starting planets and interstellar distances under the [approved simulation-based balancing approach](../navigation/flight-physics-and-power.md). Compare meaningful upgrade improvements, actual resource availability, energy and maintenance budgets; present candidate numerical balance for owner approval. Exact repair costs, module thresholds, upgrade caps, numeric precision, rescue and insurance specifications remain open. No runtime or balance completion claim.
+Build on N1–N4 authoritative physics, power, queue, checkpoint and offline contracts. Verify exact funded wear, zero-power wear, failure boundaries, partial repairs and upgrade damage preservation, atomic energy/repair transactions, queue admission, safe offline reconnect, protected reserve accounting and journal idempotency. Validate economy using representative eligible canonical starting planets and interstellar distances under the [approved simulation-based balancing approach](../navigation/flight-physics-and-power.md). Compare meaningful upgrade improvements, actual resource availability, energy and maintenance budgets; present candidate numerical balance for owner approval. The starter Scout's repair cost, wear and upgrade caps are [approved below](#approved-scout-module-balance-2026-12-23). Values for modules it leaves out, numeric precision, rescue and insurance specifications remain open. No runtime or balance completion claim.
+
+### Approved Scout module balance (2026-12-23)
+
+The owner approved these values. Core keeps them in the
+[Scout module catalog](../../../core/src/ship/scout-modules.ts).
+
+Full starter condition is 1,000 points. Modules wear only through use.
+
+| Module | From full to broken |
+| --- | --- |
+| Energy Core | 600 GJ generated |
+| Thrusters, Ahead and Reverse together | 200 GJ of funded thrust |
+| Stasis Pod | 60 occupied days, at a draw of 2 W while occupied |
+
+One mineral restores up to 100 points. A smaller repair still uses a whole mineral. For a pod, 100 points
+are six days. Repairs are instant and use no energy.
+
+Each upgrade has three levels, which give 1.5, 2 and 3 times the starter value. Level 3 is the cap for now.
+
+| Level | Mineral | Biomass | Work time at 5 kW |
+| --- | --- | --- | --- |
+| 1 | 4 | 2 | 1 min |
+| 2 | 6 | 4 | 2 min |
+| 3 | 8 | 4 | 3 min |
+
+The upgrades are Core capacity, generation and durability, thruster durability, pod durability, and Storage
+Container capacity in both weight and slots. Core upgrades are instant and use no energy. All levels are known
+from the start until blueprints can be discovered. A durability upgrade keeps the condition the module has and
+does not fill the added room.
+
+Left out until they matter: thruster power, pod efficiency, Fabricator wear and upgrades, Jump Drive, scanner and
+crafted repair kits. The [study](../../../core/test/ship-balance/modules.test.mts) checks the values against the
+[approved ship balance](../navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23) and
+the outcrops of the live starting zone. It runs with `npm run test:ship-balance` in `core/`.
 
 ### J2 domain qualification
 
 The [module domain](../../../core/src/ship/module-progression.ts) tracks installed identity, independent property levels, exact remaining durability, and pending upgrade work. The composing authority supplies trusted definitions and access decisions. Upgrade and repair results are candidates for a single revision-bound write with their whole-item debits and material mass. A normal commissioning candidate starts after full provision and safety admission. It cannot operate while commissioning or advance without its required funding. A Core candidate applies the configured level immediately without changing charge or reservations. Upgrades retain exact remaining durability, including zero. Repair restores only the requested amount, bounded by the missing durability and paid in whole units of the configured kit or resource. Passive storage has no operational wear. The 25% and 10% warnings apply to thrusters.
 
-The [flight authority fixture](../../../core/test/flight-program/authority.mts) caps funded propulsion at the remaining wear budget and settles wear with energy and motion. Its [fenced offline fixture](../../../core/test/flight-program/offline.mts) uses the same transition and carries the module in the published ship state. These tests use isolated module definitions and exercise persisted flight state. Production module catalogs, installation and repair interactions, construction staging and refunds, and other module-to-machine wiring remain with their owning integrations. The domain introduces no new browser values or save migration.
+The [flight authority fixture](../../../core/test/flight-program/authority.mts) caps funded propulsion at the remaining wear budget and settles wear with energy and motion. Its [fenced offline fixture](../../../core/test/flight-program/offline.mts) uses the same transition and carries the module in the published ship state. These tests use isolated module definitions and exercise persisted flight state. Production module catalogs, installation and repair interactions, construction staging and refunds, and other module-to-machine wiring remain with their owning integrations. The domain introduces no new browser values or save migration. The live region [wears each Scout's Core](../../architecture/backend/backend-architecture.md#live-ship-modules) with the approved values.

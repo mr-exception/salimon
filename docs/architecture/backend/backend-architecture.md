@@ -398,6 +398,16 @@ Anything outside the region owner that needs current charge, fuel or jobs, such 
 ship damage in [#1215](https://github.com/mr-exception/salimon/issues/1215), must commit the
 live machines first. Wreck conversion already keeps bench output and a suit under repair.
 
+### Live ship modules
+
+Every ship carries the condition and levels of its Core, thrusters and storage with its machines, so they share
+one record, checkpoint and replay. The [catalog](../../../core/src/ship/scout-modules.ts) holds the
+[approved values](../../specifications/spaceships/module-progression-and-expeditions.md#approved-scout-module-balance-2026-12-23).
+The Core wears by exactly the energy that it converts. A worn-out Core converts nothing more. The ship keeps its
+charge and its fuel. `self.ship.modules` shows the whole points that are left in the Core and the thrusters.
+
+Not live yet: repairs, upgrades, thruster wear, and pod power and wear.
+
 The [machine crash test](../../../core/test/online/machine-crash.test.cjs) kills the compiled
 Core around fuel, start and claim requests and during paid work. It checks energy, materials and
 single outcomes after each restart. The older internal ship command boundary and Fabricator settlement open

@@ -38,10 +38,10 @@ export const cohortWorlds = cohort.map(world => sphere(...world))
 /** The live starting planet, with its published terrain, orbit and star. */
 export async function openStarterWorld(): Promise<World> {
   const read = (name: string) => readFileSync(new URL(`../../src/world/publications/${name}`, import.meta.url), 'utf8')
-  const motion = read('starter-zone-s000007-motion-v3.json')
-  const kernel = await openVesperFlightKernel(read('starter-zone-s000007-v3.json'), motion, {
-    worldDigest: 'ba64c6471c8b7de7d25ccf8f54dfc477245e1ba66dcd19a6b649f4f253a0e2e5',
-    motionDigest: 'baaacea45bd3e14a49f3ae651bd6341f190d83af16959e56dfd685314742bf7d',
+  const motion = read('starter-zone-s000007-motion-v4.json')
+  const kernel = await openVesperFlightKernel(read('starter-zone-s000007-v4.json'), motion, {
+    worldDigest: '0f69b8fab7d66a1928a10d0411a9f87546745793dfcb4c341b9cfad8ce2e3115',
+    motionDigest: '97ba920b80e38f9c216aff5c39c75c84a27f8b1e1aff7871cfd1f2efbb82f65a',
   })
   const published = JSON.parse(motion) as { planet_mass_kg: number; planet_radius_meters: number }
   const radiusM = published.planet_radius_meters, mu = G * published.planet_mass_kg

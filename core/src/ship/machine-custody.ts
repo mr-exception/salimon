@@ -8,6 +8,7 @@ import { OperationRejected } from '../simulation/critical-operations'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
 import { cargoOf, grantedContainers, storedCargo, validateCountedCargo, type Cargo, type StoredCargo } from './item-custody'
 import { requestMachines, stepShipMachines, validateShipMachines, type MachineGoods, type MachineRequest, type ShipMachines } from './machines'
+import type { ScoutModules } from './scout-modules'
 import { commitShipCustody, shipKey, verifyShipTick, type LiveTick, type Ship } from './ship-custody'
 
 /** One ship's machines as its region owner runs them. */
@@ -24,6 +25,7 @@ export type MachineShip = Ship<{
   readonly fabricator: FabricatorState
   /** Absent on ships provisioned before the live bench. */
   readonly bench?: GearBench
+  readonly modules: ScoutModules
   readonly funding: { readonly power: PowerLedger; readonly fuel: CountedFuelCustody; readonly systemsWatts: number; readonly clock: LiveTick | null }
 }>
 
@@ -43,10 +45,15 @@ const sameTick = (a: LiveTick | null, b: LiveTick | null) => a?.fence === b?.fen
 /** The live record and the durable one no longer describe the same machines. No player request can cause this. */
 class MachineCustodyConflict extends Error {}
 
-export function committedMachines({ shipId, state: { funding, fabricator, bench = freshGearBench() } }: MachineShip): LiveMachines {
+export function committedMachines({ shipId, state: { funding, fabricator, modules, bench = freshGearBench() } }: MachineShip): LiveMachines {
   const { power, fuel, systemsWatts, clock } = funding
   return { shipId, since: clock && { fence: clock.fence, tick: clock.tick },
-    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench }) }
+    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench, modules }) }
+}
+
+/** The ship record with its machines as they are at one tick. */
+function recorded({ state }: MachineShip, { power, fuel, fabricator, bench, modules }: ShipMachines, clock: LiveTick): MachineShip['state'] {
+  return { ...state, fabricator, bench, modules, funding: { ...state.funding, power, fuel, clock } }
 }
 
 /** Run machines for some live ticks. Idle machines keep their identity. */
@@ -84,8 +91,7 @@ export function openMachineCustody(db: Db) {
     if (!ship || !continuesCommitted(live, ship)) throw new MachineCustodyConflict('Live machines do not continue the committed ship')
     if (shipRevision !== null && ship.revision !== shipRevision) throw Error('Stale flight request revision')
     const machines = { ...live.machines, power: change(live.machines.power) }
-    const { power, fuel, fabricator, bench } = machines
-    const state = { ...ship.state, fabricator, bench, funding: { ...ship.state.funding, power, fuel, clock: tick } }
+    const state = recorded(ship, machines, tick)
     const { revision } = await commitShipCustody(db, ship, state, session)
     return { ship: { ...ship, revision, state }, revision, live: { shipId, since: tick, machines } satisfies LiveMachines }
   }
@@ -111,10 +117,8 @@ export function openMachineCustody(db: Db) {
       // Every record is valid here, so any error comes from what the player asked for.
       try { next = requestMachines(goods, request, shipId) }
       catch (error) { throw new OperationRejected((error as Error).message) }
-      const { power, fuel, fabricator, bench } = next.machines
       await characters.replace(binding, carried.revision, next.inventory, session)
-      const state = { ...ship.state, stores: { ...ship.state.stores, ...next.stores }, fabricator, bench,
-        funding: { ...ship.state.funding, power, fuel, clock: tick } }
+      const state = { ...recorded(ship, next.machines, tick), stores: { ...ship.state.stores, ...next.stores } }
       const { revision } = await commitShipCustody(db, ship, state, session)
       return { revision, carried: { ...carried, revision: carried.revision + 1, inventory: next.inventory },
         stored: containers.map(id => storedCargo({ ...ship, revision, state }, id)),

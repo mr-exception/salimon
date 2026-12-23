@@ -16,6 +16,15 @@ export type LifecycleIntent =
    * the player saw, so a transfer never settles against contents that changed meanwhile. */
   | { readonly kind: 'move-items'; readonly containerId: string; readonly direction: 'store' | 'take';
       readonly itemId: string; readonly count: number; readonly carriedRevision: string; readonly storedRevision: string }
+  /** Move one whole fuel item between the character's own load and a Core position in reach. */
+  | MachineRevisions & { readonly kind: 'load-fuel'; readonly slot: number; readonly itemId: string }
+  | MachineRevisions & { readonly kind: 'take-fuel'; readonly slot: number }
+
+/** The load and ship that the player saw. A request never settles against anything newer. */
+interface MachineRevisions {
+  readonly carriedRevision: string
+  readonly shipRevision: string
+}
 
 const physicalActions = ['open', 'close', 'stand', 'equip-tool', 'stow-tool', 'gather', 'stop-gathering'] as const
 /** Actions that settle at their tick without a durable transaction. */
@@ -78,6 +87,17 @@ export interface StorageView extends CargoView {
   readonly id: string
 }
 
+/** A ship that this character is aboard and may use. */
+export interface ShipView {
+  readonly id: string
+  readonly revision: string
+  /** Whole joules. */
+  readonly chargeJ: number
+  readonly capacityJ: number
+  /** Core positions. Waiting fuel has 1 remaining and can be taken. The item being converted has less. */
+  readonly fuel: readonly (null | { readonly itemId: string; readonly remaining: number })[]
+}
+
 export interface VisibleSnapshot {
   readonly tick: string
   readonly catalogRevision: string
@@ -91,6 +111,7 @@ export interface VisibleSnapshot {
     readonly route?: 'planning' | 'moving' | 'arrived' | 'failed'
     readonly cargo?: CargoView
     readonly storage?: readonly StorageView[]
+    readonly ship?: ShipView
     /** Present while the gathering tool is in hand. Work that ends by itself says why. */
     readonly gathering?: { readonly targetId?: string; readonly progress?: number;
       readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' }
@@ -126,6 +147,7 @@ function exact(value: Fields, expected: readonly string[]) {
   return Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key))
 }
 
+const machineRevisions = { carriedRevision: counter, shipRevision: counter }
 const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => boolean>>>([
   ...['provision', 'leave', 'prepare-logout', 'issue-transfer-code', 'revoke-transfer-code'].map(kind => [kind, {}] as const),
   ['confirm-logout', { confirmationId: id }],
@@ -136,6 +158,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['commit-transfer', { proposalId: id }],
   ['move-items', { containerId: id, direction: value => ['store', 'take'].includes(value as string), itemId: id,
     count: value => amount(value) && value !== 0, carriedRevision: counter, storedRevision: counter }],
+  ['load-fuel', { slot: amount, itemId: id, ...machineRevisions }],
+  ['take-fuel', { slot: amount, ...machineRevisions }],
 ])
 
 export const isLifecycleIntent = (intent: GameplayIntent): intent is LifecycleIntent => lifecycle.has(intent.kind)
@@ -202,6 +226,16 @@ function validCargo(value: unknown, ...identity: string[]) {
 
 const validStorage = (value: unknown) => Array.isArray(value) && value.every(store => validCargo(store, 'id'))
 
+function validShip(value: unknown) {
+  const ship = fields(value)
+  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel']) && id(ship.id) && counter(ship.revision) &&
+    amount(ship.chargeJ) && amount(ship.capacityJ) && Array.isArray(ship.fuel) && ship.fuel.every(slot => {
+      if (slot === null) return true
+      const fuel = fields(slot)
+      return fuel !== null && exact(fuel, ['itemId', 'remaining']) && id(fuel.itemId) && axis(fuel.remaining) && (fuel.remaining as number) > 0
+    })
+}
+
 function validGathering(value: unknown) {
   const gathering = fields(value)
   if (!gathering) return false
@@ -236,7 +270,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['gathering', validGathering]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['ship', validShip], ['gathering', validGathering]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

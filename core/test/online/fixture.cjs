@@ -17,7 +17,8 @@ const { decodeGameplayMessage, gameplayPath, gameplaySubprotocol } = require('..
 const { openOnlineGameplay } = require('../../dist/online/gameplay')
 const { accountSessions } = require('../../dist/sessions/service')
 const { openCheckpointedSimulation } = require('../../dist/simulation/runtime')
-const { openWorldCatalog, starterWorldPublication } = require('../../dist/world/catalog')
+const { physicalCheckpointStore } = require('../../dist/simulation/checkpoints')
+const { openStarterCatalog, openWorldCatalog, starterWorldPublication } = require('../../dist/world/catalog')
 const { localAuthMongoUri, requireLocalReplicaPrimary } = require('../local-auth-mongo.cjs')
 
 const origin = 'https://client.example.test'
@@ -183,6 +184,21 @@ async function online(t, options = {}) {
   return { ...env, start, elapse, collection: name => db.collection(name) }
 }
 
+/** Leave a stopped database with one checkpoint, as another version of Core would have written it. */
+async function rewriteCheckpoint(world, { publication = starterWorldPublication, edit = state => state }) {
+  const { timeline, fence } = await world.collection('simulation_metadata').findOne({ _id: 'universe' })
+  const epoch = JSON.parse(timeline)[1]
+  const transact = (_fence, action) => world.db.client.withSession(session => session.withTransaction(() => action(session)))
+  const store = publication => physicalCheckpointStore(world.db, publication, epoch, transact, 5000)
+  const { starter: { regionId } } = (await openStarterCatalog()).world
+  const { value: { manifest, state } } = await store(starterWorldPublication).retained(regionId, fence).next()
+  await world.collection('simulation_checkpoint_heads').deleteMany({})
+  await world.collection('simulation_checkpoint_manifests').deleteMany({})
+  const written = store(publication)
+  await written.publish(await written.stage({ regionId, fence, tick: manifest.tick, epoch: manifest.epoch }, manifest.watermark, edit(state)))
+  return epoch
+}
+
 async function connect(url, token) {
   const ws = new WebSocket(url, gameplaySubprotocol, { handshakeTimeout: 2500,
     headers: { Origin: origin, Cookie: '__Host-salimon-access=' + token, 'X-Forwarded-Proto': 'https' } })
@@ -206,4 +222,4 @@ async function connect(url, token) {
   }
 }
 
-module.exports = { briefLease, connect, database, entryPoint, online, settings, wholeZone, until, transport }
+module.exports = { briefLease, connect, database, entryPoint, online, rewriteCheckpoint, settings, wholeZone, until, transport }

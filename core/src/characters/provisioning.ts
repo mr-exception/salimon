@@ -12,7 +12,8 @@ import { allocatePowerTick, validatePowerLedger, type PowerLedger } from '../pow
 import type { FabricatorCustody } from '../ship/fabricator-boundary'
 import { nonnegative, shipKey, type LiveTick, type Ship } from '../ship/ship-custody'
 import { forecastPodSurvival, podPowerRequests, startPodPower, TEN_DAY_TICKS, type PodRating } from './pod-power'
-import { requireLifecycleIds, RunPersistence, type LifecycleAuthority, type LifecycleFrame } from './run-persistence'
+import { requireLifecycleIds, requireLifecyclePlanetId, RunPersistence, type LifecycleAuthority,
+  type LifecycleFrame } from './run-persistence'
 
 interface StarterSupply {
   readonly id: string
@@ -90,7 +91,8 @@ export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports
   if (!Array.isArray(planets) || !planets.length || new Set(planets).size !== planets.length) {
     throw Error('Invalid starter manifest planets')
   }
-  requireLifecycleIds(manifest.id, ...planets)
+  requireLifecycleIds(manifest.id)
+  for (const planet of planets) requireLifecyclePlanetId(planet)
   validateItems(manifest.characterItems)
   validateItems(manifest.cargoItems)
   validatePowerLedger(manifest.core.power)

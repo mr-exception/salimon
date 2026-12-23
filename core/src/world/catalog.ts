@@ -10,18 +10,23 @@ export interface WorldPublicationReference {
 
 type WorldSource = Awaited<ReturnType<typeof openVesperMotionSource>>
 
-/** Load the approved bytes shipped beside the Core artifact. Missing or invalid data rejects startup of this source. */
-export async function openWorldCatalog() {
+export const starterWorldPublication: WorldPublicationReference = Object.freeze({
+  revision: 'starter-zone-s000007-v1',
+  worldDigest: '4787057d5ad190c7d9549dc6c36eccc8d5ff60fd54ec82c7bed54e03a75d3cb9',
+  motionDigest: 'b6826e930e3fa310e4df035ea5d5c060e7b7d3eab06433fca865f7d6aada6524',
+})
+
+async function loadWorld(starter: boolean) {
   const root = join(__dirname, 'publications')
   const [worldBytes, motionBytes] = await Promise.all([
-    readFile(join(root, 'starting-world-v1.json'), 'utf8'),
-    readFile(join(root, 'starting-motion-v1.json'), 'utf8'),
+    readFile(join(root, starter ? 'starter-zone-s000007-v1.json' : 'starting-world-v1.json'), 'utf8'),
+    readFile(join(root, starter ? 'starter-zone-s000007-motion-v1.json' : 'starting-motion-v1.json'), 'utf8'),
   ])
-  const source = await openVesperMotionSource(worldBytes, motionBytes)
+  const source = await openVesperMotionSource(worldBytes, motionBytes, starter ? starterWorldPublication : undefined)
   const publication: WorldPublicationReference = {
     revision: source.worldRevision, worldDigest: source.worldDigest, motionDigest: source.motionDigest,
   }
-  return {
+  const catalog = {
     publication: () => ({ ...publication }),
     requireSource(reference: WorldPublicationReference): WorldSource {
       if (reference?.revision !== publication.revision || reference.worldDigest !== publication.worldDigest ||
@@ -33,4 +38,17 @@ export async function openWorldCatalog() {
         terrain: { ...source.terrain, elevationBoundsM: [...source.terrain.elevationBoundsM] } }
     },
   }
+  return { catalog, worldBytes }
+}
+
+/** Load the immutable world selected for this owner. The archived Vesper reader is the default. */
+export async function openWorldCatalog(requested?: WorldPublicationReference) {
+  const { catalog } = await loadWorld(requested?.revision === starterWorldPublication.revision)
+  if (requested) catalog.requireSource(requested)
+  return catalog
+}
+
+export async function openStarterCatalog() {
+  const { catalog, worldBytes } = await loadWorld(true)
+  return { source: catalog.requireSource(starterWorldPublication), world: JSON.parse(worldBytes) as unknown }
 }

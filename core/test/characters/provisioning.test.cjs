@@ -3,9 +3,13 @@ const { test } = require('node:test')
 const { MongoClient } = require('mongodb')
 const { openStarterProvisioning, validateCarriedStock } = require('../../dist/characters/provisioning.js')
 const { openCanonicalStarterProvisioning } = require('../../dist/characters/canonical-starter-allocation.js')
+const { openPublishedStarterProvisioning } = require('../../dist/characters/published-starter.js')
+const { openCheckpointedSimulation } = require('../../dist/simulation/runtime.js')
+const { openWorldCatalog, starterWorldPublication } = require('../../dist/world/catalog.js')
+const { shipKey } = require('../../dist/ship/ship-custody.js')
 const { RunPersistence } = require('../../dist/characters/run-persistence.js')
 const { fixture, frame, command } = require('./fixture.cjs')
-const { start: startSimulation } = require('../simulation/checkpoint-worker.cjs')
+const { start: startSimulation, limits, physicalFixture } = require('../simulation/checkpoint-worker.cjs')
 
 const manifest = {
   version: 1, id: 'fixture-starter', startingPlanetId: 'fixture-vesper',
@@ -201,6 +205,50 @@ test('canonical allocator gates distance, nonoverlap and endurance before alloca
     assert.equal(await reopened.collection('ship_custody').countDocuments(), 1)
     assert.equal(await reopened.collection('stasis_pods').countDocuments(), 1)
     assert.equal(await reopened.collection('starter_site_reservations').countDocuments(), 1)
+  } finally { await runtime.close() }
+})
+
+test('compiled starter publication provisions a clear, stocked site in the bundled 41.38-light-year world', async t => {
+  const { db } = await fixture(t)
+  await seedB1(db)
+  const second = { ...admission, accountId: 'account-b', actorId: 'actor-b', sessionId: 'second-session' }
+  await seedB1(db, second)
+  const region = 'starter-s000007'
+  const catalog = await openWorldCatalog(starterWorldPublication)
+  const source = catalog.requireSource(starterWorldPublication)
+  const epoch = source.referenceEpoch
+  const runtime = await openCheckpointedSimulation(db, starterWorldPublication, { epoch, liveTick: '0', monotonicNs: 0n },
+    limits, [{ ...physicalFixture(db), id: region }], () => 0n)
+  try {
+    const { tick, fence } = runtime.metrics()[region]
+    const context = { ...admission, regionId: region, tick: { tick, fence } }
+    let available = false
+    const provision = await openPublishedStarterProvisioning(db, {
+      authorize: (request, session) => runtime.lockCurrentTick(request.regionId, request.tick, session),
+      validateFrame: async frame => frame.regionId === region,
+      verifyClearance: async (_site, _context, session) => session.inTransaction() && available,
+    }, clock)
+    const request = { operationId: 'published-start' }
+    await assert.rejects(provision(context, request), /starting site unavailable/)
+    const outcropId = 'starter-s000007:west:mineral'
+    const siteId = `site:${source.arrival.bodyId}:arrival`
+    await db.collection('world_outcrop_depletion').insertOne({ _id: shipKey(siteId, outcropId), siteId, outcropId,
+      publication: starterWorldPublication, removedGrams: source.arrivalOutcrop(outcropId).initialGrams })
+    available = true
+    const result = await provision(context, request)
+    const run = await db.collection('characters').findOne({ _id: result.runId })
+    const ship = await db.collection('ship_custody').findOne({ shipId: result.shipId })
+    const pod = await db.collection('stasis_pods').findOne({ _id: result.podId })
+    assert.equal(ship.state.starter.siteId, 'starter-s000007:east')
+    assert.equal(run.frame.supportId, source.arrival.bodyId)
+    assert.deepEqual(run.frame.position, source.terrain.surfacePointM([30, 14]))
+    assert.deepEqual(ship.state.starter.landed.position, source.terrain.surfacePointM([30, 0]))
+    assert.deepEqual(pod.frame.position, [-2.2, 0, 0.5])
+    assert.equal(pod.power.operational, true)
+    assert.deepEqual(await provision(context, request), result)
+    await assert.rejects(provision({ ...context, accountId: second.accountId, actorId: second.actorId,
+      sessionId: second.sessionId }, request), /starting site unavailable/)
+    assert.equal(await db.collection('starter_site_reservations').countDocuments(), 1)
   } finally { await runtime.close() }
 })
 

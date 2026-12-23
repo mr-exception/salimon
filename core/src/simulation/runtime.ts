@@ -123,7 +123,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
     throw Error('Simulation requires regions recovered at the verified shared activation tick')
   }
   const clockStart = BigInt(clockAnchor.liveTick)
-  const catalog = await openWorldCatalog()
+  const catalog = await openWorldCatalog(publication)
   const source = catalog.requireSource(publication)
   const epochAt = (tick: bigint) => worldEpochAfterTicks(clockAnchor.epoch, tick.toString())
   source.sample(epochAt(clockStart))

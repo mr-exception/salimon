@@ -16,7 +16,7 @@ New characters have **200 HP** and full hunger/fatigue. This supersedes the
 historical native 100 HP maximum. No supplies, items or world resources are granted.
 A point is 38,880 integer units: hunger loses 36 units per tick (30 minutes
 100→0), fatigue loses one (18 hours). At zero hunger, each subsequent 600 ticks
-removes one HP. Passive recovery adds one HP per continuous 3,600 eligible ticks
+removes one HP. The live world has its own [slower hunger](../architecture/backend/backend-architecture.md#live-health-hunger-and-tiredness). Passive recovery adds one HP per continuous 3,600 eligible ticks
 with hunger ≥70 and fatigue ≥50; breaking either bound clears the interval.
 Damage precedes healing; terminal zero HP freezes time and gathering.
 

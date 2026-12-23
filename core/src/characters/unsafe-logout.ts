@@ -2,9 +2,10 @@ import type { ClientSession, Db } from 'mongodb'
 import type { Clock } from '../accounts/lifecycle'
 import { nonnegative, type LiveTick } from '../ship/ship-custody'
 import { stageLoot, type LootAnchor } from './loot-custody'
+import { validateCarriedStock } from './provisioning'
 import { gameplayCommand, gameplayRuns, openPresence, operationalPod, ownedRun,
   type GameplayContext, type Presence, type Records, type Run } from './presence'
-import { requireLifecycleIds, type LifecycleAuthority } from './run-persistence'
+import { requireLifecycleIds, RunPersistence, type DeathCause, type LifecycleAuthority } from './run-persistence'
 
 export interface UnsafeLogoutPorts extends LifecycleAuthority {
   /** Resolve and fence the exact current departure pose and persistent support at this tick. */
@@ -18,9 +19,11 @@ interface ExitRequest {
   readonly carriedRevision: number
 }
 
-/** Shared transaction boundary for intentional logout and the authoritative grace expiry service. */
+/** Shared transaction boundary for intentional logout, the authoritative grace expiry service and
+ * death in the world, which no pod prevents. */
 export async function settleUnsafeExit(records: Records, run: Run, row: Presence,
-  ports: UnsafeLogoutPorts) {
+  ports: UnsafeLogoutPorts, death?: DeathCause) {
+  const cause = death ?? 'unsafe-logout'
   const tick = records.command.tick
   if (run.status !== 'alive' || run._id !== row._id || row.state !== 'online' ||
       row.regionId !== records.command.regionId || row.regionId !== run.frame.regionId) {
@@ -30,7 +33,7 @@ export async function settleUnsafeExit(records: Records, run: Run, row: Presence
   const pod = binding && await records.pod(binding.podId)
   if (binding && !pod) throw Error('Assigned pod state unavailable')
   if (pod) await records.verifyFrame(pod.frame, true)
-  const survives = pod !== null && operationalPod(pod)
+  const survives = !death && pod !== null && operationalPod(pod)
   const anchor = await ports.departure(run, row, tick, records.session)
   if (!anchor || anchor.tick?.tick !== tick.tick || anchor.tick?.fence !== tick.fence) {
     throw Error('Verified departure anchor unavailable')
@@ -38,7 +41,7 @@ export async function settleUnsafeExit(records: Records, run: Run, row: Presence
   requireLifecycleIds(anchor.proofId)
   await records.verifyFrame(anchor.frame)
   const loot = await stageLoot(records, run, survives ? { reason: 'unsafe-logout' } :
-    { reason: 'death', cause: 'unsafe-logout', ...(pod && { podId: pod._id }) }, async () => anchor)
+    { reason: 'death', cause, ...(pod && { podId: pod._id }) }, async () => anchor)
   const next = await openPresence(records.db).change(run, row, { state: 'offline', sessionId: null }, records.session)
   const result = { runId: run._id, presenceRevision: next.revision, anchor: anchor.frame,
     lootId: loot.lootId ?? null, controls: 'clear' as const, avatar: 'remove' as const }
@@ -47,8 +50,23 @@ export async function settleUnsafeExit(records: Records, run: Run, row: Presence
     return { kind: 'offline' as const, ...result }
   }
   const released = binding && pod ? (await records.release(run, binding, pod)).run : run
-  const outcome = await records.commitTerminal(released, 'unsafe-logout', loot.inventory, loot.lootId, pod?._id, anchor.frame)
+  const outcome = await records.commitTerminal(released, cause, loot.inventory, loot.lootId, pod?._id, anchor.frame)
   return { kind: 'terminal' as const, outcome, ...result }
+}
+
+/** Server tick entry point for a character that died awake. The region owner verified its condition. */
+export function openLiveDeath(db: Db, ports: UnsafeLogoutPorts) {
+  const presence = openPresence(db)
+  const systemRuns = new RunPersistence(db, ports, validateCarriedStock)
+  return function die(admitted: GameplayContext, { runId, presenceRevision }: Pick<ExitRequest, 'runId' | 'presenceRevision'>, cause: DeathCause) {
+    requireLifecycleIds(runId)
+    return systemRuns.execute(gameplayCommand(structuredClone(admitted), { kind: 'live-death', runId, presenceRevision, cause }), async records => {
+      const run = await ownedRun(records, runId)
+      const row = await presence.lock(run, records.session)
+      if (!row || row.revision !== presenceRevision) throw Error('Presence of the dying character changed')
+      return settleUnsafeExit(records, run, row, ports, cause)
+    })
+  }
 }
 
 export function openUnsafeLogout(db: Db, ports: UnsafeLogoutPorts, clock?: Clock) {

@@ -5,6 +5,7 @@ import { BASE_MINING_WORK, extractionWork, gatherItem, GATHERING_REACH_M } from 
 import type { CountedSource } from '../crafting/resourceInventory'
 import { depositItems, type Deposit } from '../ship/item-custody'
 import { inWorld, type ActCommand, type Avatar, type Gathering, type GatherRequest, type OnlineState } from './region-state'
+import { abilities } from './vitals'
 import { posture } from './walking'
 
 export const gatheringTool = 'gathering-tool'
@@ -23,8 +24,10 @@ export function openGathering(published: readonly PlacedDeposit[]) {
   const required = (state: OnlineState, deposit: Deposit) => extractionWork(source(state, deposit))
   const worked = (state: OnlineState, runId: string, depositId: string) => state.deposits[depositId]?.work[runId] ?? 0
 
-  const workPerTick = ({ cargo }: OnlineState, runId: string) =>
-    TOOL_UPGRADES[(cargo[runId]?.toolUpgrades?.length ?? 0) - 1]?.workUnitsPerTick ?? BASE_MINING_WORK
+  /** Tiredness slows work, rounded down to whole units. */
+  const workPerTick = ({ cargo }: OnlineState, avatar: Avatar) =>
+    Math.floor((TOOL_UPGRADES[(cargo[avatar.runId]?.toolUpgrades?.length ?? 0) - 1]?.workUnitsPerTick ?? BASE_MINING_WORK) *
+      abilities(avatar).miningUnits / BASE_MINING_WORK)
 
   function reaches(avatar: Avatar, deposit: PlacedDeposit) {
     const { frame } = avatar
@@ -73,7 +76,7 @@ export function openGathering(published: readonly PlacedDeposit[]) {
       if (action === 'stop-gathering') return tool.depositId === targetId ? hold(halt(tool)) : state
       if (action !== 'gather') return null
       if (tool.depositId === targetId) return state
-      if (walks(state, runId) || !reaches(avatar, deposit) || blocked(state, runId, deposit)) return null
+      if (!abilities(avatar).canWork || walks(state, runId) || !reaches(avatar, deposit) || blocked(state, runId, deposit)) return null
       return hold({ ...halt(tool), depositId: targetId })
     },
 
@@ -86,7 +89,7 @@ export function openGathering(published: readonly PlacedDeposit[]) {
         const avatar = state.avatars[runId]
         if (!deposit) continue
         const live = inWorld(avatar, fence) && !avatar.grace && avatar.connectionId === tool.connectionId
-        const stopped = !live || walks(state, runId) || !reaches(avatar, deposit) ? 'moved'
+        const stopped = !live || walks(state, runId) || !reaches(avatar, deposit) ? 'moved' : !abilities(avatar!).canWork ? 'exhausted'
           // While an item settles, its balances are not known yet.
           : tool.settling ? null : blocked(state, runId, deposit)
         if (stopped) {
@@ -95,7 +98,7 @@ export function openGathering(published: readonly PlacedDeposit[]) {
         }
         const before = worked(state, runId, deposit.id)
         const cycle = required(state, deposit)
-        const units = Math.min(before + workPerTick(state, runId), Math.max(before, tool.settling ? 2 * cycle : cycle))
+        const units = Math.min(before + workPerTick(state, avatar!), Math.max(before, tool.settling ? 2 * cycle : cycle))
         if (units === before) continue
         const { work = {} } = next.deposits[deposit.id] ?? {}
         next = { ...next, deposits: { ...next.deposits, [deposit.id]:

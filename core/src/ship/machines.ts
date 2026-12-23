@@ -6,7 +6,7 @@ import { GEAR_DEFINITIONS } from '../crafting/equipment.ts'
 import { depositGear, withdrawGear } from '../crafting/gear-custody.ts'
 import { benchTickCost, BENCH_WATTS, suitRepairIngredients } from '../crafting/gear-recipes.ts'
 import { resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory.ts'
-import { claimFabricatorOutput, FABRICATOR_GRAMS, FABRICATOR_RECIPE_ID, FABRICATOR_WATTS, startCountedFabricator,
+import { claimFabricatorOutput, fabricatorGrams, fabricatorRecipe, FABRICATOR_WATTS, startCountedFabricator,
   stepFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator.ts'
 import { countedFuelGrams, exchangeCoreFuel, settleCoreTick, validateCountedFuel, type CoreFuelExchange,
   type CountedFuelCustody } from '../power/countedCore.ts'
@@ -85,10 +85,11 @@ export function stepShipMachines(machines: ShipMachines, shipId: string): ShipMa
 }
 
 const inventoryGrams = (inventory: ResourceInventory) => resourceInventoryUsage(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG).grams
-const goodsGrams = ({ inventory, stores, machines: { fuel, fabricator, bench } }: MachineGoods) =>
-  inventoryGrams(inventory) + countedFuelGrams(fuel) + (fabricator.job?.reservedGrams ?? 0) +
-  (fabricator.tray ? FABRICATOR_GRAMS * fabricator.tray.count : 0) + benchGrams(bench) +
+/** Everything that one ship holds. */
+export const aboardGrams = ({ stores, machines: { fuel, fabricator, bench } }: Omit<MachineGoods, 'inventory'>) =>
+  countedFuelGrams(fuel) + fabricatorGrams(fabricator) + benchGrams(bench) +
   Object.values(stores).reduce((total, { items = {}, capacitySlots = 0, ...store }) => total + inventoryGrams({ ...store, items, capacitySlots }), 0)
+const goodsGrams = (goods: MachineGoods) => inventoryGrams(goods.inventory) + aboardGrams(goods)
 
 function transition(goods: MachineGoods, request: MachineRequest, shipId: string): MachineGoods {
   const { inventory, stores, machines } = goods
@@ -103,9 +104,8 @@ function transition(goods: MachineGoods, request: MachineRequest, shipId: string
     }
     case 'start': {
       const { machine, recipeId } = request
-      if (machine === 'fabricator' && recipeId !== FABRICATOR_RECIPE_ID) throw Error('Unknown Fabricator recipe')
       const reserved = reserve(inventory, machine === 'bench' ? gearIngredients(recipeId)
-        : exactCraftingCounts({ mineral: FABRICATOR_GRAMS }, WHOLE_ITEM_CATALOG))
+        : exactCraftingCounts(fabricatorRecipe(recipeId).materials, WHOLE_ITEM_CATALOG))
       return { inventory: reserved.inventory, stores: reserved.stores, machines: { ...machines, ...(machine === 'bench'
         ? { bench: startGearJob(machines.bench, recipeId, reserved.reservedGrams) }
         : { fabricator: startCountedFabricator(machines.fabricator, recipeId, reserved.reservedGrams) }) } }

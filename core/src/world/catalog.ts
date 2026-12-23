@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { openVesperFlightKernel } from '../flight/vesper-flight-kernel'
 import { openVesperMotionSource } from './vesper-motion-source'
 
 export interface WorldPublicationReference {
@@ -54,7 +55,7 @@ async function loadWorld(starter: boolean) {
         terrain: { ...source.terrain, elevationBoundsM: [...source.terrain.elevationBoundsM] } }
     },
   }
-  return { catalog, worldBytes }
+  return { catalog, worldBytes, motionBytes }
 }
 
 /** Load the immutable world selected for this owner. The archived Vesper reader is the default. */
@@ -65,6 +66,7 @@ export async function openWorldCatalog(requested?: WorldPublicationReference) {
 }
 
 export async function openStarterCatalog() {
-  const { catalog, worldBytes } = await loadWorld(true)
-  return { source: catalog.requireSource(starterWorldPublication), world: JSON.parse(worldBytes) as unknown }
+  const { catalog, worldBytes, motionBytes } = await loadWorld(true)
+  return { source: catalog.requireSource(starterWorldPublication), world: JSON.parse(worldBytes) as unknown,
+    flight: await openVesperFlightKernel(worldBytes, motionBytes, starterWorldPublication) }
 }

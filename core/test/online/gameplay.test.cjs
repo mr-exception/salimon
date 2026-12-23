@@ -2,6 +2,8 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { canonicalStarterSiteKey } = require('../../dist/characters/provisioning')
 const { openStarterCatalog } = require('../../dist/world/catalog')
+const { freshSurvival, METER } = require('../../dist/survival/survival')
+const { machine } = require('./cargo-fixture.cjs')
 const { online, until, wholeZone } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
@@ -406,4 +408,86 @@ test('only the owner takes a powered pilot chair, and a guest can use the door',
   await back.ask({ kind: 'enter' })
   await back.see(() => entity(back, owner.shipId)?.door === 'closed')
   assert.equal(entity(back, owner.runId).posture, 'standing')
+})
+
+test('tiredness follows a character out of the world, turns into rest there and stops an exhausted one from working', options, async t => {
+  const world = await online(t)
+  let core = await world.start()
+  const account = await world.account('Sleeper')
+  const { client, runId, shipId, podId } = await newCharacter(core, account)
+  await place(world, { runId, shipId }, [-1.2, 0, .5])
+  await client.ask({ kind: 'enter' })
+  await client.see(({ self }) => self?.vitals)
+  await world.elapse(core, 60)
+  await client.see(({ self }) => self.vitals.fatigue <= 1 - 3500 / 3_888_000)
+  const awake = client.last().self.vitals
+  assert.equal(awake.health, 200)
+  await act(client, 'enter-pod', podId)
+  const { confirmationId } = (await client.ask({ kind: 'prepare-logout' })).result
+  assert.equal((await client.ask({ kind: 'confirm-logout', confirmationId })).result.kind, 'safe-logout')
+  const { vitals } = await run(world, runId)
+  assert.ok(vitals.activeTicks >= 3500 && vitals.fatigue === 3_888_000 - vitals.activeTicks)
+  // Rest is three times as fast as tiring, also through a restart.
+  assert.equal(await core.close(), undefined)
+  core = await world.start()
+  await world.elapse(core, 40)
+  const rested = await core.connect(await account.login())
+  await rested.ask({ kind: 'enter' })
+  await rested.see(({ self }) => self?.vitals)
+  assert.ok(rested.last().self.vitals.fatigue > awake.fatigue)
+
+  // Someone exhausted, whose rest would only start after this test, is beside the chair but cannot take it.
+  const other = await newCharacter(core, await world.account('Insomniac'))
+  const chair = other.shipId + ':cockpit'
+  await place(world, other, [.9, 0, -3.6])
+  await world.collection('characters').updateOne({ _id: other.runId }, { $set: { vitals: { ...vitals, fatigue: 0, recoveryTicks: 0, offlineAtMs: 1e14 } } })
+  await other.client.ask({ kind: 'enter' })
+  await other.client.see(({ self }) => self?.vitals?.fatigue === 0)
+  assert.equal((await act(other.client, 'sit', chair)).status, 'rejected')
+})
+
+test('a player makes and eats a ration once, and someone who starves dies and leaves their load', options, async t => {
+  const world = await online(t)
+  const core = await world.start()
+  const ration = 'ration:v1'
+  const cook = await newCharacter(core, await world.account('Cook'))
+  const { client, runId } = cook
+  await place(world, cook, [-.6, 0, 3.9])
+  const setVitals = ({ runId }, vitals, items) => world.collection('characters').updateOne({ _id: runId },
+    { $set: { vitals: { ...freshSurvival(1e14), ...vitals }, 'carried.inventory.items': items } })
+  await setVitals(cook, { hunger: METER / 2 }, { biomass: 2 })
+  await client.ask({ kind: 'enter' })
+  await client.see(({ self }) => self?.ship)
+  await client.ask(machine(client, 'start-job', { machine: 'fabricator', recipeId: ration }))
+  await world.elapse(core, 21)
+  await client.see(({ self }) => self.ship.fabricator.output)
+  assert.deepEqual(client.last().self.ship.fabricator.output, { jobId: 1, recipeId: ration })
+  assert.equal((await client.ask(machine(client, 'claim-output', { machine: 'fabricator', jobId: 1 }))).status, 'accepted')
+  await client.see(({ self }) => self.cargo.items[ration] === 1)
+  const { cargo, vitals } = client.last().self
+  const eat = itemId => ({ kind: 'eat', itemId, carriedRevision: cargo.revision })
+  assert.equal((await client.ask(eat('biomass'))).status, 'rejected')
+  const eaten = await client.ask(eat(ration), 'meal')
+  assert.equal(eaten.status, 'accepted')
+  assert.deepEqual((await client.ask(eat(ration), 'meal')).result, eaten.result)
+  assert.equal((await client.ask(eat(ration))).status, 'rejected')
+  await client.see(({ self }) => self.vitals.hunger > vitals.hunger)
+  const { self } = client.last()
+  assert.deepEqual(self.cargo.items, { biomass: 1 })
+  assert.ok(self.vitals.hunger > .88 && self.vitals.hunger < .9)
+  assert.deepEqual((await run(world, runId)).carried.inventory.items, { biomass: 1 })
+
+  const starving = await newCharacter(core, await world.account('Lost'))
+  await setVitals(starving, { hunger: 0, health: 1 }, { mineral: 2 })
+  await starving.client.ask({ kind: 'enter' })
+  await starving.client.see(({ self }) => self?.vitals)
+  await world.elapse(core, 11)
+  await starving.client.see(({ self }) => !self)
+  const dead = await run(world, starving.runId)
+  assert.deepEqual([dead.status, dead.carried.inventory.items], ['dead', {}])
+  const again = (await starving.client.ask({ kind: 'enter' })).result
+  assert.deepEqual([again.kind, again.outcome.cause], ['terminal', 'starvation'])
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 1)
+  assert.equal((await starving.client.ask({ kind: 'provision' })).status, 'accepted')
+  assert.equal(core.simulation.ready(), true)
 })

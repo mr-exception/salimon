@@ -229,6 +229,57 @@ seated pilot's view, because continuous pod power and wear settlement belongs to
 [#1214](https://github.com/mr-exception/salimon/issues/1214). Admission respects
 committed pod loss and death, but no live tick drains a pod yet.
 
+### Live health, hunger and tiredness
+
+Every character in the world has [health, hunger and fatigue](../../../core/src/online/vitals.ts) by the
+[shared survival rules](../../../core/src/survival/survival.ts), also during a disconnect grace
+window. A rested character lasts 18 hours. Below half its rest it walks slower, and work slows
+as in the browser. An exhausted character can walk and rest, but cannot gather, move items, change
+gear, use machines or take the pilot chair. `self.vitals` shows the health in HP, and
+the food and rest left.
+
+Time out of the world is rest, three times as fast as tiring, for up to six hours. That covers
+logout and Core outages, and is measured on the universe clock. The condition is checkpointed with
+the character and stored in its record when it leaves the world. A crash can take back up to the
+newest five seconds.
+
+In the live world a full stomach lasts three hours, as
+[approved on 2026-12-23](../../specifications/spaceships/spaceship-building-and-survival.md#live-rations-approved-2026-12-23).
+The browser keeps its 30 minutes. `eat` consumes one carried ration in the owner's transaction and
+restores 40 of 100 points, and what does not fit is wasted. Anyone awake can eat, also when exhausted.
+Hunger waits while a character is out of the world. An empty stomach costs 1 HP every 10 seconds,
+so a healthy character starves in about 33 minutes. Its death settles as a server event that no pod
+prevents: it ends the run with the cause `starvation` and leaves the carried items where it died.
+
+### Live flight
+
+The seated owner of a Scout can fly it to orbit and back. `forecast-flight` returns the duration, the energy,
+the energy to set aside and, for a landing, the touchdown speed, and changes nothing. `start-flight` repeats that
+forecast and then sets aside its energy plus 25% in one durable outcome. It refuses anyone else, an exhausted
+pilot, an open entry door, a stale ship revision, a ship in the wrong phase, too little energy outside the
+emergency reserve, and a flight whose forecast does not end safely.
+
+- `takeoff` climbs from the site into the default 100 km orbit. It counts as an orbit only when its lowest and
+  highest points are within 5% of that height. The ship then coasts without cost.
+- `landing` starts from that orbit. It waits for the right place in the orbit, brakes with Reverse and touches
+  down on the site that the ship left. The site is the only ground with a qualified shape for the hull, and it
+  stays closed to others while the ship is away.
+
+The [flight programs](../../../core/src/flight/scout-flight.ts) steer, and the shared
+[flight kernel](../../../core/src/flight/README.md) moves the ship with the planet's and star's gravity and the
+published terrain. The [region owner](../../../core/src/online/flights.ts) runs both at the fixed tick with the
+[approved values](../../specifications/navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23).
+Every tick of thrust is paid in whole ledger quanta from the energy set aside. When it cannot be paid the program
+ends, the rest returns to the ship and the ship keeps its momentum. Ship mass is the dry mass plus everything
+stored aboard at the start of a program, without the people and what they carry.
+
+People aboard keep walking and working, and the door stays shut. A flight does not depend on its pilot. It continues
+after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
+its position from the planet's centre, with its `flight` status, velocity and heading.
+
+Not live yet: cancelling a program, landing on another site, free manoeuvres, damage from a crash, thruster wear,
+and energy for turning. A ship that hits the ground outside a safe landing rests there with the status `down`.
+
 ### Live gathering
 
 Every published outcrop is a shared visible object with one balance of whole items. A
@@ -250,8 +301,8 @@ committed load.
 
 Recovery compares every outcrop balance with its depletion record and refuses to start
 on a difference. The starter zone is published free of exposure hazards, so gathering
-has no hazard check there. Hunger, fatigue and hazard limits on work wait for live
-survival in [#1214](https://github.com/mr-exception/salimon/issues/1214).
+has no hazard check there. Hunger and tiredness slow gathering, and `exhausted` stops it. Hazard
+limits on work wait for the rest of live survival in [#1214](https://github.com/mr-exception/salimon/issues/1214).
 
 `upgrade-tool` improves the character's own gathering tool once, for 2 carried mineral, at the
 Gear Bench of a ship it may use. The [playtest recipe](../../../core/src/crafting/gear-recipes.ts)

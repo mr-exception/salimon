@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db, Document } from 'mongodb'
 import { validatePodPower, type PodPowerState } from './pod-power'
 import { nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick } from '../ship/ship-custody'
+import type { SurvivalState } from '../survival/survival'
 
 type Vector3 = readonly [number, number, number]
 
@@ -46,6 +47,8 @@ export interface CharacterRun<Inventory extends Document> {
   readonly status: 'alive' | 'dead'
   readonly revision: number
   readonly frame: LifecycleFrame
+  /** Condition when the character last left the live world. */
+  readonly vitals?: SurvivalState
   readonly carried: { readonly regionId: string; readonly shipId: string; readonly revision: number; readonly inventory: Inventory }
 }
 
@@ -69,7 +72,7 @@ export interface SpawnBinding {
 }
 
 export type DeathCause = 'reassigned' | 'unassigned' | 'destroyed' | 'dismantled' | 'power' | 'wear' | 'unsafe-logout' |
-  'hazard' | 'combat'
+  'hazard' | 'combat' | 'starvation'
 
 export interface TerminalOutcome {
   readonly _id: string

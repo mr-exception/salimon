@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { freshGearBench, validateGearBench } = require('../../dist/crafting/gear-bench')
-const { freshFabricator, FABRICATOR_RECIPE_ID } = require('../../dist/crafting/scoutFabricator')
+const { freshFabricator, FABRICATOR_RECIPE_ID, RATION_ID } = require('../../dist/crafting/scoutFabricator')
 const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
 const { PLAYTEST_FUEL_CATALOG_VERSION, SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
 const { machineLoadPhases, requestMachines, stepShipMachines, validateShipMachines } = require('../../dist/ship/machines')
@@ -88,6 +88,17 @@ test('jobs pay for every tick, share one reserve and finish in their trays', () 
   assert.deepEqual(claimed.inventory.items, { [FABRICATOR_RECIPE_ID]: 1 })
   assert.equal(claimed.inventory.equipment.instances[0].definitionId, 'module:radiation:t1')
   assert.throws(() => ask(claimed, { kind: 'claim', machine: 'bench', jobId: 1 }), /Stale/)
+})
+
+test('the Fabricator turns one biomass into one ration of the same mass', () => {
+  const state = goods({ mineral: 1 }, { [hold]: { biomass: 1 } })
+  const start = { kind: 'start', machine: 'fabricator', recipeId: RATION_ID }
+  assert.throws(() => ask(goods({ mineral: 4 }), start), /Insufficient/)
+  const started = ask(state, start)
+  assert.deepEqual([started.inventory.items, started.stores[hold].items, started.machines.fabricator.job.reservedGrams], [{ mineral: 1 }, {}, 500])
+  const done = run(started, 1200)
+  assert.deepEqual(done.machines.fabricator.tray, { jobId: 1, itemId: RATION_ID, count: 1 })
+  assert.deepEqual(ask(done, { kind: 'claim', machine: 'fabricator', jobId: 1 }).inventory.items, { mineral: 1, [RATION_ID]: 1 })
 })
 
 test('without charge a job waits unchanged and resumes where it stopped', () => {

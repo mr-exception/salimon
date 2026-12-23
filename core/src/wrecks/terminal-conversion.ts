@@ -7,7 +7,7 @@ import { RunPersistence, requireLifecycleIds, type LifecycleAuthority, type Life
   type PodModule } from '../characters/run-persistence'
 import { WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { validateGearBench } from '../crafting/gear-bench'
-import { FABRICATOR_GRAMS, validateFabricator } from '../crafting/scoutFabricator'
+import { validateFabricator } from '../crafting/scoutFabricator'
 import { exactLoot } from '../loot/physical-recovery'
 import { lootSubjects, type LootRetention } from '../loot/valuation'
 import { decodeCoreFuelQueue } from '../power/coreFuelQueue'
@@ -194,7 +194,7 @@ function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplemen
     claim(canonical.equipment)
     stock.set(id, canonical)
   }
-  return { identities, stock, activeFuelGrams, fabricationGrams: fabrication.job ? FABRICATOR_GRAMS : 0,
+  return { identities, stock, activeFuelGrams, fabricationGrams: fabrication.job?.reservedGrams ?? 0,
     benchGrams: bench?.job?.reservedGrams ?? 0 }
 }
 

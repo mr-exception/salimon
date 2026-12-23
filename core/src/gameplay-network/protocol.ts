@@ -1,3 +1,5 @@
+import { MAX_HEALTH } from '../survival/survival.ts'
+
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
 export const gameplayVersion = 1
 export const gameplaySubprotocol = 'salimon.gameplay.v1'
@@ -25,6 +27,11 @@ export type LifecycleIntent =
   | MachineRevisions & { readonly kind: 'repair-suit'; readonly gearId: string; readonly amount: string }
   /** Improve the character's own gathering tool at a bench, with carried materials only. */
   | { readonly kind: 'upgrade-tool'; readonly recipeId: string; readonly carriedRevision: string }
+  /** Fly the character's own Scout from its pilot chair. A forecast changes nothing. Starting sets aside the forecast energy and a margin. */
+  | { readonly kind: 'forecast-flight'; readonly program: FlightProgramKind }
+  | { readonly kind: 'start-flight'; readonly program: FlightProgramKind; readonly shipRevision: string }
+  /** Eat one carried ration. What does not fit in the stomach is wasted. */
+  | { readonly kind: 'eat'; readonly itemId: string; readonly carriedRevision: string }
   /** Move one loose suit, with its modules, or one loose module. */
   | { readonly kind: 'move-gear'; readonly containerId: string; readonly direction: 'store' | 'take'; readonly gearId: string;
       readonly carriedRevision: string; readonly storedRevision: string }
@@ -33,6 +40,10 @@ export type LifecycleIntent =
   /** Wear one carried suit and carry the named worn one, together. */
   | { readonly kind: 'switch-suit'; readonly gearId: string; readonly wornId: string; readonly carriedRevision: string }
   | MachineRevisions & { readonly kind: 'claim-output'; readonly machine: Machine; readonly jobId: number }
+
+const flightPrograms = ['takeoff', 'landing'] as const
+/** `takeoff` ends in the default orbit, and `landing` returns from there to the site that the ship left. */
+export type FlightProgramKind = typeof flightPrograms[number]
 
 export type GearPlace = { readonly kind: 'inventory' | 'equipped' } |
   { readonly kind: 'installed'; readonly suitId: string; readonly slot: 0 | 1 }
@@ -83,6 +94,10 @@ export interface GameplayCommand {
 }
 
 type Triple = readonly [string, string, string]
+type Direction = readonly [number, number, number]
+const flightStatuses = ['takeoff', 'orbit', 'landing', 'drifting', 'down'] as const
+/** A drifting ship only follows gravity. A ship that is down hit the ground outside a safe landing. */
+export type FlightStatus = typeof flightStatuses[number]
 
 export interface VisibleEntity {
   readonly id: string
@@ -97,6 +112,8 @@ export interface VisibleEntity {
   readonly posture?: 'standing' | 'seated' | 'in-pod'
   /** Ships only: the aft boarding door. */
   readonly door?: 'open' | 'closed'
+  /** Ships away from their site only. Position, velocity in m/s and heading use the planet's axes. */
+  readonly flight?: { readonly status: FlightStatus; readonly velocity: Direction; readonly heading: Direction }
   /** Gatherable objects only. A spent outcrop stays visible with nothing remaining. */
   readonly deposit?: { readonly itemId: string; readonly remaining: number }
 }
@@ -157,7 +174,9 @@ export interface VisibleSnapshot {
     readonly ship?: ShipView
     /** Present while the gathering tool is in hand. Work that ends by itself says why. */
     readonly gathering?: { readonly targetId?: string; readonly progress?: number;
-      readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' }
+      readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' | 'exhausted' }
+    /** Health in HP out of 200. Hunger is the food left and fatigue the rest left, from 0 to 1. */
+    readonly vitals?: { readonly health: number; readonly hunger: number; readonly fatigue: number }
     readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
   }
 }
@@ -212,6 +231,9 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
     carriedRevision: counter, storedRevision: counter }],
   ['place-gear', { gearId: id, to: gearPlace, carriedRevision: counter }],
   ['switch-suit', { gearId: id, wornId: id, carriedRevision: counter }],
+  ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind) }],
+  ['start-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), shipRevision: counter }],
+  ['eat', { itemId: id, carriedRevision: counter }],
   ['upgrade-tool', { recipeId: id, carriedRevision: counter }],
   ['repair-suit', { gearId: id, amount: durability, ...machineRevisions }],
   ['load-fuel', { slot: amount, itemId: id, ...machineRevisions }],
@@ -324,18 +346,32 @@ function validGathering(value: unknown) {
   const stopped = Object.hasOwn(gathering, 'stopped')
   return exact(gathering, [...(working ? ['targetId', 'progress'] : []), ...(stopped ? ['stopped'] : [])]) &&
     (!working || id(gathering.targetId) && axis(gathering.progress) && (gathering.progress as number) >= 0) &&
-    (!stopped || ['moved', 'depleted', 'full', 'refused'].includes(gathering.stopped as string))
+    (!stopped || ['moved', 'depleted', 'full', 'refused', 'exhausted'].includes(gathering.stopped as string))
+}
+
+function validVitals(value: unknown) {
+  const vitals = fields(value)
+  return vitals !== null && exact(vitals, ['health', 'hunger', 'fatigue']) && typeof vitals.health === 'number' && vitals.health >= 0 &&
+    vitals.health <= MAX_HEALTH && [vitals.hunger, vitals.fatigue].every(share => axis(share) && (share as number) >= 0)
 }
 
 const oneOf = (...values: unknown[]) => (value: unknown) => values.includes(value)
 const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('open', 'closed'), deposit: validDeposit }
+
+function validFlight(value: unknown) {
+  const flight = fields(value)
+  return flight !== null && exact(flight, ['status', 'velocity', 'heading']) && flightStatuses.includes(flight.status as FlightStatus) &&
+    [flight.velocity, flight.heading].every(vector => triple(vector, Number.isFinite))
+}
 
 function validEntity(value: unknown) {
   const entity = fields(value)
   const detail = entity?.kind === 'character' ? 'posture' : entity?.kind === 'ship' ? 'door' :
     entity?.kind === 'object' ? 'deposit' : undefined
   const described = detail !== undefined && entity !== null && Object.hasOwn(entity, detail)
-  if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position', ...(described ? [detail] : [])]) ||
+  const flying = entity?.kind === 'ship' && Object.hasOwn(entity, 'flight')
+  if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position', ...(described ? [detail] : []), ...(flying ? ['flight'] : [])]) ||
+      flying && !validFlight(entity.flight) ||
       described && !details[detail](entity[detail]) || !id(entity.id) ||
       !counter(entity.revision) || !['character', 'ship', 'object', 'scanner-contact'].includes(entity.kind as string)) return false
   const position = fields(entity.position)
@@ -351,7 +387,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

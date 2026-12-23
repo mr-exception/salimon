@@ -12,6 +12,7 @@ interface GameplaySettings {
   readonly epoch: ReturnType<typeof worldEpochAfterTicks>
   readonly simulation: SimulationLimits
   readonly transport: GameplayTransport['limits']
+  readonly visibility: { readonly distanceM: number }
   readonly chrony: ChronyOptions
   readonly clock: { readonly maxSampleAgeMs: number; readonly maxUncertaintyMs: number; readonly maxClockDisagreementMs: number }
 }
@@ -22,6 +23,7 @@ const shape: Readonly<Record<keyof GameplaySettings, readonly string[]>> = {
     'queuedCommands', 'pendingEffects', 'snapshotEveryTicks'],
   transport: ['connections', 'handshakeMs', 'revalidateMs', 'ownerRequestMs', 'inboundBytes', 'queuedCommands',
     'commandsPerSecond', 'outboundBytes'],
+  visibility: ['distanceM'],
   chrony: ['chronycPath', 'monitorPort', 'leapSecondsPath', 'pollMs', 'commandTimeoutMs', 'maxReferenceAgeMs'],
   clock: ['maxSampleAgeMs', 'maxUncertaintyMs', 'maxClockDisagreementMs'],
 }
@@ -54,12 +56,12 @@ export function loadGameplayRuntimeConfig(env: NodeJS.ProcessEnv) {
 export async function openConfiguredGameplay(config: CoreConfig, env: NodeJS.ProcessEnv) {
   const loaded = loadGameplayRuntimeConfig(env)
   if (!loaded) return null
-  const { transferKey, settings: { epoch, simulation: limits, transport, chrony, clock } } = loaded
+  const { transferKey, settings: { epoch, simulation: limits, transport, visibility, chrony, clock } } = loaded
   const nanos = (milliseconds: number) => BigInt(milliseconds) * 1_000_000n
   const client = new MongoClient(config.mongodbUri, { serverSelectionTimeoutMS: limits.ioTimeoutMs })
   try {
     const db = client.db(config.mongodbDatabase)
-    const online = await openOnlineGameplay(db, { transferKey, limits: transport }, region =>
+    const online = await openOnlineGameplay(db, { transferKey, limits: transport, visibility }, region =>
       openChronyCheckpointedSimulation(db, starterWorldPublication, epoch, limits, [region], chrony, {
         maxSampleAgeNs: nanos(clock.maxSampleAgeMs), maxUncertaintyNs: nanos(clock.maxUncertaintyMs),
         maxClockDisagreementNs: nanos(clock.maxClockDisagreementMs) }))

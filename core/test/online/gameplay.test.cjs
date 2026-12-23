@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { canonicalStarterSiteKey } = require('../../dist/characters/provisioning')
 const { openStarterCatalog } = require('../../dist/world/catalog')
-const { online, until } = require('./fixture.cjs')
+const { online, until, wholeZone } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
 const presence = (world, runId) => world.collection('presence_records').findOne({ _id: runId })
@@ -263,7 +263,7 @@ test('approved transfer moves the invitee once, drops gear at departure and stor
 })
 
 test('characters see each other walk, board through the aft door, stop on connection loss and keep their place', options, async t => {
-  const world = await online(t)
+  const world = await online(t, { visibility: wholeZone })
   let core = await world.start()
   const account = await world.account('Walker')
   const walker = await newCharacter(core, account)
@@ -271,6 +271,7 @@ test('characters see each other walk, board through the aft door, stop on connec
   assert.equal((await walker.client.ask({ kind: 'move', x: 0, y: -1 })).status, 'rejected')
   const entered = (await walker.client.ask({ kind: 'enter' })).result
   await other.client.ask({ kind: 'enter' })
+  await other.client.see(({ self }) => self)
   const at = (client, runId) => client.last().entities.find(entity => entity.id === runId)?.position
   const offset = (client, runId, axis) => Number(at(client, runId).offsets[axis])
   const [, , landingZ] = entered.frame.position
@@ -289,6 +290,11 @@ test('characters see each other walk, board through the aft door, stop on connec
   await other.client.see(() => offset(other.client, walker.runId, 2) < landingZ - .5)
   await walker.client.see(() => at(walker.client, walker.runId).frameId === 'ship:' + walker.shipId)
   const aboard = await halt(walker.client)
+
+  // A hull hides nobody. The outside watcher and the boarded walker still see each other.
+  await other.client.see(({ entities }) => entities.some(({ id }) => id === walker.shipId) &&
+    JSON.stringify(at(other.client, walker.runId)) === JSON.stringify(aboard))
+  assert.equal(at(walker.client, other.runId).frameId.split(':')[0], 'planet')
 
   // A lifecycle request settles while the character keeps its walked position.
   await walker.client.ask({ kind: 'issue-transfer-code' })
@@ -316,6 +322,21 @@ test('characters see each other walk, board through the aft door, stop on connec
   await back.see(({ self }) => self)
   assert.deepEqual(at(back, walker.runId), stopped)
   assert.equal(core.simulation.ready(), true)
+})
+
+test('the visibility setting limits who a character sees', options, async t => {
+  const world = await online(t, { visibility: { distanceM: 15 } })
+  const core = await world.start()
+  const first = await newCharacter(core, await world.account('Near'))
+  const second = await newCharacter(core, await world.account('Far'))
+  await first.client.ask({ kind: 'enter' })
+  await second.client.ask({ kind: 'enter' })
+  await second.client.see(({ self }) => self)
+  const { tick } = second.client.last()
+  await first.client.see(entry => entry.self && BigInt(entry.tick) >= BigInt(tick))
+  for (const { client, runId, shipId } of [first, second]) {
+    assert.deepEqual(client.last().entities.map(({ id }) => id), [runId, shipId])
+  }
 })
 
 async function walkTo(world, core, client, frameId, [x, y]) {

@@ -72,7 +72,7 @@ default is `false`. Supply:
 - `GAMEPLAY_TRANSFER_KEY`: a base64 32-byte secret for Stasis Transfer codes.
   Changing it invalidates outstanding codes and pending operation retries.
 - `GAMEPLAY_SETTINGS`: one JSON object with exactly the sections `epoch`,
-  `simulation`, `transport`, `chrony` and `clock`. The accepted fields are listed
+  `simulation`, `transport`, `visibility`, `chrony` and `clock`. The accepted fields are listed
   in the [parser](src/online/runtime-config.ts). There are no defaults. The
   [entry point test](test/online/main.test.cjs) contains a complete fixture, which
   is not a production recommendation.
@@ -80,6 +80,8 @@ default is `false`. Supply:
 `epoch` is the universe's TT origin. The first activation pins it to the database.
 `simulation.tickDebt` also bounds how much downtime a restart can recover, at 60
 ticks per second. A longer outage blocks gameplay until the bound is raised.
+`visibility.distanceM` is how far a player sees other characters and Scouts. The
+approved value is 100.
 
 The published zone has 16 landing sites. A Scout keeps its site after its owner
 dies, so a database supports 16 runs in total.
@@ -104,7 +106,13 @@ npm run build
 npm test
 npm run test:api
 bash scripts/test-compose.sh
+cd ../client && npm run test:browser:gameplay
 ```
+
+The last command drives two real browsers against the compiled entry point through a
+loopback [ingress](test/online/browser-ingress.cjs) that delays and reorders messages.
+It needs the isolated replica set, OpenSSL, Playwright's Chromium and dependencies
+installed in both packages. The page it opens is a test harness, not the game client.
 
 The API suite requires the isolated replica set. Use `CORE_TEST_MONGODB_URI`
 to select a different local port. It exercises the compiled entry point,

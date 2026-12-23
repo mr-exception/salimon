@@ -183,8 +183,12 @@ Losing, replacing or revoking a connection starts the D1.3 grace window, and the
 next `enter` before expiry resumes the character in place. Core outages and
 restarts supply no network-loss evidence. They withdraw the avatar without loot
 loss, void any running window and let the player resume at the recovered position.
-A snapshot carries the entities on the character's own support frame and, for the
-invitee alone, the pending transfer request.
+
+A snapshot carries every character and landed Scout within `visibility.distanceM` of
+the player's character, inside or outside a hull. The approved distance is 100 m and is
+a deployment setting. Each position stays in its own support frame. A Scout carrying a
+listed character is always listed too, so a client can resolve every ship frame. The
+invitee alone also receives its pending transfer request.
 
 A `move` intent holds a walking direction in ground axes until the same connection
 replaces it or ends. The [walking step](../../../core/src/online/walking.ts) moves
@@ -290,7 +294,7 @@ Production browser Playwright and Node/TypeScript tests are the active gates; re
 
 - Final authentication provider, account/character session limits, token lifetime/refresh/revocation and abuse prevention.
 - Exact physics numeric representation/authoritative implementation across TypeScript, long-distance integration and deterministic replay fidelity.
-- Tick backlog, network rate limits, interest radius, latency budgets and server capacity targets.
+- Tick backlog, network rate limits, interest radius beyond the starter zone, latency budgets and server capacity targets.
 - Region borders, safe ownership handoff, horizontal scaling, service placement, and multiplayer combat rewind/lag compensation.
 - Precise blocked-anchor fallback; disconnect grace follows D1.
 - Core/Fabricator balance, full catalog/planet generation deployment, combat/economy/NPC and broader content delivery.

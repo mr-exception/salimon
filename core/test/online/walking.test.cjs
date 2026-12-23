@@ -1,16 +1,18 @@
 const assert = require('node:assert/strict')
 const { before, test } = require('node:test')
-const { SCOUT_POD_BERTH, SCOUT_POD_EXIT } = require('../../dist/movement/scout-geometry')
+const { SCOUT_CHAIR_EXITS, SCOUT_FIXTURES, SCOUT_POD_BERTH, SCOUT_POD_EXITS } = require('../../dist/movement/scout-geometry')
+const { samplePhysicalSurface, WALK_RADIUS_M } = require('../../dist/movement/surface-physics')
 const { applyChange, captureOnline, emptyWorld, lifecycleScope, restoreOnline, stepOnline } = require('../../dist/online/region-state')
 const { openWalking } = require('../../dist/online/walking')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 
 const regionId = 'zone', planetId = 'planet', fence = 3
-let ground, walk
+let ground, walking, walk
 before(async () => {
   const { terrain } = (await openStarterCatalog()).source
   ground = { regionId, planetId, radiusM: terrain.radiusM, surfacePointM: terrain.surfacePointM, limitM: 79.99 }
-  walk = openWalking(ground)
+  walking = openWalking(ground)
+  walk = walking.walk
 })
 const outside = tangent => ({ version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: ground.surfacePointM(tangent) })
 const aboard = ([x, z], supportId = 'scout') => ({ version: 1, kind: 'ship-local', regionId, supportId, position: [x, 0, z] })
@@ -79,8 +81,14 @@ test('no walk leaves or enters the hull except through the aft door', () => {
 
 test('leaving the pod takes one clear step, and an obstructed exit keeps the occupant inside', () => {
   const inside = avatar('a', aboard(SCOUT_POD_BERTH))
-  near(local(steps(world([inside], held('a', [-1, 0])), 1).avatars.a.frame), SCOUT_POD_EXIT, 1e-12)
-  const blocked = world([inside, avatar('b', aboard([-1, .9]))], held('a', [1, 0]))
+  near(local(steps(world([inside], held('a', [-1, 0])), 1).avatars.a.frame), SCOUT_POD_EXITS[0], 1e-12)
+  // Every exit stands clear of the Scout's walls and fixtures.
+  for (const [x, y] of [...SCOUT_POD_EXITS, ...SCOUT_CHAIR_EXITS]) {
+    assert.equal(samplePhysicalSurface({ x, y, radiusM: WALK_RADIUS_M }, SCOUT_FIXTURES).collision, false)
+  }
+  const aside = steps(world([inside, avatar('b', aboard([-1.2, .5]))], held('a', [1, 0])), 1)
+  near(local(aside.avatars.a.frame), SCOUT_POD_EXITS[1], 1e-12)
+  const blocked = world([inside, avatar('b', aboard([-1.1, 1])), avatar('c', aboard([-1.1, -.4]))], held('a', [1, 0]))
   assert.equal(steps(blocked, 5).avatars.a.frame, inside.frame)
 })
 
@@ -113,4 +121,90 @@ test('a settled outcome keeps the walked position unless it moved the character'
   const moved = { ...settled, frame: aboard(SCOUT_POD_BERTH) }
   assert.deepEqual(applyChange(walked, { avatars: [moved] }).avatars.a, moved)
   assert.deepEqual(applyChange(walked, { removed: ['a'] }).walks, {})
+})
+
+const route = (destination, sequence = '1') => ({ a: { connectionId: 'a', sequence, destination, route: 'planning' } })
+const act = (state, action, targetId, connectionId = 'a') => walking.act(state, fence, { kind: 'act', token: 't', connectionId, action, targetId })
+const closed = state => ({ ...state, ships: { scout: { ...state.ships.scout, door: 'closed' } } })
+
+test('walking to a spot goes around the hull and through the aft door, and stops when it cannot', () => {
+  const beside = { shipId: 'scout', point: [-1.2, .5] }
+  const start = world([avatar('a', outside([-30, -12]))], route(beside))
+  const done = steps(start, 900)
+  assert.equal(done.walks.a.route, 'arrived')
+  assert.equal(done.avatars.a.frame.kind, 'ship-local')
+  near(local(done.avatars.a.frame), beside.point)
+  assert.deepEqual(steps(start, 900), done)
+  // Leaving uses ground axes, starting inside the pod.
+  const out = steps(world([avatar('a', aboard(SCOUT_POD_BERTH))], route({ shipId: null, point: [-30, 9] })), 900)
+  assert.equal(out.walks.a.route, 'arrived')
+  near(tangent(out.avatars.a.frame), [-30, 9])
+
+  const refused = state => {
+    const after = steps(state, 2)
+    assert.equal(after.walks.a.route, 'failed')
+    assert.equal(after.avatars.a.frame, state.avatars.a.frame)
+  }
+  refused(closed(start))
+  for (const destination of [{ shipId: 'scout', point: [1.9, 1.8] }, { shipId: 'other', point: [0, 0] },
+    { shipId: null, point: [40, -12] }, { shipId: null, point: [-30, -79.995] }]) {
+    refused(world([avatar('a', outside([-30, -12]))], route(destination)))
+  }
+  const stopped = steps(world([avatar('a', outside([0, 0])), avatar('b', outside([5, 0]))], route({ shipId: null, point: [8, 0] })), 300)
+  assert.equal(stopped.walks.a.route, 'failed')
+  assert.ok(Math.abs(tangent(stopped.avatars.a.frame)[0] - 4.08) < 1e-5)
+})
+
+test('one route is planned per tick, and every waiting character gets its turn', () => {
+  const runs = ['a', 'b', 'c']
+  const destination = { shipId: null, point: [0, 20] }
+  let state = world(runs.map((id, index) => avatar(id, outside([index * 3, 0]))),
+    Object.fromEntries(runs.map(id => [id, { connectionId: id, sequence: '1', destination, route: 'planning' }])))
+  for (const waiting of [2, 1, 0]) {
+    state = walk(state, fence, '7')
+    assert.equal(Object.values(state.walks).filter(entry => entry.route === 'planning').length, waiting)
+  }
+})
+
+test('the aft door opens and closes within reach, blocks the way and never closes on anyone', () => {
+  const near = world([avatar('a', outside([-30, 6.7]))], held('a', [0, -1]))
+  const shut = act(near, 'close', 'scout:entry')
+  assert.equal(shut.ships.scout.door, 'closed')
+  assert.equal(act(shut, 'close', 'scout:entry'), shut)
+  assert.deepEqual(restoreOnline(captureOnline(shut)).ships, shut.ships)
+  const kept = steps(shut, 100)
+  assert.equal(kept.avatars.a.frame.kind, 'planet-fixed')
+  assert.ok(tangent(kept.avatars.a.frame)[1] >= 5.5 + .15 + .46)
+  const reopened = act(kept, 'open', 'scout:entry')
+  assert.equal(reopened.ships.scout.door, undefined)
+  assert.equal(steps(reopened, 60).avatars.a.frame.kind, 'ship-local')
+
+  assert.equal(act(world([avatar('a', outside([-30, 7]))]), 'close', 'scout:entry'), null)
+  assert.equal(act(near, 'close', 'other:entry'), null)
+  assert.equal(act(near, 'close', 'scout:entry', 'stranger'), null)
+  assert.equal(act(world([avatar('a', outside([-30, 5.8]))]), 'close', 'scout:entry'), null)
+  assert.equal(act({ ...near, avatars: { ...near.avatars, b: avatar('b', aboard([1, 5.2])) } }, 'close', 'scout:entry'), null)
+})
+
+test('a seated pilot ignores walking and stands beside the chair when that spot is free', () => {
+  const pilot = avatar('a', aboard([0, -3.95]), { seated: true, ownedShipId: 'scout' })
+  const state = world([pilot], held('a', [1, 0]))
+  assert.equal(steps(state, 10).avatars.a, pilot)
+  assert.equal(act(state, 'close', 'scout:entry'), null)
+  const stood = act({ ...state, walks: {} }, 'stand', 'scout:cockpit').avatars.a
+  assert.equal(stood.seated, undefined)
+  near(local(stood.frame), [0, -3.1], 1e-12)
+  assert.equal(act({ ...state, avatars: { a: stood } }, 'stand', 'scout:cockpit'), null)
+  const beside = (...spots) => ({ ...state, avatars: Object.fromEntries([['a', pilot], ...spots.map((spot, index) =>
+    ['b' + index, avatar('b' + index, aboard(spot))])]) })
+  near(local(act(beside([.5, -3]), 'stand', 'scout:cockpit').avatars.a.frame), [-.95, -3.45], 1e-12)
+  assert.equal(act(beside([.5, -3.2], [-.5, -3.2]), 'stand', 'scout:cockpit'), null)
+})
+
+test('a relocated character drops earlier input and a settled outcome never restores an old seat', () => {
+  const pilot = avatar('a', aboard([0, -3.95]), { seated: true })
+  const { seated, ...stood } = { ...pilot, frame: aboard([0, -3.1]) }
+  assert.equal(applyChange(world([stood]), { avatars: [pilot], inPlace: ['a'] }).avatars.a.seated, undefined)
+  const moved = applyChange(world([stood], held('a', [1, 0], '5')), { avatars: [{ ...stood, frame: aboard(SCOUT_POD_BERTH) }] })
+  assert.deepEqual(moved.walks, { a: { connectionId: 'a', sequence: '5' } })
 })

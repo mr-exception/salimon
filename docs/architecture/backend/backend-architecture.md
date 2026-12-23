@@ -192,16 +192,33 @@ each character at the fixed tick with the browser's shared rules in
 `core/src/movement/`. It resolves Scout walls and fixtures, other characters and the
 edge of the authored flat ground, 80 m from the zone centre. Only the aft opening
 changes between ground and ship frames. A character leaves its pod in one step to
-the cabin side and stays inside while that spot is occupied. Input is transient: it
+the first clear spot on the cabin side and stays inside while none is clear. Input is transient: it
 is never checkpointed, and disconnection, replacement and restarts clear it. Walking
 continues while a lifecycle request settles, and the outcome keeps the walked
 position unless it relocates the character. `self.lastProcessedInputSequence` names
 the latest move applied at the snapshot's tick. Mineral and biomass outcrops have no
 published footprint, so they do not block walking.
 
-Interaction reach, doors and the cockpit seat belong to
-[#1211](https://github.com/mr-exception/salimon/issues/1211). Until then a
-character can only log out from a pod it arrived in. Continuous pod power and wear settlement belongs to
+`walk-to` walks around Scout walls and fixtures to a spot within 48 m, given in the
+axes of a visible frame. The [route planner](../../../core/src/movement/routing.ts)
+has a fixed search budget, and the region plans one route per tick. `self.route`
+reports progress. A blocked route ends as `failed` where the character stands.
+
+`interact` names the wanted state, so a repeated request never undoes itself:
+
+- `open` and `close` operate a Scout's aft door within 1.3 m, for any character.
+  Physical access is the only gate. The door never closes on someone in the doorway,
+  and its state is checkpointed.
+- `enter-pod` moves a character within 1.9 m into its own assigned operational pod,
+  where safe logout can be prepared. Claiming another pod by entering it is not live.
+- `sit` puts the ship's owner in its pilot chair when the Scout has stored energy.
+  `stand` returns to the first clear spot beside the chair. An ended connection frees the chair.
+  Sitting grants no flight control yet.
+
+Door and stand settle at their tick. Pod entry and sitting read durable facts, so they
+settle like the other lifecycle requests. Snapshots carry each visible character's
+posture and each visible Scout's door state. Live power loss does not yet change a
+seated pilot's view, because continuous pod power and wear settlement belongs to
 [#1214](https://github.com/mr-exception/salimon/issues/1214). Admission respects
 committed pod loss and death, but no live tick drains a pod yet.
 

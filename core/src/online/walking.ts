@@ -1,8 +1,10 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
-import { SCOUT_FIXTURES, SCOUT_POD_BERTH, SCOUT_POD_EXIT, type Point2 } from '../movement/scout-geometry'
+import { planRoute } from '../movement/routing'
+import { SCOUT_CHAIR_EXITS, SCOUT_ENTRY_DOOR, SCOUT_ENTRY_REACH_M, SCOUT_FIXTURES, SCOUT_POD_BERTH, SCOUT_POD_EXITS,
+  SCOUT_POINTS, type Point2 } from '../movement/scout-geometry'
 import { samplePhysicalSurface, WALK_RADIUS_M, type SurfaceObstacle } from '../movement/surface-physics'
-import { crossesScoutEntry, slidingSweeps, walkDisplacement } from '../movement/walking'
-import { inWorld, type Avatar, type LandedShip, type OnlineState } from './region-state'
+import { crossesScoutEntry, occupiesScoutEntry, slidingSweeps, WALK_SPEED_MPS, WALK_STEP_S, walkDisplacement } from '../movement/walking'
+import { inWorld, type ActCommand, type Avatar, type LandedShip, type OnlineState, type Walk, type World } from './region-state'
 
 export interface WalkingGround {
   readonly regionId: string
@@ -18,12 +20,22 @@ const scoutNearM = 10
 // Planet-fixed positions round to about a nanometre. Contact keeps a wider gap so that
 // rounding can never leave a character inside an obstacle, where a sweep would ignore it.
 const contactGapM = 1e-6
+const stepM = WALK_SPEED_MPS * WALK_STEP_S
 
-const berthed = ({ kind, position: [x, , z] }: LifecycleFrame) =>
-  kind === 'ship-local' && x === SCOUT_POD_BERTH[0] && z === SCOUT_POD_BERTH[1]
 const minus = (a: Point2, b: Point2): Point2 => [a[0] - b[0], a[1] - b[1]]
 const plus = (a: Point2, b: Point2): Point2 => [a[0] + b[0], a[1] + b[1]]
 const local = ({ position: [x, , z] }: LifecycleFrame): Point2 => [x, z]
+const stands = ({ kind, position: [x, , z] }: LifecycleFrame, point: Point2) => kind === 'ship-local' && x === point[0] && z === point[1]
+const berthed = (frame: LifecycleFrame) => stands(frame, SCOUT_POD_BERTH)
+const touching = ([x, y]: Point2, obstacles: readonly SurfaceObstacle[]) =>
+  samplePhysicalSurface({ x, y, radiusM: WALK_RADIUS_M }, obstacles).collision
+
+const solids = ({ door }: LandedShip, at: Point2): SurfaceObstacle[] =>
+  [...SCOUT_FIXTURES, ...(door === 'closed' ? [SCOUT_ENTRY_DOOR] : [])]
+    .map(fixture => ({ ...fixture, x: fixture.x + at[0], y: fixture.y + at[1] }))
+
+export const posture = ({ frame, seated }: Pick<Avatar, 'frame' | 'seated'>): 'standing' | 'seated' | 'in-pod' =>
+  seated ? 'seated' : berthed(frame) ? 'in-pod' : 'standing'
 
 /** Advance walking characters by one fixed step over the published flat starter ground.
  * A landed Scout's bow points to -Z, so ship-local and ground axes are parallel. */
@@ -35,62 +47,155 @@ export function openWalking(ground: WalkingGround) {
   const aboard = (shipId: string, [x, z]: Point2): LifecycleFrame =>
     ({ version: 1, kind: 'ship-local', regionId, supportId: shipId, position: [x, 0, z] })
 
-  function step(avatar: Avatar, direction: Point2, ships: readonly LandedShip[], others: readonly Avatar[]): LifecycleFrame {
-    const { frame } = avatar
-    const displacement = walkDisplacement(direction)
-    const onShip = frame.kind === 'ship-local' ? ships.find(ship => ship.shipId === frame.supportId) : undefined
-    if (!displacement[0] && !displacement[1] || !(onShip || frame.kind === 'planet-fixed')) return frame
-    // Work in the character's own support frame. Only obstacles are converted.
+  /** Everything around one character, in that character's own support frame. */
+  function surroundings({ avatars, ships }: World, { runId, frame, fence }: Avatar) {
+    const onShip = frame.kind === 'ship-local' ? ships[frame.supportId] : undefined
+    if (!onShip && frame.kind !== 'planet-fixed') return null
     const origin: Point2 = onShip ? tangent(onShip.frame) : [0, 0]
     const inFrame = (other: LifecycleFrame): Point2 | undefined => {
       if (other.kind === 'planet-fixed') return minus(tangent(other), origin)
       if (other.supportId === onShip?.shipId) return local(other)
-      const ship = ships.find(entry => entry.shipId === other.supportId)
+      const ship = ships[other.supportId]
       return ship && plus(minus(tangent(ship.frame), origin), local(other))
     }
-    const people = others.flatMap(({ runId, frame }): SurfaceObstacle[] => {
-      const at = berthed(frame) ? undefined : inFrame(frame)
-      return at ? [{ id: runId, x: at[0], y: at[1], halfWidth: WALK_RADIUS_M, halfHeight: WALK_RADIUS_M }] : []
+    // A character in a pod or chair is within that fixture's own footprint.
+    const people = Object.values(avatars).flatMap((other): SurfaceObstacle[] => {
+      const at = other.runId === runId || !inWorld(other, fence) || posture(other) !== 'standing' ? undefined : inFrame(other.frame)
+      return at ? [{ id: other.runId, x: at[0], y: at[1], halfWidth: WALK_RADIUS_M, halfHeight: WALK_RADIUS_M }] : []
     })
-    if (onShip && berthed(frame)) {
-      const [x, y] = SCOUT_POD_EXIT
-      return samplePhysicalSurface({ x, y, radiusM: WALK_RADIUS_M }, people).collision ? frame : aboard(onShip.shipId, SCOUT_POD_EXIT)
+    return { onShip, origin, inFrame, people, start: onShip ? local(frame) : tangent(frame) }
+  }
+
+  /** The character's frame out of its chair, unless every spot beside it is taken. */
+  function rise(world: World, avatar: Avatar): LifecycleFrame | null {
+    const around = surroundings(world, avatar)
+    const exit = around && SCOUT_CHAIR_EXITS.find(point => !touching(point, around.people))
+    return around?.onShip && exit ? aboard(around.onShip.shipId, exit) : null
+  }
+
+  function stepAvatar(world: World, avatar: Avatar, walk: Walk, mayPlan: () => boolean): { frame: LifecycleFrame; walk: Walk } {
+    const { frame } = avatar
+    const idle = { frame, walk }
+    const following = walk.route === 'planning' || walk.route === 'moving'
+    const end = (route: 'arrived' | 'failed', frame = avatar.frame) => {
+      const { connectionId, sequence } = walk
+      return { frame, walk: { connectionId, sequence, route } }
     }
-    const start = onShip ? local(frame) : tangent(frame)
+    if (!following && !walk.direction?.some(Boolean)) return idle
+    const around = surroundings(world, avatar)
+    if (!around || avatar.seated) return following ? end('failed') : idle
+    const { onShip, origin, inFrame, people, start } = around
+    if (onShip && berthed(frame)) {
+      const exit = SCOUT_POD_EXITS.find(point => !touching(point, people))
+      if (exit) return { frame: aboard(onShip.shipId, exit), walk }
+      return following ? end('failed') : idle
+    }
+    const ships = Object.keys(world.ships).sort().map(id => world.ships[id]!)
+    const permitted = (point: Point2) => Math.hypot(...plus(origin, point)) <= limitM
+
+    let next = walk
+    let sweeps: readonly Point2[]
+    if (walk.route === 'planning') {
+      if (!mayPlan()) return idle
+      const { shipId, point } = walk.destination!
+      const support = shipId === null ? undefined : world.ships[shipId]
+      const base = shipId === null ? minus([0, 0], origin) : support && inFrame(support.frame)
+      const waypoints = base && planRoute(start, plus(base, point), ships.flatMap(ship => solids(ship, inFrame(ship.frame)!)), permitted)
+      if (!waypoints) return end('failed')
+      // Waypoints stay valid across the aft opening because they use ground axes from the zone centre.
+      next = { ...walk, route: 'moving', waypoints: waypoints.map(waypoint => plus(origin, waypoint)) }
+    }
+    if (following) {
+      const waypoints = next.waypoints!.map(waypoint => minus(waypoint, origin))
+      while (waypoints.length && Math.hypot(...minus(waypoints[0]!, start)) < contactGapM) waypoints.shift()
+      if (!waypoints.length) return end('arrived')
+      next = { ...next, waypoints: waypoints.map(waypoint => plus(origin, waypoint)) }
+      // A routed step sweeps the planned edge itself. Sliding could clip a corner that the edge clears.
+      const remaining = minus(waypoints[0]!, start)
+      sweeps = [Math.hypot(...remaining) < stepM ? remaining : walkDisplacement([remaining[0] / stepM, remaining[1] / stepM])]
+    } else sweeps = slidingSweeps(walkDisplacement(walk.direction!))
+
     const nearby = ships.flatMap(ship => {
       const at = inFrame(ship.frame)!
-      return Math.hypot(...minus(at, start)) < scoutNearM ? [{ shipId: ship.shipId, at }] : []
+      return Math.hypot(...minus(at, start)) < scoutNearM ? [{ ship, at }] : []
     })
-    const obstacles = [...people, ...nearby.flatMap(({ at }) =>
-      SCOUT_FIXTURES.map(fixture => ({ ...fixture, x: fixture.x + at[0], y: fixture.y + at[1] })))]
+    const obstacles = [...people, ...nearby.flatMap(({ ship, at }) => solids(ship, at))]
     let point = start
-    for (const motion of slidingSweeps(displacement)) {
+    let stopped = false
+    for (const motion of sweeps) {
       const length = Math.hypot(...motion)
       if (!length) continue
       const { moveFraction } = samplePhysicalSurface({ x: point[0], y: point[1], radiusM: WALK_RADIUS_M, motion }, obstacles)
       const fraction = moveFraction < 1 ? Math.max(0, moveFraction - contactGapM / length) : 1
-      const next = plus(point, [motion[0] * fraction, motion[1] * fraction])
-      const distance = Math.hypot(...plus(origin, next))
-      if (distance <= limitM || distance < Math.hypot(...plus(origin, point))) point = next
+      const target = plus(point, [motion[0] * fraction, motion[1] * fraction])
+      stopped ||= fraction < 1
+      if (permitted(target) || Math.hypot(...plus(origin, target)) < Math.hypot(...plus(origin, point))) point = target
+      else stopped = true
     }
-    if (point[0] === start[0] && point[1] === start[1]) return frame
-    if (onShip) return crossesScoutEntry(start, point, true) ? onGround(plus(origin, point)) : aboard(onShip.shipId, point)
-    const boarded = nearby.find(({ at }) => crossesScoutEntry(minus(start, at), minus(point, at), false))
-    return boarded ? aboard(boarded.shipId, minus(point, boarded.at)) : onGround(point)
+    let moved = frame
+    if (point[0] !== start[0] || point[1] !== start[1]) {
+      const crossed = nearby.find(({ ship, at }) => (!onShip || ship === onShip) &&
+        crossesScoutEntry(minus(start, at), minus(point, at), Boolean(onShip)))
+      if (crossed?.ship.door === 'closed') stopped = true
+      else if (onShip) moved = crossed ? onGround(plus(origin, point)) : aboard(onShip.shipId, point)
+      else moved = crossed ? aboard(crossed.ship.shipId, minus(point, crossed.at)) : onGround(point)
+    }
+    return following && stopped ? end('failed', moved) : { frame: moved, walk: next }
   }
 
-  /** Characters move in a stable order, and each one sees the moves before it. */
-  return function walk(state: OnlineState, fence: number): OnlineState {
-    const ships = Object.keys(state.ships).sort().map(id => state.ships[id]!)
-    let { avatars } = state
-    for (const runId of Object.keys(state.walks).sort()) {
-      const avatar = avatars[runId]
-      const { connectionId, direction } = state.walks[runId]!
-      if (!inWorld(avatar, fence) || avatar.grace || avatar.connectionId !== connectionId) continue
-      const others = Object.values(avatars).filter(other => other.runId !== runId && inWorld(other, fence))
-      const frame = step(avatar, direction, ships, others)
-      if (frame !== avatar.frame) avatars = { ...avatars, [runId]: { ...avatar, frame } }
-    }
-    return avatars === state.avatars ? state : { ...state, avatars }
+  return {
+    rise,
+
+    /** Characters move in a stable order, and each one sees the moves before it. */
+    walk(state: OnlineState, fence: number, tick = '0'): OnlineState {
+      let { avatars, walks } = state
+      const runIds = Object.keys(walks).sort()
+      // Planning is bounded to one route per tick. The first candidate rotates so that no one waits forever.
+      const planning = runIds.filter(runId => walks[runId]!.route === 'planning')
+      const planner = planning[Number(BigInt(tick) % BigInt(planning.length || 1))]
+      for (const runId of runIds) {
+        const avatar = avatars[runId]
+        const walk = walks[runId]!
+        if (!inWorld(avatar, fence) || avatar.grace || avatar.connectionId !== walk.connectionId) continue
+        const next = stepAvatar({ avatars, ships: state.ships }, avatar, walk, () => runId === planner)
+        if (next.frame !== avatar.frame) avatars = { ...avatars, [runId]: { ...avatar, frame: next.frame } }
+        if (next.walk !== walk) walks = { ...walks, [runId]: next.walk }
+      }
+      return avatars === state.avatars && walks === state.walks ? state : { ...state, avatars, walks }
+    },
+
+    /** Whether the character can use the pod or chair of the ship it is aboard. */
+    reaches({ frame }: Avatar, shipId: string, fixture: 'pod' | 'cockpit') {
+      if (frame.kind !== 'ship-local' || frame.supportId !== shipId) return false
+      const points: readonly (readonly [Point2, number])[] = fixture === 'pod' ? [[SCOUT_POD_BERTH, 1.9]]
+        : [[SCOUT_POINTS.cockpit, 1.9], [SCOUT_POINTS.chair, 1]]
+      return points.some(([point, reachM]) => Math.hypot(...minus(point, local(frame))) <= reachM + 1e-9)
+    },
+    seat: (shipId: string) => aboard(shipId, SCOUT_POINTS.chair),
+
+    /** Settle one physical action at its tick. Null refuses it and changes nothing. */
+    act(state: OnlineState, fence: number, { connectionId, action, targetId }: ActCommand): OnlineState | null {
+      const avatar = Object.values(state.avatars).find(entry =>
+        inWorld(entry, fence) && !entry.grace && entry.connectionId === connectionId)
+      const around = avatar && surroundings(state, avatar)
+      if (!around) return null
+      if (action === 'stand') {
+        if (!avatar.seated || avatar.frame.supportId + ':cockpit' !== targetId) return null
+        const frame = rise(state, avatar)
+        const { seated, ...rest } = avatar
+        return frame && { ...state, avatars: { ...state.avatars, [avatar.runId]: { ...rest, frame } } }
+      }
+      const ship = Object.values(state.ships).find(entry => entry.shipId + ':entry' === targetId)
+      if (!ship || posture(avatar) !== 'standing') return null
+      const at = around.inFrame(ship.frame)!
+      const position = minus(around.start, at)
+      if (Math.hypot(...minus(position, SCOUT_POINTS.entry)) > SCOUT_ENTRY_REACH_M + 1e-9) return null
+      const { door, ...rest } = ship
+      const opened = action === 'open'
+      if (opened === (door !== 'closed')) return state
+      if (!opened && [around.start, ...around.people.map(({ x, y }): Point2 => [x, y])]
+        .some(point => occupiesScoutEntry(minus(point, at)))) return null
+      return { ...state, ships: { ...state.ships, [ship.shipId]: opened ? rest : { ...rest, door: 'closed' } } }
+    },
   }
 }

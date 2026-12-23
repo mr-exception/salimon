@@ -1,5 +1,5 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
-import type { GameplayIntent, LifecycleIntent } from '../gameplay-network/protocol'
+import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
 import type { Point2 } from '../movement/scout-geometry'
 import type { PhysicalChunk } from '../simulation/checkpoints'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
@@ -15,6 +15,9 @@ export interface Avatar {
   /** Owner activation that attached this avatar. Any other owner has no connection for it. */
   readonly fence: number
   readonly frame: LifecycleFrame
+  /** The Scout this run owns for life. Only its owner may take its pilot chair. */
+  readonly ownedShipId?: string
+  readonly seated?: true
   readonly grace?: { readonly expiresAtTick: string }
   readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
 }
@@ -22,6 +25,8 @@ export interface Avatar {
 export interface LandedShip {
   readonly shipId: string
   readonly frame: LifecycleFrame
+  /** The aft door is open unless closed. */
+  readonly door?: 'closed'
 }
 
 interface Admission {
@@ -32,18 +37,32 @@ interface Admission {
 
 export type LifecycleRequest =
   | Admission & { readonly kind: 'intent'; readonly token: string; readonly operationId: string;
-      readonly intent: LifecycleIntent | Extract<GameplayIntent, { kind: 'enter' }> }
+      readonly intent: LifecycleIntent | Extract<GameplayIntent, { kind: 'enter' | 'interact' }> }
   | { readonly kind: 'lost' | 'outage'; readonly connectionId: string }
 
 /** Held walking input. It lasts until the same connection replaces it or ends. */
-export interface MoveCommand {
-  readonly kind: 'move'
+export interface Walk {
   readonly connectionId: string
   readonly sequence: string
-  readonly direction: Point2
+  readonly direction?: Point2
+  /** A chosen spot, in the axes of a ship or of the ground. */
+  readonly destination?: { readonly shipId: string | null; readonly point: Point2 }
+  readonly route?: 'planning' | 'moving' | 'arrived' | 'failed'
+  readonly waypoints?: readonly Point2[]
 }
 
-export type OnlineCommand = LifecycleRequest | MoveCommand
+export type MoveCommand = Walk & { readonly kind: 'move' }
+
+/** A physical action that settles at its tick without a durable transaction. */
+export interface ActCommand {
+  readonly kind: 'act'
+  readonly connectionId: string
+  readonly token: string
+  readonly action: PhysicalAction
+  readonly targetId: string
+}
+
+export type OnlineCommand = LifecycleRequest | MoveCommand | ActCommand
 
 type AvatarEvent = { readonly kind: 'disconnect' | 'expire'; readonly avatar: Avatar }
 
@@ -61,13 +80,13 @@ export interface World {
 export interface OnlineState extends World {
   readonly queue: readonly LifecycleRequest[]
   /** Transient input by run. It is never checkpointed or recovered. */
-  readonly walks: Readonly<Record<string, Omit<MoveCommand, 'kind'>>>
+  readonly walks: Readonly<Record<string, Walk>>
 }
 
 /** Durable recovery overlay for one lifecycle outcome. */
 export interface WorldChange {
   readonly avatars?: readonly Avatar[]
-  /** Runs whose position this outcome did not set. They may have walked on while it settled. */
+  /** Runs whose position and seat this outcome did not set. They may have moved on while it settled. */
   readonly inPlace?: readonly string[]
   readonly removed?: readonly string[]
   readonly ships?: readonly LandedShip[]
@@ -88,6 +107,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
     for (const [runId, walk] of Object.entries(walks)) if (walk.connectionId === connectionId) delete walks[runId]
   }
   for (const { command } of commands) {
+    if (command.kind === 'act') continue
     if (command.kind !== 'move') {
       if (command.kind !== 'intent') stop(command.connectionId)
       queue.push(command)
@@ -126,7 +146,15 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   for (const avatar of change.avatars ?? []) {
     const { runId, fence } = avatar
     const present = avatars[runId]
-    avatars[runId] = present?.fence === fence && change.inPlace?.includes(runId) ? { ...avatar, frame: present.frame } : avatar
+    if (present?.fence === fence && change.inPlace?.includes(runId)) {
+      const { seated, ...rest } = avatar
+      avatars[runId] = { ...rest, frame: present.frame, ...(present.seated && { seated: true }) }
+      continue
+    }
+    avatars[runId] = avatar
+    // Earlier input does not carry a relocated character onward.
+    const walk = walks[runId]
+    if (walk) walks[runId] = { connectionId: walk.connectionId, sequence: walk.sequence }
   }
   for (const runId of change.removed ?? []) {
     delete avatars[runId]

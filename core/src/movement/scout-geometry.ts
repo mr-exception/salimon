@@ -21,11 +21,13 @@ export const SCOUT_POINTS = {
   entry: [0, 5.5],
 } as const satisfies Readonly<Record<string, Point2>>
 
-/** An assigned pod replaces the bed. Its occupant steps out to the clear cabin side. */
+/** An assigned pod replaces the bed. Its occupant steps out to the first clear spot on the cabin side. */
 export const SCOUT_POD_BERTH: Point2 = [-2.2, .5]
-export const SCOUT_POD_EXIT: Point2 = [-1.28, .5]
+export const SCOUT_POD_EXITS: readonly Point2[] = [[-1.2, .5], [-1.2, 1.5], [-1.2, -.5]]
 /** Where a pilot stands after leaving the chair. */
 export const SCOUT_CHAIR_EXIT: Point2 = [0, -3.1]
+/** Shared Scouts offer spots to either side when someone blocks the usual one. */
+export const SCOUT_CHAIR_EXITS: readonly Point2[] = [SCOUT_CHAIR_EXIT, [-.95, -3.45], [.95, -3.45]]
 export const SCOUT_ENTRY_ID = 'scout:entry'
 // Keep the center-operated door local to the threshold so it does not steal
 // the existing nearby Resource Container action in the cargo bay.
@@ -35,6 +37,9 @@ export const SCOUT_ENTRY_HALF_DEPTH_M = .15
 
 const fixture = (id: string, [x, y]: Point2, halfWidth: number, halfHeight: number, reachM?: number): ScoutFixture =>
   ({ id, x, y, halfWidth, halfHeight, ...(reachM !== undefined && { reachM }) })
+
+/** The aft door's footprint while it is closed. */
+export const SCOUT_ENTRY_DOOR = fixture(SCOUT_ENTRY_ID, SCOUT_POINTS.entry, SCOUT_ENTRY_HALF_WIDTH_M, SCOUT_ENTRY_HALF_DEPTH_M)
 
 /** Solid interior fixtures and hull walls. The aft door adds its own footprint while closed. */
 export const SCOUT_FIXTURES: readonly ScoutFixture[] = [

@@ -11,7 +11,7 @@ import { assertLifecycleFrame, type LifecycleFrame, type PodModule, type SpawnBi
 import { openSafeLogout, type SafeLogoutPorts } from '../characters/safe-logout'
 import { openStasisTransfer, type StasisTransferPorts } from '../characters/stasis-transfer'
 import { openUnsafeLogout } from '../characters/unsafe-logout'
-import type { PowerLedger } from '../power/powerLedger'
+import { validatePowerLedger, type PowerLedger } from '../power/powerLedger'
 import { shipKey, type LiveTick, type Ship } from '../ship/ship-custody'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
@@ -19,7 +19,7 @@ import type { SimulationTick } from '../simulation/scheduler'
 import { openStarterCatalog } from '../world/catalog'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepOnline, type Avatar,
   type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World, type WorldChange } from './region-state'
-import { openWalking } from './walking'
+import { openWalking, posture } from './walking'
 
 type StarterShip = Ship<{ starter: { landed: LifecycleFrame }; funding: { power: PowerLedger } }>
 type Intent = Extract<LifecycleRequest, { kind: 'intent' }>
@@ -38,7 +38,7 @@ export interface OnlineRegionOptions {
   readonly transferKey: Uint8Array
   /** Age of this region's last verified checkpoint, reported by its running owner. */
   readonly checkpointAgeMs: () => number
-  /** Reports each lifecycle request after its outcome is durable and live. */
+  /** Reports each lifecycle request after its outcome is durable and live, and each physical action at its tick. */
   readonly settled: (token: string, outcome: { readonly accepted: boolean; readonly result?: Result }) => void
   readonly published: (tick: LiveTick, state: OnlineState) => void
   readonly graceSeconds?: number
@@ -62,7 +62,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const planetId = source.arrival.bodyId
   const hullM = source.arrival.shipClearanceRadiusM
   const { radiusM, surfacePointM } = source.terrain
-  const walk = openWalking({ regionId, planetId, radiusM, surfacePointM, 
+  const walking = openWalking({ regionId, planetId, radiusM, surfacePointM, 
     // Beyond the authored cap there is no qualified walking ground.
     limitM: source.arrival.authoredCapRadiusM - surfaceToleranceM })
   const { clock = utcClock } = options
@@ -92,6 +92,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       Math.abs(radius - source.terrain.radiusM - elevation) <= surfaceToleranceM
   }
 
+  /** An ended connection frees the chair. The character stays in it only while every spot beside it is taken. */
+  function unseat(avatar: Avatar): Avatar {
+    if (!avatar.seated) return avatar
+    const { seated, ...rest } = avatar
+    return { ...rest, frame: walking.rise(current().effect.world, avatar) ?? avatar.frame }
+  }
+
   const ports: DisconnectPorts & SafeLogoutPorts & StasisTransferPorts = {
     transaction: () => current().session,
     async authorize(command) {
@@ -118,7 +125,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       const avatar = avatarOf(run)
       return avatar !== undefined && !inWorld(avatar, tick.fence)
     },
-    async avatarFrame(run) { return avatarOf(run)?.frame ?? null },
+    async avatarFrame(run) {
+      const avatar = avatarOf(run)
+      return avatar ? unseat(avatar).frame : null
+    },
     async departure(run, _presence, tick) {
       const avatar = avatarOf(run)
       return inWorld(avatar, tick.fence) ? { frame: avatar.frame, tick, proofId: 'avatar:' + run._id + ':' + tick.tick } : null
@@ -218,7 +228,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const binding = await bindings.findOne({ runId: run._id, active: true }, { session })
     return { result: { ...entered, shipId: run.ownedShipId, podId: binding?.podId ?? null },
       change: { avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
-        fence: context.tick.fence, frame }] } }
+        fence: context.tick.fence, frame, ownedShipId: run.ownedShipId }] } }
   }
 
   async function perform(request: Intent, context: GameplayContext, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
@@ -249,6 +259,24 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       return { runId, podId: binding.podId, presenceRevision }
     }
     switch (intent.kind) {
+      case 'interact': {
+        const { action, targetId } = intent
+        if (action === 'enter-pod') {
+          const binding = await bindings.findOne({ runId, active: true }, { session })
+          const pod = binding && await pods.findOne({ _id: binding.podId, version: 1 }, { session })
+          if (!pod || pod._id !== targetId || !operationalPod(pod)) throw Error('Only the assigned operational pod can be entered')
+          if (avatar.seated || !walking.reaches(avatar, pod.shipId, 'pod')) throw Error('Pod is out of reach')
+          if ((occupantOf(pod)?.runId ?? runId) !== runId) throw Error('Pod is occupied')
+          return { result: { kind: 'in-pod', podId: pod._id }, change: { avatars: [{ ...avatar, frame: pod.frame }] } }
+        }
+        const shipId = avatar.ownedShipId
+        if (action !== 'sit' || !shipId || targetId !== shipId + ':cockpit') throw Error('Only the owner can take the pilot chair')
+        if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'cockpit')) throw Error('Cockpit is out of reach')
+        const ship = await ships.findOne({ _id: shipKey(regionId, shipId) }, { session })
+        // One owner and one living character per ship, so the chair cannot hold anyone else.
+        if (!ship || validatePowerLedger(ship.state.funding.power) === 0) throw Error('Cockpit has no power')
+        return { result: { kind: 'seated', shipId }, change: { avatars: [{ ...avatar, seated: true, frame: walking.seat(shipId) }] } }
+      }
       case 'leave': {
         const run = await runs.findOne({ _id: runId }, { session })
         const result = await unsafe(context, { runId, presenceRevision, carriedRevision: run!.carried.revision })
@@ -285,7 +313,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       }
       case 'commit-transfer': {
         const result = await transfer.commit(context, { runId, proposalId: intent.proposalId })
-        const { transferRequest, ...rest } = avatar
+        const { transferRequest, seated, ...rest } = avatar
         return { result, change: { avatars: [{ ...rest, frame: result.frame, presenceRevision: result.presenceRevision }] } }
       }
     }
@@ -298,7 +326,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       return { result: await grace.expire(context, { runId, presenceRevision }), change: { removed: [runId] } }
     }
     const result = await grace.disconnect(context, { runId, presenceRevision })
-    const { transferRequest, ...rest } = avatar
+    const { transferRequest, ...rest } = unseat(avatar)
     return { result, change: { avatars: [{ ...rest, presenceRevision: result.presenceRevision,
       grace: { expiresAtTick: result.expiresAtTick } }] } }
   }
@@ -324,7 +352,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     try {
       const { result, change = {} } = request.kind === 'intent' ? await perform(request, context, active) :
         await settleAvatar(request.kind, request.avatar, context)
-      const inPlace = (change.avatars ?? []).filter(({ runId, frame }) => effect.world.avatars[runId]?.frame === frame)
+      const inPlace = (change.avatars ?? []).filter(({ runId, frame, seated }) => {
+        const before = effect.world.avatars[runId]
+        return before?.frame === frame && before.seated === seated
+      })
         .map(({ runId }) => runId)
       return { kind: 'committed', receipt: JSON.stringify(result), recovery: JSON.stringify(inPlace.length ? { ...change, inPlace } : change) }
     } catch (error) {
@@ -342,7 +373,14 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     domain: {
       step(state, tick, commands, blocked) {
         const next = stepOnline(state, tick, commands, blocked)
-        return { ...next, state: walk(next.state, tick.fence) }
+        let world = walking.walk(next.state, tick.fence, tick.tick)
+        for (const { command } of commands) {
+          if (command.kind !== 'act') continue
+          const acted = walking.act(world, tick.fence, command)
+          world = acted ?? world
+          options.settled(command.token, { accepted: acted !== null })
+        }
+        return { ...next, state: world }
       },
     },
     checkpoint: {

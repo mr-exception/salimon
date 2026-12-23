@@ -126,7 +126,7 @@ async function connect(url, token) {
   return {
     ws, messages, closed, last,
     /** Send one intent and wait for its durable receipt. */
-    async ask(intent, operationId = ['enter', 'move'].includes(intent.kind) ? undefined : randomUUID()) {
+    async ask(intent, operationId = ['enter', 'move', 'walk-to'].includes(intent.kind) ? undefined : randomUUID()) {
       const id = String(++sequence)
       ws.send(JSON.stringify({ version: 1, kind: 'command', sequence: id, intent, ...(operationId && { operationId }) }))
       return until(() => messages.find(message => message.kind === 'receipt' && message.sequence === id),

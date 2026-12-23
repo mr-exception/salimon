@@ -2,11 +2,12 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Db } from 'mongodb'
 import type { Clock } from '../accounts/lifecycle'
 import type { ConnectionEnd, GameplayAuthority, GameplayConnection, GameplayTransport } from '../gameplay-network/gateway'
-import { isLifecycleIntent, type GameplayResult, type VisibleEntity } from '../gameplay-network/protocol'
+import { type GameplayResult, type VisibleEntity } from '../gameplay-network/protocol'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import type { openCheckpointedSimulation } from '../simulation/runtime'
 import { starterWorldPublication } from '../world/catalog'
 import { openOnlineRegion } from './region'
+import { posture } from './walking'
 import { inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World } from './region-state'
 
 type Simulation = Awaited<ReturnType<typeof openCheckpointedSimulation>>
@@ -23,6 +24,10 @@ interface OnlineGameplayOptions {
 
 const frameId = (frame: Frame) => (frame.kind === 'ship-local' ? 'ship:' : 'planet:') +
   (frame.kind === 'ship-local' ? frame.supportId : frame.regionId)
+
+/** The ship a frame belongs to, null for this region's ground, or undefined for any other frame. */
+const supportOf = (id: string, regionId: string) =>
+  id.startsWith('ship:') ? id.slice(5) : id === 'planet:' + regionId ? null : undefined
 
 function visible(kind: 'character' | 'ship', id: string, revision: number, frame: Frame): VisibleEntity {
   const [x, y, z] = frame.position.map(metres => String(metres === 0 ? 0 : metres)) as [string, string, string]
@@ -84,19 +89,25 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     async admit(connection, { intent, sequence, operationId }) {
       if (!connection.current()) return 'rejected'
       const { accountId, sessionId, connectionId } = connection
-      if (intent.kind === 'move') {
-        if (!playing.has(connectionId)) return 'rejected'
+      if (intent.kind === 'move' || intent.kind === 'walk-to') {
+        const support = intent.kind === 'walk-to' ? supportOf(intent.frameId, region.id) : null
+        if (!playing.has(connectionId) || support === undefined) return 'rejected'
+        const point = [intent.x, intent.y] as const
         // Walking never waits for a lifecycle request to settle.
         try {
-          simulation.admit(region.id, { kind: 'move', connectionId, sequence, direction: [intent.x, intent.y] }, ['walk:' + connectionId])
+          simulation.admit(region.id, { kind: 'move', connectionId, sequence,
+            ...(intent.kind === 'move' ? { direction: point } : { destination: { shipId: support, point }, route: 'planning' }) }, ['walk:' + connectionId])
         } catch { return 'unavailable' }
         return 'accepted'
       }
-      if (intent.kind !== 'enter' && !isLifecycleIntent(intent)) return 'rejected'
+      if (intent.kind === 'sync') return 'rejected'
       const token = randomUUID()
       const reply = new Promise<Reply>(resolve => waiting.set(token, resolve))
       try {
-        simulation.admit(region.id, { kind: 'intent', token, accountId, sessionId, connectionId, intent,
+        if (intent.kind === 'interact' && (intent.action === 'open' || intent.action === 'close' || intent.action === 'stand')) {
+          const { action, targetId } = intent
+          simulation.admit(region.id, { kind: 'act', connectionId, token, action, targetId }, ['walk:' + connectionId])
+        } else simulation.admit(region.id, { kind: 'intent', token, accountId, sessionId, connectionId, intent,
           // Entry belongs to one connection. Every other operation can be retried from a later one.
           operationId: createHash('sha256').update(JSON.stringify(intent.kind === 'enter'
             ? ['enter', connectionId, sequence] : ['client', operationId])).digest('hex') }, [lifecycleScope])
@@ -122,15 +133,17 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
       // A character observes its own support frame and the ship carrying it.
       const frame = frameId(own.frame)
+      const held = walks[own.runId]
+      const walk = held?.connectionId === connectionId ? held : undefined
       const entities = [
         ...present.filter(avatar => frameId(avatar.frame) === frame)
-          .map(avatar => visible('character', avatar.runId, avatar.presenceRevision, avatar.frame)),
+          .map(avatar => ({ ...visible('character', avatar.runId, avatar.presenceRevision, avatar.frame), posture: posture(avatar) })),
         ...Object.values(ships).filter(ship => frameId(ship.frame) === frame ||
           own.frame.kind === 'ship-local' && own.frame.supportId === ship.shipId)
-          .map(ship => visible('ship', ship.shipId, 0, ship.frame)),
+          .map(ship => ({ ...visible('ship', ship.shipId, 0, ship.frame), door: ship.door ?? 'open' as const })),
       ]
       return { snapshot: { ...snapshot, entities, self: { characterId: own.runId,
-        lastProcessedInputSequence: walks[own.runId]?.connectionId === connectionId ? walks[own.runId]!.sequence : '0',
+        lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
       interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }
     },

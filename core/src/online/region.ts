@@ -22,6 +22,7 @@ import type { Machine } from '../gameplay-network/protocol'
 import { openItemCustody } from '../ship/item-custody'
 import { committedMachines, continuesCommitted, openMachineCustody, type MachineShip } from '../ship/machine-custody'
 import { aboardGrams, machineLoadPhases, type MachineRequest } from '../ship/machines'
+import { energyLeft, SCOUT_MODULE_BALANCE } from '../ship/scout-modules'
 import { shipKey, type LiveTick } from '../ship/ship-custody'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
@@ -506,8 +507,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const forecast = await flights.forecast(flight)
     if (!forecast) throw Error('No safe flight was found')
     const { seconds, thrustQ, reserveQ, touchdownMps } = forecast
-    const quoted = { program, seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60), ...(touchdownMps !== undefined && { touchdownMps }) }
+    const quoted = { program, seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60),
+      thrusterWear: thrustQ / 60 / SCOUT_MODULE_BALANCE.thrusterLifeJ * SCOUT_MODULE_BALANCE.points, ...(touchdownMps !== undefined && { touchdownMps }) }
     if (intent.kind === 'forecast-flight') return { result: { kind: 'flight-forecast', ...quoted, freeJ: Math.floor(live.machines.power.freeQ / 60) } }
+    if (energyLeft(live.machines.modules, 'thruster') < reserveQ) throw Error('The thrusters are too worn for this flight')
     const reserved = await machinery.setAside(carrier(run), live, reserveQ, Number(intent.shipRevision), tick, session)
     return { result: { kind: 'flight-started', ...quoted, shipRevision: String(reserved.revision) },
       change: { ships: [{ ...ship, flight }], machines: [reserved.live], stored: reserved.stored } }

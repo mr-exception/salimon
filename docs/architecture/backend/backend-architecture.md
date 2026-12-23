@@ -226,7 +226,7 @@ Door, stand, tool and gathering actions settle at their tick. Pod entry and sitt
 settle like the other lifecycle requests. Snapshots carry each visible character's
 posture and each visible Scout's door state. Live power loss does not yet change a
 seated pilot's view, which belongs to
-[#1214](https://github.com/mr-exception/salimon/issues/1214). Admission respects
+[#1280](https://github.com/mr-exception/salimon/issues/1280). Admission respects
 committed pod loss and death, and the [live pod](#live-stasis-pod) wears at every tick.
 
 ### Live health, hunger and tiredness
@@ -277,7 +277,7 @@ People aboard keep walking and working, and the door stays shut. A flight does n
 after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
 its position from the planet's centre, with its `flight` status, velocity and heading.
 
-Not live yet: landing on another site, free manoeuvres, and energy for turning. A ship that touches
+Not live yet: landing on another site ([#1280](https://github.com/mr-exception/salimon/issues/1280)), free manoeuvres, and energy for turning. A ship that touches
 the ground slowly away from its site would rest there with the status `down`. No live program leads there.
 
 `cancel-flight` ends the running program and returns the energy that is left, in one durable outcome. The ship keeps
@@ -318,7 +318,7 @@ committed load.
 Recovery compares every outcrop balance with its depletion record and refuses to start
 on a difference. The starter zone is published free of exposure hazards, so gathering
 has no hazard check there. Hunger and tiredness slow gathering, and `exhausted` stops it. Hazard
-limits on work wait for the rest of live survival in [#1214](https://github.com/mr-exception/salimon/issues/1214).
+limits on work wait for live hazards in [#1280](https://github.com/mr-exception/salimon/issues/1280).
 
 `upgrade-tool` improves the character's own gathering tool once, for 2 carried mineral, at the
 Gear Bench of a ship it may use. The [playtest recipe](../../../core/src/crafting/gear-recipes.ts)
@@ -359,10 +359,8 @@ an item transfer, against the revisions the player saw.
   requested durability. It uses 1 mineral for up to 1,000 HP, sourced like a crafting recipe, and
   its result is collected with `claim-output`.
 
-No live hazard damages suits or modules yet
-([#1214](https://github.com/mr-exception/salimon/issues/1214)). Ship module upgrades, wear and
-repairs have shared rules but no approved recipes, wear rates, blueprints or level caps, so they
-are not live. See [module progression](../../specifications/spaceships/module-progression-and-expeditions.md#validation-and-dependencies).
+No live hazard damages suits or their modules yet ([#1280](https://github.com/mr-exception/salimon/issues/1280)).
+Ship modules are described under [live ship modules](#live-ship-modules).
 
 ### Live ship machines
 

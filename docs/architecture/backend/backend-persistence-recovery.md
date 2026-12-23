@@ -271,7 +271,7 @@ Test with a real MongoDB replica-set fixture, transaction fault injection, actua
 - Chunked immutable checkpoint manifests and reuse of unchanged validated chunks are approved. Benchmark chunk size limits, compression and performance parameters; specify checksum canonicalization and safe incomplete-candidate cleanup. Verified checkpoint retention is approved: twelve newest verified generations, pruned only after safe publication; preserve required durable history independently.
 - MongoDB topology, majority semantics under failover, transaction retry budget and backup/restore/RPO/RTO operational targets.
 - Domain-specific physical codecs, recovery anchors and safe offline advancement for the live gameplay owners.
-- Time source selection and clock health policy for server-wide epoch/offline catch-up; no guessing ephemeris coverage.
+- Deployment qualification of Chrony’s upstream sources, clock-health limits and ephemeris coverage for server-wide offline catch-up.
 - Qualify exact safe Stasis Pod geometry and departure-loot placement under the approved D1/D2 fail-closed custody policy; session grace follows D1.
 - Detailed multi-region ownership/lease handoff; phase one deliberately does not run >1 active owner.
 
@@ -318,14 +318,17 @@ failure rolls back the derived outcomes, their receipts and the new head
 together. The local replica-set test exercises this boundary using the Core pod
 power and character terminal-settlement rules.
 
-The [clocked entry point](../../../core/src/simulation/runtime.ts) accepts a
-deployment-owned UTC source with fresh synchronization, uncertainty and TAI
-offset evidence. It derives a conservative activation tick on the TT timeline
-already pinned by the owner fence and preserves the fractional tick for live
-monotonic scheduling. Clock disagreement or expired evidence closes admission.
-The configured tick-debt limit bounds each recovery attempt. Qualification uses
-injected clock samples. The deployment time provider and verified live ship,
-machine and lifecycle adapters remain part of
+The [clocked entry point](../../../core/src/simulation/runtime.ts) derives a
+conservative activation tick on the TT timeline already pinned by the owner
+fence and preserves the fractional tick for live monotonic scheduling. The
+[Chrony adapter](../../../core/src/simulation/chrony-clock.ts) supplies UTC
+evidence from read-only monitoring on IPv4 loopback and derives the TAI offset
+from an unexpired IERS-format leap-second table. A stale reference, local-only
+synchronization, reported leap event, expired table or excessive uncertainty
+blocks activation. Clock disagreement or unavailable evidence closes admission.
+The configured tick-debt limit bounds each recovery attempt. See the [clock
+setup](../../../core/README.md#gameplay-clock) for deployment inputs. The
+verified live ship, machine and lifecycle adapters remain part of
 [#1207](https://github.com/mr-exception/salimon/issues/1207).
 The default HTTP/authentication entry point still has no live gameplay regions.
 

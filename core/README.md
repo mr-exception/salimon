@@ -42,6 +42,26 @@ listening on invalid configuration and reports only the invalid variable name
 in a JSON event. Startup failures omit runtime error payloads and HTTP request
 contents. Avoid embedding credentials in command arguments or version control.
 
+### Gameplay clock
+
+When composing a gameplay region, use `openChronyCheckpointedSimulation` with
+its fixed TT origin and owner-configured clock limits. Core's image includes
+`chronyc`. Run the time daemon in the deployment and expose its read-only
+monitor on `127.0.0.1` in the same network namespace as Core. Supply the
+monitoring port, the absolute path to `chronyc`, and the path to a maintained
+read-only IERS-format `leap-seconds.list`. Configure the daemon to use the
+deployment's trusted upstream time sources.
+
+Set the poll interval, command timeout and maximum Chrony reference age
+explicitly. Set the restart policy's maximum sample age, uncertainty and
+disagreement in nanoseconds. Allow the sample-age budget to cover a healthy
+poll and query. Verify the configured limits with the deployed sources before
+admitting gameplay. The owner can inspect tracking with
+`chronyc -n -c -h 127.0.0.1 -p 323 tracking`, substituting the configured port.
+Verify both activation with a synchronized reference and suspension when
+tracking or leap-second evidence becomes unavailable. On recovery use a new
+owner activation so the durable timeline and checkpoint are verified again.
+
 ## Checks
 
 ```sh

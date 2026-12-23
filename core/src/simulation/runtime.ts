@@ -2,6 +2,7 @@ import type { ClientSession, Db } from 'mongodb'
 import type { LiveTick } from '../ship/ship-custody'
 import { openWorldCatalog, type WorldPublicationReference } from '../world/catalog'
 import { worldEpochAfterTicks } from '../world/epoch'
+import { openChronyClock, type ChronyOptions } from './chrony-clock'
 import { checkpointRuntime, type CheckpointedRegion } from './checkpoint-runtime'
 import { migrateCriticalOperations } from './critical-operations'
 import { simulationOwnerFence } from './owner-fence'
@@ -85,6 +86,24 @@ export async function openClockedCheckpointedSimulation<State, Command, Effect>(
   const qualified = qualifyRestartClock(epoch, clock.readUtc, clock.policy, now)
   return openRuntime<State, Command, Effect, never>(db, publication, qualified.anchor, settings, regions, now, true,
     qualified.assertHealthy)
+}
+
+/** Use Chrony's local synchronization evidence for an explicitly composed region owner. */
+export async function openChronyCheckpointedSimulation<State, Command, Effect>(
+  db: Db, publication: WorldPublicationReference, epoch: Epoch, settings: SimulationLimits,
+  regions: readonly CheckpointedRegion<State, Command, Effect>[], options: ChronyOptions, policy: RestartClockPolicy,
+) {
+  const clock = await openChronyClock(options)
+  try {
+    const runtime = await openClockedCheckpointedSimulation(db, publication, epoch, settings, regions,
+      { readUtc: clock.readUtc, policy })
+    return { ...runtime, async close() {
+      try { await runtime.close() } finally { clock.close() }
+    } }
+  } catch (error) {
+    clock.close()
+    throw error
+  }
 }
 
 async function openRuntime<State, Command, Effect, Receipt>(

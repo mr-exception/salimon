@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const { fork } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { once } = require('node:events')
+const { mkdir, mkdtemp, rm, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { test } = require('node:test')
@@ -10,7 +11,8 @@ const { physicalCheckpointStore } = require('../../dist/simulation/checkpoints')
 const { criticalOperations, migrateCriticalOperations } = require('../../dist/simulation/critical-operations')
 const { simulationOwnerFence } = require('../../dist/simulation/owner-fence')
 const { qualifyRestartClock } = require('../../dist/simulation/restart-clock')
-const { openClockedCheckpointedSimulation } = require('../../dist/simulation/runtime')
+const { openChronyClock } = require('../../dist/simulation/chrony-clock')
+const { openChronyCheckpointedSimulation, openClockedCheckpointedSimulation } = require('../../dist/simulation/runtime')
 const { RunPersistence, RunTransaction, applyLifecycleIndexes } = require('../../dist/characters/run-persistence')
 const { settlePodPowerTick, startPodPower } = require('../../dist/characters/pod-power')
 const { openWorldCatalog } = require('../../dist/world/catalog')
@@ -47,6 +49,82 @@ const manifestOf = async db => {
   const head = await headOf(db)
   return db.collection('simulation_checkpoint_manifests').findOne({ _id: head.entries[0].digest })
 }
+
+async function chronyFixture(t) {
+  const root = join(__dirname, '../../../client/test-results')
+  await mkdir(root, { recursive: true })
+  const directory = await mkdtemp(join(root, 'chrony-clock-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const chronycPath = join(directory, 'tracking.cjs')
+  const leapSecondsPath = join(directory, 'leap-seconds.list')
+  const monitorPort = 12323
+  const setReport = (status, options = {}) => writeFile(join(directory, 'report.json'), JSON.stringify({ status, ...options }))
+  const setExpiry = milliseconds => writeFile(leapSecondsPath,
+    '#@ ' + String(Math.floor(milliseconds / 1000) + 2_208_988_800) + '\n3692217600 37\n')
+  await writeFile(chronycPath, `#!${process.execPath}
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
+const args = ${JSON.stringify(['-n', '-c', '-h', '127.0.0.1', '-p', String(monitorPort), 'tracking'])}
+if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(args)) process.exit(1)
+const { status, referenceId = 'C0000201', delayMs = 0, dispersion = '0.00025' } = JSON.parse(readFileSync(join(__dirname, 'report.json')))
+console.log([referenceId, '192.0.2.1', 2, ((Date.now() - delayMs) / 1000).toFixed(3),
+  '0.001', 0, 0, 0, 0, 0, '0.0005', dispersion, 1, status].join(','))
+`, { mode: 0o700 })
+  await setExpiry(Date.now() + 86_400_000)
+  await setReport('Normal')
+  return { setExpiry, setReport, options: { chronycPath, leapSecondsPath, monitorPort,
+    pollMs: 25, commandTimeoutMs: 3000, maxReferenceAgeMs: 10_000 } }
+}
+
+test('Chrony rejects local, stale and leap-ambiguous time evidence', async t => {
+  const { options, setReport, setExpiry } = await chronyFixture(t)
+  const healthy = await openChronyClock(options)
+  try {
+    const sample = healthy.readUtc()
+    assert.equal(sample.synchronized, true)
+    assert.equal(sample.taiMinusUtcSeconds, 37)
+    assert.ok(sample.uncertaintyNs >= 2_500_000n)
+    await setReport('Not synchronised')
+    await until(() => {
+      try { healthy.readUtc(); return false } catch { return true }
+    })
+  } finally { healthy.close() }
+
+  for (const status of ['Not synchronised', 'Insert second', 'Delete second']) {
+    await setReport(status)
+    await assert.rejects(openChronyClock(options), /not synchronized to an external reference/)
+  }
+  await setReport('Normal', { referenceId: '7F7F0101' })
+  await assert.rejects(openChronyClock(options), /not synchronized to an external reference/)
+  await setReport('Normal', { delayMs: 60_000 })
+  await assert.rejects(openChronyClock(options), /reference is stale/)
+  await setReport('Normal')
+  await setExpiry(Date.now() - 86_400_000)
+  await assert.rejects(openChronyClock(options), /missing or expired/)
+  const boundary = Math.floor(Date.now() / 1000) + 2_208_988_800
+  await writeFile(options.leapSecondsPath, `#@ ${boundary + 86_400}\n3692217600 37\n${boundary} 38\n`)
+  await setReport('Normal', { dispersion: '5.000' })
+  await assert.rejects(openChronyClock(options), /uncertainty crosses a leap-second boundary/)
+})
+
+test('Chrony-backed Core admission stops when the monitoring daemon loses synchronization', async t => {
+  const { db, cleanups } = await fixture(t)
+  const { options, setReport } = await chronyFixture(t)
+  const publication = (await openWorldCatalog()).publication()
+  const ttNs = BigInt(Date.now() - 5000) * 1_000_000n + 69_184_000_000n
+  const dayNs = 86_400_000_000_000n
+  const origin = { day: Number(ttNs / dayNs), nanos: Number(ttNs % dayNs), scale: 'tt' }
+  const runtime = await openChronyCheckpointedSimulation(db, publication, origin, limits, [physicalFixture(db)],
+    options, { maxSampleAgeNs: 3_000_000_000n, maxUncertaintyNs: 2_000_000_000n, maxClockDisagreementNs: 50_000_000n })
+  cleanups.push(() => runtime.close())
+  assert.equal(runtime.ready(), true)
+  assert.ok(BigInt((await manifestOf(db)).tick) > 0n)
+  await setReport('Not synchronised')
+  await until(() => !runtime.ready())
+  runtime.advance()
+  assert.equal(runtime.metrics()[id].reason, 'clock')
+  assert.throws(() => runtime.admit(id, { kind: 'move' }, ['pilot']), /unavailable/)
+})
 
 test('qualified UTC anchors remain on the same TT timeline and reject stale, stepped or unsynchronized samples', () => {
   const epoch = { day: 20454, nanos: 69_184_000_000, scale: 'tt' }

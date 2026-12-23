@@ -1,7 +1,7 @@
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog.ts'
 import * as q from '../crafting/exact.ts'
 import type { ResourceInventory } from '../crafting/resourceInventory.ts'
-import { freshModule, moduleCondition, moduleFactor, moduleUseLimit, repairModule, restoreModule, settleModuleUse, type ModuleDefinition,
+import { advanceModuleUpgrade, beginModuleUpgrade, freshModule, moduleCondition, moduleFactor, moduleUseLimit, repairModule, restoreModule, settleModuleUse, type ModuleDefinition,
   type ModuleState } from './module-progression.ts'
 
 /** The module numbers approved on 2026-12-23. */
@@ -82,10 +82,50 @@ export function repairScoutModule(modules: ScoutModules, id: WornByEnergy, miner
   return { modules: { ...modules, [id]: state.module }, inventory: state.inventory, spentGrams: materialGrams }
 }
 
+export type UpgradedProperty = 'capacity' | 'generation' | 'durability'
+
+/** Spend carried materials on the next level of one property, which must be the level that the player asked for. A Core
+ * has it at once. Anything else is out of use until its commissioning is paid. The caller has checked everything physical. */
+export function beginScoutUpgrade(modules: ScoutModules, id: keyof ScoutModules, property: UpgradedProperty, level: number, inventory: ResourceInventory) {
+  const definition: ModuleDefinition = SCOUT_MODULES[id]
+  if (level !== (modules[id].levels[property] ?? 0) + 1) throw Error('Module level is unavailable')
+  const { state, materialGrams } = beginModuleUpgrade(definition, { revision: 0, module: modules[id], inventory }, { revision: 0, property },
+    { permitted: true, safetyLocked: false, inactive: true, blueprints: new Set([SCOUT_BLUEPRINT_ID]) }, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+  return { modules: { ...modules, [id]: state.module }, inventory: state.inventory, spentGrams: materialGrams,
+    multiplier: definition.upgrades![property]![level - 1]!.multiplier }
+}
+
+const commissioned = ['thruster', 'storage'] as const
+
+/** Modules being commissioned, with the energy that each still needs. */
+export const commissioning = (modules: ScoutModules) => commissioned.flatMap(id => {
+  const work = modules[id].commissioning
+  return work ? [{ id, remainingQ: work.remainingQ }] : []
+})
+
+/** Advance commissioning by the energy that was really paid. The last payment puts the module back into use. */
+export function commission(modules: ScoutModules, paid: (id: typeof commissioned[number]) => number): ScoutModules {
+  return commissioning(modules).reduce<ScoutModules>((next, { id }) => {
+    const quanta = paid(id)
+    return quanta ? { ...next, [id]: advanceModuleUpgrade(SCOUT_MODULES[id], next[id], quanta, { safeToWork: true, commissioned: true }) } : next
+  }, modules)
+}
+
+/** The levels of a module and its commissioning, as a panel shows them. */
+export function upgradeView(modules: ScoutModules, id: keyof ScoutModules) {
+  const { commissioning: work } = modules[id]
+  // The catalog has no other upgrades.
+  const levels = modules[id].levels as Readonly<Partial<Record<UpgradedProperty, number>>>
+  if (!work) return { levels }
+  const { remainingQ } = work, property = work.property as UpgradedProperty
+  const { commissioningQ } = (SCOUT_MODULES[id] as ModuleDefinition).upgrades![property]![levels[property] ?? 0]!
+  return { levels, upgrading: { property, progress: 1 - remainingQ / commissioningQ } }
+}
+
 /** What a panel shows. Points are rounded down, so a module that shows full condition has all of it. */
 export function moduleView(modules: ScoutModules, id: WornByEnergy) {
   const definition = SCOUT_MODULES[id], state = modules[id]
   const [n, d] = q.decode(state.durability)
   const full = fullDurability(id, state)
-  return { condition: Number(n / d), maximum: Number(full[0] / full[1]), status: moduleCondition(definition, state).warning }
+  return { condition: Number(n / d), maximum: Number(full[0] / full[1]), status: moduleCondition(definition, state).warning, ...upgradeView(modules, id) }
 }

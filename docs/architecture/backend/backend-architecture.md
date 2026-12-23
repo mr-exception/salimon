@@ -415,10 +415,18 @@ instead. A flight program keeps the thrusters busy, but an unpowered orbit does 
 while it is repaired. The material is used up, and the ship's dry mass stays the same. The request settles like
 every other machine request, with its receipt and the live progress it builds on.
 
-Not live yet: upgrades, and pod power and wear.
+`upgrade-module` buys the next level of one property with materials from the character's own load, from the same
+places as a repair. The request names the level, so an old request never buys a second one. A Core has its level at
+once. Thrusters and storage are out of use until the ship has paid 5 kW for the approved time, after every other
+load. The work runs with the machines, so it continues while everyone is away and pauses without energy. Storage
+being upgraded refuses transfers and is no source for crafting. The ship record gets the larger capacity
+with the payment, because nothing can use it before the work ends. Thrusters can only be upgraded while the ship
+stands on its site, and no flight starts during the work. `self.ship.modules` shows levels and progress.
+
+Not live yet: pod power, wear, repair and upgrade.
 
 The [machine crash test](../../../core/test/online/machine-crash.test.cjs) kills the compiled
-Core around fuel, start, claim and module repair requests and during paid work. It checks energy, materials and
+Core around fuel, start, claim, module repair and module upgrade requests and during paid work. It checks energy, materials and
 single outcomes after each restart. The older internal ship command boundary and Fabricator settlement open
 their own transactions and are not used by the live region.
 

@@ -13,7 +13,7 @@ import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import type { openCheckpointedSimulation } from '../simulation/runtime'
 import { depositItems, type Cargo, type StoredCargo } from '../ship/item-custody'
 import type { ShipMachines } from '../ship/machines'
-import { moduleView } from '../ship/scout-modules'
+import { moduleView, upgradeView } from '../ship/scout-modules'
 import { METER } from '../survival/survival'
 import { starterWorldPublication } from '../world/catalog'
 import { flightStatus } from './flights'
@@ -65,7 +65,7 @@ function shipView(stores: readonly StoredCargo[], { power, fuel, fabricator, ben
       remaining: 1 - Number(slot.generatedJ60) / (60 * scoutFuelCatalog(fuel.catalogVersion).get(slot.itemId).yieldJoules) }),
     fabricator: machineView(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
     bench: machineView(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray),
-    modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster') } }
+    modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage') } }
 }
 
 function visible(kind: 'character' | 'ship' | 'object', id: string, revision: number, frame: Frame): VisibleEntity {

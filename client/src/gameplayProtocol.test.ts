@@ -44,7 +44,8 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const stored = { ...cargo, id: 'cargo:1' }
   const ship = { id: 'scout', revision: '4', chargeJ: 500_000, capacityJ: 2_000_000, fuel: [null, { itemId: 'mineral', remaining: .25 }],
     stock: { mineral: 2 }, fabricator: {}, bench: { job: { id: 1, recipeId: 'module:poison:t1', progress: .5, paused: false } },
-    modules: { core: { condition: 1000, maximum: 1000, status: 'normal' }, thruster: { condition: 90, maximum: 1000, status: 'critical' } } }
+    modules: { core: { condition: 1000, maximum: 1000, status: 'normal', levels: { capacity: 2 } },
+      thruster: { condition: 90, maximum: 1000, status: 'critical', levels: {}, upgrading: { property: 'durability', progress: .5 } }, storage: { levels: {} } } }
   const suit = { id: 'gear:0:suit', definitionId: 'suit:basic', remaining: '1999/2', location: { kind: 'equipped' } }
   const fitted = { ...suit, id: 'gear:0:part', location: { kind: 'installed', suitId: suit.id, slot: 1 } }
   const done = { output: { jobId: 1, recipeId: 'field-marker-kit:v1' } }
@@ -55,7 +56,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { ...fitted, location: { ...fitted.location, slot: 2 } }].map(gear => ({ cargo: { ...cargo, gear: [gear] } }))]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
-  for (const value of [{ ship: cargo }, { ship: { ...ship, modules: { core: ship.modules.core } } }, { ship: { ...ship, modules: { ...ship.modules, core: { ...ship.modules.core, condition: 1001 } } } }, { ship: { ...ship, power: {} } }, { ship: { ...ship, stock: { mineral: 0 } } }, { ship: { ...ship, bench: { output: null } } },
+  for (const value of [{ ship: cargo }, { ship: { ...ship, modules: { core: ship.modules.core } } }, { ship: { ...ship, modules: { ...ship.modules, core: { ...ship.modules.core, condition: 1001 } } } }, { ship: { ...ship, modules: { ...ship.modules, storage: { levels: { speed: 1 } } } } }, { ship: { ...ship, modules: { ...ship.modules, storage: { levels: {}, upgrading: { property: 'capacity', progress: 2 } } } } }, { ship: { ...ship, power: {} } }, { ship: { ...ship, stock: { mineral: 0 } } }, { ship: { ...ship, bench: { output: null } } },
     { ship: { ...ship, bench: { job: { ...ship.bench.job, progress: 2 } } } }, { ship: { ...ship, bench: { ...done, tray: [] } } }, { ship: { ...ship, chargeJ: .5 } }, { ship: { ...ship, fuel: [{ itemId: 'mineral', remaining: 0 }] } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
@@ -80,10 +81,11 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { ...take, intent: { kind: 'move-gear', containerId: 'cargo:1', direction: 'store', gearId: suit.id, carriedRevision: '4', storedRevision: '2' } },
     { ...take, intent: { kind: 'repair-suit', gearId: suit.id, amount: '1/2', carriedRevision: '4', shipRevision: '2' } },
     { ...take, intent: { kind: 'upgrade-tool', recipeId: 'tool-v1', carriedRevision: '4' } },
-    { ...take, intent: { kind: 'repair-module', module: 'thruster', minerals: 2, carriedRevision: '4', shipRevision: '2' } }]
+    { ...take, intent: { kind: 'repair-module', module: 'thruster', minerals: 2, carriedRevision: '4', shipRevision: '2' } },
+    { ...take, intent: { kind: 'upgrade-module', module: 'storage', property: 'capacity', level: 1, carriedRevision: '4', shipRevision: '2' } }]
   for (const value of gear) assert.deepEqual(decodeGameplayCommand(JSON.stringify(value)), value)
   for (const intent of [{ ...place.intent, to: { kind: 'drawer' } }, { ...place.intent, to: { kind: 'equipped', suitId: suit.id } }, { ...gear[4]!.intent, amount: '1' },
-    { ...gear[6]!.intent, minerals: 0 }, { ...gear[6]!.intent, module: 'storage' },
+    { ...gear[6]!.intent, minerals: 0 }, { ...gear[6]!.intent, module: 'storage' }, { ...gear[7]!.intent, level: 0 }, { ...gear[7]!.intent, property: 'speed' },
     { ...claim.intent, machine: 'core' }, { ...claim.intent, jobId: '1' }, { ...start.intent, ingredients: {} }, { ...take.intent, slot: -1 }, { ...take.intent, itemId: 'mineral' }, { ...load.intent, shipRevision: 2 }, { ...load.intent, shipId: 'other' }]) {
     assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)
   }

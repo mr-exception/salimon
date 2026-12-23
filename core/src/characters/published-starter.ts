@@ -1,10 +1,9 @@
-import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db } from 'mongodb'
 import type { Clock } from '../accounts/lifecycle'
 import { WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { SCOUT_POD_BERTH } from '../movement/scout-geometry'
-import { nonnegative, shipKey } from '../ship/ship-custody'
 import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
+import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
 import { openCanonicalStarterProvisioning, type CanonicalStarterSite } from './canonical-starter-allocation'
 import type { ProvisioningAdmission, StarterAllocation, StarterManifest } from './provisioning'
 import type { LifecycleAuthority } from './run-persistence'
@@ -82,9 +81,7 @@ export async function openPublishedStarterProvisioning(db: Db, owner: StarterReg
       scout: source.terrain.surfacePointM(site.scout), avatar: source.terrain.surfacePointM(site.avatar),
       pod, clearanceRadiusM: siteClearanceM }
   })
-  const arrival = `site:${planetId}:arrival`
-  const depletion = db.collection<{ _id: string; siteId: string; outcropId: string;
-    publication: typeof starterWorldPublication; removedGrams: number }>('world_outcrop_depletion')
+  const depletion = outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId))
   return openCanonicalStarterProvisioning(db, manifest, { version: 1, world: starterWorldPublication,
     manifestId: manifest.id, planets: [{ planetId, earthDistanceLy, sites: qualified }] }, {
     authorize: (command, session) => owner.authorize(command, session),
@@ -94,11 +91,7 @@ export async function openPublishedStarterProvisioning(db: Db, owner: StarterReg
       const resources = bySite.get(allocation.siteId)
       if (!resources || !await owner.verifyClearance(allocation, context, session)) return false
       for (const resource of resources) {
-        const row = await depletion.findOne({ _id: shipKey(arrival, resource.id) }, { session })
-        const removed = row?.removedGrams ?? 0
-        if (row && (row.siteId !== arrival || row.outcropId !== resource.id ||
-            !isDeepStrictEqual(row.publication, starterWorldPublication) || !nonnegative(removed))) return false
-        if (resource.initialGrams - removed < resource.itemGrams) return false
+        if (resource.initialGrams - await depletion.removedGrams(resource, session) < resource.itemGrams) return false
       }
       return true
     },

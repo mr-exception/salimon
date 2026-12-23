@@ -94,6 +94,57 @@ test('a player loads and takes Core fuel, and the ship is charged with exactly t
   assert.equal((await back.ask(machine(back, 'load-fuel', { slot: 1, itemId: 'mineral' }))).status, 'rejected')
 })
 
+test('permitted characters repair the Core and the thrusters in their own places, with carried minerals', options, async t => {
+  const world = await online(t)
+  let core = await world.start()
+  const accounts = [await world.account('Mechanic'), await world.account('Pilot')]
+  const owner = await newCharacter(core, accounts[0]), pilot = await newCharacter(core, accounts[1])
+  const { shipId } = owner
+  const { actorId } = await run(world, pilot.runId)
+  await world.collection('ship_custody').updateOne({ shipId }, { $push: { craftingGrants: { actorId, containerIds: ['cargo:' + shipId] } } })
+  await prepare(world, owner, atMachine(shipId, 'core'), { mineral: 5 })
+  await prepare(world, pilot, { ...atMachine(shipId, 'core'), position: [.9, 0, -3.6] }, { mineral: 2 })
+  assert.equal(await core.close(), undefined)
+  // 250 points used up on each, in the record and in the live progress.
+  const wear = modules => Object.fromEntries(Object.entries(modules).map(([id, module]) => [id, id === 'storage' ? module : { ...module, durability: '750/1' }]))
+  const { state: { modules } } = await shipOf(world, shipId)
+  await world.collection('ship_custody').updateOne({ shipId }, { $set: { 'state.modules': wear(modules) } })
+  await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
+    if (chunk.kind !== 'scheduler') return chunk
+    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    for (const { machines } of entries) machines.modules = wear(machines.modules)
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+  }) })
+  core = await world.start()
+  const [client, partner] = await Promise.all(accounts.map(async account => core.connect(await account.login())))
+  for (const person of [client, partner]) await person.ask({ kind: 'enter' })
+  for (const person of [client, partner]) await person.see(({ self }) => self?.ship)
+  const repair = (module, minerals, person = client) => machine(person, 'repair-module', { module, minerals })
+  const conditions = () => Object.values(client.last().self.ship.modules).map(({ condition }) => condition)
+  assert.deepEqual(conditions(), [750, 750])
+  // The thrusters are serviced at the cockpit, out of reach from here.
+  for (const request of [repair('core', 4), repair('thruster', 1), { ...repair('core', 1), shipRevision: '9' }]) {
+    assert.equal((await client.ask(request)).status, 'rejected', JSON.stringify(request))
+  }
+  const request = repair('core', 3)
+  const { result } = await client.ask(request, 'mend')
+  assert.deepEqual(result, { kind: 'repair-module', shipId, carriedRevision: '1', shipRevision: '1' })
+  assert.deepEqual((await client.ask(request, 'mend')).result, result)
+  await client.see(({ self }) => self.ship.revision === '1')
+  assert.deepEqual([conditions(), client.last().self.cargo.items], [[1000, 750], { mineral: 2 }])
+
+  // Two requests that saw the same thrusters cannot both settle.
+  await partner.see(({ self }) => self.ship.revision === '1')
+  assert.equal((await partner.ask(repair('core', 1, partner))).status, 'rejected')
+  const answers = await Promise.all([1, 2].map(() => partner.ask(repair('thruster', 1, partner))))
+  assert.deepEqual(answers.map(({ status }) => status).sort(), ['accepted', 'rejected'])
+  await client.see(({ self }) => self.ship.revision === '2')
+  assert.deepEqual(conditions(), [1000, 850])
+  assert.deepEqual((await run(world, pilot.runId)).carried.inventory.items, { mineral: 1 })
+  assert.equal((await shipOf(world, shipId)).state.modules.thruster.durability, '850/1')
+  assert.equal(core.simulation.ready(), true)
+})
+
 test('storage transfers and Core requests see each other through the ship revision', options, async t => {
   const world = await online(t)
   const core = await world.start()

@@ -11,7 +11,7 @@ import { claimFabricatorOutput, fabricatorGrams, fabricatorRecipe, FABRICATOR_WA
 import { countedFuelGrams, exchangeCoreFuel, settleCoreTick, validateCountedFuel, type CoreFuelExchange,
   type CountedFuelCustody } from '../power/countedCore.ts'
 import { validatePowerLedger, type PowerLedger, type PowerRequest } from '../power/powerLedger.ts'
-import { energyLeft, validateScoutModules, wearByEnergy, type ScoutModules } from './scout-modules.ts'
+import { energyLeft, repairScoutModule, validateScoutModules, wearByEnergy, type ScoutModules, type WornByEnergy } from './scout-modules.ts'
 
 /** Everything aboard one ship that changes with paid time. All values survive JSON unchanged. */
 export interface ShipMachines {
@@ -37,6 +37,7 @@ export type MachineRequest =
   | { readonly kind: 'start'; readonly machine: 'fabricator' | 'bench'; readonly recipeId: string }
   | { readonly kind: 'claim'; readonly machine: 'fabricator' | 'bench'; readonly jobId: number }
   | { readonly kind: 'repair'; readonly gearId: string; readonly amount: string }
+  | { readonly kind: 'repair-module'; readonly module: WornByEnergy; readonly minerals: number }
 
 export function validateShipMachines(machines: ShipMachines): ShipMachines {
   validatePowerLedger(machines.power)
@@ -98,7 +99,8 @@ export const aboardGrams = ({ stores, machines: { fuel, fabricator, bench } }: O
   Object.values(stores).reduce((total, { items = {}, capacitySlots = 0, ...store }) => total + inventoryGrams({ ...store, items, capacitySlots }), 0)
 const goodsGrams = (goods: MachineGoods) => inventoryGrams(goods.inventory) + aboardGrams(goods)
 
-function transition(goods: MachineGoods, request: MachineRequest, shipId: string): MachineGoods {
+/** Module work uses its material up. Everything else only moves goods. */
+function transition(goods: MachineGoods, request: MachineRequest, shipId: string): MachineGoods & { readonly spentGrams?: number } {
   const { inventory, stores, machines } = goods
   const reserve = (carried: ResourceInventory, ingredients: Readonly<Record<string, number>>) =>
     reserveCraftingStock({ inventory: carried, stores }, stores, { shipId, authorizedContainerIds: new Set(Object.keys(stores)) },
@@ -134,12 +136,16 @@ function transition(goods: MachineGoods, request: MachineRequest, shipId: string
       return { inventory: reserved.inventory, stores: reserved.stores, machines: { ...machines,
         bench: startGearJob(machines.bench, SUIT_REPAIR_ID, reserved.reservedGrams, { amount, gear: withdrawn.gear }) } }
     }
+    case 'repair-module': {
+      const { modules, ...paid } = repairScoutModule(machines.modules, request.module, request.minerals, inventory)
+      return { stores, ...paid, machines: { ...machines, modules } }
+    }
   }
 }
 
-/** Settle one request all or nothing, without creating or losing a gram. */
+/** Settle one request all or nothing, and account for every gram. */
 export function requestMachines(goods: MachineGoods, request: MachineRequest, shipId: string): MachineGoods {
-  const next = transition(goods, request, shipId)
-  if (goodsGrams(next) !== goodsGrams(goods)) throw Error('Ship machine mass changed')
+  const { spentGrams = 0, ...next } = transition(goods, request, shipId)
+  if (goodsGrams(next) + spentGrams !== goodsGrams(goods)) throw Error('Ship machine mass changed')
   return next
 }

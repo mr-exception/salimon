@@ -310,9 +310,9 @@ overlaying the outcome in sequence. It then advances the remaining interval.
 The advancement adapter receives the verified checkpoint digest, catalog and
 watermark so the domain can bind its evidence to the recovered snapshot. The
 adapter reads evidence under the recovery fence. After the last committed
-outcome, a clock-qualified owner can execute an explicit fixed-step adapter
-through the activation tick. That adapter derives effects from verified inputs
-without player commands. Core settles each effect at its causal tick in the
+outcome, a clock-qualified owner uses the region's ordinary fixed step through
+the activation tick. The region verifies coverage before each step and Core
+supplies no player commands. Core settles each effect at its causal tick in the
 same transaction that verifies and publishes the recovered checkpoint. A write
 failure rolls back the derived outcomes, their receipts and the new head
 together. The local replica-set test exercises this boundary using the Core pod
@@ -328,8 +328,9 @@ synchronization, reported leap event, expired table or excessive uncertainty
 blocks activation. Clock disagreement or unavailable evidence closes admission.
 The configured tick-debt limit bounds each recovery attempt. See the [clock
 setup](../../../core/README.md#gameplay-clock) for deployment inputs. The
-verified live ship, machine and lifecycle adapters remain part of
-[#1207](https://github.com/mr-exception/salimon/issues/1207).
+production gameplay owners supply the coverage for their regions as part of
+the [ship composition](https://github.com/mr-exception/salimon/issues/1214)
+and [session admission](https://github.com/mr-exception/salimon/issues/1210).
 The default HTTP/authentication entry point still has no live gameplay regions.
 
 ## Internal character lifecycle records

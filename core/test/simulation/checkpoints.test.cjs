@@ -223,9 +223,12 @@ test('offline pod failure, death, receipt and checkpoint publish atomically acro
     { previous: state.tick, tick: tick.tick })
     const [outcome] = result.outcomes
     return { state: { ...state, tick: tick.tick, pod: outcome.load.pod, power: result.allocation.state },
-      effects: outcome.failure ? [{ id: 'pod-failure', kind: outcome.failure.cause, pod: outcome.load.pod }] : [] }
+      effects: outcome.failure ? [{ entities: ['offline-pod'],
+        payload: { id: 'pod-failure', kind: outcome.failure.cause, pod: outcome.load.pod } }] : [] }
   }
+  let coverage = false
   const region = { ...seeded,
+    domain: { step: podStep },
     checkpoint: { ...seeded.checkpoint, initialState: initial,
       capture(state) {
         return ['ships', 'characters', 'planetary-regions', 'scheduler'].map(kind =>
@@ -240,9 +243,10 @@ test('offline pod failure, death, receipt and checkpoint publish atomically acro
         }
         return state
       },
-      async catchUpStep(state, tick, _session, evidence) {
+      async verifyOfflineTick(_state, tick, _session, evidence) {
         assert.deepEqual(evidence.publication, publication)
-        return podStep(state, tick)
+        source.sample(tick.epoch)
+        return coverage
       },
       async validate(state, tick, session) {
         assert.equal(state.tick, tick.tick)
@@ -267,6 +271,11 @@ test('offline pod failure, death, receipt and checkpoint publish atomically acro
   await db.command({ collMod: 'simulation_checkpoint_heads', validator: { 'entries.0.digest': original.entries[0].digest } })
 
   time = 33_333_334n
+  await assert.rejects(open(), error => {
+    assert.match(error.cause.message, /Offline simulation coverage is unavailable/)
+    return true
+  })
+  coverage = true
   await assert.rejects(open(), { code: 121 })
   assert.deepEqual(await headOf(db), original)
   assert.equal(await manifests.countDocuments(), 2)

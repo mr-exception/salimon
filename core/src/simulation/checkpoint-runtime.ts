@@ -38,11 +38,9 @@ export interface CheckpointedRegion<State, Command, Effect> {
      */
     advance?(state: State, from: SimulationTick, through: SimulationTick, session: ClientSession,
       checkpoint: RecoveryCheckpoint): Promise<State>
-    /** Step the uncommitted tail using verified domain evidence and no player input.
-     * The runtime settles effects at this tick before advancing the next step.
-     */
-    catchUpStep?(state: Readonly<State>, tick: SimulationTick, session: ClientSession,
-      checkpoint: RecoveryCheckpoint): Promise<{ state: State; effects: readonly Effect[] }>
+    /** Confirm ephemeris, collision and domain input coverage for an ordinary step without player commands. */
+    verifyOfflineTick?(state: Readonly<State>, tick: SimulationTick, session: ClientSession,
+      checkpoint: RecoveryCheckpoint): Promise<boolean>
   }
   identity(effect: Effect): CriticalIdentity
   /** A rejected operation must leave all canonical gameplay state untouched. */
@@ -102,19 +100,23 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
               const causal = context(BigInt(tick))
               return checkpoint.apply(await advance(current, causal), payload, causal)
             })
-          if (checkpoint.catchUpStep && previous.tick !== activation.tick) {
+          if (checkpoint.verifyOfflineTick && previous.tick !== activation.tick) {
             if (!clock) throw Error('Offline settlement requires a qualified clock')
             for (let next = BigInt(previous.tick) + 1n; next <= BigInt(activation.tick); next++) {
               clock.assertHealthy()
               const tick = context(next)
-              const stepped = await checkpoint.catchUpStep(recovered.state, tick, session, evidence)
+              if (!await checkpoint.verifyOfflineTick(recovered.state, tick, session, evidence)) {
+                throw Error('Offline simulation coverage is unavailable')
+              }
+              const stepped = region.domain.step(recovered.state, tick, [], new Set())
+              if (!stepped) throw Error('Offline simulation could not advance safely')
               if (!Array.isArray(stepped.effects) || stepped.effects.length > clock.maxEffectsPerTick) {
                 throw Error('Offline settlement exceeds the configured effect bound')
               }
               recovered.state = stepped.state
               for (const effect of stepped.effects) {
-                const settled = await operations.settle(regionId, tick.tick, region.identity(effect), session,
-                  () => region.commit(tick, effect, session))
+                const settled = await operations.settle(regionId, tick.tick, region.identity(effect.payload), session,
+                  () => region.commit(tick, effect.payload, session))
                 if (settled.kind !== 'committed' || settled.recovery === undefined ||
                     BigInt(settled.sequence) !== BigInt(recovered.watermark) + 1n) {
                   throw Error('Offline settlement did not commit a new causal outcome')

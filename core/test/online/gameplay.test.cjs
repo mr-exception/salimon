@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
+const { canonicalStarterSiteKey } = require('../../dist/characters/provisioning')
+const { openStarterCatalog } = require('../../dist/world/catalog')
 const { online, until } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
@@ -151,13 +153,25 @@ test('a character away from its pod cannot log out safely, and death requires a 
   assert.equal((await client.ask({ kind: 'enter' })).result.runId, next.runId)
   assert.equal((await run(world, runId)).status, 'dead')
 
-  // The published zone has two sites. Exhaustion refuses cleanly and leaves the owner live.
+  // The dead character's intact Scout keeps its site. Other accounts still find room.
+  const accounts = await Promise.all(['Third', 'Fourth', 'Fifth'].map(name => world.account(name)))
+  const others = await Promise.all(accounts.map(entry => newCharacter(core, entry)))
+  for (const other of others) assert.equal((await other.client.ask({ kind: 'enter' })).result.runId, other.runId)
+  const reservations = world.collection('starter_site_reservations')
+  assert.equal(await reservations.countDocuments(), 5)
+  assert.equal(await reservations.countDocuments({ shipId }), 1)
+
+  // Reserve the rest of the zone. Exhaustion refuses cleanly and leaves the owner live.
+  const { source, world: publication } = await openStarterCatalog()
+  await Promise.all(publication.starter.sites.map(site => reservations.updateOne(
+    { _id: canonicalStarterSiteKey(source.arrival.bodyId, site.id) }, { $setOnInsert: { reserved: true } }, { upsert: true })))
+  assert.equal(await reservations.countDocuments(), 16)
   const latecomer = await world.account('Latecomer')
   const late = await core.connect(await latecomer.login())
   assert.equal((await late.ask({ kind: 'provision' })).status, 'rejected')
   const session = await world.collection('sessions').findOne({ accountId: latecomer.id })
   assert.equal(session.gameplayRevision ?? 0, 0, 'a refused attempt must roll back its session lock')
-  assert.equal(await world.collection('characters').countDocuments(), 2)
+  assert.equal(await world.collection('characters').countDocuments(), 5)
   assert.equal(core.simulation.ready(), true)
 })
 
@@ -217,6 +231,8 @@ test('approved transfer moves the invitee once, drops gear at departure and stor
   assert.equal(pending.kind, 'pending')
   const { proposalId } = pending.request
   await guest.client.see(({ self }) => self?.transferRequest?.proposalId === proposalId)
+  const requestedAt = BigInt(guest.client.last().tick)
+  await host.client.see(({ self, tick }) => self && BigInt(tick) >= requestedAt)
   assert.equal(host.client.last().self.transferRequest, undefined)
 
   assert.equal((await guest.client.ask({ kind: 'commit-transfer', proposalId })).status, 'rejected')

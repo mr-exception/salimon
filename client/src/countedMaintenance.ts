@@ -1,14 +1,9 @@
-import { ingredientGrams, type CountedRepairRecipe, type Ingredients } from '../../core/src/crafting/counted-maintenance.ts'
+import { ingredientGrams, type CountedRepairRecipe } from '../../core/src/crafting/counted-maintenance.ts'
+import type { ToolUpgradeRecipe } from '../../core/src/crafting/gear-recipes.ts'
 import { BASE_MINING_WORK, MAX_MINING_WORK_PER_TICK } from './resourceGathering.ts'
 import type { CountItemCatalog } from './resourceInventory.ts'
 
 export * from '../../core/src/crafting/counted-maintenance.ts'
-
-export interface ToolUpgradeRecipe {
-  readonly id: string
-  readonly ingredients: Ingredients
-  readonly workUnitsPerTick: number
-}
 
 export interface CountedMaintenance {
   readonly repair?: CountedRepairRecipe

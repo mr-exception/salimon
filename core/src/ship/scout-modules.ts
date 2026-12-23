@@ -1,5 +1,7 @@
+import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog.ts'
 import * as q from '../crafting/exact.ts'
-import { freshModule, moduleCondition, moduleFactor, moduleUseLimit, restoreModule, settleModuleUse, type ModuleDefinition,
+import type { ResourceInventory } from '../crafting/resourceInventory.ts'
+import { freshModule, moduleCondition, moduleFactor, moduleUseLimit, repairModule, restoreModule, settleModuleUse, type ModuleDefinition,
   type ModuleState } from './module-progression.ts'
 
 /** The module numbers approved on 2026-12-23. */
@@ -52,7 +54,7 @@ export function validateScoutModules(modules: ScoutModules): ScoutModules {
   return modules
 }
 
-type WornByEnergy = 'core' | 'thruster'
+export type WornByEnergy = 'core' | 'thruster'
 
 /** How much energy, in 1/60 J, a module can still handle. */
 export function energyLeft(modules: ScoutModules, id: WornByEnergy): number {
@@ -65,10 +67,25 @@ export function wearByEnergy(modules: ScoutModules, id: WornByEnergy, quanta: nu
   return quanta ? { ...modules, [id]: settleModuleUse(SCOUT_MODULES[id], modules[id], { kind: 'energyQ', amount: q.ratio(BigInt(quanta)) }) } : modules
 }
 
+const fullDurability = (id: WornByEnergy, state: ModuleState) =>
+  q.mul(q.decode(SCOUT_MODULES[id].baseDurability), moduleFactor(SCOUT_MODULES[id], state, 'durability'))
+
+/** Spend whole carried minerals on one module at once. The last mineral may restore less than its full worth, but
+ * none may restore nothing. The caller has checked the actor, their reach and that the module is not in use. */
+export function repairScoutModule(modules: ScoutModules, id: WornByEnergy, minerals: number, inventory: ResourceInventory) {
+  const missing = q.sub(fullDurability(id, modules[id]), q.decode(modules[id].durability))
+  const worth = (count: number) => q.ratio(BigInt(count) * BigInt(pointsPerMineral))
+  if (!Number.isSafeInteger(minerals) || minerals < 1 || q.cmp(worth(minerals - 1), missing) >= 0) throw Error('Repair would waste material')
+  const { state, materialGrams } = repairModule(SCOUT_MODULES[id], { revision: 0, module: modules[id], inventory },
+    { revision: 0, amount: q.encode(q.min(worth(minerals), missing)) },
+    { permitted: true, safetyLocked: false, inactive: true, blueprints: new Set() }, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+  return { modules: { ...modules, [id]: state.module }, inventory: state.inventory, spentGrams: materialGrams }
+}
+
 /** What a panel shows. Points are rounded down, so a module that shows full condition has all of it. */
 export function moduleView(modules: ScoutModules, id: WornByEnergy) {
   const definition = SCOUT_MODULES[id], state = modules[id]
   const [n, d] = q.decode(state.durability)
-  const full = q.mul(q.decode(definition.baseDurability), moduleFactor(definition, state, 'durability'))
+  const full = fullDurability(id, state)
   return { condition: Number(n / d), maximum: Number(full[0] / full[1]), status: moduleCondition(definition, state).warning }
 }

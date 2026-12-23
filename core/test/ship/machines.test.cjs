@@ -167,6 +167,29 @@ test('thrusters warn at a quarter and a tenth of their life', () => {
   assert.throws(() => validateShipMachines({ ...machines(), modules: missing }), /Invalid ship modules/)
 })
 
+test('whole minerals restore a module at once, up to its full condition and never for nothing', () => {
+  const worn = (id, spentJ) => ({ ...goods({ mineral: 5 }, { [hold]: { mineral: 9 } }), machines: { ...machines(), modules: wearByEnergy(freshScoutModules(), id, spentJ * 60) } })
+  const repair = (state, module, minerals) => ask(state, { kind: 'repair-module', module, minerals })
+  // 150 GJ of generation cost the Core 250 points.
+  const state = worn('core', 150e9)
+  for (const [module, minerals] of [['core', 0], ['core', 4], ['core', 1.5], ['thruster', 1], ['storage', 1], ['pod', 1]]) {
+    assert.throws(() => repair(state, module, minerals), undefined, `${module} ${minerals}`)
+  }
+  const part = repair(state, 'core', 2)
+  assert.deepEqual([part.machines.modules.core.durability, part.inventory.items, part.stores], ['950/1', { mineral: 3 }, state.stores])
+  assert.deepEqual([part.machines.power, part.machines.fuel], [state.machines.power, state.machines.fuel])
+  const whole = repair(part, 'core', 1)
+  assert.deepEqual([whole.machines.modules, whole.inventory.items], [freshScoutModules(), { mineral: 2 }])
+  assert.throws(() => repair(whole, 'core', 1), /waste/)
+  // Only the character's own load pays.
+  assert.throws(() => repair(worn('thruster', 200e9), 'thruster', 6))
+  const revived = repair(worn('thruster', 200e9), 'thruster', 1)
+  assert.deepEqual(moduleView(revived.machines.modules, 'thruster'), { condition: 100, maximum: 1000, status: 'critical' })
+  // A worn-out Core converts again after a part repair.
+  const broken = repair(ask(worn('core', 600e9), { kind: 'load', slot: 0, itemId: 'mineral' }), 'core', 1)
+  assert.ok(stored(run(broken, 1)) > stored(broken))
+})
+
 test('a repair holds the suit and its module, restores exactly the paid amount and hands both back', () => {
   const start = { ...goods({ mineral: 1 }), inventory: load({ mineral: 1 }, [suit('gear:0:worn', '250/1'), installed('gear:0:warm', 'gear:0:worn')]) }
   const request = { kind: 'repair', gearId: 'gear:0:worn', amount: '1/3' }

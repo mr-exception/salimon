@@ -16,7 +16,7 @@ test('killing Core while machines run never loses, repeats or reverts a job, its
   const core = { connect: token => connect(`ws://127.0.0.1:${port}${gameplayPath}`, token) }
   const person = await newCharacter(core, await env.account('Machinist'))
   const { shipId, runId } = person
-  await prepare(env, person, atMachine(shipId, 'bench'), { mineral: 4 })
+  await prepare(env, person, atMachine(shipId, 'bench'), { mineral: 5 })
   let revision = 0
 
   /** Energy and materials agree with each other in every snapshot, however far a crash took them back. */
@@ -28,7 +28,7 @@ test('killing Core while machines run never loses, repeats or reverts a job, its
     // Downtime draws nothing, so the ship systems can only have used less than this.
     const drawn = systemsJ(snapshot, converted * itemJ.mineral - worked)
     assert.ok(drawn >= 0 && drawn <= drawnBetween({ tick: '0' }, snapshot) + 2, JSON.stringify(snapshot.self.ship))
-    assert.equal(cargo.items.mineral, 4 - (revision > 0) - (revision > 1))
+    assert.equal(cargo.items.mineral, 5 - (revision > 0) - (revision > 1) - (revision > 3))
   }
   async function restart() {
     assert.ok(process.child.kill('SIGKILL'))
@@ -81,6 +81,10 @@ test('killing Core while machines run never loses, repeats or reverts a job, its
   balanced(person.client.last())
   await killDuring(machine(person.client, 'claim-output', { machine: 'bench', jobId: 1 }), 'settling')
   assert.equal((await person.client.ask(machine(person.client, 'claim-output', { machine: 'bench', jobId: 1 }))).status, 'rejected')
+
+  // Converting the mineral has worn the Core by less than a point, and one repair takes one whole mineral.
+  assert.equal(person.client.last().self.ship.modules.core.condition, 999)
+  await killDuring(machine(person.client, 'repair-module', { module: 'core', minerals: 1 }), 'committed')
   const { equipment } = (await run(env, runId)).carried.inventory
   assert.deepEqual(equipment.instances.filter(({ definitionId }) => definitionId === recipeId).map(({ id }) => id), [`gear:0:bench-${shipId}-1`])
   const { state: { bench, funding } } = await env.db.collection('ship_custody').findOne({ shipId })

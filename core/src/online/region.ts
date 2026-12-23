@@ -392,6 +392,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const { gearId, amount } = intent
         return useMachines(avatar, 'bench', { kind: 'repair', gearId, amount }, intent, commit)
       }
+      case 'repair-module': {
+        const { module, minerals } = intent
+        // The Core pauses for the repair. Coasting uses no thrust, so only a flight program keeps the thrusters busy.
+        if (module === 'thruster' && commit.effect.world.ships[avatar.frame.supportId]?.flight?.program) throw Error('Thrusters are in use')
+        return useMachines(avatar, module === 'core' ? 'core' : 'cockpit', { kind: 'repair-module', module, minerals }, intent, commit)
+      }
       case 'place-gear':
       case 'switch-suit': {
         const { gearId, carriedRevision } = intent
@@ -469,7 +475,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     world.ships[shipId]?.flight ? { flown: [world.ships[shipId]] } : {}
 
   /** Settle one request to a machine of the ship the character stands in, together with the live progress it builds on. */
-  async function useMachines(avatar: Avatar, fixture: 'core' | Machine, request: MachineRequest,
+  async function useMachines(avatar: Avatar, fixture: 'core' | 'cockpit' | Machine, request: MachineRequest,
     { kind, carriedRevision, shipRevision }: { readonly kind: string; readonly carriedRevision: string; readonly shipRevision: string },
     { session, tick, effect }: Commit): Promise<{ result: Result; change: WorldChange }> {
     const { runId, frame: { supportId } } = avatar

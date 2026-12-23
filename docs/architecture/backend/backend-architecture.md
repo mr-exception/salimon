@@ -408,10 +408,17 @@ charge and its fuel. The thrusters wear by exactly the energy that pays for thru
 `thrusterWear`. A flight is refused when they could not last for its energy plus 25%. Thrusters that wear out in
 flight end the program like missing energy does. `self.ship.modules` shows the whole points that are left in the Core and the thrusters.
 
-Not live yet: repairs, upgrades, and pod power and wear.
+`repair-module` restores the Core or the thrusters at once with whole minerals from the character's own load. Each
+mineral restores up to 100 points. A request with more minerals than the damage needs is refused. The character
+needs a grant for the ship and must stand within 1.9 m of the Core. The thrusters are serviced from the cockpit
+instead. A flight program keeps the thrusters busy, but an unpowered orbit does not. A working Core only pauses
+while it is repaired. The material is used up, and the ship's dry mass stays the same. The request settles like
+every other machine request, with its receipt and the live progress it builds on.
+
+Not live yet: upgrades, and pod power and wear.
 
 The [machine crash test](../../../core/test/online/machine-crash.test.cjs) kills the compiled
-Core around fuel, start and claim requests and during paid work. It checks energy, materials and
+Core around fuel, start, claim and module repair requests and during paid work. It checks energy, materials and
 single outcomes after each restart. The older internal ship command boundary and Fabricator settlement open
 their own transactions and are not used by the live region.
 

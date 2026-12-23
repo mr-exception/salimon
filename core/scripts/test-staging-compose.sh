@@ -13,6 +13,11 @@ export CORE_STAGING_MIGRATION_URI='mongodb://migrator:placeholder@db.example.inv
 export AWS_ACCESS_KEY_ID=fixture
 export AWS_SECRET_ACCESS_KEY=fixture
 export AWS_SESSION_TOKEN=fixture
+export CORE_STAGING_SQS_ACCESS_KEY_ID=queue-fixture
+export CORE_STAGING_SQS_SECRET_ACCESS_KEY=queue-fixture
+export CORE_STAGING_SQS_SESSION_TOKEN=queue-fixture
+export SES_SNS_TOPIC_ARN=arn:aws:sns:us-east-1:123456789012:fixture
+export SES_SQS_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/123456789012/salimon-ses-events-queue
 unset AWS_REGION
 
 compose=(docker compose --env-file /dev/null -f compose.staging.yml)
@@ -62,6 +67,41 @@ export AWS_REGION=us-east-1
   }
   assert.equal(sns.stdin_open, true)
   assert.equal(sns.environment.AUTH_ABUSE_KEY, undefined)
+  assert.equal(services["mail-events"], undefined)
+'
+"${compose[@]}" --profile auth-mail --profile mail-events config --format json | node --input-type=commonjs -e '
+  const assert = require("node:assert/strict")
+  const { loadConfig } = require("./dist/config")
+  const { isMailTopic } = require("./dist/mail/sns")
+  const { isMailQueueUrl } = require("./dist/mail/sqs")
+  const { services } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+  const { core, "mail-worker": worker, "mail-events": events } = services
+  assert.deepEqual(events.command, ["node", "dist/mail/main.js", "sqs"])
+  assert.equal(events.image, process.env.CORE_STAGING_IMAGE)
+  assert.equal(events.ports, undefined)
+  assert.equal(events.expose, undefined)
+  assert.equal(events.restart, "unless-stopped")
+  assert.equal(events.stop_grace_period, "1m0s")
+  const { environment } = events
+  assert.equal(loadConfig(environment).mongodbUri, process.env.CORE_STAGING_SNS_MONGODB_URI)
+  assert.equal(environment.MAIL_PROVIDER, "ses")
+  assert.equal(environment.AWS_REGION, "us-east-1")
+  assert.equal(environment.AUTH_ABUSE_KEY, undefined)
+  assert.equal(isMailTopic(environment.SES_SNS_TOPIC_ARN, environment.AWS_REGION), true)
+  assert.equal(isMailQueueUrl(environment.SES_SQS_QUEUE_URL, environment.AWS_REGION), true)
+  assert.equal(isMailQueueUrl(environment.SES_SQS_QUEUE_URL, "eu-central-1"), false)
+  for (const name of ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"]) {
+    assert.equal(environment[name], "queue-fixture")
+    assert.equal(worker.environment[name], "fixture")
+    assert.equal(core.environment[name], undefined)
+  }
+  for (const service of [core, worker]) assert.equal(service.environment.SES_SQS_QUEUE_URL, undefined)
+'
+env -u SES_SQS_QUEUE_URL "${compose[@]}" --profile mail-events config --format json | node --input-type=commonjs -e '
+  const { isMailQueueUrl } = require("./dist/mail/sqs")
+  const { services } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+  const { SES_SQS_QUEUE_URL: url, AWS_REGION: region } = services["mail-events"].environment
+  require("node:assert/strict").equal(isMailQueueUrl(url, region), false)
 '
 for variable in CORE_STAGING_IMAGE CORE_STAGING_API_URL CORE_STAGING_CLIENT_URL CORE_STAGING_MONGODB_URI CORE_STAGING_MONGODB_DATABASE; do
   if env -u "$variable" "${compose[@]}" config --quiet >/dev/null 2>&1; then

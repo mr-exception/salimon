@@ -70,6 +70,20 @@ services:
       MONGODB_URI: ${CORE_STAGING_SNS_MONGODB_URI:-}
     stdin_open: true
 
+  mail-events:
+    <<: *staging-image
+    profiles: [mail-events]
+    command: ["node", "dist/mail/main.js", "sqs"]
+    environment:
+      <<: [*staging-database, *staging-mail]
+      MONGODB_URI: ${CORE_STAGING_SNS_MONGODB_URI:-}
+      SES_SQS_QUEUE_URL: ${SES_SQS_QUEUE_URL:-}
+      AWS_ACCESS_KEY_ID: ${CORE_STAGING_SQS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${CORE_STAGING_SQS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${CORE_STAGING_SQS_SESSION_TOKEN:-}
+    restart: unless-stopped
+    stop_grace_period: 60s
+
   account-migrate:
     <<: *staging-image
     profiles: [operations]

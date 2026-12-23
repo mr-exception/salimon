@@ -152,6 +152,11 @@ Replay is safe because suppression is idempotent. Configure SNS signature
 version 2 and confirm the subscription separately during staging. This
 command does not start a public HTTP listener or follow confirmation URLs.
 
+For continuous intake, run `npm run mail:sqs` as a separate process. It
+long-polls the Standard queue in `SES_SQS_QUEUE_URL`, passes each original
+envelope to the same consumer, and deletes a message only after that succeeds.
+See [setup, retry and shutdown behavior](B1-validation.md#automatic-bounce-and-complaint-intake-1237).
+
 ## Authentication foundations
 
 Apply the existing account index migration before composing these helpers.

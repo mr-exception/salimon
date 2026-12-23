@@ -2,6 +2,18 @@ import { verify, X509Certificate, type KeyObject } from 'node:crypto'
 import { defaultMailRegion, resolveMailRegion, type MailRegion } from './region'
 
 const limit = 256 * 1024
+
+/** A dependency failed before the notification could be verified or applied, so a retry may succeed. */
+export class MailNotificationUnavailable extends Error {}
+
+async function dependency<T>(work: Promise<T>) {
+  try {
+    return await work
+  } catch (cause) {
+    throw new MailNotificationUnavailable('Mail notification dependency unavailable', { cause })
+  }
+}
+
 export function isMailTopic(value: string, region: MailRegion = defaultMailRegion) {
   const match = /^arn:aws:sns:(eu-central-1|us-east-1):\d{12}:[A-Za-z0-9_-]{1,256}$/.exec(value)
   return match?.[0] === value && match[1] === region
@@ -61,7 +73,7 @@ export function createMailNotificationHandler(
     const host = `sns.${validatedRegion}.amazonaws.com`
     if (url.origin !== `https://${host}` || url.href !== `https://${host}${url.pathname}` ||
         !/^\/SimpleNotificationService-[a-fA-F0-9]+\.pem$/.test(url.pathname)) throw new Error('Invalid SNS certificate URL')
-    if (!verify('RSA-SHA256', Buffer.from(data), await loadKey(url), Buffer.from(envelope.Signature, 'base64'))) {
+    if (!verify('RSA-SHA256', Buffer.from(data), await dependency(loadKey(url)), Buffer.from(envelope.Signature, 'base64'))) {
       throw new Error('Invalid SNS signature')
     }
 
@@ -77,6 +89,6 @@ export function createMailNotificationHandler(
       if (typeof address !== 'string') throw new Error('Invalid SNS recipient')
       return address
     })
-    for (const address of addresses) await suppress(address, type === 'Bounce' ? 'bounce' : 'complaint')
+    for (const address of addresses) await dependency(suppress(address, type === 'Bounce' ? 'bounce' : 'complaint'))
   }
 }

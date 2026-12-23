@@ -3,6 +3,7 @@ import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gamepla
 import type { Point2 } from '../movement/scout-geometry'
 import type { PhysicalChunk } from '../simulation/checkpoints'
 import type { Cargo, StoredCargo } from '../ship/item-custody'
+import { runMachines, type LiveMachines } from '../ship/machine-custody'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
 
 /** One living online character's place in the world. */
@@ -99,6 +100,8 @@ export interface LifecycleEffect {
   readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | GatherRequest
   /** Physical facts at the causal tick. No other lifecycle outcome can settle before this one. */
   readonly world: World
+  /** Ship machines after their work at the causal tick. */
+  readonly machines: Machines
 }
 
 export interface World {
@@ -106,7 +109,12 @@ export interface World {
   readonly ships: Readonly<Record<string, LandedShip>>
 }
 
+export type Machines = Readonly<Record<string, LiveMachines>>
+
 export interface OnlineState extends World {
+  readonly machines: Machines
+  /** The last tick that machines ran under this owner. It is never checkpointed. */
+  readonly machineTick?: string
   readonly queue: readonly LifecycleRequest[]
   /** Transient input by run. It is never checkpointed or recovered. */
   readonly walks: Readonly<Record<string, Walk>>
@@ -128,13 +136,14 @@ export interface WorldChange {
   readonly cargo?: readonly (Cargo & { readonly runId: string })[]
   /** Everything one character may use, replacing what was known. */
   readonly access?: { readonly runId: string; readonly storage: readonly StoredCargo[] }
-  readonly stored?: StoredCargo
+  readonly stored?: readonly StoredCargo[]
+  readonly machines?: readonly LiveMachines[]
   readonly gathered?: { readonly runId: string; readonly depositId: string; readonly remaining: number; readonly work: number }
 }
 
 /** Lifecycle outcomes settle one at a time, so every effect sees the preceding one. */
 export const lifecycleScope = 'character-lifecycle'
-export const emptyWorld: OnlineState = { avatars: {}, ships: {}, queue: [], walks: {}, tools: {}, deposits: {}, cargo: {}, storage: {} }
+export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], walks: {}, tools: {}, deposits: {}, cargo: {}, storage: {} }
 
 export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Avatar => avatar?.fence === fence
 
@@ -181,7 +190,17 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   let next: OnlineState = { ...state, avatars, queue, walks, tools }
   if (!request) ({ state: next, request } = gathered(next, tick.tick))
   return { state: next,
-    effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships } } }] : [] }
+    effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships }, machines: state.machines } }] : [] }
+}
+
+/** Run every ship's machines for one live tick. */
+export function stepMachines(state: OnlineState, tick: string): OnlineState {
+  let { machines } = state
+  for (const [shipId, live] of Object.entries(machines)) {
+    const next = runMachines(live)
+    if (next !== live) machines = { ...machines, [shipId]: next }
+  }
+  return { ...state, machines, machineTick: tick }
 }
 
 export function applyChange(state: OnlineState, change: WorldChange): OnlineState {
@@ -215,8 +234,15 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   for (const ship of change.ships ?? []) ships[ship.shipId] = ship
   for (const { runId, ...carried } of change.cargo ?? []) cargo[runId] = carried
   if (change.access) storage[change.access.runId] = change.access.storage
-  const { stored } = change
-  if (stored) {
+  const machines = { ...state.machines }
+  for (const live of change.machines ?? []) {
+    // The outcome holds the machines at its causal tick. They kept running while it settled.
+    // During recovery nothing ran, and downtime earns no progress.
+    const { machineTick } = state
+    machines[live.shipId] = runMachines(live, machineTick !== undefined && live.since ? Number(BigInt(machineTick) - BigInt(live.since.tick)) : 0)
+  }
+  // Recovery records from before live machines hold one container without a list.
+  for (const stored of [change.stored ?? []].flat()) {
     // Everyone who may use the container sees it change. Containers of one ship share its revision.
     storage = Object.fromEntries(Object.entries(storage).map(([runId, stores]) => [runId, stores.map(store =>
       store.shipId !== stored.shipId ? store : store.containerId === stored.containerId ? stored : { ...store, revision: stored.revision })]))
@@ -233,7 +259,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
       tools[runId] = rest
     }
   }
-  return { ...state, avatars, ships, walks, tools, deposits, cargo, storage }
+  return { ...state, avatars, ships, machines, walks, tools, deposits, cargo, storage }
 }
 
 const codecVersion = 1
@@ -244,7 +270,7 @@ const sorted = <T>(entries: Readonly<Record<string, T>>) =>
   Object.keys(entries).sort().map(key => entries[key]!)
 
 export function captureOnline(state: Readonly<OnlineState>): PhysicalChunk[] {
-  const contents = { ships: sorted(state.ships), characters: sorted(state.avatars), 'planetary-regions': sorted(state.deposits), scheduler: [] }
+  const contents = { ships: sorted(state.ships), characters: sorted(state.avatars), 'planetary-regions': sorted(state.deposits), scheduler: sorted(state.machines) }
   return (Object.keys(chunkNames) as (keyof typeof chunkNames)[]).map(kind => ({ kind, name: chunkNames[kind],
     payload: Buffer.from(JSON.stringify({ version: codecVersion, entries: contents[kind] })).toString('base64') }))
 }
@@ -262,7 +288,8 @@ export function restoreOnline(chunks: readonly PhysicalChunk[]): OnlineState {
   const ships = entries[0] as LandedShip[]
   const avatars = entries[1] as Avatar[]
   const deposits = entries[2] as DepositState[]
-  return { ...emptyWorld, ships: Object.fromEntries(ships.map(ship => [ship.shipId, ship])),
+  const machines = entries[3] as LiveMachines[]
+  return { ...emptyWorld, machines: Object.fromEntries(machines.map(live => [live.shipId, live])), ships: Object.fromEntries(ships.map(ship => [ship.shipId, ship])),
     avatars: Object.fromEntries(avatars.map(avatar => [avatar.runId, avatar])),
     deposits: Object.fromEntries(deposits.map(deposit => [deposit.depositId, deposit])) }
 }

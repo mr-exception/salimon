@@ -3,10 +3,9 @@ const { test } = require('node:test')
 const { spawnSync } = require('node:child_process')
 const { join } = require('node:path')
 const { shipKey } = require('../../dist/ship/ship-custody')
-const { physicalCheckpointStore } = require('../../dist/simulation/checkpoints')
 const { openStarterCatalog, starterWorldPublication, supersededStarterPublication } = require('../../dist/world/catalog')
 const { migrateStarterWorld } = require('../../dist/world/starter-migration')
-const { online } = require('./fixture.cjs')
+const { online, rewriteCheckpoint } = require('./fixture.cjs')
 
 const region = 'starter-s000007'
 const planet = 'salimon-fiction:awakening.s000007.p00'
@@ -21,15 +20,7 @@ async function newCharacter(core, account) {
 
 /** Rewrite a stopped database's timeline and checkpoints to what a version 1 Core leaves behind. */
 async function asVersionOne(world) {
-  const { timeline, fence } = await owner(world)
-  const epoch = JSON.parse(timeline)[1]
-  const transact = (_fence, action) => world.db.client.withSession(session => session.withTransaction(() => action(session)))
-  const store = publication => physicalCheckpointStore(world.db, publication, epoch, transact, 5000)
-  const { value: { manifest, state } } = await store(starterWorldPublication).retained(region, fence).next()
-  await world.collection('simulation_checkpoint_heads').deleteMany({})
-  await world.collection('simulation_checkpoint_manifests').deleteMany({})
-  const old = store(supersededStarterPublication)
-  await old.publish(await old.stage({ regionId: region, fence, tick: manifest.tick, epoch: manifest.epoch }, manifest.watermark, state))
+  const epoch = await rewriteCheckpoint(world, { publication: supersededStarterPublication })
   await world.collection('simulation_metadata').updateOne({ _id: 'universe' },
     { $set: { timeline: JSON.stringify([supersededStarterPublication, epoch]) } })
 }

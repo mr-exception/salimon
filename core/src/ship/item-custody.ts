@@ -45,27 +45,28 @@ export function validateCountedCargo(inventory: Readonly<ResourceInventory>) {
   return resourceInventoryUsage(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
 }
 
+/** The verified contents of one container. */
+export function storedCargo(ship: CargoShip, containerId: string): StoredCargo {
+  const store = Object.hasOwn(ship.state.stores, containerId) ? ship.state.stores[containerId] : undefined
+  if (!store?.items || store.id !== containerId || store.shipId !== ship.shipId || store.capacitySlots === undefined) {
+    throw Error('Invalid ship storage')
+  }
+  const { items, quantities, capacityGrams, capacitySlots } = store
+  const inventory = { items, quantities, capacityGrams, capacitySlots }
+  validateCountedCargo(inventory)
+  return { containerId, shipId: ship.shipId, revision: ship.revision, inventory }
+}
+
+/** The containers of one ship that this actor may use. */
+export const grantedContainers = ({ shipId, containers, craftingGrants }: CargoShip, actorId: string) =>
+  craftingGrants.find(grant => grant.actorId === actorId)?.containerIds
+    .filter(id => containers.some(container => container.id === id && container.shipId === shipId)) ?? []
+
 /** Move whole items between canonical records inside the caller's fenced transaction. The caller has
  * already checked who is acting, their reach and their live session at the same tick. */
 export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepletion>) {
   const characters = new CharacterCustody<ResourceInventory>(db, validateCountedCargo)
   const ships = db.collection<CargoShip>('ship_custody')
-
-  function contents(ship: CargoShip, containerId: string): StoredCargo {
-    const store = Object.hasOwn(ship.state.stores, containerId) ? ship.state.stores[containerId] : undefined
-    if (!store?.items || store.id !== containerId || store.shipId !== ship.shipId || store.capacitySlots === undefined) {
-      throw Error('Invalid ship storage')
-    }
-    const { items, quantities, capacityGrams, capacitySlots } = store
-    const inventory = { items, quantities, capacityGrams, capacitySlots }
-    validateCountedCargo(inventory)
-    return { containerId, shipId: ship.shipId, revision: ship.revision, inventory }
-  }
-
-  /** The containers of one ship that this actor may use. */
-  const granted = ({ shipId, containers, craftingGrants }: CargoShip, actorId: string) =>
-    craftingGrants.find(grant => grant.actorId === actorId)?.containerIds
-      .filter(id => containers.some(container => container.id === id && container.shipId === shipId)) ?? []
 
   return {
     async carried(binding: CharacterBinding, session: ClientSession): Promise<Cargo> {
@@ -76,7 +77,7 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
     /** Every container in one region that this actor may use. */
     async stored(regionId: string, actorId: string, session: ClientSession) {
       const usable = await ships.find({ regionId, 'craftingGrants.actorId': actorId }, { session }).sort({ _id: 1 }).toArray()
-      return usable.flatMap(ship => granted(ship, actorId).map(id => contents(ship, id)))
+      return usable.flatMap(ship => grantedContainers(ship, actorId).map(id => storedCargo(ship, id)))
     },
 
     remaining: async (deposit: Deposit, session: ClientSession) => {
@@ -104,12 +105,12 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
       session: ClientSession): Promise<{ carried: Cargo; stored: StoredCargo }> {
       const { containerId, direction, itemId, count } = request
       const ship = await ships.findOne({ _id: shipKey(binding.regionId, shipId), regionId: binding.regionId, shipId }, { session })
-      if (!ship || !granted(ship, binding.actorId).includes(containerId)) throw Error('Ship storage is not authorized')
+      if (!ship || !grantedContainers(ship, binding.actorId).includes(containerId)) throw Error('Ship storage is not authorized')
       const carried = await characters.read(binding, session)
       if (carried.revision !== request.carriedRevision || ship.revision !== request.storedRevision) {
         throw Error('Stale transfer revision')
       }
-      const stored = contents(ship, containerId)
+      const stored = storedCargo(ship, containerId)
       const [from, to] = direction === 'store' ? [carried, stored] : [stored, carried]
       let moved: ReturnType<typeof moveItems>
       // Both inventories are valid here, so any error comes from what the player asked for.

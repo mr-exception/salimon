@@ -1,0 +1,102 @@
+import type { ClientSession, Db } from 'mongodb'
+import type { CraftingStore } from '../crafting/craftingSources'
+import { freshGearBench, type GearBench } from '../crafting/gear-bench'
+import type { FabricatorState } from '../crafting/scoutFabricator'
+import type { CountedFuelCustody } from '../power/countedCore'
+import type { PowerLedger } from '../power/powerLedger'
+import { OperationRejected } from '../simulation/critical-operations'
+import { CharacterCustody, type CharacterBinding } from './character-custody'
+import { grantedContainers, storedCargo, validateCountedCargo, type Cargo, type StoredCargo } from './item-custody'
+import { requestMachines, stepShipMachines, validateShipMachines, type MachineGoods, type MachineRequest, type ShipMachines } from './machines'
+import { commitShipCustody, shipKey, verifyShipTick, type LiveTick, type Ship } from './ship-custody'
+
+/** One ship's machines as its region owner runs them. */
+export interface LiveMachines {
+  readonly shipId: string
+  /** Tick of the durable commit that this run continues, or null since provisioning. */
+  readonly since: LiveTick | null
+  readonly machines: ShipMachines
+}
+
+/** The machine part of a ship record. It holds the state at the last commit, not the progress made since. */
+export type MachineShip = Ship<{
+  readonly stores: Readonly<Record<string, CraftingStore>>
+  readonly fabricator: FabricatorState
+  /** Absent on ships provisioned before the live bench. */
+  readonly bench?: GearBench
+  readonly funding: { readonly power: PowerLedger; readonly fuel: CountedFuelCustody; readonly clock: LiveTick | null }
+}>
+
+/** What the player saw. Any other change to either side refuses the request. */
+export interface MachineRevisions {
+  readonly carriedRevision: number
+  readonly shipRevision: number
+}
+
+const sameTick = (a: LiveTick | null, b: LiveTick | null) => a?.fence === b?.fence && a?.tick === b?.tick
+
+/** The live record and the durable one no longer describe the same machines. No player request can cause this. */
+class MachineCustodyConflict extends Error {}
+
+export function committedMachines({ shipId, state: { funding, fabricator, bench = freshGearBench() } }: MachineShip): LiveMachines {
+  const { power, fuel, clock } = funding
+  return { shipId, since: clock && { fence: clock.fence, tick: clock.tick },
+    machines: validateShipMachines({ power, fuel, fabricator, bench }) }
+}
+
+/** Run machines for some live ticks. Idle machines keep their identity. */
+export function runMachines(live: LiveMachines, ticks = 1): LiveMachines {
+  let { machines } = live
+  for (let left = ticks; left > 0; left--) {
+    const next = stepShipMachines(machines, live.shipId)
+    if (next === machines) break
+    machines = next
+  }
+  return machines === live.machines ? live : { ...live, machines }
+}
+
+/** Whether live machines continue the committed record of the same ship. */
+export function continuesCommitted(live: LiveMachines | undefined, ship: Pick<MachineShip, 'shipId' | 'state'>) {
+  if (!live || live.shipId !== ship.shipId || !sameTick(live.since, ship.state.funding.clock)) return false
+  validateShipMachines(live.machines)
+  return true
+}
+
+/** Settle machine requests and the live progress they build on inside the caller's fenced transaction. The caller
+ * has already checked who is acting, their reach and their live session at the same tick. */
+export function openMachineCustody(db: Db) {
+  const characters = new CharacterCustody(db, validateCountedCargo)
+  const ships = db.collection<MachineShip>('ship_custody')
+
+  return {
+    async settle(binding: CharacterBinding, live: LiveMachines, request: MachineRequest, observed: MachineRevisions,
+      tick: LiveTick, session: ClientSession): Promise<{ carried: Cargo; stored: StoredCargo[]; live: LiveMachines; revision: number }> {
+      verifyShipTick(tick)
+      const { regionId, actorId } = binding
+      const { shipId } = live
+      const ship = await ships.findOne({ _id: shipKey(regionId, shipId), regionId, shipId }, { session })
+      if (!ship?.craftingGrants.some(grant => grant.actorId === actorId)) throw Error('Ship machines are not authorized')
+      if (!continuesCommitted(live, ship)) throw new MachineCustodyConflict('Live machines do not continue the committed ship')
+      const carried = await characters.read(binding, session)
+      if (carried.revision !== observed.carriedRevision || ship.revision !== observed.shipRevision) {
+        throw Error('Stale machine request revision')
+      }
+      const containers = grantedContainers(ship, actorId)
+      for (const id of containers) storedCargo(ship, id)
+      const goods = { inventory: carried.inventory, machines: live.machines,
+        stores: Object.fromEntries(containers.map(id => [id, ship.state.stores[id]!])) }
+      let next: MachineGoods
+      // Every record is valid here, so any error comes from what the player asked for.
+      try { next = requestMachines(goods, request, shipId) }
+      catch (error) { throw new OperationRejected((error as Error).message) }
+      const { power, fuel, fabricator, bench } = next.machines
+      await characters.replace(binding, carried.revision, next.inventory, session)
+      const state = { ...ship.state, stores: { ...ship.state.stores, ...next.stores }, fabricator, bench,
+        funding: { ...ship.state.funding, power, fuel, clock: tick } }
+      const { revision } = await commitShipCustody(db, ship, state, session)
+      return { revision, carried: { revision: carried.revision + 1, inventory: next.inventory },
+        stored: containers.map(id => storedCargo({ ...ship, revision, state }, id)),
+        live: { shipId, since: tick, machines: next.machines } }
+    },
+  }
+}

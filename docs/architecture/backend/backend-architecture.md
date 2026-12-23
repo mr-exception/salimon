@@ -222,7 +222,7 @@ reports progress. A blocked route ends as `failed` where the character stands.
 - `equip-tool` and `stow-tool` take the gathering tool in and out of hand. `gather` works
   an outcrop with the tool, and `stop-gathering` ends that.
 
-Door, stand, tool and gathering actions settle at their tick. Pod entry and sitting read durable facts, so they
+Door, stand, tool and gathering actions settle at their tick. Pod entry and sitting
 settle like the other lifecycle requests. Snapshots carry each visible character's
 posture and each visible Scout's door state. Live power loss does not yet change a
 seated pilot's view, because continuous pod power and wear settlement belongs to
@@ -272,6 +272,32 @@ The [crash test](../../../core/test/online/cargo-crash.test.cjs) kills the compi
 while one player transfers and another gathers, and checks every balance after each
 restart. A killed Core can leave a MongoDB transaction open. Its replacement can then wait
 for the server's transaction lifetime, a minute by default, before it can start.
+
+### Live ship machines
+
+The region owner runs the Energy Core of every ship at the fixed tick, with the
+[shared machine rules](../../../core/src/ship/machines.ts). Loads draw from stored charge
+first. Loaded fuel then converts into the free capacity and pauses while the Core is full.
+Machines keep running while their players are away. Each tick changes memory only, so an
+idle or converting ship writes nothing to the database.
+
+`load-fuel` and `take-fuel` move one whole item between the character's own load and one of
+the five Core positions. The character must stand within the published 1.9 m of the Core and
+hold a grant for the ship. Only waiting fuel can be taken. `self.ship` shows the charge and
+Core positions of the ship that a permitted character is aboard.
+
+A request names the load and ship revisions the player saw. It settles like an item
+transfer, all or nothing with its receipt, and commits the fuel, energy and all machine
+progress up to its tick in the [ship record](../../../core/src/ship/machine-custody.ts).
+Machines keep running while a request settles, so the owner replays the ticks in between on
+top of the outcome. Conversion alone never makes a player's request stale.
+
+The ship record holds the machines at their last commit. Newer progress lives in the
+five-second [physical checkpoint](backend-persistence-recovery.md#machine-progress).
+Anything outside the region owner that needs current charge, fuel or jobs, such as terminal
+ship damage in [#1215](https://github.com/mr-exception/salimon/issues/1215), must commit the
+live machines first. The older internal ship command boundary and Fabricator settlement open
+their own transactions and are not used by the live region.
 
 ### Command and snapshot contract (illustrative)
 

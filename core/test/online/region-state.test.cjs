@@ -1,6 +1,10 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { applyChange, captureOnline, emptyWorld, lifecycleScope, restoreOnline, stepOnline } = require('../../dist/online/region-state')
+const { freshGearBench } = require('../../dist/crafting/gear-bench')
+const { freshFabricator } = require('../../dist/crafting/scoutFabricator')
+const { emptyCoreFuelQueue, encodeCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
+const { SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
+const { applyChange, captureOnline, emptyWorld, lifecycleScope, restoreOnline, stepMachines, stepOnline } = require('../../dist/online/region-state')
 
 const frame = { version: 1, kind: 'planet-fixed', regionId: 'zone', supportId: 'planet', position: [1, 2, 3] }
 const avatar = { runId: 'run', accountId: 'account', actorId: 'actor', sessionId: 'session', connectionId: 'socket',
@@ -8,6 +12,13 @@ const avatar = { runId: 'run', accountId: 'account', actorId: 'actor', sessionId
 const world = value => ({ ...emptyWorld, avatars: { run: { ...avatar, ...value } } })
 const tick = value => ({ regionId: 'zone', tick: String(value), fence: 3 })
 const command = value => ({ sequence: '1', entities: [lifecycleScope], command: value })
+const maxWatts = 10_000
+/** A Scout's machines with waiting fuel and room for its energy. */
+const ship = (fuel = {}, since = null) => ({ shipId: 'scout', since, machines: {
+  power: { version: 1, revision: 0, capacityQ: 60_000_000, safetyTargetQ: 0, freeQ: 0, safetyQ: 0, reservations: [] },
+  fuel: { catalogVersion: SCOUT_FUEL_CATALOG_VERSION, maxWatts, converted: {},
+    queue: encodeCoreFuelQueue([...Object.keys(fuel).map(itemId => ({ itemId, generatedJ60: 0n })), ...emptyCoreFuelQueue()].slice(0, 5)) },
+  fabricator: freshFabricator(), bench: freshGearBench() } })
 const kinds = step => step.effects.map(effect => effect.payload.request.kind)
 
 test('lifecycle requests settle one at a time in admission order, with due expiry first', () => {
@@ -36,7 +47,8 @@ test('an outage or a new owner withdraws an avatar without starting or expiring 
 })
 
 test('the region codec round-trips physical state and refuses unknown versions', () => {
-  const state = { ...world({ grace: { expiresAtTick: '10' } }), ships: { scout: { shipId: 'scout', frame } } }
+  const state = { ...world({ grace: { expiresAtTick: '10' } }), ships: { scout: { shipId: 'scout', frame } },
+    machines: { scout: ship({ mineral: 1 }, { fence: 3, tick: '4' }) } }
   const chunks = captureOnline(state)
   assert.deepEqual(restoreOnline(chunks), state)
   const payload = Buffer.from(JSON.stringify({ version: 2, entries: [] })).toString('base64')
@@ -48,7 +60,22 @@ test('everyone who may use a container sees it change, and containers of one shi
   const shared = [store('scout', 'hold', 1), store('scout', 'locker', 1), store('other', 'hold-2', 5)]
   let state = ['a', 'b'].reduce((next, runId) => applyChange(next, { access: { runId, storage: shared } }), emptyWorld)
   const stored = store('scout', 'hold', 2, { mineral: 1 })
-  state = applyChange(state, { stored })
+  state = applyChange(state, { stored: [stored] })
   for (const runId of ['a', 'b']) assert.deepEqual(state.storage[runId], [stored, store('scout', 'locker', 2), shared[2]])
   assert.deepEqual(Object.keys(applyChange(state, { removed: ['a'] }).storage), ['b'])
+})
+
+test('ship machines run every live tick, catch up after an outcome settles and earn nothing for downtime', () => {
+  const idle = { ...emptyWorld, machines: { scout: ship() } }
+  assert.equal(stepMachines(idle, '7').machines, idle.machines)
+  const charge = ({ machines }) => machines.scout.machines.power.freeQ
+  let state = { ...idle, machines: { scout: ship({ mineral: 1 }) } }
+  for (let at = 1; at <= 10; at++) state = stepMachines(state, String(at))
+  assert.equal(charge(state), 10 * maxWatts)
+  assert.deepEqual(stepOnline(state, tick(10), [command({ kind: 'intent', token: 'a' })], new Set()).effects[0].payload.machines, state.machines)
+
+  // The outcome was decided from tick 7 and applied after tick 10, so it runs three more ticks.
+  const change = JSON.parse(JSON.stringify({ machines: [ship({ mineral: 1 }, { fence: 3, tick: '7' })] }))
+  assert.equal(charge(applyChange(state, change)), 3 * maxWatts)
+  assert.equal(charge(applyChange(restoreOnline(captureOnline(state)), change)), 0)
 })

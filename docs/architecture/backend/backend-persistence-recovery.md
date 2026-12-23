@@ -153,6 +153,18 @@ The recovery coordinator starts with the checkpointed continuous physical state 
 
 Reconstruct masses from authoritative inventories and attached objects once, never double-count payload aboard a ship. Stage reconciliation privately and validate all cross-entity invariants before publishing anything. If a checkpoint/event combination is insufficient to reconstruct safely, **fail closed** rather than create a plausible position or undo a committed outcome.
 
+### Machine progress
+
+Core fuel conversion and paid machine work are continuous progress. The scheduler chunk holds
+each ship's charge, fuel and jobs together with the tick of the ship's last durable machine
+commit. A crash can lose up to the newest five seconds of that progress, but charge, fuel and
+work always go back together. A request commits the progress it builds on, so nothing that a
+receipt confirmed is ever undone: its recovery record replaces the ship's machines during
+replay. Recovery refuses to start when a checkpointed machine set does not continue the last
+commit in its ship record. Downtime earns no conversion and no work, by the
+[owner decision](../../specifications/inventory/unified-item-inventory.md#authoritative-offline-qualification-remaining)
+on outages. A checkpoint from before live machines starts them from the ship record.
+
 ## 6. Crash recovery state machine
 
 ```text

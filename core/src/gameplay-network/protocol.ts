@@ -18,6 +18,9 @@ export type LifecycleIntent =
    * the player saw, so a transfer never settles against contents that changed meanwhile. */
   | { readonly kind: 'move-items'; readonly containerId: string; readonly direction: 'store' | 'take';
       readonly itemId: string; readonly count: number; readonly carriedRevision: string; readonly storedRevision: string }
+  /** Take whole items, or one loose piece of gear with its modules, out of a container in reach. */
+  | LootRevisions & { readonly kind: 'take-loot'; readonly itemId: string; readonly count: number }
+  | LootRevisions & { readonly kind: 'take-loot-gear'; readonly gearId: string }
   /** Move one whole fuel item between the character's own load and a Core position in reach. */
   | MachineRevisions & { readonly kind: 'load-fuel'; readonly slot: number; readonly itemId: string }
   | MachineRevisions & { readonly kind: 'take-fuel'; readonly slot: number }
@@ -70,6 +73,13 @@ export type Machine = typeof machines[number]
 interface MachineRevisions {
   readonly carriedRevision: string
   readonly shipRevision: string
+}
+
+/** The container and load that the player saw. */
+interface LootRevisions {
+  readonly lootId: string
+  readonly lootRevision: string
+  readonly carriedRevision: string
 }
 
 const physicalActions = ['open', 'close', 'stand', 'equip-tool', 'stow-tool', 'gather', 'stop-gathering'] as const
@@ -253,6 +263,7 @@ function gearPlace(value: unknown) {
     ? exact(place, ['kind', 'suitId', 'slot']) && id(place.suitId) && (place.slot === 0 || place.slot === 1)
     : exact(place, ['kind']) && (place.kind === 'inventory' || place.kind === 'equipped'))
 }
+const lootRevisions = { lootId: id, lootRevision: counter, carriedRevision: counter }
 const machineRevisions = { carriedRevision: counter, shipRevision: counter }
 const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => boolean>>>([
   ...['provision', 'leave', 'prepare-logout', 'issue-transfer-code', 'revoke-transfer-code'].map(kind => [kind, {}] as const),
@@ -266,6 +277,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
     count: value => amount(value) && value !== 0, carriedRevision: counter, storedRevision: counter }],
   ['move-gear', { containerId: id, direction: value => ['store', 'take'].includes(value as string), gearId: id,
     carriedRevision: counter, storedRevision: counter }],
+  ['take-loot', { itemId: id, count: value => amount(value) && value !== 0, ...lootRevisions }],
+  ['take-loot-gear', { gearId: id, ...lootRevisions }],
   ['place-gear', { gearId: id, to: gearPlace, carriedRevision: counter }],
   ['switch-suit', { gearId: id, wornId: id, carriedRevision: counter }],
   ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind) }],

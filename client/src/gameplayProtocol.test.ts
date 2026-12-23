@@ -99,7 +99,12 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { ...claim.intent, machine: 'core' }, { ...claim.intent, jobId: '1' }, { ...start.intent, ingredients: {} }, { ...take.intent, slot: -1 }, { ...take.intent, itemId: 'mineral' }, { ...load.intent, shipRevision: 2 }, { ...load.intent, shipId: 'other' }]) {
     assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)
   }
-  for (const value of [enter, review, walk, move, take, load, start, claim]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
+  const grab = { ...take, intent: { kind: 'take-loot', lootId: 'loot:run-1', lootRevision: '0', itemId: 'mineral', count: 2, carriedRevision: '4' } } as const
+  const pick = { ...take, intent: { kind: 'take-loot-gear', lootId: 'loot:run-1', lootRevision: '0', gearId: suit.id, carriedRevision: '4' } } as const
+  for (const intent of [{ ...grab.intent, count: 0 }, { ...grab.intent, lootRevision: 0 }, { ...grab.intent, gearId: suit.id }, { ...pick.intent, count: 1 }]) {
+    assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)
+  }
+  for (const value of [enter, review, walk, move, take, load, start, claim, grab, pick]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
   // Entry belongs to its connection; durable lifecycle operations always carry a retry identity.
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...enter, operationId: 'enter-1' })), /Invalid/)
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...envelope, intent: { kind: 'provision' } })), /Invalid/)

@@ -26,6 +26,8 @@ interface TakeRequest extends InspectRequest {
 interface Interaction {
   readonly frame: LifecycleFrame
   readonly tick: GameplayContext['tick']
+  /** Where the actor is now, when the owner keeps newer positions than the run's last anchor. */
+  readonly actor?: LifecycleFrame
 }
 
 export interface LootRecoveryPorts extends LifecycleAuthority {
@@ -130,7 +132,7 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
         (row.recovery && (!nonnegative(row.recovery.revision) || row.recovery.revision < 1 ||
           !ports.retention && !!row.recovery.valuation))) throw Error('Invalid public loot record')
     if (ports.retention) checkPolicyVersion(ports.retention, row.recovery?.valuation)
-    return { row, available, frame: resolved.frame, revision: row.recovery?.revision ?? 0 }
+    return { row, available, frame: resolved.frame, actor: resolved.actor ?? run.frame, revision: row.recovery?.revision ?? 0 }
   }
 
   return {
@@ -172,8 +174,8 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
           const run = await ownedRun(records, wanted.runId)
           if (run.carried.revision !== wanted.carriedRevision) throw Error('Recipient custody changed')
           await openPresence(db).requireOnline(run, records.session, admitted.sessionId, wanted.presenceRevision)
-          await records.verifyFrame(run.frame)
           const cache = await reachable(admitted, wanted, run, records.session, 'take')
+          await records.verifyFrame(cache.actor)
           if (cache.revision !== wanted.lootRevision || !nonnegative(cache.revision + 1)) throw Error('Loot revision changed')
           const { inventory, remaining, movedGrams } = select(run.carried.inventory, cache.available, wanted.item)
           const valuation = ports.retention?.evaluate(lootSubjects(remaining), cache.row.tick.tick)
@@ -183,7 +185,7 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
             { 'recovery.revision': cache.revision, 'recovery.status': 'public' } : { recovery: { $exists: false } }) },
           { $set: { recovery } }, { session: records.session })
           if (changed.modifiedCount !== 1) throw Error('Loot custody changed')
-          const next = await records.replaceCarried(run, inventory, run.frame)
+          const next = await records.replaceCarried(run, inventory, cache.actor)
           return { lootId: cache.row._id, lootRevision: recovery.revision, carriedRevision: next.carried.revision,
             retired: recovery.status === 'empty', movedGrams }
         })

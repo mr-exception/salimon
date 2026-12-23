@@ -134,6 +134,7 @@ export interface LifecycleEffect {
   readonly world: World
   /** Ship machines after their work at the causal tick. */
   readonly machines: Machines
+  readonly loot: OnlineState['loot']
 }
 
 export interface World {
@@ -247,7 +248,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   // No outcome is pending, so what thrust used is already part of these machines.
   next = { ...next, thrust: {} }
   return { state: next,
-    effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships }, machines: state.machines } }] : [] }
+    effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships }, machines: state.machines, loot: state.loot } }] : [] }
 }
 
 export const inBerth = ({ kind, position: [x, , z] }: LifecycleFrame) => kind === 'ship-local' && x === SCOUT_POD_BERTH[0] && z === SCOUT_POD_BERTH[1]

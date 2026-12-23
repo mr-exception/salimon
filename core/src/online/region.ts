@@ -20,6 +20,7 @@ import { GATHERING_REACH_M } from '../crafting/resourceGathering'
 import { removeCountItem } from '../crafting/resourceInventory'
 import { RATION_ID } from '../crafting/scoutFabricator'
 import type { Machine } from '../gameplay-network/protocol'
+import { openLootRecovery } from '../loot/physical-recovery'
 import { openItemCustody } from '../ship/item-custody'
 import { installedPod, type LivePod } from '../ship/live-pod'
 import { committedMachines, continuesCommitted, openMachineCustody, type MachineShip } from '../ship/machine-custody'
@@ -34,7 +35,7 @@ import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
 import { openCrashes } from './crashes'
 import { openFlights } from './flights'
 import { openGathering, type PlacedDeposit } from './gathering'
-import { openLiveLoot } from './loot'
+import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
   type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type World, type WorldChange } from './region-state'
 import { abilities, rested, stepVitals } from './vitals'
@@ -276,6 +277,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       return pod ? { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick } : null
     },
   })
+  const recovery = openLootRecovery(db, { ...ports,
+    async resolveReach(run, { _id }, { tick }) {
+      const avatar = avatarOf(run), container = current().effect.loot[lootEntityId(_id)]
+      return avatar && container && loot.reaches(avatar, container) ? { frame: container.frame, actor: avatar.frame, tick } : null
+    } }, clock)
   const grace = openDisconnectGrace(db, ports, options.graceSeconds, clock)
   const transfer = openStasisTransfer(db, ports, key, clock)
   const { invitations } = transfer
@@ -316,7 +322,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   async function perform(request: Intent, context: GameplayContext, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
-    const { session, effect: { world, machines } } = commit
+    const { session, effect: { world, machines, loot: lying } } = commit
     const { intent, accountId, connectionId, operationId } = request
     const avatar = Object.values(world.avatars).find(entry => entry.accountId === accountId)
     if (intent.kind === 'enter') return enter(request, context, commit)
@@ -416,6 +422,17 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         return { result: { ...request, kind: kind === 'move-items' ? 'items-moved' : 'gear-moved', carriedRevision: String(carried.revision), storedRevision: String(stored.revision) },
           change: { cargo: [{ runId, ...carried }], stored: [stored] } }
       }
+      case 'take-loot':
+      case 'take-loot-gear': {
+        const { kind, lootId, lootRevision, carriedRevision, ...item } = intent
+        requireAwake(avatar)
+        if (!Object.hasOwn(lying, lootId)) throw Error('Nothing lies here')
+        const run = await requireLive(avatar, session)
+        const taken = await refusing(() => recovery.take(context, { lootId: lootRecordId(lootId), runId, presenceRevision, lootRevision: Number(lootRevision),
+          carriedRevision: Number(carriedRevision), item: 'gearId' in item ? { instanceId: item.gearId } : { definitionId: item.itemId, count: item.count } }))
+        return { result: { kind: 'loot-taken', lootId, ...item, lootRevision: String(taken.lootRevision), carriedRevision: String(taken.carriedRevision) },
+          change: { cargo: [{ runId, ...await items.carried(carrier(run), session) }], ...await loot.read([taken.lootId], session) } }
+      }
       case 'load-fuel':
       case 'take-fuel': {
         const { slot } = intent
@@ -492,6 +509,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         return { result, change: { ...await resting(runId, session), ...await loot.read([result.lootId, result.offlineOutcome?.lootId], session), cargo: [{ runId, ...await items.carried(carrier(run), session) }],
           avatars: [{ ...rest, frame: result.frame, presenceRevision: result.presenceRevision }] } }
       }
+    }
+  }
+
+  /** Inventory rules refuse what does not fit, or does not exist, with a RangeError. */
+  async function refusing<Taken>(take: () => Promise<Taken>) {
+    try { return await take() } catch (error) {
+      throw error instanceof RangeError ? new OperationRejected(error.message) : error
     }
   }
 

@@ -2,6 +2,7 @@ import type { LifecycleFrame } from '../characters/run-persistence'
 import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
 import type { Point2 } from '../movement/scout-geometry'
 import type { PhysicalChunk } from '../simulation/checkpoints'
+import type { Cargo } from '../ship/item-custody'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
 
 /** One living online character's place in the world. */
@@ -64,10 +65,38 @@ export interface ActCommand {
 
 export type OnlineCommand = LifecycleRequest | MoveCommand | ActCommand
 
+/** A held gathering tool. Like walking input, it lasts until its connection ends and is never recovered. */
+export interface Gathering {
+  readonly connectionId: string
+  /** The outcrop being worked. */
+  readonly depositId?: string
+  /** A finished item is waiting for its durable outcome. */
+  readonly settling?: true
+  /** Why work last ended without the player asking. */
+  readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused'
+}
+
+/** An outcrop that someone has worked. Partial work belongs to one character and holds no item. */
+export interface DepositState {
+  readonly depositId: string
+  readonly remaining: number
+  readonly work: Readonly<Record<string, number>>
+}
+
+/** One finished work cycle, with the balances it was finished against. */
+export interface GatherRequest {
+  readonly kind: 'gather'
+  readonly avatar: Avatar
+  readonly depositId: string
+  readonly remaining: number
+  readonly carriedRevision: number
+  readonly work: number
+}
+
 type AvatarEvent = { readonly kind: 'disconnect' | 'expire'; readonly avatar: Avatar }
 
 export interface LifecycleEffect {
-  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent
+  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | GatherRequest
   /** Physical facts at the causal tick. No other lifecycle outcome can settle before this one. */
   readonly world: World
 }
@@ -81,6 +110,10 @@ export interface OnlineState extends World {
   readonly queue: readonly LifecycleRequest[]
   /** Transient input by run. It is never checkpointed or recovered. */
   readonly walks: Readonly<Record<string, Walk>>
+  readonly tools: Readonly<Record<string, Gathering>>
+  readonly deposits: Readonly<Record<string, DepositState>>
+  /** Committed inventories of characters that entered under this owner. Entering always reads them again. */
+  readonly cargo: Readonly<Record<string, Cargo>>
 }
 
 /** Durable recovery overlay for one lifecycle outcome. */
@@ -90,21 +123,26 @@ export interface WorldChange {
   readonly inPlace?: readonly string[]
   readonly removed?: readonly string[]
   readonly ships?: readonly LandedShip[]
+  readonly cargo?: readonly (Cargo & { readonly runId: string })[]
+  readonly gathered?: { readonly runId: string; readonly depositId: string; readonly remaining: number; readonly work: number }
 }
 
 /** Lifecycle outcomes settle one at a time, so every effect sees the preceding one. */
 export const lifecycleScope = 'character-lifecycle'
-export const emptyWorld: OnlineState = { avatars: {}, ships: {}, queue: [], walks: {} }
+export const emptyWorld: OnlineState = { avatars: {}, ships: {}, queue: [], walks: {}, tools: {}, deposits: {}, cargo: {} }
 
 export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Avatar => avatar?.fence === fence
 
 /** Admit walking input at once and lifecycle requests one at a time. */
 export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
-  commands: readonly SimulationCommand<OnlineCommand>[], blocked: ReadonlySet<string>) {
+  commands: readonly SimulationCommand<OnlineCommand>[], blocked: ReadonlySet<string>,
+  gathered: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest } = state => ({ state })) {
   const queue = [...state.queue]
   const walks = { ...state.walks }
+  const tools = { ...state.tools }
   const stop = (connectionId: string) => {
     for (const [runId, walk] of Object.entries(walks)) if (walk.connectionId === connectionId) delete walks[runId]
+    for (const [runId, tool] of Object.entries(tools)) if (tool.connectionId === connectionId) delete tools[runId]
   }
   for (const { command } of commands) {
     if (command.kind === 'act') continue
@@ -118,7 +156,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
       inWorld(entry, tick.fence) && !entry.grace && entry.connectionId === walk.connectionId)
     if (avatar) walks[avatar.runId] = walk
   }
-  if (blocked.has(lifecycleScope)) return { state: { ...state, queue, walks }, effects: [] }
+  if (blocked.has(lifecycleScope)) return { state: { ...state, queue, walks, tools }, effects: [] }
   const { ships } = state
   let { avatars } = state
   let request: LifecycleEffect['request'] | undefined
@@ -135,7 +173,9 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
     // Core dropped the connection. Withdraw the avatar as a restart would, with no grace and no loss.
     else avatars = { ...avatars, [avatar.runId]: { ...avatar, fence: 0 } }
   }
-  return { state: { avatars, ships, queue, walks },
+  let next: OnlineState = { ...state, avatars, queue, walks, tools }
+  if (!request) ({ state: next, request } = gathered(next, tick.tick))
+  return { state: next,
     effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships } } }] : [] }
 }
 
@@ -143,6 +183,9 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   const avatars = { ...state.avatars }
   const ships = { ...state.ships }
   const walks = { ...state.walks }
+  const tools = { ...state.tools }
+  const deposits = { ...state.deposits }
+  const cargo = { ...state.cargo }
   for (const avatar of change.avatars ?? []) {
     const { runId, fence } = avatar
     const present = avatars[runId]
@@ -159,9 +202,24 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   for (const runId of change.removed ?? []) {
     delete avatars[runId]
     delete walks[runId]
+    delete tools[runId]
+    delete cargo[runId]
   }
   for (const ship of change.ships ?? []) ships[ship.shipId] = ship
-  return { ...state, avatars, ships, walks }
+  for (const { runId, ...carried } of change.cargo ?? []) cargo[runId] = carried
+  if (change.gathered) {
+    const { runId, depositId, remaining, work: spent } = change.gathered
+    const { [runId]: before = 0, ...others } = deposits[depositId]?.work ?? {}
+    // After a crash, the checkpoint can hold less work than the item took.
+    const left = Math.max(0, before - spent)
+    deposits[depositId] = { depositId, remaining, work: remaining ? { ...others, ...(left && { [runId]: left }) } : {} }
+    const tool = tools[runId]
+    if (tool) {
+      const { settling, ...rest } = tool
+      tools[runId] = rest
+    }
+  }
+  return { ...state, avatars, ships, walks, tools, deposits, cargo }
 }
 
 const codecVersion = 1
@@ -172,7 +230,7 @@ const sorted = <T>(entries: Readonly<Record<string, T>>) =>
   Object.keys(entries).sort().map(key => entries[key]!)
 
 export function captureOnline(state: Readonly<OnlineState>): PhysicalChunk[] {
-  const contents = { ships: sorted(state.ships), characters: sorted(state.avatars), 'planetary-regions': [], scheduler: [] }
+  const contents = { ships: sorted(state.ships), characters: sorted(state.avatars), 'planetary-regions': sorted(state.deposits), scheduler: [] }
   return (Object.keys(chunkNames) as (keyof typeof chunkNames)[]).map(kind => ({ kind, name: chunkNames[kind],
     payload: Buffer.from(JSON.stringify({ version: codecVersion, entries: contents[kind] })).toString('base64') }))
 }
@@ -189,6 +247,8 @@ export function restoreOnline(chunks: readonly PhysicalChunk[]): OnlineState {
   })
   const ships = entries[0] as LandedShip[]
   const avatars = entries[1] as Avatar[]
-  return { ships: Object.fromEntries(ships.map(ship => [ship.shipId, ship])),
-    avatars: Object.fromEntries(avatars.map(avatar => [avatar.runId, avatar])), queue: [], walks: {} }
+  const deposits = entries[2] as DepositState[]
+  return { ...emptyWorld, ships: Object.fromEntries(ships.map(ship => [ship.shipId, ship])),
+    avatars: Object.fromEntries(avatars.map(avatar => [avatar.runId, avatar])),
+    deposits: Object.fromEntries(deposits.map(deposit => [deposit.depositId, deposit])) }
 }

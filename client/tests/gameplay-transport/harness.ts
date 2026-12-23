@@ -15,6 +15,7 @@ export interface Placed {
   readonly ground: readonly [number, number]
   readonly posture?: VisibleEntity['posture']
   readonly door?: VisibleEntity['door']
+  readonly deposit?: VisibleEntity['deposit']
 }
 export interface Frame {
   readonly tick: number
@@ -53,8 +54,8 @@ function place(entities: readonly VisibleEntity[]): Record<string, Placed> {
     const ship = frameId.startsWith('ship:') ? entities.find(({ id }) => id === frameId.slice(5)) : undefined
     if (frameId.startsWith('ship:') && !ship) throw Error('Snapshot names a ship that it does not hold')
     const [shipX, shipZ] = ship ? at(ship) : [0, 0]
-    const { posture, door } = entity
-    return [entity.id, { frameId, offsets: offsets.join(), ground: [shipX + x, shipZ + z], posture, door }]
+    const { posture, door, deposit } = entity
+    return [entity.id, { frameId, offsets: offsets.join(), ground: [shipX + x, shipZ + z], posture, door, deposit }]
   }))
 }
 
@@ -126,6 +127,11 @@ function draw() {
       const { halfWidth, halfHeight } = SCOUT_ENTRY_DOOR
       context.fillRect(x + SCOUT_ENTRY_DOOR.x - halfWidth, y + SCOUT_ENTRY_DOOR.y - halfHeight, halfWidth * 2, halfHeight * 2)
     }
+    for (const { ground: [x, y], deposit } of Object.values(frame.entities)) {
+      if (!deposit) continue
+      context.fillStyle = deposit.remaining ? '#c58bd6' : '#5a5060'
+      context.fillRect(x - .65, y - .65, 1.3, 1.3)
+    }
     for (const [id, { ground: [x, y], posture }] of Object.entries(frame.entities)) {
       if (!posture) continue
       context.fillStyle = id === frame.self!.characterId ? '#ffd166' : '#6fd3ff'
@@ -144,7 +150,7 @@ function draw() {
     `characters ${Object.values(frame?.entities ?? {}).filter(({ posture }) => posture).length}`,
     `route ${frame?.self?.route ?? '-'}`,
     `last request ${note || '-'}`,
-    '', 'yellow: you', 'blue: other player', 'green: open door', 'red: closed door',
+    '', 'yellow: you', 'blue: other player', 'green: open door', 'red: closed door', 'purple: outcrop',
   ].join('\n')
 }
 

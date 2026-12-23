@@ -51,7 +51,7 @@ test('login, provisioning and entry are distinct and place one character at its 
   assert.deepEqual(entered.result.frame, frame)
   await client.see(({ self }) => self?.characterId === runId)
   const { entities } = client.last()
-  assert.deepEqual(entities.map(entity => [entity.kind, entity.id]), [['character', runId], ['ship', shipId]])
+  assert.deepEqual(entities.filter(({ kind }) => kind !== 'object').map(entity => [entity.kind, entity.id]), [['character', runId], ['ship', shipId]])
   assert.deepEqual(entities[0].position.offsets.map(Number), frame.position)
   assert.equal((await client.ask({ kind: 'enter' })).status, 'rejected')
   assert.equal(core.simulation.ready(), true)
@@ -335,7 +335,7 @@ test('the visibility setting limits who a character sees', options, async t => {
   const { tick } = second.client.last()
   await first.client.see(entry => entry.self && BigInt(entry.tick) >= BigInt(tick))
   for (const { client, runId, shipId } of [first, second]) {
-    assert.deepEqual(client.last().entities.map(({ id }) => id), [runId, shipId])
+    assert.deepEqual(client.last().entities.filter(({ kind }) => kind !== 'object').map(({ id }) => id), [runId, shipId])
   }
 })
 

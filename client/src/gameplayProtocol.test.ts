@@ -34,6 +34,20 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   for (const value of [{ kind: 'character', posture: 'open' }, { kind: 'character', door: 'open' }, { kind: 'ship', door: 'seated' }]) {
     assert.throws(() => decodeGameplayMessage(seen(value)), /Invalid/)
   }
+  assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'object', deposit: { itemId: 'mineral', remaining: 0 } })))
+  for (const value of [{ kind: 'ship', deposit: { itemId: 'mineral', remaining: 1 } }, { kind: 'object', deposit: { itemId: 'mineral', remaining: -1 } },
+    { kind: 'object', deposit: { itemId: 'mineral', remaining: 1.5 } }, { kind: 'object', deposit: { itemId: 'mineral', remaining: 1, work: 2 } }]) {
+    assert.throws(() => decodeGameplayMessage(seen(value)), /Invalid/)
+  }
+  const cargo = { revision: '4', items: { mineral: 2 }, grams: 2000, slots: 1, capacityGrams: 10_000, capacitySlots: 12 }
+  const own = (value: object) => JSON.stringify({ ...entered, self: { ...entered.self, ...value } })
+  for (const value of [{ cargo }, { gathering: {} }, { gathering: { targetId: 'ore', progress: .5 } }, { cargo, gathering: { stopped: 'full' } }]) {
+    assert.doesNotThrow(() => decodeGameplayMessage(own(value)))
+  }
+  for (const value of [{ cargo: { ...cargo, items: { mineral: .5 } } }, { cargo: { ...cargo, items: { mineral: 0 } } }, { cargo: { ...cargo, owner: 'x' } },
+    { gathering: { targetId: 'ore' } }, { gathering: { targetId: 'ore', progress: 2 } }, { gathering: { stopped: 'tired' } }]) {
+    assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
+  }
   const envelope = { version: 1, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',

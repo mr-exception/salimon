@@ -154,7 +154,8 @@ export function openWalking(ground: WalkingGround) {
 
     /** Characters and landed Scouts within a distance of one character, inside or outside any hull.
      * A Scout carrying a listed character is always listed, so every ship frame can be resolved. */
-    nearby(world: World, fence: number, viewer: Avatar, distanceM: number) {
+    nearby<Fixed extends { readonly frame: LifecycleFrame }>(world: World, fence: number, viewer: Avatar, distanceM: number,
+      fixed: readonly Fixed[] = []) {
       const centre = groundPoint(world, viewer.frame)
       const near = (frame: LifecycleFrame) => {
         const point = groundPoint(world, frame)
@@ -163,7 +164,7 @@ export function openWalking(ground: WalkingGround) {
       const avatars = Object.values(world.avatars).filter(avatar =>
         inWorld(avatar, fence) && (avatar.runId === viewer.runId || near(avatar.frame)))
       const carriers = new Set(avatars.map(({ frame }) => frame.kind === 'ship-local' ? frame.supportId : undefined))
-      return { avatars, ships: Object.values(world.ships).filter(ship => carriers.has(ship.shipId) || near(ship.frame)) }
+      return { avatars, fixed: fixed.filter(({ frame }) => near(frame)), ships: Object.values(world.ships).filter(ship => carriers.has(ship.shipId) || near(ship.frame)) }
     },
 
     /** Characters move in a stable order, and each one sees the moves before it. */

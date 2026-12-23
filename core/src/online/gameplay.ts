@@ -2,9 +2,12 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Db } from 'mongodb'
 import type { Clock } from '../accounts/lifecycle'
 import type { ConnectionEnd, GameplayAuthority, GameplayConnection, GameplayTransport } from '../gameplay-network/gateway'
-import { type GameplayResult, type VisibleEntity } from '../gameplay-network/protocol'
+import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { resourceInventoryUsage } from '../crafting/resourceInventory'
+import { isPhysicalAction, type CargoView, type GameplayResult, type VisibleEntity } from '../gameplay-network/protocol'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import type { openCheckpointedSimulation } from '../simulation/runtime'
+import { depositItems, type Cargo } from '../ship/item-custody'
 import { starterWorldPublication } from '../world/catalog'
 import { openOnlineRegion } from './region'
 import { posture } from './walking'
@@ -31,7 +34,13 @@ const frameId = (frame: Frame) => (frame.kind === 'ship-local' ? 'ship:' : 'plan
 const supportOf = (id: string, regionId: string) =>
   id.startsWith('ship:') ? id.slice(5) : id === 'planet:' + regionId ? null : undefined
 
-function visible(kind: 'character' | 'ship', id: string, revision: number, frame: Frame): VisibleEntity {
+function contents({ revision, inventory }: Cargo): CargoView {
+  const { items, capacityGrams, capacitySlots } = inventory
+  return { revision: String(revision), items, ...resourceInventoryUsage(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG),
+    capacityGrams, capacitySlots }
+}
+
+function visible(kind: 'character' | 'ship' | 'object', id: string, revision: number, frame: Frame): VisibleEntity {
   const [x, y, z] = frame.position.map(metres => String(metres === 0 ? 0 : metres)) as [string, string, string]
   // Support-local positions stay inside the origin cell of their frame.
   return { id, kind, revision: String(revision), position: { frameId: frameId(frame), cells: ['0', '0', '0'], offsets: [x, y, z] } }
@@ -108,7 +117,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const token = randomUUID()
       const reply = new Promise<Reply>(resolve => waiting.set(token, resolve))
       try {
-        if (intent.kind === 'interact' && (intent.action === 'open' || intent.action === 'close' || intent.action === 'stand')) {
+        if (intent.kind === 'interact' && isPhysicalAction(intent.action)) {
           const { action, targetId } = intent
           simulation.admit(region.id, { kind: 'act', connectionId, token, action, targetId }, ['walk:' + connectionId])
         } else simulation.admit(region.id, { kind: 'intent', token, accountId, sessionId, connectionId, intent,
@@ -135,15 +144,23 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const snapshot = { tick, catalogRevision: starterWorldPublication.revision }
       if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
       // Each position stays in its own support frame. The snapshot holds every ship that a frame names.
-      const { avatars, ships } = region.nearby(world, fence, own, distanceM)
+      const { gathering } = region
+      const { avatars, ships, fixed: deposits } = region.nearby(world, fence, own, distanceM, gathering.deposits)
       const held = world.walks[own.runId]
       const walk = held?.connectionId === connectionId ? held : undefined
       const entities = [
         ...avatars.map(avatar => ({ ...visible('character', avatar.runId, avatar.presenceRevision, avatar.frame), posture: posture(avatar) })),
         ...ships.map(ship => ({ ...visible('ship', ship.shipId, 0, ship.frame), door: ship.door ?? 'open' as const })),
+        ...deposits.map(deposit => {
+          const remaining = gathering.remaining(world, deposit)
+          return { ...visible('object', deposit.id, depositItems(deposit) - remaining, deposit.frame), deposit: { itemId: deposit.itemId, remaining } }
+        }),
       ]
+      const cargo = world.cargo[own.runId]
+      const tool = gathering.progress(world, own.runId)
       return { snapshot: { ...snapshot, entities, self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
+        ...(cargo && { cargo: contents(cargo) }), ...(tool && { gathering: tool }),
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
       interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }
     },

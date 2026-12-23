@@ -1,9 +1,10 @@
 import { createHash, createHmac } from 'node:crypto'
 import type { ClientSession, Db } from 'mongodb'
+import { lockGameplaySession } from '../accounts/gameplay-session'
 import { utcClock, type Clock } from '../accounts/lifecycle'
 import { openDisconnectGrace, type DisconnectPorts } from '../characters/disconnect-grace'
 import { TEN_DAY_TICKS, type PodLoad } from '../characters/pod-power'
-import { operationalPod, type GameplayContext, type Presence, type Run } from '../characters/presence'
+import { openPresence, operationalPod, type GameplayContext, type Presence, type Run } from '../characters/presence'
 import type { StarterAllocation } from '../characters/provisioning'
 import { openPublishedStarterProvisioning } from '../characters/published-starter'
 import { assertLifecycleFrame, type LifecycleFrame, type PodModule, type SpawnBinding,
@@ -11,14 +12,19 @@ import { assertLifecycleFrame, type LifecycleFrame, type PodModule, type SpawnBi
 import { openSafeLogout, type SafeLogoutPorts } from '../characters/safe-logout'
 import { openStasisTransfer, type StasisTransferPorts } from '../characters/stasis-transfer'
 import { openUnsafeLogout } from '../characters/unsafe-logout'
+import { WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { GATHERING_REACH_M } from '../crafting/resourceGathering'
 import { validatePowerLedger, type PowerLedger } from '../power/powerLedger'
+import { openItemCustody } from '../ship/item-custody'
 import { shipKey, type LiveTick, type Ship } from '../ship/ship-custody'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
 import type { SimulationTick } from '../simulation/scheduler'
-import { openStarterCatalog } from '../world/catalog'
+import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
+import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
+import { openGathering, type PlacedDeposit } from './gathering'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepOnline, type Avatar,
-  type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World, type WorldChange } from './region-state'
+  type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World, type WorldChange } from './region-state'
 import { openWalking, posture } from './walking'
 
 type StarterShip = Ship<{ starter: { landed: LifecycleFrame }; funding: { power: PowerLedger } }>
@@ -58,13 +64,24 @@ const occupies = (avatar: Avatar, pod: PodModule) =>
 /** Compose the durable character lifecycle with the starter zone's fenced region owner. */
 export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const { source, world: publication } = await openStarterCatalog()
-  const { regionId } = (publication as { starter: { regionId: string } }).starter
+  const { starter: { regionId }, resources } = publication as { starter: { regionId: string };
+    resources: { outcrops: readonly { id: string }[] } }
   const planetId = source.arrival.bodyId
   const hullM = source.arrival.shipClearanceRadiusM
   const { radiusM, surfacePointM } = source.terrain
   const walking = openWalking({ regionId, planetId, radiusM, surfacePointM, 
     // Beyond the authored cap there is no qualified walking ground.
     limitM: source.arrival.authoredCapRadiusM - surfaceToleranceM })
+  const gathering = openGathering(resources.outcrops.map(({ id }): PlacedDeposit => {
+    const { material, initialGrams, positionM } = source.arrivalOutcrop(id)!
+    if (!Object.hasOwn(GATHERING_REACH_M, material) || !Object.hasOwn(WHOLE_ITEM_CATALOG, material)) {
+      throw Error('Published outcrop yields no known item')
+    }
+    return { id, itemId: material as PlacedDeposit['itemId'], initialGrams,
+      frame: { version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: positionM } }
+  }))
+  const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
+  const presence = openPresence(db)
   const { clock = utcClock } = options
   const key = Buffer.from(options.transferKey)
   const runs = db.collection<Run>('characters')
@@ -80,6 +97,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (!active) throw Error('Lifecycle facts are only available to the settling region owner')
     return active
   }
+  const carrier = (run: Pick<Run, '_id' | 'actorId' | 'ownedShipId'>) =>
+    ({ characterId: run._id, actorId: run.actorId, regionId, shipId: run.ownedShipId })
   const avatarOf = (run: Run) => current().effect.world.avatars[run._id]
   const occupantOf = (pod: PodModule) => Object.values(current().effect.world.avatars).find(avatar => occupies(avatar, pod))
 
@@ -227,7 +246,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const { presenceRevision, frame } = entered
     const binding = await bindings.findOne({ runId: run._id, active: true }, { session })
     return { result: { ...entered, shipId: run.ownedShipId, podId: binding?.podId ?? null },
-      change: { avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
+      change: { cargo: [{ runId: run._id, ...await items.carried(carrier(run), session) }], avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
         fence: context.tick.fence, frame, ownedShipId: run.ownedShipId }] } }
   }
 
@@ -314,9 +333,30 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'commit-transfer': {
         const result = await transfer.commit(context, { runId, proposalId: intent.proposalId })
         const { transferRequest, seated, ...rest } = avatar
-        return { result, change: { avatars: [{ ...rest, frame: result.frame, presenceRevision: result.presenceRevision }] } }
+        const run = (await runs.findOne({ _id: runId }, { session }))!
+        return { result, change: { cargo: [{ runId, ...await items.carried(carrier(run), session) }],
+          avatars: [{ ...rest, frame: result.frame, presenceRevision: result.presenceRevision }] } }
       }
     }
+  }
+
+  /** Join this transaction to the account's live session and the character's current presence. */
+  async function requireLive({ runId, accountId, sessionId, presenceRevision }: Avatar, session: ClientSession) {
+    if (!await lockGameplaySession(db, session, accountId, sessionId, clock.now())) throw new OperationRejected('Live session required')
+    const run = await runs.findOne({ _id: runId, version: 1, status: 'alive' }, { session })
+    if (!run) throw Error('Live character is unavailable')
+    await presence.requireOnline(run, session, sessionId, presenceRevision)
+    return run
+  }
+
+  async function settleGathered({ avatar, depositId, remaining, carriedRevision, work }: GatherRequest,
+    session: ClientSession): Promise<{ result: Result; change: WorldChange }> {
+    const { runId } = avatar
+    const run = await requireLive(avatar, session)
+    const deposit = gathering.deposits.find(({ id }) => id === depositId)!
+    const settled = await items.gather(carrier(run), deposit, { remaining, carriedRevision }, session)
+    return { result: { kind: 'gathered', runId, depositId, itemId: deposit.itemId, remaining: settled.remaining },
+      change: { cargo: [{ runId, ...settled.carried }], gathered: { runId, depositId, remaining: settled.remaining, work } } }
   }
 
   async function settleAvatar(kind: 'disconnect' | 'expire', avatar: Avatar, context: GameplayContext):
@@ -335,7 +375,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (request.kind === 'intent') {
       return { accountId: request.accountId, operationId: request.operationId, facts: request.intent }
     }
-    const { accountId, runId, presenceRevision } = request.avatar
+    const { accountId, runId, presenceRevision, connectionId } = request.avatar
+    if (request.kind === 'gather') {
+      const { depositId, remaining, carriedRevision } = request
+      // Each item advances both balances, so one finished item can only ever settle under one identity.
+      const facts = { kind: request.kind, connectionId, runId, depositId, remaining, carriedRevision }
+      return { accountId, facts, operationId: 'gather:' + createHash('sha256').update(JSON.stringify(Object.values(facts))).digest('hex') }
+    }
     return { accountId, facts: { kind: request.kind, runId, presenceRevision },
       operationId: 'presence:' + createHash('sha256').update(JSON.stringify([request.kind, runId, presenceRevision])).digest('hex') }
   }
@@ -351,6 +397,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     active = { session, tick: live, effect }
     try {
       const { result, change = {} } = request.kind === 'intent' ? await perform(request, context, active) :
+        request.kind === 'gather' ? await settleGathered(request, session) :
         await settleAvatar(request.kind, request.avatar, context)
       const inPlace = (change.avatars ?? []).filter(({ runId, frame, seated }) => {
         const before = effect.world.avatars[runId]
@@ -372,22 +419,23 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     id: regionId,
     domain: {
       step(state, tick, commands, blocked) {
-        const next = stepOnline(state, tick, commands, blocked)
+        const next = stepOnline(state, tick, commands, blocked, gathering.complete)
         let world = walking.walk(next.state, tick.fence, tick.tick)
         for (const { command } of commands) {
           if (command.kind !== 'act') continue
-          const acted = walking.act(world, tick.fence, command)
+          const acted = (command.action === 'open' || command.action === 'close' || command.action === 'stand' ? walking : gathering)
+            .act(world, tick.fence, command)
           world = acted ?? world
           options.settled(command.token, { accepted: acted !== null })
         }
-        return { ...next, state: world }
+        return { ...next, state: gathering.work(world, tick.fence) }
       },
     },
     checkpoint: {
       initialState: emptyWorld,
       capture: captureOnline,
       restore: restoreOnline,
-      clearTransient: state => ({ ...state, queue: [], walks: {} }),
+      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {} }),
       apply: (state, recovery) => applyChange(state, JSON.parse(recovery) as WorldChange),
       // Every recovered avatar belongs to an earlier owner and stays withdrawn. Landed ships are at rest.
       advance: async state => state,
@@ -399,6 +447,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
             landed.some(ship => !Object.hasOwn(state.ships, ship.shipId)) ||
             await runs.countDocuments({ _id: { $in: online.map(row => row._id) }, status: 'alive' }, { session }) !== online.length) {
           throw Error('Online region disagrees with canonical character presence')
+        }
+        for (const deposit of gathering.deposits) {
+          if (await items.remaining(deposit, session) !== gathering.remaining(state, deposit)) {
+            throw Error('Online region disagrees with canonical outcrop depletion')
+          }
         }
       },
     },
@@ -419,5 +472,5 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         ? { accepted: true, result: { ...JSON.parse(result.receipt) as Result, ...(code && { code }) } } : { accepted: false })
     },
   }
-  return { ...region, nearby: walking.nearby }
+  return { ...region, gathering, nearby: walking.nearby }
 }

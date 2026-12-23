@@ -47,6 +47,15 @@ const validEntities = (entities: readonly string[]) =>
   Array.isArray(entities) && entities.length > 0 && entities.every(simulationId) &&
   new Set(entities).size === entities.length
 
+export function verifyEffectEntities(effects: readonly SimulationEffect<unknown>[], pending: Set<string>) {
+  for (const effect of effects) {
+    if (!validEntities(effect.entities) || effect.entities.some(entity => pending.has(entity))) {
+      throw Error('Overlapping simulation effects')
+    }
+    effect.entities.forEach(entity => pending.add(entity))
+  }
+}
+
 export class RegionScheduler<State, Command, Effect, Receipt> {
   private sequence = 0n
   private queue: SimulationCommand<Command>[] = []
@@ -107,12 +116,7 @@ export class RegionScheduler<State, Command, Effect, Receipt> {
           this.blocked = true
           return
         }
-        for (const effect of step.effects) {
-          if (!validEntities(effect.entities) || effect.entities.some(entity => pending.has(entity))) {
-            throw Error('Overlapping simulation effects')
-          }
-          effect.entities.forEach(entity => pending.add(entity))
-        }
+        verifyEffectEntities(step.effects, pending)
         if (!this.live()) { this.stop('ownership'); return }
         this.blocked = false
         this.tick++

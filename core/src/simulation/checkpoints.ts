@@ -143,68 +143,89 @@ export function physicalCheckpointStore(db: Db, publication: WorldPublicationRef
     return { manifest, state }
   }
 
+  async function stage(context: SimulationTick, watermark: string, state: readonly PhysicalChunk[],
+    session: ClientSession): Promise<Candidate> {
+    const { regionId, fence, tick, epoch } = context
+    if (!simulationId(regionId) || !validFence(fence) || !decimal(tick) || !decimal(watermark) ||
+        JSON.stringify(epochFields(epoch)) !== JSON.stringify(epochFields(worldEpochAfterTicks(origin, tick)))) {
+      throw Error('Invalid physical checkpoint context')
+    }
+    const stored = state.map(chunk => ({
+      _id: chunkDigest(chunk), version: checkpointVersion, kind: chunk.kind, name: chunk.name, payload: chunk.payload,
+    })).sort((left, right) => compare(chunkKey(left), chunkKey(right)))
+    const references = stored.map(chunk => ({ kind: chunk.kind, name: chunk.name, digest: chunk._id }))
+    checkReferences(references)
+    // Respect the server's BSON format ceiling without adopting a production chunk-size budget.
+    if (stored.some(chunk => BSON.calculateObjectSize(chunk) >= 16 * 1024 * 1024)) {
+      throw Error('Physical checkpoint chunk exceeds MongoDB document size')
+    }
+    const head = await heads.findOne({ _id: regionId }, { session })
+    checkHead(head)
+    const prior = head?.entries[0]
+    const generation = (BigInt(prior?.generation ?? '0') + 1n).toString()
+    if (!decimal(generation)) throw Error('Physical checkpoint generation exhausted')
+    const record = { version: checkpointVersion, regionId, generation, fence, tick, epoch,
+      publication: catalog, watermark, chunks: references }
+    const manifest = { _id: manifestDigest(record), ...record }
+    for (const chunk of stored) {
+      await chunks.updateOne({ _id: chunk._id }, { $setOnInsert: chunk }, { upsert: true, session })
+    }
+    await manifests.updateOne({ _id: manifest._id }, { $setOnInsert: manifest }, { upsert: true, session })
+    return { manifest, previous: prior?.digest ?? null }
+  }
+
+  async function publish(candidate: Candidate, session: ClientSession,
+    beforePublication?: (session: ClientSession) => Promise<void>): Promise<Date> {
+    const { manifest, previous } = candidate
+    const id = { _id: manifest.regionId }
+    const entry = { digest: manifest._id, generation: manifest.generation }
+    const head = await heads.findOne(id, { session })
+    checkHead(head)
+    const prior = head?.entries[0]
+    if ((prior?.digest ?? null) !== previous ||
+        BigInt(entry.generation) !== BigInt(prior?.generation ?? '0') + 1n) {
+      throw Error('Physical checkpoint head changed')
+    }
+    const loaded = await loadEntry(manifest.regionId, manifest.fence, entry, session)
+    if (!loaded || loaded.manifest.fence !== manifest.fence) throw Error('Physical checkpoint candidate failed verification')
+    if (prior) {
+      const priorRecord = await loadEntry(manifest.regionId, manifest.fence, prior, session)
+      if (priorRecord && (BigInt(priorRecord.manifest.tick) > BigInt(loaded.manifest.tick) ||
+          BigInt(priorRecord.manifest.watermark) > BigInt(loaded.manifest.watermark))) {
+        throw Error('Physical checkpoint would move authority backward')
+      }
+    }
+    await beforePublication?.(session)
+    const entries = [entry, ...(head?.entries ?? [])].slice(0, retainedGenerations)
+    const result = await heads.findOneAndUpdate(id, { $set: { entries }, $currentDate: { publishedAt: true } },
+      { upsert: true, returnDocument: 'after', session })
+    if (!result) throw Error('Physical checkpoint head publication failed')
+    const retired = head?.entries.slice(retainedGenerations - 1).map(record => record.digest) ?? []
+    if (retired.length) await manifests.deleteMany({ _id: { $in: retired } }, { session })
+    return result.publishedAt
+  }
+
   return {
-    async stage(context: SimulationTick, watermark: string, state: readonly PhysicalChunk[]): Promise<Candidate> {
-      const { regionId, fence, tick, epoch } = structuredClone(context)
-      if (!simulationId(regionId) || !validFence(fence) || !decimal(tick) || !decimal(watermark) ||
-          JSON.stringify(epochFields(epoch)) !== JSON.stringify(epochFields(worldEpochAfterTicks(origin, tick)))) {
-        throw Error('Invalid physical checkpoint context')
-      }
-      const stored = state.map(chunk => ({
-        _id: chunkDigest(chunk), version: checkpointVersion, kind: chunk.kind, name: chunk.name, payload: chunk.payload,
-      })).sort((left, right) => compare(chunkKey(left), chunkKey(right)))
-      const references = stored.map(chunk => ({ kind: chunk.kind, name: chunk.name, digest: chunk._id }))
-      checkReferences(references)
-      // Respect the server's BSON format ceiling without adopting a production chunk-size budget.
-      if (stored.some(chunk => BSON.calculateObjectSize(chunk) >= 16 * 1024 * 1024)) {
-        throw Error('Physical checkpoint chunk exceeds MongoDB document size')
-      }
-      return transact(fence, async session => {
-        const head = await heads.findOne({ _id: regionId }, { session })
-        checkHead(head)
-        const prior = head?.entries[0]
-        const generation = (BigInt(prior?.generation ?? '0') + 1n).toString()
-        if (!decimal(generation)) throw Error('Physical checkpoint generation exhausted')
-        const record = { version: checkpointVersion, regionId, generation, fence, tick, epoch,
-          publication: catalog, watermark, chunks: references }
-        const manifest = { _id: manifestDigest(record), ...record }
-        for (const chunk of stored) {
-          await chunks.updateOne({ _id: chunk._id }, { $setOnInsert: chunk }, { upsert: true, session })
-        }
-        await manifests.updateOne({ _id: manifest._id }, { $setOnInsert: manifest }, { upsert: true, session })
-        return { manifest, previous: prior?.digest ?? null }
-      })
+    async stage(requested: SimulationTick, watermark: string, state: readonly PhysicalChunk[]) {
+      const context = structuredClone(requested)
+      const snapshot = state.map(chunk => ({ ...chunk }))
+      return transact(context.fence, session => stage(context, watermark, snapshot, session))
     },
 
-    async publish(candidate: Candidate, beforePublication?: (session: ClientSession) => Promise<void>): Promise<Date> {
-      const { manifest, previous } = structuredClone(candidate)
-      const id = { _id: manifest.regionId }
-      const entry = { digest: manifest._id, generation: manifest.generation }
-      return transact(manifest.fence, async session => {
-        const head = await heads.findOne(id, { session })
-        checkHead(head)
-        const prior = head?.entries[0]
-        if ((prior?.digest ?? null) !== previous ||
-            BigInt(entry.generation) !== BigInt(prior?.generation ?? '0') + 1n) {
-          throw Error('Physical checkpoint head changed')
-        }
-        const loaded = await loadEntry(manifest.regionId, manifest.fence, entry, session)
-        if (!loaded || loaded.manifest.fence !== manifest.fence) throw Error('Physical checkpoint candidate failed verification')
-        if (prior) {
-          const priorRecord = await loadEntry(manifest.regionId, manifest.fence, prior, session)
-          if (priorRecord && (BigInt(priorRecord.manifest.tick) > BigInt(loaded.manifest.tick) ||
-              BigInt(priorRecord.manifest.watermark) > BigInt(loaded.manifest.watermark))) {
-            throw Error('Physical checkpoint would move authority backward')
-          }
-        }
-        await beforePublication?.(session)
-        const entries = [entry, ...(head?.entries ?? [])].slice(0, retainedGenerations)
-        const result = await heads.findOneAndUpdate(id, { $set: { entries }, $currentDate: { publishedAt: true } },
-          { upsert: true, returnDocument: 'after', session })
-        if (!result) throw Error('Physical checkpoint head publication failed')
-        const retired = head?.entries.slice(retainedGenerations - 1).map(record => record.digest) ?? []
-        if (retired.length) await manifests.deleteMany({ _id: { $in: retired } }, { session })
-        return result.publishedAt
+    async publish(staged: Candidate, beforePublication?: (session: ClientSession) => Promise<void>) {
+      const candidate = structuredClone(staged)
+      return transact(candidate.manifest.fence, session => publish(candidate, session, beforePublication))
+    },
+
+    recover<T extends { readonly watermark: string }>(requested: SimulationTick,
+      reconstruct: (session: ClientSession) => Promise<{ result: T; chunks: readonly PhysicalChunk[] }>,
+      beforePublication: () => void) {
+      const context = structuredClone(requested)
+      return transact(context.fence, async session => {
+        const { result, chunks } = await reconstruct(session)
+        const candidate = await stage(context, result.watermark, chunks, session)
+        await publish(candidate, session, async () => beforePublication())
+        return result
       })
     },
 

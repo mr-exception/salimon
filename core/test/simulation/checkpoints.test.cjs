@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const { fork } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const { once } = require('node:events')
+const { mkdir, mkdtemp, rm, writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { test } = require('node:test')
@@ -9,10 +10,15 @@ const { BSON, MongoClient } = require('mongodb')
 const { physicalCheckpointStore } = require('../../dist/simulation/checkpoints')
 const { criticalOperations, migrateCriticalOperations } = require('../../dist/simulation/critical-operations')
 const { simulationOwnerFence } = require('../../dist/simulation/owner-fence')
+const { qualifyRestartClock } = require('../../dist/simulation/restart-clock')
+const { openChronyClock } = require('../../dist/simulation/chrony-clock')
+const { openChronyCheckpointedSimulation, openClockedCheckpointedSimulation } = require('../../dist/simulation/runtime')
+const { RunPersistence, RunTransaction, applyLifecycleIndexes } = require('../../dist/characters/run-persistence')
+const { settlePodPowerTick, startPodPower } = require('../../dist/characters/pod-power')
 const { openWorldCatalog } = require('../../dist/world/catalog')
 const { worldEpochAfterTicks } = require('../../dist/world/epoch')
 const { localAuthMongoUri, requireLocalReplicaPrimary } = require('../local-auth-mongo.cjs')
-const { id, start, pack, unpack } = require('./checkpoint-worker.cjs')
+const { id, start, pack, unpack, limits, physicalFixture } = require('./checkpoint-worker.cjs')
 
 async function fixture(t) {
   const uri = localAuthMongoUri()
@@ -43,6 +49,280 @@ const manifestOf = async db => {
   const head = await headOf(db)
   return db.collection('simulation_checkpoint_manifests').findOne({ _id: head.entries[0].digest })
 }
+
+async function chronyFixture(t) {
+  const root = join(__dirname, '../../../client/test-results')
+  await mkdir(root, { recursive: true })
+  const directory = await mkdtemp(join(root, 'chrony-clock-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const chronycPath = join(directory, 'tracking.cjs')
+  const leapSecondsPath = join(directory, 'leap-seconds.list')
+  const monitorPort = 12323
+  const setReport = (status, options = {}) => writeFile(join(directory, 'report.json'), JSON.stringify({ status, ...options }))
+  const setExpiry = milliseconds => writeFile(leapSecondsPath,
+    '#@ ' + String(Math.floor(milliseconds / 1000) + 2_208_988_800) + '\n3692217600 37\n')
+  await writeFile(chronycPath, `#!${process.execPath}
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
+const args = ${JSON.stringify(['-n', '-c', '-h', '127.0.0.1', '-p', String(monitorPort), 'tracking'])}
+if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(args)) process.exit(1)
+const { status, referenceId = 'C0000201', delayMs = 0, dispersion = '0.00025' } = JSON.parse(readFileSync(join(__dirname, 'report.json')))
+console.log([referenceId, '192.0.2.1', 2, ((Date.now() - delayMs) / 1000).toFixed(3),
+  '0.001', 0, 0, 0, 0, 0, '0.0005', dispersion, 1, status].join(','))
+`, { mode: 0o700 })
+  await setExpiry(Date.now() + 86_400_000)
+  await setReport('Normal')
+  return { setExpiry, setReport, options: { chronycPath, leapSecondsPath, monitorPort,
+    pollMs: 25, commandTimeoutMs: 3000, maxReferenceAgeMs: 10_000 } }
+}
+
+test('Chrony rejects local, stale and leap-ambiguous time evidence', async t => {
+  const { options, setReport, setExpiry } = await chronyFixture(t)
+  const healthy = await openChronyClock(options)
+  try {
+    const sample = healthy.readUtc()
+    assert.equal(sample.synchronized, true)
+    assert.equal(sample.taiMinusUtcSeconds, 37)
+    assert.ok(sample.uncertaintyNs >= 2_500_000n)
+    await setReport('Not synchronised')
+    await until(() => {
+      try { healthy.readUtc(); return false } catch { return true }
+    })
+  } finally { healthy.close() }
+
+  for (const status of ['Not synchronised', 'Insert second', 'Delete second']) {
+    await setReport(status)
+    await assert.rejects(openChronyClock(options), /not synchronized to an external reference/)
+  }
+  await setReport('Normal', { referenceId: '7F7F0101' })
+  await assert.rejects(openChronyClock(options), /not synchronized to an external reference/)
+  await setReport('Normal', { delayMs: 60_000 })
+  await assert.rejects(openChronyClock(options), /reference is stale/)
+  await setReport('Normal')
+  await setExpiry(Date.now() - 86_400_000)
+  await assert.rejects(openChronyClock(options), /missing or expired/)
+  const boundary = Math.floor(Date.now() / 1000) + 2_208_988_800
+  await writeFile(options.leapSecondsPath, `#@ ${boundary + 86_400}\n3692217600 37\n${boundary} 38\n`)
+  await setReport('Normal', { dispersion: '5.000' })
+  await assert.rejects(openChronyClock(options), /uncertainty crosses a leap-second boundary/)
+})
+
+test('Chrony-backed Core admission stops when the monitoring daemon loses synchronization', async t => {
+  const { db, cleanups } = await fixture(t)
+  const { options, setReport } = await chronyFixture(t)
+  const publication = (await openWorldCatalog()).publication()
+  const ttNs = BigInt(Date.now() - 5000) * 1_000_000n + 69_184_000_000n
+  const dayNs = 86_400_000_000_000n
+  const origin = { day: Number(ttNs / dayNs), nanos: Number(ttNs % dayNs), scale: 'tt' }
+  const runtime = await openChronyCheckpointedSimulation(db, publication, origin, limits, [physicalFixture(db)],
+    options, { maxSampleAgeNs: 3_000_000_000n, maxUncertaintyNs: 2_000_000_000n, maxClockDisagreementNs: 50_000_000n })
+  cleanups.push(() => runtime.close())
+  assert.equal(runtime.ready(), true)
+  assert.ok(BigInt((await manifestOf(db)).tick) > 0n)
+  await setReport('Not synchronised')
+  await until(() => !runtime.ready())
+  runtime.advance()
+  assert.equal(runtime.metrics()[id].reason, 'clock')
+  assert.throws(() => runtime.admit(id, { kind: 'move' }, ['pilot']), /unavailable/)
+})
+
+test('qualified UTC anchors remain on the same TT timeline and reject stale, stepped or unsynchronized samples', () => {
+  const epoch = { day: 20454, nanos: 69_184_000_000, scale: 'tt' }
+  const originUnixNs = 1_767_225_600_000_000_000n
+  const policy = { maxSampleAgeNs: 10_000_000n, maxUncertaintyNs: 1_000_000n, maxClockDisagreementNs: 2_000_000n }
+  let monotonicNs = 20_000_000n
+  let sample = { unixNs: originUnixNs + monotonicNs, monotonicNs, taiMinusUtcSeconds: 37,
+    uncertaintyNs: 1_000_000n, synchronized: true }
+  const qualify = () => qualifyRestartClock(epoch, () => sample, policy, () => monotonicNs)
+  const first = qualify()
+  assert.deepEqual(first.anchor, { epoch, monotonicNs, liveTick: '1', fractionalTick: 140_000_000n })
+  monotonicNs += 50_000_000n
+  assert.throws(first.assertHealthy, /Unverified restart clock/)
+  sample = { ...sample, monotonicNs, unixNs: originUnixNs + monotonicNs }
+  first.assertHealthy()
+  const successor = qualify()
+  assert.equal(successor.anchor.liveTick, '4')
+  assert.equal(successor.anchor.fractionalTick, first.anchor.fractionalTick)
+  sample.unixNs += 5_000_000n
+  assert.throws(first.assertHealthy, /disagrees with monotonic time/)
+  sample.synchronized = false
+  assert.throws(qualify, /Unverified restart clock/)
+})
+
+test('clocked Core blocks out-of-budget restart and drops admission on a UTC jump', async t => {
+  const { db, cleanups } = await fixture(t)
+  const catalog = await openWorldCatalog()
+  const publication = catalog.publication()
+  const epoch = catalog.requireSource(publication).referenceEpoch
+  const originUnixNs = 1_767_225_600_000_000_000n
+  const policy = { maxSampleAgeNs: 0n, maxUncertaintyNs: 0n, maxClockDisagreementNs: 0n }
+  let time = 0n, jump = 0n
+  const clock = { policy, readUtc: () => ({ unixNs: originUnixNs + time + jump, monotonicNs: time,
+    taiMinusUtcSeconds: 37, uncertaintyNs: 0n, synchronized: true }) }
+  const open = () => openClockedCheckpointedSimulation(db, publication, epoch,
+    { ...limits, catchUpSteps: 1, tickDebt: 1 }, [physicalFixture(db)], clock, () => time)
+  const first = await open()
+  await first.close()
+  const head = await headOf(db)
+  time = 35_000_000n
+  await assert.rejects(open(), error => {
+    assert.match(error.cause.message, /configured recovery bound/)
+    return true
+  })
+  assert.deepEqual(await headOf(db), head)
+
+  time = 20_000_000n
+  const successor = await open()
+  cleanups.push(() => successor.close())
+  assert.equal((await manifestOf(db)).tick, '1')
+  assert.equal(successor.ready(), true)
+  time = 33_333_334n
+  successor.advance()
+  assert.equal(successor.metrics()[id].tick, '2')
+  jump = 50_000_000n
+  assert.equal(successor.ready(), false)
+  jump = 0n
+  successor.advance()
+  assert.equal(successor.metrics()[id].reason, 'clock')
+  assert.throws(() => successor.admit(id, { kind: 'move' }, ['pilot']), /unavailable/)
+})
+
+test('offline pod failure, death, receipt and checkpoint publish atomically across restart', async t => {
+  const { db, cleanups } = await fixture(t)
+  const catalog = await openWorldCatalog()
+  const publication = catalog.publication()
+  const source = catalog.requireSource(publication)
+  const originUnixNs = 1_767_225_600_000_000_000n
+  const policy = { maxSampleAgeNs: 0n, maxUncertaintyNs: 0n, maxClockDisagreementNs: 0n }
+  let time = 0n
+  const clock = { policy, readUtc: () => ({ unixNs: originUnixNs + time, monotonicNs: time,
+    taiMinusUtcSeconds: 37, uncertaintyNs: 0n, synchronized: true }) }
+  const identity = { accountId: 'offline-account', actorId: 'offline-actor', regionId: id }
+  const authority = { authorize: async () => true, validateFrame: async () => true }
+  const inventory = { items: {}, quantities: {}, capacityGrams: 10_000, capacitySlots: 12 }
+  const validate = value => assert.deepEqual(value, inventory)
+  const frame = { version: 1, kind: 'ship-local', regionId: id, supportId: 'offline-ship', position: [1, 0, 0] }
+  const pod = startPodPower('offline-pod', { watts: 2, wearPerTick: 1, maximumDurability: 2, priority: 1 })
+  const initial = { tick: '0', terminal: null, pod, power: { version: 1, revision: 0, capacityQ: 2,
+    freeQ: 2, safetyQ: 0, safetyTargetQ: 0, reservations: [] } }
+  await applyLifecycleIndexes(db)
+  await new RunPersistence(db, authority, validate).execute({ ...identity, tick: { fence: 1, tick: '0' },
+    operationId: 'setup', intent: { kind: 'fixture' } }, async records => {
+    const run = await records.createRun({ id: 'offline-run', ownedShipId: frame.supportId, frame, inventory })
+    const module = await records.createPod(pod.podId, frame.supportId, frame, pod)
+    return records.bind(run, module)
+  })
+  const terminal = db.collection('character_terminal_outcomes')
+  const events = db.collection('simulation_critical_events')
+  const manifests = db.collection('simulation_checkpoint_manifests')
+  const seeded = physicalFixture(db)
+  function podStep(state, tick) {
+    source.sample(tick.epoch)
+    const result = settlePodPowerTick(state.power, [{ pod: state.pod, occupant: state.terminal ? null :
+      { runId: 'offline-run', presence: 'offline' } }], [], { maxWatts: 0, availableQ: 0 },
+    { previous: state.tick, tick: tick.tick })
+    const [outcome] = result.outcomes
+    return { state: { ...state, tick: tick.tick, pod: outcome.load.pod, power: result.allocation.state },
+      effects: outcome.failure ? [{ entities: ['offline-pod'],
+        payload: { id: 'pod-failure', kind: outcome.failure.cause, pod: outcome.load.pod } }] : [] }
+  }
+  let coverage = false
+  let duplicateEffect = false
+  const region = { ...seeded,
+    domain: { step(state, tick) {
+      const step = podStep(state, tick)
+      return duplicateEffect ? { ...step, effects: [...step.effects, ...step.effects] } : step
+    } },
+    checkpoint: { ...seeded.checkpoint, initialState: initial,
+      capture(state) {
+        return ['ships', 'characters', 'planetary-regions', 'scheduler'].map(kind =>
+          ({ kind, name: 'offline', payload: pack(kind === 'ships' ? state : {}) }))
+      },
+      restore(chunks) { return unpack(chunks.find(chunk => chunk.kind === 'ships').payload) },
+      clearTransient(state) { return state },
+      async advance(state, from, through) {
+        for (let next = BigInt(from.tick) + 1n; next <= BigInt(through.tick); next++) {
+          const tick = next.toString()
+          state = podStep(state, { tick, epoch: worldEpochAfterTicks(source.referenceEpoch, tick) }).state
+        }
+        return state
+      },
+      async verifyOfflineTick(_state, tick, _session, evidence) {
+        assert.deepEqual(evidence.publication, publication)
+        source.sample(tick.epoch)
+        return coverage
+      },
+      async validate(state, tick, session) {
+        assert.equal(state.tick, tick.tick)
+        assert.equal(state.terminal, (await terminal.findOne({ _id: 'offline-run' }, { session }))?.cause ?? null)
+      },
+    },
+    async commit(tick, effect, session) {
+      const records = new RunTransaction(db, session, { ...identity, tick: { fence: tick.fence, tick: tick.tick },
+        operationId: effect.id, intent: { kind: effect.kind } }, authority, validate)
+      const run = await records.run('offline-run')
+      const assigned = await records.bindingForRun(run._id)
+      const module = await records.pod(pod.podId)
+      const result = await records.terminate(run, assigned, module, effect.kind, inventory)
+      await records.changePod(result.pod, 'disabled', effect.pod)
+      return { kind: 'committed', receipt: 'terminal', recovery: JSON.stringify({ terminal: effect.kind }) }
+    },
+  }
+  const open = () => openClockedCheckpointedSimulation(db, publication, source.referenceEpoch, limits, [region], clock, () => time)
+  const first = await open()
+  await first.close()
+  const original = await headOf(db)
+  await db.command({ collMod: 'simulation_checkpoint_heads', validator: { 'entries.0.digest': original.entries[0].digest } })
+
+  time = 33_333_334n
+  await assert.rejects(open(), error => {
+    assert.match(error.cause.message, /Offline simulation coverage is unavailable/)
+    return true
+  })
+  coverage = true
+  duplicateEffect = true
+  await assert.rejects(open(), error => {
+    assert.match(error.cause.message, /Overlapping simulation effects/)
+    return true
+  })
+  duplicateEffect = false
+  await assert.rejects(open(), { code: 121 })
+  assert.deepEqual(await headOf(db), original)
+  assert.equal(await manifests.countDocuments(), 2)
+  assert.equal(await terminal.countDocuments(), 0)
+  assert.equal(await events.countDocuments(), 0)
+  assert.equal(await db.collection('simulation_critical_receipts').countDocuments(), 0)
+  assert.equal((await db.collection('characters').findOne({ _id: 'offline-run' })).status, 'alive')
+
+  await db.command({ collMod: 'simulation_checkpoint_heads', validator: {} })
+  const successor = await open()
+  cleanups.push(() => successor.close())
+  assert.equal(successor.ready(), true)
+  const verified = await manifestOf(db)
+  assert.equal(verified.tick, '2')
+  assert.equal(verified.watermark, '1')
+  assert.equal((await terminal.findOne()).tick.tick, '2')
+  assert.equal((await terminal.findOne()).cause, 'power')
+  assert.equal((await db.collection('stasis_pods').findOne()).power.durability, 1)
+  assert.equal(await db.collection('spawn_bindings').countDocuments({ active: true }), 0)
+  assert.equal(await events.countDocuments(), 1)
+  const shipChunk = async manifest => unpack((await db.collection('simulation_checkpoint_chunks')
+    .findOne({ _id: manifest.chunks.find(chunk => chunk.kind === 'ships').digest })).payload)
+  const settled = await shipChunk(verified)
+  assert.equal(settled.power.freeQ, 0)
+  assert.equal(settled.power.revision, 2)
+  await successor.close()
+
+  await manifests.deleteMany({ tick: '2' })
+  const again = await open()
+  cleanups.push(() => again.close())
+  assert.equal(again.ready(), true)
+  assert.equal(again.metrics()[id].restoredTick, '0')
+  assert.deepEqual(await shipChunk(await manifestOf(db)), settled)
+  assert.equal(await terminal.countDocuments(), 1)
+  assert.equal(await events.countDocuments(), 1)
+  assert.equal(await db.collection('simulation_critical_receipts').countDocuments(), 1)
+})
 
 test('verified cadence, global freshness gate and failed checkpoint writes through compiled runtime', async t => {
   const { db, cleanups } = await fixture(t)
@@ -85,6 +365,29 @@ test('verified cadence, global freshness gate and failed checkpoint writes throu
   await runtime.close()
 })
 
+test('restart preserves the verified head when the elapsed interval cannot be advanced', async t => {
+  const { db, cleanups } = await fixture(t)
+  const clock = () => 0n
+  const first = await start(db, clock)
+  await first.close()
+  const head = await headOf(db)
+  const publications = db.collection('simulation_publication_heads')
+  const publication = await publications.findOne({ _id: id })
+  const withoutAdvancement = region => [{ ...region, checkpoint: { ...region.checkpoint, advance: undefined } }]
+
+  await assert.rejects(start(db, clock, '1', undefined, withoutAdvancement), error => {
+    assert.match(error.message, /No verified physical checkpoint is recoverable/)
+    assert.match(error.cause.message, /Validated offline advancement is required/)
+    return true
+  })
+  assert.deepEqual(await headOf(db), head)
+  assert.deepEqual(await publications.findOne({ _id: id }), publication)
+
+  const sameTick = await start(db, clock, '0', undefined, withoutAdvancement)
+  cleanups.push(() => sameTick.close())
+  assert.equal(sameTick.ready(), true)
+})
+
 test('child termination preserves committed changes, discards uncommitted writes and recovers exactly once', async t => {
   const { db, uri, cleanups } = await fixture(t)
   const custody = db.collection('fixture_durable_custody')
@@ -121,7 +424,16 @@ test('child termination preserves committed changes, discards uncommitted writes
   await terminate(second)
 
   let time = 0n
-  const owner = await start(db, () => time, '3')
+  const owner = await start(db, () => time, '4', undefined, region => [{ ...region, checkpoint: {
+    ...region.checkpoint,
+    async advance(state, from, through, _session, evidence) {
+      assert.equal(evidence.watermark, '1')
+      assert.match(evidence.digest, /^[a-f0-9]{64}$/)
+      assert.equal(state.alive, through.tick === '3', 'terminal overlay belongs after the tick 3 interval')
+      assert.equal(from.tick, through.tick === '3' ? '1' : '3')
+      return state
+    },
+  } }])
   assert.equal(owner.metrics()[id].durableWatermark, '2')
   await owner.close()
   const manifest = await manifestOf(db)

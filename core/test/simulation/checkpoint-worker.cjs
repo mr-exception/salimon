@@ -110,4 +110,4 @@ if (require.main === module) {
   })
 }
 
-module.exports = { id, start, pack, unpack }
+module.exports = { id, start, pack, unpack, limits, physicalFixture }

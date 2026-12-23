@@ -271,7 +271,7 @@ Test with a real MongoDB replica-set fixture, transaction fault injection, actua
 - Chunked immutable checkpoint manifests and reuse of unchanged validated chunks are approved. Benchmark chunk size limits, compression and performance parameters; specify checksum canonicalization and safe incomplete-candidate cleanup. Verified checkpoint retention is approved: twelve newest verified generations, pruned only after safe publication; preserve required durable history independently.
 - MongoDB topology, majority semantics under failover, transaction retry budget and backup/restore/RPO/RTO operational targets.
 - Domain-specific physical codecs, recovery anchors and safe offline advancement for the live gameplay owners.
-- Time source selection and clock health policy for server-wide epoch/offline catch-up; no guessing ephemeris coverage.
+- Deployment qualification of Chrony’s upstream sources, clock-health limits and ephemeris coverage for server-wide offline catch-up.
 - Qualify exact safe Stasis Pod geometry and departure-loot placement under the approved D1/D2 fail-closed custody policy; session grace follows D1.
 - Detailed multi-region ownership/lease handoff; phase one deliberately does not run >1 active owner.
 
@@ -305,9 +305,32 @@ blocked admissions, reconciliation duration and the restored tick with existing
 scheduler metrics. It targets 300 active ticks between writes, suspends all
 gameplay admission and stepping at 30 seconds from the last verified capture,
 and verifies a final checkpoint after draining a healthy owner. The checkpointed
-entry point can use a validated advancement adapter when the activation tick
-differs from the recovered physical tick. Live ship, machine and lifecycle
-advancement is tracked in [#1207](https://github.com/mr-exception/salimon/issues/1207).
+entry point advances privately to each committed outcome's causal tick before
+overlaying the outcome in sequence. It then advances the remaining interval.
+The advancement adapter receives the verified checkpoint digest, catalog and
+watermark so the domain can bind its evidence to the recovered snapshot. The
+adapter reads evidence under the recovery fence. After the last committed
+outcome, a clock-qualified owner uses the region's ordinary fixed step through
+the activation tick. The region verifies coverage before each step and Core
+supplies no player commands. Core settles each effect at its causal tick in the
+same transaction that verifies and publishes the recovered checkpoint. A write
+failure rolls back the derived outcomes, their receipts and the new head
+together. The local replica-set test exercises this boundary using the Core pod
+power and character terminal-settlement rules.
+
+The [clocked entry point](../../../core/src/simulation/runtime.ts) derives a
+conservative activation tick on the TT timeline already pinned by the owner
+fence and preserves the fractional tick for live monotonic scheduling. The
+[Chrony adapter](../../../core/src/simulation/chrony-clock.ts) supplies UTC
+evidence from read-only monitoring on IPv4 loopback and derives the TAI offset
+from an unexpired IERS-format leap-second table. A stale reference, local-only
+synchronization, reported leap event, expired table or excessive uncertainty
+blocks activation. Clock disagreement or unavailable evidence closes admission.
+The configured tick-debt limit bounds each recovery attempt. See the [clock
+setup](../../../core/README.md#gameplay-clock) for deployment inputs. The
+production gameplay owners supply the coverage for their regions as part of
+the [ship composition](https://github.com/mr-exception/salimon/issues/1214)
+and [session admission](https://github.com/mr-exception/salimon/issues/1210).
 The default HTTP/authentication entry point still has no live gameplay regions.
 
 ## Internal character lifecycle records

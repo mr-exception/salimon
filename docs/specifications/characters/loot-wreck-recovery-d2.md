@@ -49,6 +49,8 @@ Terminal ship destruction produces a persistent physical wreck with its own iden
 
 Surviving structural parts and modules retain their identities, damage state and upgrades. A validated outcome can classify each as intact, damaged, destroyed but salvageable, or lost. Surviving storage retains its contents. Destroyed storage may release validated physical loot. Reconcile existing ship-local loot, recoverable material and explicitly lost material with exact item and mass conservation. The conversion generates no items and offers no restoration to the original ship. Resolve any effects on Stasis Pods and characters through their actual D1 bindings and survival state.
 
+**Owner-approved ground crash (2026-12-23):** a Scout that hits the ground above 20 m/s is destroyed as a whole. Everyone aboard dies, and the wreck keeps its cargo. At 20 m/s or less it lands unharmed.
+
 ## D2.5 — Public wreck recovery
 
 Public recovery and salvage require physical access to the actual wreck. Value and retention reflect surviving structure, modules, upgrades, inventories and rare gear under D2.2. Revaluation preserves original wreck age. Damage classification details and numerical yields remain open. Component dismantling, tools, timing and per-component yields belong to D3.
@@ -115,7 +117,7 @@ wreck and a sequence-bound terminal outcome while removing active ship
 custody. In the same transaction, it applies the D1 consequences to assigned
 pods on that ship, retains valid locker contents, releases only physically
 anchored stock and attaches existing ship-local loot to the wreck without
-copying custody. Archived or truly lost material stays traceable to the
+copying custody. A destroyed but salvageable part can still hold its contents. A lost part cannot. Archived or truly lost material stays traceable to the
 terminal event. Occupants with a pod elsewhere are governed by ordinary D1
 survival and retain that pod binding.
 

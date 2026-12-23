@@ -190,7 +190,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
         if (previous && BigInt(previous.tick) >= BigInt(tick.tick)) throw Error('Nonmonotone simulation publication')
         await region.publish(tick, snapshot, session)
         await cursors.updateOne({ _id: region.id }, { $set: { fence, tick: tick.tick } }, { upsert: true, session })
-      })
+      }).then(() => { if ('checkpoint' in region) region.published?.(tick, snapshot) })
       const owner = 'checkpoint' in region ? await checkpoints.open(region, context(clockStart), context) : undefined
       const state = 'checkpoint' in region ? owner!.state : structuredClone(region.state)
       const scheduler = new RegionScheduler<State, Command, Effect, (state: State) => State>(
@@ -200,7 +200,11 @@ async function openRuntime<State, Command, Effect, Receipt>(
         }, limits, context, live, async (tick, effect) => {
           if ('checkpoint' in region) {
             const entry = await owner!.commit(tick, effect)
-            return state => owner!.apply(state, entry.result, entry.tick)
+            return state => {
+              const next = owner!.apply(state, entry.result, entry.tick)
+              region.settled?.(effect, entry.result)
+              return next
+            }
           }
           const receipt = await lease.transact(fence, session => region.commit(tick, effect, session))
           return state => region.domain.reconcile(state, receipt)

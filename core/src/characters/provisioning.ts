@@ -123,6 +123,7 @@ export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports
       authorize: async (command, session) => await ports.authorize(command, session) &&
         await lockGameplaySession(db, session, accountId, context.sessionId, clock.now()),
       validateFrame: (frame, tick, session) => ports.validateFrame(frame, tick, session),
+      transaction: ports.transaction?.bind(ports),
     }, validateCarriedStock)
     const id = randomUUID(), shipId = randomUUID(), podId = randomUUID()
     const command = { accountId, actorId, regionId, tick, operationId: request.operationId, intent: { kind: 'starter-provision' } }

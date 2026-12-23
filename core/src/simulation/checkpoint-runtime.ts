@@ -3,7 +3,7 @@ import type { WorldPublicationReference } from '../world/catalog'
 import {
   checkpointIntervalTicks, checkpointStaleAfterMs, physicalCheckpointStore, type PhysicalChunk,
 } from './checkpoints'
-import { criticalOperations, type CriticalIdentity, type CriticalOutcome } from './critical-operations'
+import { criticalOperations, OperationRejected, type CriticalIdentity, type CriticalOutcome, type CriticalResult } from './critical-operations'
 import { verifyEffectEntities, type Epoch, type RegionDomain, type SimulationTick } from './scheduler'
 
 type OwnerTransaction = <T>(fence: number, action: (session: ClientSession) => Promise<T>) => Promise<T>
@@ -43,9 +43,15 @@ export interface CheckpointedRegion<State, Command, Effect> {
       checkpoint: RecoveryCheckpoint): Promise<boolean>
   }
   identity(effect: Effect): CriticalIdentity
-  /** A rejected operation must leave all canonical gameplay state untouched. */
+  /** A rejected operation must leave all canonical gameplay state untouched. Throw OperationRejected
+   * to refuse after staging writes; the owner rolls them back.
+   */
   commit(context: SimulationTick, effect: Effect, session: ClientSession): Promise<CriticalOutcome>
   publish(context: SimulationTick, state: Readonly<State>, session: ClientSession): Promise<void>
+  /** The outcome is durable and its recovery record has been applied to the live state. */
+  settled?(effect: Effect, result: CriticalResult): void
+  /** The staged snapshot committed under the current fence and may now reach transport. */
+  published?(context: SimulationTick, state: Readonly<State>): void
 }
 
 export function checkpointRuntime(db: Db, publication: WorldPublicationReference, origin: Epoch,
@@ -178,13 +184,19 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
         state: recovered.state,
         commit(tick: SimulationTick, effect: Effect) {
           const identity = definition.identity(effect)
-          const operation = settlement.then(() => transact(tick.fence, async session => {
-            clock?.assertHealthy()
-            const result = await operations.settle(tick.regionId, tick.tick, identity, session,
-              () => definition.commit(tick, effect, session))
-            clock?.assertHealthy()
-            return result
-          }))
+          const settle = (execute: (session: ClientSession) => Promise<CriticalOutcome>) =>
+            transact(tick.fence, async session => {
+              clock?.assertHealthy()
+              const result = await operations.settle(tick.regionId, tick.tick, identity, session, () => execute(session))
+              clock?.assertHealthy()
+              return result
+            })
+          const operation = settlement.then(() => settle(session => definition.commit(tick, effect, session))
+            .catch(error => {
+              if (!(error instanceof OperationRejected)) throw error
+              const { message } = error
+              return settle(async () => ({ kind: 'rejected', receipt: message }))
+            }))
           settlement = operation
           return operation.then(result => ({ result, tick }))
         },

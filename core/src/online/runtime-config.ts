@@ -1,0 +1,78 @@
+import { MongoClient } from 'mongodb'
+import { ConfigError, type CoreConfig } from '../config'
+import type { GameplayTransport } from '../gameplay-network/gateway'
+import type { ChronyOptions } from '../simulation/chrony-clock'
+import { openChronyCheckpointedSimulation, type CoreSimulation, type SimulationLimits } from '../simulation/runtime'
+import { starterWorldPublication } from '../world/catalog'
+import type { worldEpochAfterTicks } from '../world/epoch'
+import { openOnlineGameplay } from './gameplay'
+
+interface GameplaySettings {
+  /** Fixed TT origin of this universe. It is pinned to the database on first activation. */
+  readonly epoch: ReturnType<typeof worldEpochAfterTicks>
+  readonly simulation: SimulationLimits
+  readonly transport: GameplayTransport['limits']
+  readonly chrony: ChronyOptions
+  readonly clock: { readonly maxSampleAgeMs: number; readonly maxUncertaintyMs: number; readonly maxClockDisagreementMs: number }
+}
+
+const shape: Readonly<Record<keyof GameplaySettings, readonly string[]>> = {
+  epoch: ['day', 'nanos', 'scale'],
+  simulation: ['pulseMs', 'leaseMs', 'heartbeatMs', 'ioTimeoutMs', 'clockGapMs', 'regions', 'catchUpSteps', 'tickDebt',
+    'queuedCommands', 'pendingEffects', 'snapshotEveryTicks'],
+  transport: ['connections', 'handshakeMs', 'revalidateMs', 'ownerRequestMs', 'inboundBytes', 'queuedCommands',
+    'commandsPerSecond', 'outboundBytes'],
+  chrony: ['chronycPath', 'monitorPort', 'leapSecondsPath', 'pollMs', 'commandTimeoutMs', 'maxReferenceAgeMs'],
+  clock: ['maxSampleAgeMs', 'maxUncertaintyMs', 'maxClockDisagreementMs'],
+}
+const strings = new Set(['scale', 'chronycPath', 'leapSecondsPath'])
+const hasExactly = (value: unknown, names: readonly string[]): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) &&
+  Object.keys(value).sort().join() === [...names].sort().join()
+
+/** Parse the explicit gameplay activation boundary. Every operational limit is supplied by the deployment. */
+export function loadGameplayRuntimeConfig(env: NodeJS.ProcessEnv) {
+  const enabled = env.GAMEPLAY_ENABLED ?? 'false'
+  if (enabled === 'false') return null
+  if (enabled !== 'true') throw new ConfigError('GAMEPLAY_ENABLED')
+  if (env.AUTH_ENABLED !== 'true') throw new ConfigError('AUTH_ENABLED')
+  const secret = env.GAMEPLAY_TRANSFER_KEY ?? ''
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(secret) || Buffer.from(secret, 'base64').toString('base64') !== secret) {
+    throw new ConfigError('GAMEPLAY_TRANSFER_KEY')
+  }
+  let settings: unknown
+  try { settings = JSON.parse(env.GAMEPLAY_SETTINGS ?? '') } catch { throw new ConfigError('GAMEPLAY_SETTINGS') }
+  if (!hasExactly(settings, Object.keys(shape)) || !Object.entries(shape).every(([section, names]) => {
+    const value = (settings as Record<string, unknown>)[section]
+    return hasExactly(value, names) && names.every(name => strings.has(name) ? typeof value[name] === 'string'
+      : Number.isSafeInteger(value[name]) && (value[name] as number) >= 0)
+  })) throw new ConfigError('GAMEPLAY_SETTINGS')
+  return { transferKey: Buffer.from(secret, 'base64'), settings: settings as unknown as GameplaySettings }
+}
+
+/** Open the Chrony-qualified live world. Lifecycle and account migrations must already be applied. */
+export async function openConfiguredGameplay(config: CoreConfig, env: NodeJS.ProcessEnv) {
+  const loaded = loadGameplayRuntimeConfig(env)
+  if (!loaded) return null
+  const { transferKey, settings: { epoch, simulation: limits, transport, chrony, clock } } = loaded
+  const nanos = (milliseconds: number) => BigInt(milliseconds) * 1_000_000n
+  const client = new MongoClient(config.mongodbUri, { serverSelectionTimeoutMS: limits.ioTimeoutMs })
+  try {
+    const db = client.db(config.mongodbDatabase)
+    const online = await openOnlineGameplay(db, { transferKey, limits: transport }, region =>
+      openChronyCheckpointedSimulation(db, starterWorldPublication, epoch, limits, [region], chrony, {
+        maxSampleAgeNs: nanos(clock.maxSampleAgeMs), maxUncertaintyNs: nanos(clock.maxUncertaintyMs),
+        maxClockDisagreementNs: nanos(clock.maxClockDisagreementMs) }))
+    const simulation: CoreSimulation = {
+      ready: online.simulation.ready,
+      start: online.simulation.start,
+      async close() {
+        try { await online.simulation.close() } finally { await client.close() }
+      },
+    }
+    return { simulation, transport: online.transport }
+  } catch (error) {
+    await client.close().catch(() => undefined)
+    throw error
+  }
+}

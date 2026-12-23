@@ -90,6 +90,7 @@ export function openCanonicalStarterProvisioning(db: Db, manifest: Extract<Start
   return openStarterProvisioning(db, manifest, {
     authorize: (request, session) => ports.authorize(request, session),
     validateFrame: (frame, tick, session) => ports.validateFrame(frame, tick, session),
+    transaction: ports.transaction?.bind(ports),
     verifyAllocation: (site, context, _shipId, session) => verify(site, context, session),
     async allocate(context, shipId, session) {
       const planets = catalog.planets.map(planet => ({ planetId: planet.planetId,

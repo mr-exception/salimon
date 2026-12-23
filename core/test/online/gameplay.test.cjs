@@ -1,0 +1,247 @@
+const assert = require('node:assert/strict')
+const { test } = require('node:test')
+const { online, until } = require('./fixture.cjs')
+
+const options = { timeout: 60_000 }
+const presence = (world, runId) => world.collection('presence_records').findOne({ _id: runId })
+const run = (world, runId) => world.collection('characters').findOne({ _id: runId })
+
+async function newCharacter(core, account) {
+  const client = await core.connect(await account.login())
+  const { result } = await client.ask({ kind: 'provision' })
+  assert.equal(result.kind, 'provisioned')
+  return { client, ...result }
+}
+
+/** Stand in for walking (#1211): place a character that has not entered yet. */
+async function place(world, { runId, shipId }, position) {
+  const { frame } = await run(world, runId)
+  await world.collection('characters').updateOne({ _id: runId },
+    { $set: { frame: { ...frame, kind: 'ship-local', supportId: shipId, position } } })
+}
+
+test('login, provisioning and entry are distinct and place one character at its canonical site', options, async t => {
+  const world = await online(t)
+  const core = await world.start()
+  const account = await world.account('Pioneer')
+  const client = await core.connect(await account.login())
+  assert.deepEqual(client.last().entities, [])
+  assert.deepEqual((await client.ask({ kind: 'enter' })).result, { kind: 'no-run' })
+  assert.equal(await world.collection('characters').countDocuments(), 0)
+  assert.equal((await client.ask({ kind: 'leave' })).status, 'rejected')
+
+  const first = await client.ask({ kind: 'provision' }, 'first-run')
+  assert.equal(first.status, 'accepted')
+  assert.deepEqual((await client.ask({ kind: 'provision' }, 'first-run')).result, first.result)
+  assert.equal((await client.ask({ kind: 'provision' }, 'another-run')).status, 'rejected')
+  for (const name of ['characters', 'ship_custody', 'stasis_pods', 'starter_site_reservations']) {
+    assert.equal(await world.collection(name).countDocuments(), 1, name)
+  }
+  assert.equal(await world.collection('presence_records').countDocuments(), 0)
+  assert.equal(client.last().self, undefined)
+
+  const { runId, shipId, podId } = first.result
+  const entered = await client.ask({ kind: 'enter' })
+  assert.equal(entered.result.kind, 'admitted')
+  assert.equal(entered.result.podId, podId)
+  const { frame } = await run(world, runId)
+  assert.equal(frame.kind, 'planet-fixed')
+  assert.deepEqual(entered.result.frame, frame)
+  await client.see(({ self }) => self?.characterId === runId)
+  const { entities } = client.last()
+  assert.deepEqual(entities.map(entity => [entity.kind, entity.id]), [['character', runId], ['ship', shipId]])
+  assert.deepEqual(entities[0].position.offsets.map(Number), frame.position)
+  assert.equal((await client.ask({ kind: 'enter' })).status, 'rejected')
+  assert.equal(core.simulation.ready(), true)
+})
+
+test('replacement, revocation and grace expiry settle once and return the character to its bound pod', options, async t => {
+  const world = await online(t)
+  const core = await world.start()
+  const account = await world.account('Wanderer')
+  const { client: first, runId, podId, shipId } = await newCharacter(core, account)
+  await first.ask({ kind: 'enter' })
+  const { frame: landing } = await run(world, runId)
+
+  const second = await core.connect(await account.login())
+  assert.equal(await first.closed, 1008)
+  const resumed = await second.ask({ kind: 'enter' })
+  assert.equal(resumed.result.kind, 'reconnected')
+  assert.deepEqual(resumed.result.frame, landing)
+  assert.equal((await presence(world, runId)).grace, undefined)
+
+  await world.auth.revokeAll(account.id)
+  assert.equal(await second.closed, 1008)
+  const { grace } = await until(async () => { const row = await presence(world, runId); return row.grace && row })
+  assert.equal(BigInt(grace.expiresAtTick) - BigInt(grace.startedAtTick), 3600n)
+  await world.elapse(core, 40)
+  assert.equal((await presence(world, runId)).state, 'online')
+  await world.elapse(core, 21)
+  await until(async () => (await presence(world, runId)).state === 'offline')
+  const loot = await world.collection('character_loot_outcomes').find().toArray()
+  assert.equal(loot.length, 1)
+  assert.equal(loot[0].reason, 'unsafe-logout')
+  assert.deepEqual(loot[0].frame, landing)
+  assert.ok(loot[0].equipment.length > 0)
+  assert.equal((await run(world, runId)).status, 'alive')
+
+  const third = await core.connect(await account.login())
+  const returned = await third.ask({ kind: 'enter' })
+  assert.equal(returned.result.kind, 'admitted')
+  const pod = await world.collection('stasis_pods').findOne({ _id: podId })
+  assert.deepEqual(returned.result.frame, pod.frame)
+  await third.see(({ self, entities }) => self && entities.some(entity => entity.id === shipId))
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 1)
+})
+
+test('confirmed logout in the assigned pod keeps gear; leaving elsewhere drops it once', options, async t => {
+  const world = await online(t)
+  const core = await world.start()
+  const account = await world.account('Sleeper')
+  const character = await newCharacter(core, account)
+  const { client, runId, podId } = character
+  const pod = await world.collection('stasis_pods').findOne({ _id: podId })
+  await place(world, character, pod.frame.position)
+  await client.ask({ kind: 'enter' })
+  const { carried } = await run(world, runId)
+
+  const cancelled = (await client.ask({ kind: 'prepare-logout' })).result
+  assert.ok(cancelled.warning.survivedTicks > 0)
+  assert.equal((await client.ask({ kind: 'cancel-logout', confirmationId: cancelled.confirmationId })).status, 'accepted')
+  assert.equal((await client.ask({ kind: 'confirm-logout', confirmationId: cancelled.confirmationId })).status, 'rejected')
+  const { confirmationId } = (await client.ask({ kind: 'prepare-logout' })).result
+  const exit = await client.ask({ kind: 'confirm-logout', confirmationId }, 'sleep')
+  assert.equal(exit.result.kind, 'safe-logout')
+  assert.deepEqual((await client.ask({ kind: 'confirm-logout', confirmationId }, 'sleep')).result, exit.result)
+  assert.equal((await presence(world, runId)).state, 'offline')
+  await client.see(({ self }) => !self)
+  client.ws.close()
+  await client.closed
+
+  const awake = await core.connect(await account.login())
+  assert.deepEqual((await awake.ask({ kind: 'enter' })).result.frame, pod.frame)
+  assert.deepEqual((await run(world, runId)).carried, carried)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 0)
+
+  const left = await awake.ask({ kind: 'leave' }, 'leave')
+  assert.equal(left.result.kind, 'offline')
+  assert.deepEqual((await awake.ask({ kind: 'leave' }, 'leave')).result, left.result)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 1)
+  assert.deepEqual((await run(world, runId)).carried.inventory.equipment.instances, [])
+})
+
+test('a character away from its pod cannot log out safely, and death requires a fresh explicit run', options, async t => {
+  const world = await online(t)
+  const core = await world.start()
+  const account = await world.account('Mortal')
+  const { client, runId, podId, shipId } = await newCharacter(core, account)
+  await client.ask({ kind: 'enter' })
+  assert.equal((await client.ask({ kind: 'prepare-logout' })).status, 'rejected')
+  await world.collection('stasis_pods').updateOne({ _id: podId }, { $set: { status: 'disabled' } })
+  const death = await client.ask({ kind: 'leave' })
+  assert.equal(death.result.kind, 'terminal')
+  const again = await client.ask({ kind: 'enter' })
+  assert.equal(again.result.kind, 'terminal')
+  assert.equal(again.result.outcome._id, runId)
+  assert.equal(await world.collection('characters').countDocuments(), 1)
+
+  const next = (await client.ask({ kind: 'provision' })).result
+  assert.notEqual(next.runId, runId)
+  assert.notEqual(next.shipId, shipId)
+  assert.equal((await client.ask({ kind: 'enter' })).result.runId, next.runId)
+  assert.equal((await run(world, runId)).status, 'dead')
+
+  // The published zone has two sites. Exhaustion refuses cleanly and leaves the owner live.
+  const latecomer = await world.account('Latecomer')
+  const late = await core.connect(await latecomer.login())
+  assert.equal((await late.ask({ kind: 'provision' })).status, 'rejected')
+  const session = await world.collection('sessions').findOne({ accountId: latecomer.id })
+  assert.equal(session.gameplayRevision ?? 0, 0, 'a refused attempt must roll back its session lock')
+  assert.equal(await world.collection('characters').countDocuments(), 2)
+  assert.equal(core.simulation.ready(), true)
+})
+
+test('restart and crash cost no gear, void the old grace window and resume in place', options, async t => {
+  const world = await online(t)
+  let core = await world.start()
+  const account = await world.account('Survivor')
+  const { client, runId } = await newCharacter(core, account)
+  await client.ask({ kind: 'enter' })
+  const { frame, carried } = await run(world, runId)
+  assert.equal(await core.close(), undefined)
+  assert.equal(await client.closed, 1001)
+  assert.equal((await presence(world, runId)).grace, undefined)
+
+  core = await world.start()
+  await world.elapse(core, 65)
+  assert.equal((await presence(world, runId)).state, 'online')
+  let current = await core.connect(await account.login())
+  assert.deepEqual(current.last().entities, [])
+  const resumed = await current.ask({ kind: 'enter' })
+  assert.equal(resumed.result.kind, 'reconnected')
+  assert.deepEqual(resumed.result.frame, frame)
+
+  // Lose the network, then lose the owner before the window ends and before another checkpoint.
+  current.ws.terminate()
+  await until(async () => (await presence(world, runId)).grace)
+  await world.collection('simulation_metadata').updateOne({ _id: 'universe' }, { $set: { expiresAt: new Date(0) } })
+  const successor = await world.start()
+  assert.ok(await core.close() instanceof Error)
+  await world.elapse(successor, 65)
+  assert.equal((await presence(world, runId)).state, 'online')
+  current = await successor.connect(await account.login())
+  assert.equal((await current.ask({ kind: 'enter' })).result.kind, 'reconnected')
+  assert.equal((await presence(world, runId)).grace, undefined)
+  assert.deepEqual((await run(world, runId)).carried, carried)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 0)
+})
+
+test('approved transfer moves the invitee once, drops gear at departure and stores no code', options, async t => {
+  const world = await online(t)
+  const core = await world.start()
+  const host = await newCharacter(core, await world.account('Host'))
+  const guest = await newCharacter(core, await world.account('Guest'))
+  const pod = await world.collection('stasis_pods').findOne({ _id: host.podId })
+  await place(world, host, [pod.frame.position[0] + 1, 0, pod.frame.position[2]])
+  await host.client.ask({ kind: 'enter' })
+  await guest.client.ask({ kind: 'enter' })
+  const departure = (await run(world, guest.runId)).frame
+
+  const issued = await guest.client.ask({ kind: 'issue-transfer-code' }, 'issue')
+  const { code } = issued.result
+  assert.match(code, /^[A-Za-z0-9]{8}$/)
+  assert.equal((await guest.client.ask({ kind: 'issue-transfer-code' }, 'issue')).result.code, undefined)
+  const wrong = code[0] === 'A' ? 'B' + code.slice(1) : 'A' + code.slice(1)
+  assert.equal((await host.client.ask({ kind: 'submit-transfer', podId: host.podId, code: wrong })).result.kind, 'unavailable')
+  const pending = (await host.client.ask({ kind: 'submit-transfer', podId: host.podId, code }, 'submit')).result
+  assert.equal(pending.kind, 'pending')
+  const { proposalId } = pending.request
+  await guest.client.see(({ self }) => self?.transferRequest?.proposalId === proposalId)
+  assert.equal(host.client.last().self.transferRequest, undefined)
+
+  assert.equal((await guest.client.ask({ kind: 'commit-transfer', proposalId })).status, 'rejected')
+  assert.equal((await run(world, guest.runId)).frame.kind, 'planet-fixed')
+  const prompt = (await guest.client.ask({ kind: 'review-transfer', proposalId, decision: 'read' })).result
+  assert.equal(prompt.hostName, 'Host')
+  assert.equal(JSON.stringify(prompt).includes('position'), false)
+  assert.equal((await guest.client.ask({ kind: 'review-transfer', proposalId, decision: 'approve' })).result.kind, 'approved')
+  const moved = await guest.client.ask({ kind: 'commit-transfer', proposalId }, 'move')
+  assert.equal(moved.result.kind, 'transferred')
+  assert.deepEqual((await guest.client.ask({ kind: 'commit-transfer', proposalId }, 'move')).result, moved.result)
+  const arrived = await run(world, guest.runId)
+  assert.deepEqual(arrived.frame, pod.frame)
+  assert.equal(arrived.ownedShipId, guest.shipId)
+  assert.deepEqual(arrived.carried.inventory.equipment.instances, [])
+  const loot = await world.collection('character_loot_outcomes').find().toArray()
+  assert.equal(loot.length, 1)
+  assert.deepEqual(loot[0].frame, departure)
+  await host.client.see(({ entities }) => entities.some(entity => entity.id === guest.runId))
+  assert.equal((await host.client.ask({ kind: 'submit-transfer', podId: host.podId, code })).result.kind, 'unavailable')
+  for (const { name } of await world.db.listCollections().toArray()) {
+    const rows = await world.collection(name).find().toArray()
+    assert.equal(JSON.stringify(rows).includes(code), false, name)
+  }
+
+  // The host gave away its only pod, so ending the session is permanent.
+  assert.equal((await host.client.ask({ kind: 'leave' })).result.kind, 'terminal')
+})

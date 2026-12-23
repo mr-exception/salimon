@@ -1,28 +1,13 @@
 import * as q from './exact.ts'
+import { BENCH_WATTS, benchTickCost, COUNTED_GEAR_INGREDIENTS, GEAR_RECIPES, repairCost, validateRepairAmount } from '../../core/src/crafting/gear-recipes.ts'
 import { countedRepairIngredients, ingredientGrams, type CountedRepairRecipe, type Ingredients } from './countedMaintenance.ts'
 import { resourceInventoryUsage, type CountItemCatalog, type ResourceCatalog, type ResourceInventory } from './resourceInventory.ts'
 import { GEAR_DEFINITIONS, validateEquipment, type EquipmentState } from './equipment.ts'
 import type { ResourceStoreCatalog } from './resourceLedger.ts'
+export { BENCH_WATTS, benchTickCost, COUNTED_GEAR_INGREDIENTS, GEAR_RECIPES, repairCost, type GearRecipe } from '../../core/src/crafting/gear-recipes.ts'
 export const BENCH_ID = 'scout:gear-bench'
 export const BENCH_INPUT_ID = 'scout:gear-bench:input'
-export const BENCH_WATTS = 2000
 export const BENCH_STORES = { [BENCH_INPUT_ID]: { shipId:'ship:scout', capacityGrams:50_000 } } as const satisfies ResourceStoreCatalog
-export interface GearRecipe { readonly definitionId:string; readonly mineral:number; readonly biomass:number; readonly ticks:number }
-export const GEAR_RECIPES: Readonly<Record<string,GearRecipe>> = Object.freeze(Object.fromEntries(Object.entries(GEAR_DEFINITIONS).map(([id,d])=>{
- const tier=d.tier??0
- const [mineral,biomass,seconds]=d.kind==='suit'?[2000,1000,60]:tier===3?[3000,1000,60]:tier===2?[1500,500,30]:d.hazard==='temperature'?[400,100,15]:d.hazard==='radiation'?[500,0,15]:[200,300,15]
- return [id,Object.freeze({definitionId:id,mineral:mineral!,biomass:biomass!,ticks:seconds!*60})]
-})))
-
-/** Fresh counted bench catalog. These costs also interpret its saved receipts. */
-export const COUNTED_GEAR_INGREDIENTS: Readonly<Record<string, Ingredients>> = Object.freeze(Object.fromEntries(
-  Object.entries(GEAR_DEFINITIONS).map(([id, gear]) => [id, Object.freeze<Ingredients>(
-    gear.kind === 'suit' ? { mineral: 2, biomass: 2 }
-      : gear.tier === 3 ? { mineral: 3, biomass: 2 }
-      : gear.tier === 2 ? { mineral: 2, biomass: 1 }
-      : gear.hazard === 'radiation' ? { mineral: 1 } : { mineral: 1, biomass: 1 },
-  )]),
-))
 
 export function benchMaterialGrams(recipeId: string, items?: CountItemCatalog) {
   if (!items) return GEAR_RECIPES[recipeId]!
@@ -80,11 +65,6 @@ export function benchReserved(s: BenchState, items?: CountItemCatalog) {
  return s.job.repair.materialRecipeId ? null : { mineral: repairGrams(s.job.repair), biomass: 0 }
 }
 export const benchSpentJ60=(s:BenchState)=> Object.entries(s.completed).reduce((n,[id,count])=>n+GEAR_RECIPES[id]!.ticks*count*BENCH_WATTS,0)+(s.repairs??[]).reduce((n,r)=>n+repairCost(r),0)+(s.job?s.job.repair?repairCost(s.job.repair)-((s.job.remainingTicks-1)*BENCH_WATTS+repairCost(s.job.repair)-(Math.ceil(repairCost(s.job.repair)/BENCH_WATTS)-1)*BENCH_WATTS): (GEAR_RECIPES[s.job.recipeId]!.ticks-s.job.remainingTicks)*BENCH_WATTS:0)
-export function benchTickCost(job:BenchJob):number {
- if(!job.repair||job.remainingTicks>1)return BENCH_WATTS
- const cost=repairCost(job.repair)
- return cost-(Math.ceil(cost/BENCH_WATTS)-1)*BENCH_WATTS
-}
 export function stepBench(s:BenchState,paid:number):BenchState {
  if(!s.job)return s
  if(paid!==0&&paid!==benchTickCost(s.job))throw Error('Invalid bench power receipt')
@@ -119,7 +99,6 @@ export function claimBenchOutput(bench: BenchState, carried: ResourceInventory, 
     : { claims: [...bench.claims, { jobId, gearId, recipeId: tray.recipeId }] }) } }
 }
 const ceil=(v:q.Exact)=>Number((v[0]+v[1]-1n)/v[1])
-export const repairCost=(r:RepairRequest)=>ceil(q.mul(q.decode(r.amount),q.decimal(6000)))
 export const repairGrams=(r:RepairRequest)=>ceil(q.decode(r.amount))
 export function repairIngredients(repair: RepairRequest, recipe?: CountedRepairRecipe): Ingredients {
  if (!recipe || repair.materialRecipeId !== recipe.id) throw Error('Unknown counted repair recipe')
@@ -128,8 +107,7 @@ export function repairIngredients(repair: RepairRequest, recipe?: CountedRepairR
 export function validateRepair(value:unknown):asserts value is RepairRequest {
  const r=value as RepairRequest
  if(!r||typeof r.suitId!=='string'||!/^gear:[0-9]+:[a-zA-Z0-9_-]+$/.test(r.suitId))throw Error('Invalid repair suit')
- const hp=q.decode(r.amount),initial=q.decode(r.initial)
- if(q.cmp(hp,q.ZERO)<=0||q.cmp(initial,q.ZERO)<0||q.cmp(q.add(hp,initial),q.decimal(1000))>0)throw Error('Invalid requested repair amount')
+ validateRepairAmount(r.amount,r.initial)
 }
 /** Claimed current-generation manufactured identities cannot disappear or change definitions. */
 export function validateBenchGear(s:BenchState,e:EquipmentState):void {

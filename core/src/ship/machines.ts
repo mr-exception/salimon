@@ -1,0 +1,129 @@
+import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog.ts'
+import { exactCraftingCounts, reserveCraftingStock, type CraftingStore } from '../crafting/craftingSources.ts'
+import { SUIT_REPAIR_ID, benchGrams, claimGear, gearIngredients, startGearJob, stepGearBench, validateGearBench,
+  type GearBench } from '../crafting/gear-bench.ts'
+import { GEAR_DEFINITIONS } from '../crafting/equipment.ts'
+import { depositGear, withdrawGear } from '../crafting/gear-custody.ts'
+import { benchTickCost, BENCH_WATTS, suitRepairIngredients } from '../crafting/gear-recipes.ts'
+import { resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory.ts'
+import { claimFabricatorOutput, FABRICATOR_GRAMS, FABRICATOR_RECIPE_ID, FABRICATOR_WATTS, startCountedFabricator,
+  stepFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator.ts'
+import { countedFuelGrams, exchangeCoreFuel, settleCoreTick, validateCountedFuel, type CoreFuelExchange,
+  type CountedFuelCustody } from '../power/countedCore.ts'
+import { validatePowerLedger, type PowerLedger, type PowerRequest } from '../power/powerLedger.ts'
+
+/** Everything aboard one ship that changes with paid time. All values survive JSON unchanged. */
+export interface ShipMachines {
+  readonly power: PowerLedger
+  readonly fuel: CountedFuelCustody
+  readonly fabricator: FabricatorState
+  readonly bench: GearBench
+}
+
+/** The goods that one request can move: a character's load, the ship stores it may use, and the machines. */
+export interface MachineGoods {
+  readonly inventory: ResourceInventory
+  readonly stores: Readonly<Record<string, CraftingStore>>
+  readonly machines: ShipMachines
+}
+
+export type MachineRequest =
+  | CoreFuelExchange
+  | { readonly kind: 'start'; readonly machine: 'fabricator' | 'bench'; readonly recipeId: string }
+  | { readonly kind: 'claim'; readonly machine: 'fabricator' | 'bench'; readonly jobId: number }
+  | { readonly kind: 'repair'; readonly gearId: string; readonly amount: string }
+
+export function validateShipMachines(machines: ShipMachines): ShipMachines {
+  validatePowerLedger(machines.power)
+  validateCountedFuel(machines.fuel)
+  validateFabricator(machines.fabricator)
+  validateGearBench(machines.bench)
+  return machines
+}
+
+/** The Fabricator draws before the bench. */
+function requests({ fabricator, bench }: ShipMachines): PowerRequest[] {
+  return [
+    ...(fabricator.job ? [{ consumerId: 'fabricator', priority: 0, watts: FABRICATOR_WATTS }] : []),
+    ...(bench.job ? [{ consumerId: 'gear-bench', priority: 1, watts: benchTickCost(bench.job) }] : []),
+  ].map(load => ({ ...load, eligibility: 'ordinary', shortage: 'pause' }))
+}
+
+/** Known future draw of the jobs under way, in phases that end as each job does. */
+export function machineLoadPhases({ fabricator, bench }: ShipMachines) {
+  const jobs = [
+    { ticks: fabricator.job?.remainingTicks ?? 0, request: { consumerId: 'fabricator', priority: 0, watts: FABRICATOR_WATTS } },
+    { ticks: bench.job?.remainingTicks ?? 0, request: { consumerId: 'gear-bench', priority: 1, watts: BENCH_WATTS } },
+  ].filter(({ ticks }) => ticks).sort((a, b) => a.ticks - b.ticks)
+  let elapsed = 0
+  return jobs.flatMap(({ ticks }, index) => {
+    const phase = { ticks: ticks - elapsed, other: jobs.slice(index).map(({ request }): PowerRequest =>
+      ({ ...request, eligibility: 'ordinary', shortage: 'pause' })) }
+    elapsed = ticks
+    return phase.ticks ? [phase] : []
+  })
+}
+
+/** One live tick. Loads draw first, then fuel converts into the free capacity. The same object means nothing changed. */
+export function stepShipMachines(machines: ShipMachines, shipId: string): ShipMachines {
+  const { power, fuel, fabricator, bench } = machines
+  const loads = requests(machines)
+  if (!loads.length && (fuel.queue.every(slot => slot === null) || validatePowerLedger(power) === power.capacityQ)) return machines
+  const { allocation, ...converted } = settleCoreTick(power, fuel, loads)
+  const paid = (consumerId: string) => allocation.grants.find(grant => grant.consumerId === consumerId)?.fundedQ ?? 0
+  return { power: allocation.state, fuel: converted.fuel ?? fuel, fabricator: stepFabricator(fabricator, paid('fabricator')),
+    bench: stepGearBench(bench, paid('gear-bench'), jobId => `gear:0:bench-${shipId}-${jobId}`) }
+}
+
+const inventoryGrams = (inventory: ResourceInventory) => resourceInventoryUsage(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG).grams
+const goodsGrams = ({ inventory, stores, machines: { fuel, fabricator, bench } }: MachineGoods) =>
+  inventoryGrams(inventory) + countedFuelGrams(fuel) + (fabricator.job?.reservedGrams ?? 0) +
+  (fabricator.tray ? FABRICATOR_GRAMS * fabricator.tray.count : 0) + benchGrams(bench) +
+  Object.values(stores).reduce((total, { items = {}, capacitySlots = 0, ...store }) => total + inventoryGrams({ ...store, items, capacitySlots }), 0)
+
+function transition(goods: MachineGoods, request: MachineRequest, shipId: string): MachineGoods {
+  const { inventory, stores, machines } = goods
+  const reserve = (carried: ResourceInventory, ingredients: Readonly<Record<string, number>>) =>
+    reserveCraftingStock({ inventory: carried, stores }, stores, { shipId, authorizedContainerIds: new Set(Object.keys(stores)) },
+      ingredients, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+  switch (request.kind) {
+    case 'load':
+    case 'take': {
+      const { fuel, inventory: carried } = exchangeCoreFuel(machines.fuel, inventory, request)
+      return { stores, inventory: carried, machines: { ...machines, fuel } }
+    }
+    case 'start': {
+      const { machine, recipeId } = request
+      if (machine === 'fabricator' && recipeId !== FABRICATOR_RECIPE_ID) throw Error('Unknown Fabricator recipe')
+      const reserved = reserve(inventory, machine === 'bench' ? gearIngredients(recipeId)
+        : exactCraftingCounts({ mineral: FABRICATOR_GRAMS }, WHOLE_ITEM_CATALOG))
+      return { inventory: reserved.inventory, stores: reserved.stores, machines: { ...machines, ...(machine === 'bench'
+        ? { bench: startGearJob(machines.bench, recipeId, reserved.reservedGrams) }
+        : { fabricator: startCountedFabricator(machines.fabricator, recipeId, reserved.reservedGrams) }) } }
+    }
+    case 'claim': {
+      const { machine, jobId } = request
+      if (machine === 'fabricator') {
+        const claimed = claimFabricatorOutput(machines.fabricator, inventory, jobId, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+        return { stores, inventory: claimed.inventory, machines: { ...machines, fabricator: claimed.fabricator } }
+      }
+      const { gear, bench } = claimGear(machines.bench, jobId)
+      return { stores, inventory: depositGear(inventory, gear), machines: { ...machines, bench } }
+    }
+    case 'repair': {
+      const { gearId, amount } = request
+      const withdrawn = withdrawGear(inventory, gearId)
+      if (GEAR_DEFINITIONS[withdrawn.gear[0]!.definitionId]!.kind !== 'suit') throw Error('Only a suit can be repaired')
+      const reserved = reserve(withdrawn.inventory, suitRepairIngredients({ amount }))
+      return { inventory: reserved.inventory, stores: reserved.stores, machines: { ...machines,
+        bench: startGearJob(machines.bench, SUIT_REPAIR_ID, reserved.reservedGrams, { amount, gear: withdrawn.gear }) } }
+    }
+  }
+}
+
+/** Settle one request all or nothing, without creating or losing a gram. */
+export function requestMachines(goods: MachineGoods, request: MachineRequest, shipId: string): MachineGoods {
+  const next = transition(goods, request, shipId)
+  if (goodsGrams(next) !== goodsGrams(goods)) throw Error('Ship machine mass changed')
+  return next
+}

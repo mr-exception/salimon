@@ -1,0 +1,125 @@
+const assert = require('node:assert/strict')
+const { test } = require('node:test')
+const { freshGearBench, validateGearBench } = require('../../dist/crafting/gear-bench')
+const { freshFabricator, FABRICATOR_RECIPE_ID } = require('../../dist/crafting/scoutFabricator')
+const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
+const { SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
+const { machineLoadPhases, requestMachines, stepShipMachines, validateShipMachines } = require('../../dist/ship/machines')
+
+const shipId = 'scout', hold = 'cargo:scout', locker = 'cargo:locker'
+const suit = (id, remaining = '1000/1', kind = 'inventory') => ({ id, definitionId: 'suit:basic', remaining, location: { kind } })
+const installed = (id, suitId, slot = 0) => ({ id, definitionId: 'module:temperature:t1', remaining: '1000/1', location: { kind: 'installed', suitId, slot } })
+const load = (items = {}, instances) => ({ capacityGrams: 10_000, capacitySlots: 12, quantities: {}, items,
+  ...(instances && { equipment: { version: 1, generation: 0, instances } }) })
+const store = (id, items) => ({ id, shipId, capacityGrams: 50_000, capacitySlots: 12, quantities: {}, items })
+const machines = ({ chargeQ = 30_000_000, capacityQ = 120_000_000 } = {}) => ({
+  power: { version: 1, revision: 0, capacityQ, freeQ: chargeQ, safetyTargetQ: 0, safetyQ: 0, reservations: [] },
+  fuel: { catalogVersion: SCOUT_FUEL_CATALOG_VERSION, maxWatts: 10_000, queue: [...emptyCoreFuelQueue()], converted: {} },
+  fabricator: freshFabricator(), bench: freshGearBench() })
+const goods = (items, stored = {}, extra = {}) => ({ inventory: load(items), machines: machines(),
+  stores: Object.fromEntries(Object.entries(stored).map(([id, held]) => [id, store(id, held)])), ...extra })
+const ask = (state, request) => requestMachines(state, request, shipId)
+function run(state, ticks) {
+  let next = state.machines
+  for (let tick = 0; tick < ticks; tick++) next = stepShipMachines(next, shipId)
+  return { ...state, machines: validateShipMachines(next) }
+}
+/** Charge that exists or was already spent on work must equal opening charge plus converted fuel. */
+const stored = ({ machines: { power } }) => power.freeQ + power.safetyQ
+
+test('loaded fuel becomes exactly its yield, one item at a time, and stops at a full reserve', () => {
+  let state = ask(goods({ mineral: 2, biomass: 1 }), { kind: 'load', slot: 0, itemId: 'mineral' })
+  state = ask(state, { kind: 'load', slot: 3, itemId: 'biomass' })
+  assert.deepEqual(state.inventory.items, { mineral: 1 })
+  assert.throws(() => ask(state, { kind: 'load', slot: 3, itemId: 'mineral' }), /occupied/)
+  assert.throws(() => ask(state, { kind: 'load', slot: 1, itemId: FABRICATOR_RECIPE_ID }), /not eligible/)
+  assert.throws(() => ask(state, { kind: 'load', slot: 1, itemId: 'biomass' }), /Insufficient/)
+
+  // Biomass yields more, so it converts first. Only untouched fuel comes back out.
+  const working = run(state, 1)
+  assert.equal(stored(working), 30_010_000)
+  assert.equal(working.machines.fuel.queue[3].generatedJ60, '10000')
+  assert.throws(() => ask(working, { kind: 'take', slot: 3 }), /Only waiting/)
+  assert.deepEqual(ask(working, { kind: 'take', slot: 0 }).inventory.items, { mineral: 2 })
+
+  const spent = run(working, 8_999)
+  assert.equal(stored(spent), 30_000_000 + 60_000_000 + 30_000_000)
+  assert.deepEqual(spent.machines.fuel.converted, { biomass: 1, mineral: 1 })
+  assert.deepEqual(spent.machines.fuel.queue, [null, null, null, null, null])
+  assert.equal(stepShipMachines(spent.machines, shipId), spent.machines)
+
+  const full = ask({ ...spent, inventory: load({ mineral: 1 }) }, { kind: 'load', slot: 0, itemId: 'mineral' })
+  assert.equal(stepShipMachines(full.machines, shipId), full.machines)
+})
+
+test('a job takes carried items first, then permitted stores, and refuses without changing anything', () => {
+  const state = goods({ mineral: 1 }, { [hold]: { mineral: 1, biomass: 1 }, [locker]: { biomass: 5 } })
+  const started = ask(state, { kind: 'start', machine: 'bench', recipeId: 'module:poison:t2' })
+  assert.deepEqual(started.inventory.items, {})
+  assert.deepEqual([started.stores[hold].items, started.stores[locker].items], [{ biomass: 1 }, { biomass: 4 }])
+  assert.equal(started.machines.bench.job.reservedGrams, 2500)
+  assert.throws(() => ask(started, { kind: 'start', machine: 'bench', recipeId: 'module:poison:t1' }), /Insufficient|occupied/)
+  assert.throws(() => ask(state, { kind: 'start', machine: 'bench', recipeId: 'module:poison:t3' }), /Insufficient/)
+  for (const machine of ['bench', 'fabricator']) {
+    assert.throws(() => ask(state, { kind: 'start', machine, recipeId: 'constructor' }), /Unknown/)
+  }
+})
+
+test('jobs pay for every tick, share one reserve and finish in their trays', () => {
+  const start = goods({ mineral: 2 }, {}, { machines: machines({ chargeQ: 6_000_000 + 1_800_000 }) })
+  let state = ask(start, { kind: 'start', machine: 'fabricator', recipeId: FABRICATOR_RECIPE_ID })
+  state = ask(state, { kind: 'start', machine: 'bench', recipeId: 'module:radiation:t1' })
+  assert.deepEqual(machineLoadPhases(state.machines).map(({ ticks, other }) => [ticks, other.map(load => load.consumerId).sort()]),
+    [[900, ['fabricator', 'gear-bench']], [300, ['fabricator']]])
+  assert.throws(() => ask(state, { kind: 'claim', machine: 'bench', jobId: 1 }), /Stale/)
+  state = run(state, 1199)
+  assert.equal(state.machines.fabricator.job.remainingTicks, 1)
+  assert.equal(stored(state), 5000)
+  state = run(state, 1)
+  assert.equal(stored(state), 0)
+  assert.equal(state.machines.fabricator.tray.jobId, 1)
+  assert.deepEqual(state.machines.bench.tray.gear.map(({ id }) => id), ['gear:0:bench-scout-1'])
+
+  // A full load leaves the output in its tray. One claim takes it once.
+  const full = { ...state, inventory: load({ mineral: 10 }) }
+  for (const machine of ['fabricator', 'bench']) assert.throws(() => ask(full, { kind: 'claim', machine, jobId: 1 }), /capacity/)
+  const claimed = ask(ask(state, { kind: 'claim', machine: 'fabricator', jobId: 1 }), { kind: 'claim', machine: 'bench', jobId: 1 })
+  assert.deepEqual(claimed.inventory.items, { [FABRICATOR_RECIPE_ID]: 1 })
+  assert.equal(claimed.inventory.equipment.instances[0].definitionId, 'module:radiation:t1')
+  assert.throws(() => ask(claimed, { kind: 'claim', machine: 'bench', jobId: 1 }), /Stale/)
+})
+
+test('without charge a job waits unchanged and resumes where it stopped', () => {
+  const start = goods({ mineral: 2 }, {}, { machines: machines({ chargeQ: 12_000 }) })
+  let state = run(ask(start, { kind: 'start', machine: 'fabricator', recipeId: FABRICATOR_RECIPE_ID }), 500)
+  assert.deepEqual([state.machines.fabricator.job.remainingTicks, state.machines.fabricator.job.powerPaused, stored(state)], [1198, true, 2000])
+  state = run(ask(state, { kind: 'load', slot: 0, itemId: 'mineral' }), 1200)
+  assert.equal(state.machines.fabricator.tray.jobId, 1)
+  // 12,000 opening charge and 12,000,000 converted, less 1,200 ticks at 5 kW.
+  assert.equal(stored(state) - 12_000, 10_000 * 1200 - 5000 * 1200)
+})
+
+test('a repair holds the suit and its module, restores exactly the paid amount and hands both back', () => {
+  const start = { ...goods({ mineral: 1 }), inventory: load({ mineral: 1 }, [suit('gear:0:worn', '250/1'), installed('gear:0:warm', 'gear:0:worn')]) }
+  const request = { kind: 'repair', gearId: 'gear:0:worn', amount: '1/3' }
+  for (const refused of [{ amount: '751/1' }, { amount: '0/1' }, { gearId: 'gear:0:warm' }, { gearId: 'gear:0:other' }]) {
+    assert.throws(() => ask(start, { ...request, ...refused }))
+  }
+  let state = ask(start, request)
+  assert.deepEqual([state.inventory.items, state.inventory.equipment.instances], [{}, []])
+  // 6,000 quanta for each HP, so a third of one costs a single 2,000 tick.
+  assert.equal(state.machines.bench.job.remainingTicks, 1)
+  state = run(state, 1)
+  assert.equal(stored(state), 30_000_000 - 2000)
+  state = ask(state, { kind: 'claim', machine: 'bench', jobId: 1 })
+  assert.deepEqual(state.inventory.equipment.instances.map(({ id, remaining }) => [id, remaining]), [['gear:0:worn', '751/3'], ['gear:0:warm', '1000/1']])
+  assert.throws(() => ask({ ...start, inventory: load({ mineral: 1 }, [suit('gear:0:worn', '250/1', 'equipped')]) }, request), /not carried/)
+})
+
+test('a stored bench that disagrees with its own counters is refused', () => {
+  const { machines: { bench } } = ask(goods({ mineral: 1 }), { kind: 'start', machine: 'bench', recipeId: 'module:radiation:t1' })
+  for (const change of [{ started: 2 }, { claimed: 1 }, { job: null }, { job: { ...bench.job, remainingTicks: 901 } },
+    { job: { ...bench.job, reservedGrams: 0 } }, { job: { ...bench.job, recipeId: 'repair' } }]) {
+    assert.throws(() => validateGearBench({ ...bench, ...change }), /Invalid gear bench/, JSON.stringify(change))
+  }
+})

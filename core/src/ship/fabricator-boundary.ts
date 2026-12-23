@@ -1,11 +1,11 @@
 import type { ClientSession, Db } from 'mongodb'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { exactCraftingCounts, reserveCraftingStock, type CraftingStore, type CraftingStoreDefinition } from '../crafting/craftingSources'
-import { addCountItem, removeCountItem, resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory'
+import { resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory'
 import { claimFabricatorOutput, FABRICATOR_GRAMS, FABRICATOR_RECIPE_ID, FABRICATOR_INPUT_ID,
   startCountedFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator'
-import { coreFuelMass, decodeCoreFuelQueue, encodeCoreFuelQueue, loadCoreFuel, takeWaitingCoreFuel } from '../power/coreFuelQueue'
-import { SCOUT_FUEL_CATALOG_VERSION, scoutCountedFuelCatalog } from '../power/scoutFuelCatalog'
+import { countedFuelGrams, exchangeCoreFuel } from '../power/countedCore'
+import { SCOUT_FUEL_CATALOG_VERSION } from '../power/scoutFuelCatalog'
 import type { CharacterBinding } from './character-custody'
 import { ShipCommandBoundary, type CoreFuelIntent } from './command-boundary'
 import type { FabricatorFunding } from './fabricator-settlement'
@@ -72,17 +72,11 @@ export function openFabricatorBoundary<T extends Tick>(db: Db, regionId: string,
           const funding = state.funding
           const fuel = funding?.fuel
           if (!funding || fuel?.catalogVersion !== SCOUT_FUEL_CATALOG_VERSION) throw Error('Counted Core not provisioned')
-          const queue = decodeCoreFuelQueue(scoutCountedFuelCatalog, fuel.queue)
-          const taken = intent.kind === 'take' ? takeWaitingCoreFuel(scoutCountedFuelCatalog, queue, intent.slot) : undefined
-          const next = intent.kind === 'load' ? loadCoreFuel(scoutCountedFuelCatalog, queue, intent.slot, intent.itemId) : taken!.queue
-          const inventory = intent.kind === 'load'
-            ? removeCountItem(carried, intent.itemId, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
-            : addCountItem(carried, taken!.itemId, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
-          const openingMass = coreFuelMass(scoutCountedFuelCatalog, queue)
-          const closingMass = coreFuelMass(scoutCountedFuelCatalog, next)
-          if (BigInt(grams(carried)) + openingMass.waitingGrams !== BigInt(grams(inventory)) + closingMass.waitingGrams ||
-              openingMass.activeInputGrams !== closingMass.activeInputGrams) throw Error('Core fuel transfer mass changed')
-          return { state: { ...state, funding: { ...funding, fuel: { ...fuel, queue: encodeCoreFuelQueue(next) } } }, inventory }
+          const exchanged = exchangeCoreFuel(fuel, carried, intent)
+          if (grams(carried) + countedFuelGrams(fuel) !== grams(exchanged.inventory) + countedFuelGrams(exchanged.fuel)) {
+            throw Error('Core fuel transfer mass changed')
+          }
+          return { state: { ...state, funding: { ...funding, fuel: exchanged.fuel } }, inventory: exchanged.inventory }
         }
         const before = mass(state, carried)
         let nextState: FabricatorCustody

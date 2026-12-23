@@ -3,6 +3,7 @@ import { lockGameplaySession } from '../accounts/gameplay-session'
 import { utcClock, type Clock } from '../accounts/lifecycle'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { validateEquipment } from '../crafting/equipment'
+import { depositGear, withdrawGear } from '../crafting/gear-custody'
 import { partitionCharacterPossessions } from '../crafting/possessions'
 import { nonnegative, type LiveTick } from '../ship/ship-custody'
 import { stageLoot, type LootAnchor } from './loot-custody'
@@ -137,15 +138,9 @@ export function openStasisTransfer(db: Db, ports: StasisTransferPorts, secret: U
         }
         const original = donor.carried.inventory
         const received = recipient.carried.inventory
-        const stock = validateEquipment(original.equipment)
-        const root = stock.instances.find(item => item.id === gearId && item.location.kind === 'inventory')
-        if (!root) throw Error('Only packed ordinary equipment may be offered')
-        const carried = received.equipment ? validateEquipment(received.equipment) : { version: 1 as const, generation: 0, instances: [] }
-        const attachments = stock.instances.filter(item => item.location.kind === 'installed' && item.location.suitId === root.id)
-        const moved = new Set([root.id, ...attachments.map(item => item.id)])
-        const nextDonor = { ...original, equipment: { ...stock, instances: stock.instances.filter(item => !moved.has(item.id)) } }
-        const nextRecipient = { ...received, equipment: { ...carried, generation: Math.max(carried.generation, stock.generation),
-          instances: [...carried.instances, root, ...attachments] } }
+        validateEquipment(original.equipment)
+        const { gear, inventory: nextDonor } = withdrawGear(original, gearId)
+        const nextRecipient = depositGear(received, gear)
         for (const [run, inventory] of [[donor, nextDonor], [recipient, nextRecipient]] as const) {
           partitionCharacterPossessions(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
           await records.replaceCarried(run, inventory, run.frame)

@@ -1,3 +1,4 @@
+import { SUIT_REPAIR_RECIPE, TOOL_UPGRADES } from '../../core/src/crafting/gear-recipes.ts'
 import type { CountedMaintenance } from './countedMaintenance.ts'
 import type { ResourceStore, ResourceStoreCatalog } from './resourceLedger.ts'
 import { point2, relativeAnchor, rotate2 } from './topDownFrames.ts'
@@ -17,10 +18,7 @@ export const PLAYTEST_CONSTRUCTION_STORES = {
   [LOCKER_CARGO_ID]: { shipId: 'ship:scout', capacityGrams: 5000, capacitySlots: 2 },
 } as const satisfies ResourceStoreCatalog
 
-export const PLAYTEST_MAINTENANCE: CountedMaintenance = {
-  repair: { id: 'r1-playtest-mineral-repair-v1', itemId: 'mineral', hpPerItem: '1000/1' },
-  toolUpgrades: [{ id: 'r1-playtest-gathering-tool-v1', ingredients: { mineral: 2 }, workUnitsPerTick: 24 }],
-}
+export const PLAYTEST_MAINTENANCE: CountedMaintenance = { repair: SUIT_REPAIR_RECIPE, toolUpgrades: TOOL_UPGRADES }
 
 export interface LockerBuild { readonly placed: boolean; readonly completedTicks: number }
 export const freshLockerBuild: LockerBuild = Object.freeze({ placed: false, completedTicks: 0 })

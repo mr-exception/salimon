@@ -47,16 +47,22 @@ export function openWalking(ground: WalkingGround) {
   const aboard = (shipId: string, [x, z]: Point2): LifecycleFrame =>
     ({ version: 1, kind: 'ship-local', regionId, supportId: shipId, position: [x, 0, z] })
 
+  /** Where a frame is on the ground around the zone centre. */
+  function groundPoint({ ships }: World, frame: LifecycleFrame): Point2 | undefined {
+    if (frame.kind === 'planet-fixed') return tangent(frame)
+    const ship = frame.kind === 'ship-local' ? ships[frame.supportId] : undefined
+    return ship && plus(tangent(ship.frame), local(frame))
+  }
+
   /** Everything around one character, in that character's own support frame. */
   function surroundings({ avatars, ships }: World, { runId, frame, fence }: Avatar) {
     const onShip = frame.kind === 'ship-local' ? ships[frame.supportId] : undefined
     if (!onShip && frame.kind !== 'planet-fixed') return null
     const origin: Point2 = onShip ? tangent(onShip.frame) : [0, 0]
     const inFrame = (other: LifecycleFrame): Point2 | undefined => {
-      if (other.kind === 'planet-fixed') return minus(tangent(other), origin)
-      if (other.supportId === onShip?.shipId) return local(other)
-      const ship = ships[other.supportId]
-      return ship && plus(minus(tangent(ship.frame), origin), local(other))
+      if (onShip && other.kind === 'ship-local' && other.supportId === onShip.shipId) return local(other)
+      const point = groundPoint({ avatars, ships }, other)
+      return point && minus(point, origin)
     }
     // A character in a pod or chair is within that fixture's own footprint.
     const people = Object.values(avatars).flatMap((other): SurfaceObstacle[] => {
@@ -145,6 +151,20 @@ export function openWalking(ground: WalkingGround) {
 
   return {
     rise,
+
+    /** Characters and landed Scouts within a distance of one character, inside or outside any hull.
+     * A Scout carrying a listed character is always listed, so every ship frame can be resolved. */
+    nearby(world: World, fence: number, viewer: Avatar, distanceM: number) {
+      const centre = groundPoint(world, viewer.frame)
+      const near = (frame: LifecycleFrame) => {
+        const point = groundPoint(world, frame)
+        return centre !== undefined && point !== undefined && Math.hypot(...minus(point, centre)) <= distanceM
+      }
+      const avatars = Object.values(world.avatars).filter(avatar =>
+        inWorld(avatar, fence) && (avatar.runId === viewer.runId || near(avatar.frame)))
+      const carriers = new Set(avatars.map(({ frame }) => frame.kind === 'ship-local' ? frame.supportId : undefined))
+      return { avatars, ships: Object.values(world.ships).filter(ship => carriers.has(ship.shipId) || near(ship.frame)) }
+    },
 
     /** Characters move in a stable order, and each one sees the moves before it. */
     walk(state: OnlineState, fence: number, tick = '0'): OnlineState {

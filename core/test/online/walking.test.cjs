@@ -208,3 +208,21 @@ test('a relocated character drops earlier input and a settled outcome never rest
   const moved = applyChange(world([stood], held('a', [1, 0], '5')), { avatars: [{ ...stood, frame: aboard(SCOUT_POD_BERTH) }] })
   assert.deepEqual(moved.walks, { a: { connectionId: 'a', sequence: '5' } })
 })
+
+test('characters see each other within the set distance, inside or outside a hull', () => {
+  const inside = avatar('inside', aboard([0, 1]))
+  const close = avatar('close', outside([-30, 10]))
+  const far = avatar('far', outside([-30, 60]))
+  const withdrawn = { ...avatar('withdrawn', outside([-30, 8])), fence: fence - 1 }
+  const state = world([inside, close, far, withdrawn])
+  const seen = (viewer, distanceM) => {
+    const { avatars, ships } = walking.nearby(state, fence, viewer, distanceM)
+    return [...avatars.map(({ runId }) => runId), ...ships.map(({ shipId }) => shipId)]
+  }
+  assert.deepEqual(seen(inside, 20), ['inside', 'close', 'scout'])
+  assert.deepEqual(seen(close, 20), ['inside', 'close', 'scout'])
+  assert.deepEqual(seen(far, 20), ['far'])
+  assert.deepEqual(seen(far, 100), ['inside', 'close', 'far', 'scout'])
+  // The Scout's centre is 10 m away, but it carries someone who is only 9 m away.
+  assert.deepEqual(seen(close, 9.5), ['inside', 'close', 'scout'])
+})

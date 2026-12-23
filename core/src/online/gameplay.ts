@@ -18,6 +18,8 @@ type Reply = Exclude<Awaited<ReturnType<GameplayAuthority['admit']>>, string>
 interface OnlineGameplayOptions {
   readonly transferKey: Uint8Array
   readonly limits: GameplayTransport['limits']
+  /** How far a character sees other characters and Scouts, inside or outside a hull. */
+  readonly visibility: { readonly distanceM: number }
   readonly graceSeconds?: number
   readonly clock?: Clock
 }
@@ -38,6 +40,8 @@ function visible(kind: 'character' | 'ship', id: string, revision: number, frame
 /** Bind authenticated gameplay connections to canonical characters in the live starter region. */
 export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   open: (region: Region) => Promise<Simulation>) {
+  const { distanceM } = options.visibility
+  if (!(distanceM > 0)) throw Error('Invalid visibility distance')
   const waiting = new Map<string, (reply: Reply) => void>()
   const ended = new Map<string, Extract<LifecycleRequest, { kind: 'lost' | 'outage' }>>()
   const attached = new Set<string>()
@@ -126,21 +130,17 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
 
     async observe({ accountId, connectionId }) {
       if (!view) throw Error('Online world has not been published')
-      const { tick, fence, world: { avatars, ships, walks } } = view
-      const present = Object.values(avatars).filter(avatar => inWorld(avatar, fence))
-      const own = present.find(avatar => avatar.accountId === accountId && avatar.connectionId === connectionId && !avatar.grace)
+      const { tick, fence, world } = view
+      const own = Object.values(world.avatars).find(avatar => inWorld(avatar, fence) && avatar.accountId === accountId && avatar.connectionId === connectionId && !avatar.grace)
       const snapshot = { tick, catalogRevision: starterWorldPublication.revision }
       if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
-      // A character observes its own support frame and the ship carrying it.
-      const frame = frameId(own.frame)
-      const held = walks[own.runId]
+      // Each position stays in its own support frame. The snapshot holds every ship that a frame names.
+      const { avatars, ships } = region.nearby(world, fence, own, distanceM)
+      const held = world.walks[own.runId]
       const walk = held?.connectionId === connectionId ? held : undefined
       const entities = [
-        ...present.filter(avatar => frameId(avatar.frame) === frame)
-          .map(avatar => ({ ...visible('character', avatar.runId, avatar.presenceRevision, avatar.frame), posture: posture(avatar) })),
-        ...Object.values(ships).filter(ship => frameId(ship.frame) === frame ||
-          own.frame.kind === 'ship-local' && own.frame.supportId === ship.shipId)
-          .map(ship => ({ ...visible('ship', ship.shipId, 0, ship.frame), door: ship.door ?? 'open' as const })),
+        ...avatars.map(avatar => ({ ...visible('character', avatar.runId, avatar.presenceRevision, avatar.frame), posture: posture(avatar) })),
+        ...ships.map(ship => ({ ...visible('ship', ship.shipId, 0, ship.frame), door: ship.door ?? 'open' as const })),
       ]
       return { snapshot: { ...snapshot, entities, self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),

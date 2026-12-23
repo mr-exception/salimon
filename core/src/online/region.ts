@@ -419,5 +419,5 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         ? { accepted: true, result: { ...JSON.parse(result.receipt) as Result, ...(code && { code }) } } : { accepted: false })
     },
   }
-  return region
+  return { ...region, nearby: walking.nearby }
 }

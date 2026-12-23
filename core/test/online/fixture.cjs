@@ -1,5 +1,11 @@
 const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
 const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
+const { once } = require('node:events')
+const { mkdtemp, rm, writeFile } = require('node:fs/promises')
+const { createServer } = require('node:net')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { MongoClient } = require('mongodb')
 const WebSocket = require('ws')
@@ -21,6 +27,16 @@ const transport = { connections: 8, handshakeMs: 2000, revalidateMs: 50, ownerRe
   queuedCommands: 4, commandsPerSecond: 100, outboundBytes: 65_536 }
 const limits = { pulseMs: 5, leaseMs: 90_000, heartbeatMs: 45_000, ioTimeoutMs: 5000, clockGapMs: 40_000,
   regions: 1, catchUpSteps: 10_000, tickDebt: 100_000, queuedCommands: 8, pendingEffects: 8, snapshotEveryTicks: 2 }
+const visibility = { distanceM: 100 }
+/** Reaches across the zone. Its sites can lie more than 100 m apart, and an account's site is not predictable. */
+const wholeZone = { distanceM: 200 }
+const settings = {
+  epoch: { day: Math.floor(Date.now() / 86_400_000), nanos: 0, scale: 'tt' },
+  simulation: { ...limits, pulseMs: 10 }, transport, visibility,
+  chrony: { chronycPath: '/usr/bin/chronyc', monitorPort: 12323, leapSecondsPath: '/leap-seconds.list',
+    pollMs: 200, commandTimeoutMs: 3000, maxReferenceAgeMs: 60_000 },
+  clock: { maxSampleAgeMs: 10_000, maxUncertaintyMs: 5000, maxClockDisagreementMs: 5000 },
+}
 
 async function until(check, message = 'Online world did not settle') {
   for (let attempt = 0; attempt < 500; attempt++) {
@@ -32,7 +48,7 @@ async function until(check, message = 'Online world did not settle') {
 }
 
 /** Disposable database, real B1 sessions and environment for the compiled Core composition. */
-async function database(t) {
+async function database(t, clientOrigin = origin) {
   const mongodbUri = localAuthMongoUri()
   const mongodbDatabase = 'salimon_online_test_' + randomUUID().replaceAll('-', '')
   const client = new MongoClient(mongodbUri)
@@ -49,7 +65,7 @@ async function database(t) {
   await requireLocalReplicaPrimary(client)
   await repository.applyIndexes()
   await applyLifecycleIndexes(db)
-  const config = loadConfig({ NODE_ENV: 'test', API_PUBLIC_URL: 'https://core.example.test', CLIENT_PUBLIC_URL: origin,
+  const config = loadConfig({ NODE_ENV: 'test', API_PUBLIC_URL: 'https://core.example.test', CLIENT_PUBLIC_URL: clientOrigin,
     MONGODB_URI: mongodbUri, MONGODB_DATABASE: mongodbDatabase })
   const keys = Object.fromEntries(['AUTH_ABUSE_KEY', 'AUTH_CSRF_KEY', 'AUTH_OIDC_FLOW_KEY', 'MAIL_PAYLOAD_KEY', 'MAIL_SUPPRESSION_KEY']
     .map(name => [name, randomBytes(32).toString('base64')]))
@@ -59,7 +75,7 @@ async function database(t) {
     TURNSTILE_SECRET_KEY: 'fixture', TERMS_VERSION: 'terms', PRIVACY_POLICY_VERSION: 'privacy' }
   const auth = await accountSessions({ repository, abuseKey: Buffer.from(keys.AUTH_ABUSE_KEY, 'base64'),
     csrfKey: Buffer.from(keys.AUTH_CSRF_KEY, 'base64'), validateCaptcha: async () => false,
-    keyring: { issuer: config.apiPublicUrl, audience: origin, activeKeyId: 'fixture', privateKey,
+    keyring: { issuer: config.apiPublicUrl, audience: clientOrigin, activeKeyId: 'fixture', privateKey,
       publicKeys: new Map([['fixture', publicKey]]) } })
 
   async function account(username) {
@@ -73,7 +89,44 @@ async function database(t) {
   return { db, config, env, mongodbUri, mongodbDatabase, auth, account, cleanups }
 }
 
-async function online(t) {
+/** Start the compiled entry point with a synthetic Chrony source. */
+async function entryPoint(env, overrides) {
+  const directory = await mkdtemp(join(tmpdir(), 'salimon-chrony-'))
+  env.cleanups.push(() => rm(directory, { recursive: true, force: true }))
+  const chronycPath = join(directory, 'tracking.cjs')
+  const leapSecondsPath = join(directory, 'leap-seconds.list')
+  await writeFile(chronycPath, `#!${process.execPath}
+console.log(['C0000201', '192.0.2.1', 2, (Date.now() / 1000).toFixed(3), '0.001', 0, 0, 0, 0, 0, '0.0005', '0.00025', 1, 'Normal'].join(','))
+`, { mode: 0o700 })
+  await writeFile(leapSecondsPath, '#@ ' + (Math.floor(Date.now() / 1000) + 86_400 + 2_208_988_800) + '\n3692217600 37\n')
+  const probe = createServer().listen(0, '127.0.0.1')
+  await once(probe, 'listening')
+  const { port } = probe.address()
+  probe.close()
+  await once(probe, 'close')
+  const transferKey = randomBytes(32).toString('base64')
+
+  async function start() {
+    const child = spawn(process.execPath, [join(__dirname, '../../dist/main.js')], { stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...env.env, GAMEPLAY_ENABLED: 'true', GAMEPLAY_TRANSFER_KEY: transferKey,
+        NODE_ENV: 'test', HOST: '127.0.0.1', PORT: String(port), AWS_REGION: 'eu-central-1',
+        API_PUBLIC_URL: env.config.apiPublicUrl, CLIENT_PUBLIC_URL: env.config.clientPublicUrl,
+        CORS_ALLOWED_ORIGINS: env.config.clientPublicUrl, MONGODB_URI: env.mongodbUri, MONGODB_DATABASE: env.mongodbDatabase,
+        GAMEPLAY_SETTINGS: JSON.stringify({ ...settings, ...overrides, chrony: { ...settings.chrony, chronycPath, leapSecondsPath } }) } })
+    let output = ''
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output += data })
+    const exited = once(child, 'exit')
+    env.cleanups.push(async () => { child.kill('SIGKILL'); await exited })
+    await until(async () => {
+      assert.equal(child.exitCode, null, output)
+      return fetch(`http://127.0.0.1:${port}/api/v1/health/ready`).then(response => response.ok, () => false)
+    }, 'Core did not become ready')
+    return { child, exited }
+  }
+  return { port, start }
+}
+
+async function online(t, options = {}) {
   const env = await database(t)
   const { db, cleanups } = env
   const transferKey = randomBytes(32)
@@ -87,7 +140,7 @@ async function online(t) {
     // The fixture stands in for the qualified UTC anchor on the same monotonic timeline.
     const monotonicNs = now()
     const liveTick = ((monotonicNs - began) * 60n / 1_000_000_000n).toString()
-    const { simulation, transport: gameplay } = await openOnlineGameplay(db, { transferKey, limits: transport }, region =>
+    const { simulation, transport: gameplay } = await openOnlineGameplay(db, { transferKey, limits: transport, visibility: options.visibility ?? visibility }, region =>
       openCheckpointedSimulation(db, starterWorldPublication, { epoch, liveTick, monotonicNs }, limits, [region], now))
     let closeError
     // Record a refused final checkpoint so that Core still releases its other connections.
@@ -136,4 +189,4 @@ async function connect(url, token) {
   }
 }
 
-module.exports = { connect, database, online, until, limits, transport }
+module.exports = { connect, database, entryPoint, online, settings, wholeZone, until, transport }

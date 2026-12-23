@@ -156,7 +156,7 @@ Reconstruct masses from authoritative inventories and attached objects once, nev
 ### Machine progress
 
 Core fuel conversion and paid machine work are continuous progress. The scheduler chunk holds
-each ship's charge, fuel and jobs together with the tick of the ship's last durable machine
+each ship's charge, fuel, systems draw and jobs together with the tick of the ship's last durable machine
 commit. A crash can lose up to the newest five seconds of that progress, but charge, fuel and
 work always go back together. A request commits the progress it builds on, so nothing that a
 receipt confirmed is ever undone: its recovery record replaces the ship's machines during

@@ -67,8 +67,9 @@ competing loads, each candidate integer request of 1 or 2 W has enough stored
 energy for ten days at 60 Hz. At one durability unit of wear per funded tick,
 the qualification uses 51,840,001 initial units so the pod remains operational
 after 51,840,000 ticks. These bounds qualify candidate profiles. Pod wattage,
-durability scale, wear rate, reserve-warning threshold and end-to-end starter
-Core balance remain owner decisions; there is no production profile installed.
+durability scale, wear rate and reserve-warning threshold remain owner decisions.
+The [starter Core](../navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23)
+is approved.
 
 ### Internal pod assignment and loss implementation
 

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { act, atMachine, inBay, machine, move, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
+const { act, atMachine, drawnBetween, inBay, itemJ, machine, move, newCharacter, prepare, reserveJ, run, systemsJ } = require('./cargo-fixture.cjs')
 const { online, rewriteCheckpoint } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
@@ -16,8 +16,10 @@ test('a player loads and takes Core fuel, and the ship is charged with exactly t
   await prepare(world, stranger, { ...atMachine(shipId, 'core'), position: [.4, 0, 3] }, { mineral: 1 })
   for (const person of [owner, stranger]) await person.client.ask({ kind: 'enter' })
   await client.see(({ self }) => self?.ship)
-  assert.deepEqual(client.last().self.ship, { id: shipId, revision: '0', chargeJ: 500_000, capacityJ: 2_000_000, fuel: Array(5).fill(null),
-    stock: {}, fabricator: {}, bench: {} })
+  const opening = client.last()
+  const { chargeJ, ...shown } = opening.self.ship
+  assert.deepEqual(shown, { id: shipId, revision: '0', capacityJ: 60_000_000_000, fuel: Array(5).fill(null), stock: {}, fabricator: {}, bench: {} })
+  assert.ok(systemsJ(opening) > 0 && systemsJ(opening) <= drawnBetween({ tick: '0' }, opening) + 1, String(chargeJ))
   const at = revision => client.see(({ self: { cargo, ship } }) => cargo.revision === revision && ship.revision === revision)
 
   const first = machine(client, 'load-fuel', { slot: 0, itemId: 'mineral' })
@@ -49,30 +51,34 @@ test('a player loads and takes Core fuel, and the ship is charged with exactly t
   assert.deepEqual(client.last().self.cargo.items, { mineral: 1, biomass: 1 })
   assert.equal(core.simulation.ready(), true)
 
-  const spent = ({ fuel }) => fuel.filter(Boolean).reduce((total, { remaining }) => total + 500_000 * remaining, 0)
-  const exact = ({ self: { ship } }, items) => assert.ok(Math.abs(500_000 + 500_000 * items - spent(ship) - ship.chargeJ) <= 1, JSON.stringify(ship))
-  exact(client.last(), 2)
-  await world.elapse(core, 60)
+  const spent = ({ fuel }) => fuel.filter(Boolean).reduce((total, { remaining }) => total + itemJ.mineral * remaining, 0)
+  /** Between two snapshots of one run, everything is accounted for to the joule. */
+  const drawn = snapshot => systemsJ(snapshot, itemJ.mineral * 2 - spent(snapshot.self.ship))
+  const exact = (before, after) => assert.ok(Math.abs(drawn(after) - drawn(before) - drawnBetween(before, after)) <= 2, JSON.stringify(after.self.ship))
+  const loadedBoth = client.last()
+  assert.ok(Math.abs(drawn(loadedBoth) - systemsJ(opening) - drawnBetween(opening, loadedBoth)) <= 2)
+  await world.elapse(core, 30)
   await client.see(({ self }) => self.ship.fuel.filter(Boolean).length === 1)
-  exact(client.last(), 2)
+  exact(loadedBoth, client.last())
 
   // Conversion since the last commit survives an orderly restart, and downtime adds none.
-  const before = client.last().self.ship.chargeJ
+  const before = client.last()
   assert.equal(await core.close(), undefined)
   const next = await world.start()
   const back = await next.connect(await owner.account.login())
   await back.ask({ kind: 'enter' })
   await back.see(({ self }) => self?.ship)
-  exact(back.last(), 2)
-  assert.ok(back.last().self.ship.chargeJ >= before)
+  const resumed = back.last()
+  assert.ok(resumed.self.ship.chargeJ >= before.self.ship.chargeJ)
+  assert.ok(drawn(resumed) >= drawn(before) && drawn(resumed) <= drawn(before) + drawnBetween(before, resumed) + 2)
   await world.elapse(next, 60)
   await back.see(({ self }) => !self.ship.fuel.some(Boolean))
-  assert.equal(back.last().self.ship.chargeJ, 1_500_000)
+  exact(resumed, back.last())
   // Continuous work writes nothing. The next request commits it.
   assert.deepEqual((await shipOf(world, shipId)).revision, 4)
   assert.equal((await back.ask(machine(back, 'load-fuel', { slot: 4, itemId: 'biomass' }))).status, 'accepted')
   const { state } = await shipOf(world, shipId)
-  assert.equal(state.funding.power.freeQ, 90_000_000)
+  assert.ok(Math.abs(state.funding.power.freeQ / 60 + reserveJ - back.last().self.ship.chargeJ) < itemJ.biomass / 2)
   assert.deepEqual(state.funding.fuel.converted, { mineral: 2 })
   assert.deepEqual((await run(world, runId)).carried.inventory.items, { mineral: 1 })
 
@@ -117,7 +123,7 @@ test('a checkpoint from before live machines starts them from the committed ship
     : { ...chunk, payload: Buffer.from(JSON.stringify({ version: 1, entries: [] })).toString('base64') }) })
   const client = await (await world.start()).connect(await account.login())
   await client.ask({ kind: 'enter' })
-  await client.see(({ self }) => self?.ship?.chargeJ === 0)
+  await client.see(({ self }) => self?.ship?.chargeJ === reserveJ)
   assert.equal((await act(client, 'sit', shipId + ':cockpit')).status, 'rejected')
 })
 
@@ -141,6 +147,7 @@ test('two people craft from shared stock on shared power and claim each result o
     for (const [client, request] of requests) assert.equal((await client.ask(request)).status, 'rejected', JSON.stringify(request))
   }
   await at('0')
+  const unworked = helper.client.last()
   const [make, help] = [maker.client, helper.client]
   const temperature = 'module:temperature:t1', marker = 'field-marker-kit:v1'
   await refused([[make, start(make, 'fabricator', marker)], [help, start(help, 'bench', temperature)], [make, start(make, 'bench', 'repair')],
@@ -161,15 +168,15 @@ test('two people craft from shared stock on shared power and claim each result o
   await refused([[make, claim(make, 'bench', 1)]])
   await world.elapse(core, 21)
   await help.see(({ self: { ship } }) => ship.fabricator.output && ship.bench.output)
-  assert.equal(help.last().self.ship.chargeJ, 500_000 - 100_000 - 30_000)
+  assert.ok(Math.abs(systemsJ(help.last(), -100_000 - 30_000) - systemsJ(unworked) - drawnBetween(unworked, help.last())) <= 2)
 
   // Finished work waits in its machine through a restart.
   assert.equal(await core.close(), undefined)
-  // Leave energy for a third of the next job.
+  // Leave energy for a third of the next job, with ship systems off.
   await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
     if (chunk.kind !== 'scheduler') return chunk
     const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
-    for (const { machines } of entries) machines.power.freeQ = 2000 * 300
+    for (const { machines } of entries) Object.assign(machines, { systemsWatts: 0, power: { ...machines.power, freeQ: 2000 * 300 } })
     return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
   }) })
   core = await world.start()
@@ -197,11 +204,11 @@ test('two people craft from shared stock on shared power and claim each result o
   const { progress } = back.last().self.ship.bench.job
   assert.ok(Math.abs(progress - 1 / 3) < 1e-9)
   await world.elapse(core, 20)
-  assert.deepEqual([back.last().self.ship.bench.job.progress, back.last().self.ship.chargeJ], [progress, 0])
+  assert.deepEqual([back.last().self.ship.bench.job.progress, back.last().self.ship.chargeJ], [progress, reserveJ])
   assert.equal((await back.ask(machine(back, 'load-fuel', { slot: 0, itemId: 'mineral' }))).status, 'accepted')
   await world.elapse(core, 11)
   await back.see(({ self }) => self.ship.bench.output?.jobId === 2)
   const { ship } = back.last().self
-  assert.ok(Math.abs(ship.chargeJ + 20_000 - 500_000 * (1 - ship.fuel[0].remaining)) <= 1)
+  assert.ok(Math.abs(ship.chargeJ - reserveJ + 20_000 - itemJ.mineral * (1 - ship.fuel[0].remaining)) <= 1)
   assert.equal(core.simulation.ready(), true)
 })

@@ -9,9 +9,10 @@ import { resourceInventoryUsage, startingResourceInventory, type ResourceInvento
 import { freshFabricator } from '../crafting/scoutFabricator'
 import { emptyCoreFuelQueue, encodeCoreFuelQueue } from '../power/coreFuelQueue'
 import { SCOUT_FUEL_CATALOG_VERSION } from '../power/scoutFuelCatalog'
-import { allocatePowerTick, validatePowerLedger, type PowerLedger } from '../power/powerLedger'
+import { allocatePowerTick, validatePowerLedger } from '../power/powerLedger'
 import type { FabricatorCustody } from '../ship/fabricator-boundary'
 import { nonnegative, shipKey, type LiveTick, type Ship } from '../ship/ship-custody'
+import type { StarterCore } from '../ship/starter-refit'
 import { forecastPodSurvival, podPowerRequests, startPodPower, TEN_DAY_TICKS, type PodRating } from './pod-power'
 import { requireLifecycleIds, requireLifecyclePlanetId, RunPersistence, type LifecycleAuthority,
   type LifecycleFrame } from './run-persistence'
@@ -22,7 +23,7 @@ interface StarterSupply {
   readonly cargoItems: Readonly<Record<string, number>>
   readonly cargoCapacityGrams: number
   readonly cargoCapacitySlots: number
-  readonly core: { readonly power: PowerLedger; readonly maxWatts: number }
+  readonly core: StarterCore
   readonly pod: PodRating
 }
 
@@ -88,6 +89,7 @@ function starterEquipment(runId: string): EquipmentState {
 export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports: ProvisioningPorts, clock: Clock = utcClock) {
   const manifest = structuredClone(supplied)
   if ((manifest.version !== 1 && manifest.version !== 2) || !nonnegative(manifest.core.maxWatts) || !manifest.core.maxWatts ||
+      !nonnegative(manifest.core.systemsWatts) ||
       manifest.core.power.revision !== 0 || manifest.core.power.reservations.length) throw Error('Invalid starter manifest')
   const planets = manifest.version === 1 ? [manifest.startingPlanetId] : manifest.startingPlanetIds
   if (!Array.isArray(planets) || !planets.length || new Set(planets).size !== planets.length) {
@@ -156,7 +158,7 @@ export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports
       const state: StarterScoutState = { shipId, starter: { version: 1, manifestId: manifest.id, siteId, proofId,
         runId: id, podId, landed: landedScout }, fabricator: freshFabricator(), bench: freshGearBench(),
         stores: { [cargoId]: { id: cargoId, shipId, ...cargo } },
-        funding: { power: manifest.core.power, clock: null, fuel: { catalogVersion: SCOUT_FUEL_CATALOG_VERSION,
+        funding: { power: manifest.core.power, systemsWatts: manifest.core.systemsWatts, clock: null, fuel: { catalogVersion: SCOUT_FUEL_CATALOG_VERSION,
           queue: encodeCoreFuelQueue(emptyCoreFuelQueue()), converted: {}, maxWatts: manifest.core.maxWatts } } }
       await db.collection<Ship<StarterScoutState>>('ship_custody').insertOne({
         _id: shipKey(regionId, shipId), regionId, shipId, revision: 0, watermark: 0, state,

@@ -6,7 +6,6 @@ import { resourceInventoryUsage, type ResourceInventory } from '../crafting/reso
 import { claimFabricatorOutput, FABRICATOR_GRAMS, FABRICATOR_RECIPE_ID, FABRICATOR_INPUT_ID,
   startCountedFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator'
 import { countedFuelGrams, exchangeCoreFuel } from '../power/countedCore'
-import { SCOUT_FUEL_CATALOG_VERSION } from '../power/scoutFuelCatalog'
 import type { CharacterBinding } from './character-custody'
 import { ShipCommandBoundary, type CoreFuelIntent } from './command-boundary'
 import type { FabricatorFunding } from './fabricator-settlement'
@@ -73,7 +72,7 @@ export function openFabricatorBoundary<T extends Tick>(db: Db, regionId: string,
         if (intent.machine === 'core') {
           const funding = state.funding
           const fuel = funding?.fuel
-          if (!funding || fuel?.catalogVersion !== SCOUT_FUEL_CATALOG_VERSION) throw Error('Counted Core not provisioned')
+          if (!funding || !fuel) throw Error('Counted Core not provisioned')
           const exchanged = exchangeCoreFuel(fuel, carried, intent)
           if (grams(carried) + countedFuelGrams(fuel) !== grams(exchanged.inventory) + countedFuelGrams(exchanged.fuel)) {
             throw Error('Core fuel transfer mass changed')

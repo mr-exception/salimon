@@ -18,7 +18,6 @@ import { nextToolUpgrade } from '../crafting/gear-recipes'
 import { GATHERING_REACH_M } from '../crafting/resourceGathering'
 import { removeCountItem } from '../crafting/resourceInventory'
 import type { Machine } from '../gameplay-network/protocol'
-import { validatePowerLedger } from '../power/powerLedger'
 import { openItemCustody } from '../ship/item-custody'
 import { committedMachines, continuesCommitted, openMachineCustody, type MachineShip } from '../ship/machine-custody'
 import { machineLoadPhases, type MachineRequest } from '../ship/machines'
@@ -178,11 +177,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         loads.push({ pod: module.power, occupant: binding && row?.state === 'offline'
           ? { runId: binding.runId, presence: 'offline' } : null })
       }
-      const jobs = machineLoadPhases(live.machines)
-      const idle = TEN_DAY_TICKS - jobs.reduce((ticks, phase) => ticks + phase.ticks, 0)
       // No flight load is live yet. The D1 warning threshold is still an owner decision,
       // so only a forecast that exhausts the reserve is reported as low.
-      return { power: live.machines.power, loads, phases: [...jobs, { ticks: idle, other: [] }], warningReserveQ: 0 }
+      return { power: live.machines.power, loads, phases: machineLoadPhases(live.machines, TEN_DAY_TICKS), warningReserveQ: 0 }
     },
     async assignAccess(host, pod, tick, session) {
       const avatar = avatarOf(host)
@@ -304,7 +301,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'cockpit')) throw Error('Cockpit is out of reach')
         const live = machines[shipId]
         // One owner and one living character per ship, so the chair cannot hold anyone else.
-        if (!live || validatePowerLedger(live.machines.power) === 0) throw Error('Cockpit has no power')
+        // The emergency reserve never powers the cockpit.
+        if (!live?.machines.power.freeQ) throw Error('Cockpit has no power')
         return { result: { kind: 'seated', shipId }, change: { avatars: [{ ...avatar, seated: true, frame: walking.seat(shipId) }] } }
       }
       case 'leave': {

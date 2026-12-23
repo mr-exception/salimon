@@ -86,8 +86,8 @@ approved value is 100.
 The published zone has 16 landing sites. A Scout keeps its site after its owner
 dies, so a database supports 16 runs in total.
 
-A database first activated with the two-site publication needs one move to the
-current one. Core refuses to activate gameplay on it until then. Stop Core, take a
+A database first activated with an earlier publication of the zone needs one move to
+the current one. Core refuses to activate gameplay on it until then. Stop Core, take a
 backup, then run:
 
 ```sh
@@ -95,9 +95,10 @@ npm run build
 npm run migrate:starter-world
 ```
 
-The command keeps every character, Scout and reserved site, and makes no change if
-it fails, if the database is new or if it has already been moved. An older Core
-cannot open a moved database. To go back, restore the backup.
+The command keeps every character, Scout and reserved site. It gives Scouts from
+before the approved balance the current starter Core at its starting charge. It makes
+no change if it fails, if the database is new or if it has already been moved. An
+older Core cannot open a moved database. To go back, restore the backup.
 
 ## Checks
 

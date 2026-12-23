@@ -16,6 +16,8 @@ import { validatePowerLedger, type PowerLedger, type PowerRequest } from '../pow
 export interface ShipMachines {
   readonly power: PowerLedger
   readonly fuel: CountedFuelCustody
+  /** What the cockpit and artificial gravity draw together, whoever is aboard. */
+  readonly systemsWatts: number
   readonly fabricator: FabricatorState
   readonly bench: GearBench
 }
@@ -36,42 +38,49 @@ export type MachineRequest =
 export function validateShipMachines(machines: ShipMachines): ShipMachines {
   validatePowerLedger(machines.power)
   validateCountedFuel(machines.fuel)
+  if (!Number.isSafeInteger(machines.systemsWatts) || machines.systemsWatts < 0) throw Error('Invalid ship systems draw')
   validateFabricator(machines.fabricator)
   validateGearBench(machines.bench)
   return machines
 }
 
-/** The Fabricator draws before the bench. */
-function requests({ fabricator, bench }: ShipMachines): PowerRequest[] {
-  return [
+/** Ship systems may run on partial power, but never on the emergency reserve. */
+const systemsLoad = (systemsWatts: number): PowerRequest[] => systemsWatts ? [{ consumerId: 'ship-systems', eligibility: 'critical',
+  priority: 0, watts: systemsWatts, shortage: 'degrade' }] : []
+
+/** Ship systems draw first, then the Fabricator, then the bench. */
+function requests({ systemsWatts, fabricator, bench }: ShipMachines): PowerRequest[] {
+  return [...systemsLoad(systemsWatts), ...[
     ...(fabricator.job ? [{ consumerId: 'fabricator', priority: 0, watts: FABRICATOR_WATTS }] : []),
     ...(bench.job ? [{ consumerId: 'gear-bench', priority: 1, watts: benchTickCost(bench.job) }] : []),
-  ].map(load => ({ ...load, eligibility: 'ordinary', shortage: 'pause' }))
+  ].map((load): PowerRequest => ({ ...load, eligibility: 'ordinary', shortage: 'pause' }))]
 }
 
-/** Known future draw of the jobs under way, in phases that end as each job does. */
-export function machineLoadPhases({ fabricator, bench }: ShipMachines) {
+/** Known future draw over the horizon: ship systems throughout, and each job under way until it ends. */
+export function machineLoadPhases({ systemsWatts, fabricator, bench }: ShipMachines, horizonTicks: number) {
   const jobs = [
     { ticks: fabricator.job?.remainingTicks ?? 0, request: { consumerId: 'fabricator', priority: 0, watts: FABRICATOR_WATTS } },
     { ticks: bench.job?.remainingTicks ?? 0, request: { consumerId: 'gear-bench', priority: 1, watts: BENCH_WATTS } },
   ].filter(({ ticks }) => ticks).sort((a, b) => a.ticks - b.ticks)
   let elapsed = 0
-  return jobs.flatMap(({ ticks }, index) => {
-    const phase = { ticks: ticks - elapsed, other: jobs.slice(index).map(({ request }): PowerRequest =>
-      ({ ...request, eligibility: 'ordinary', shortage: 'pause' })) }
-    elapsed = ticks
+  return [...jobs, { ticks: horizonTicks }].flatMap(({ ticks }, index) => {
+    const phase = { ticks: Math.min(ticks, horizonTicks) - elapsed, other: [...systemsLoad(systemsWatts), ...jobs.slice(index).map(({ request }): PowerRequest =>
+      ({ ...request, eligibility: 'ordinary', shortage: 'pause' }))] }
+    elapsed += phase.ticks
     return phase.ticks ? [phase] : []
   })
 }
 
 /** One live tick. Loads draw first, then fuel converts into the free capacity. The same object means nothing changed. */
 export function stepShipMachines(machines: ShipMachines, shipId: string): ShipMachines {
-  const { power, fuel, fabricator, bench } = machines
+  const { power, fuel, systemsWatts, fabricator, bench } = machines
+  const working = fabricator.job || bench.job || (systemsWatts && power.freeQ)
+  const converting = fuel.queue.some(slot => slot !== null) && validatePowerLedger(power) < power.capacityQ
+  if (!working && !converting) return machines
   const loads = requests(machines)
-  if (!loads.length && (fuel.queue.every(slot => slot === null) || validatePowerLedger(power) === power.capacityQ)) return machines
   const { allocation, ...converted } = settleCoreTick(power, fuel, loads)
   const paid = (consumerId: string) => allocation.grants.find(grant => grant.consumerId === consumerId)?.fundedQ ?? 0
-  return { power: allocation.state, fuel: converted.fuel ?? fuel, fabricator: stepFabricator(fabricator, paid('fabricator')),
+  return { power: allocation.state, fuel: converted.fuel ?? fuel, systemsWatts, fabricator: stepFabricator(fabricator, paid('fabricator')),
     bench: stepGearBench(bench, paid('gear-bench'), jobId => `gear:0:bench-${shipId}-${jobId}`) }
 }
 

@@ -49,4 +49,10 @@ function machine(client, kind, values) {
   return { kind, ...values, carriedRevision: cargo.revision, shipRevision: ship.revision }
 }
 
-module.exports = { act, atMachine, beside, biomass, gather, inBay, machine, mineral, move, newCharacter, prepare, removed, run }
+/** What the Core started with and has converted, less paid work and what is left, went to ship systems. */
+const startJ = 45_000_000_000, itemJ = { mineral: 500_000_000, biomass: 1_000_000_000 }, reserveJ = 3_000_000_000
+const systemsJ = ({ self: { ship } }, gainedJ = 0) => startJ + gainedJ - ship.chargeJ
+/** Ship systems draw 5 kW for every live tick between two snapshots. */
+const drawnBetween = (before, after) => Number(BigInt(after.tick) - BigInt(before.tick)) * 5000 / 60
+
+module.exports = { act, atMachine, beside, biomass, drawnBetween, gather, inBay, itemJ, machine, mineral, move, newCharacter, prepare, removed, reserveJ, run, systemsJ }

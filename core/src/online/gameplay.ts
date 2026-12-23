@@ -8,7 +8,7 @@ import { resourceInventoryUsage } from '../crafting/resourceInventory'
 import { FABRICATOR_TICKS } from '../crafting/scoutFabricator'
 import { isPhysicalAction, type CargoView, type GameplayResult, type GearView, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
 import { validatePowerLedger } from '../power/powerLedger'
-import { scoutCountedFuelCatalog } from '../power/scoutFuelCatalog'
+import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import type { openCheckpointedSimulation } from '../simulation/runtime'
 import { depositItems, type Cargo, type StoredCargo } from '../ship/item-custody'
@@ -59,7 +59,7 @@ function shipView(stores: readonly StoredCargo[], { power, fuel, fabricator, ben
   for (const { inventory: { items } } of stores) for (const [id, count] of Object.entries(items)) stock[id] = (stock[id] ?? 0) + count
   return { id: shipId, revision: String(revision), stock, chargeJ: Math.floor(validatePowerLedger(power) / 60), capacityJ: Math.floor(power.capacityQ / 60),
     fuel: fuel.queue.map(slot => slot && { itemId: slot.itemId,
-      remaining: 1 - Number(slot.generatedJ60) / (60 * scoutCountedFuelCatalog.get(slot.itemId).yieldJoules) }),
+      remaining: 1 - Number(slot.generatedJ60) / (60 * scoutFuelCatalog(fuel.catalogVersion).get(slot.itemId).yieldJoules) }),
     fabricator: machineView(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
     bench: machineView(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray) }
 }

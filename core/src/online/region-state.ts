@@ -293,3 +293,18 @@ export function restoreOnline(chunks: readonly PhysicalChunk[]): OnlineState {
     avatars: Object.fromEntries(avatars.map(avatar => [avatar.runId, avatar])),
     deposits: Object.fromEntries(deposits.map(deposit => [deposit.depositId, deposit])) }
 }
+
+type Refit = (live: LiveMachines) => LiveMachines
+
+/** Change the ship machines inside a stored checkpoint and leave its other contents alone. */
+export function refitChunks(chunks: readonly PhysicalChunk[], refit: Refit) {
+  const state = restoreOnline(chunks)
+  return captureOnline({ ...state,
+    machines: Object.fromEntries(Object.entries(state.machines).map(([shipId, live]) => [shipId, refit(live)])) })
+}
+
+/** Change the ship machines inside one stored outcome. */
+export function refitRecovery(recovery: string, refit: Refit) {
+  const change = JSON.parse(recovery) as WorldChange
+  return change.machines ? JSON.stringify({ ...change, machines: change.machines.map(refit) }) : recovery
+}

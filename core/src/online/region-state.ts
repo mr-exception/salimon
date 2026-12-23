@@ -135,7 +135,7 @@ export interface OnlineState extends World {
   /** The last tick that machines ran under this owner. It is never checkpointed. */
   readonly machineTick?: string
   readonly queue: readonly LifecycleRequest[]
-  /** Energy that each ship's thrust used, and whether it gave the rest back, since the pending outcome began. Never checkpointed. */
+  /** Energy that each ship's thrust used, which also wore its thrusters, and whether it gave the rest back, since the pending outcome began. Never checkpointed. */
   readonly thrust: Readonly<Record<string, { readonly quanta: number; readonly released: boolean }>>
   /** Transient input by run. It is never checkpointed or recovered. */
   readonly walks: Readonly<Record<string, Walk>>
@@ -280,7 +280,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     const ran = runMachines(live, !recovering && live.since ? Number(BigInt(machineTick) - BigInt(live.since.tick)) : 0)
     // A ship that this outcome placed flies on from there, so thrust since then never happened.
     const used = recovering || change.ships?.some(({ shipId }) => shipId === live.shipId) ? undefined : state.thrust[live.shipId]
-    machines[live.shipId] = used ? { ...ran, machines: { ...ran.machines, power: repay(ran.machines.power, used) } } : ran
+    machines[live.shipId] = used ? { ...ran, machines: repay(ran.machines, used) } : ran
   }
   for (const shipId of change.destroyed ?? []) {
     delete ships[shipId]

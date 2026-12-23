@@ -1,8 +1,10 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
 import { cancelFlight, forecastFlight, readyForTakeoff, SCOUT_FLIGHT, stepFlight, type FlightStep, type FlightWorld, type ShipFlight } from '../flight/scout-flight'
 import { VesperSweepUncertainError } from '../flight/vesper-flight-kernel'
-import { allocatePowerTick, releaseFlight, type PowerLedger } from '../power/powerLedger'
+import { allocatePowerTick, releaseFlight } from '../power/powerLedger'
 import { THRUST_ID } from '../ship/machine-custody'
+import type { ShipMachines } from '../ship/machines'
+import { energyLeft, wearByEnergy } from '../ship/scout-modules'
 import type { SimulationTick } from '../simulation/scheduler'
 import { length } from '../world/vector'
 import type { LandedShip, LiveFlight, Machines, OnlineState } from './region-state'
@@ -12,20 +14,22 @@ export type FlightKind = 'takeoff' | 'landing'
 
 const noGeneration = { maxWatts: 0, availableQ: 0 }
 
-/** Pay for thrust from the energy set aside for it, or leave the ledger alone. */
-function pay(power: PowerLedger, quanta: number): PowerLedger | null {
+/** Pay for thrust from the energy set aside for it and wear the thrusters by it. Null means that either is used up. */
+function pay(machines: ShipMachines, quanta: number): ShipMachines | null {
+  const { power, modules } = machines
+  if (energyLeft(modules, 'thruster') < quanta) return null
   const { state, spentQ } = allocatePowerTick(power, power.revision,
     [{ consumerId: THRUST_ID, eligibility: 'flight', priority: 0, watts: quanta, shortage: 'pause' }], noGeneration)
-  return spentQ === quanta ? state : null
+  return spentQ === quanta ? { ...machines, power: state, modules: wearByEnergy(modules, 'thruster', quanta) } : null
 }
-function release(power: PowerLedger): PowerLedger {
-  const released = releaseFlight(power, power.revision, THRUST_ID)
-  return released.kind === 'accepted' ? released.state : power
+function release(machines: ShipMachines): ShipMachines {
+  const released = releaseFlight(machines.power, machines.power.revision, THRUST_ID)
+  return released.kind === 'accepted' ? { ...machines, power: released.state } : machines
 }
 
 /** Repeat what thrust used and gave back while an outcome settled, on the machines that the outcome holds. */
-export function repay(power: PowerLedger, { quanta, released }: OnlineState['thrust'][string]): PowerLedger {
-  const paid = quanta ? pay(power, quanta) : power
+export function repay(machines: ShipMachines, { quanta, released }: OnlineState['thrust'][string]): ShipMachines {
+  const paid = quanta ? pay(machines, quanta) : machines
   if (!paid) throw Error('Settled machines cannot pay for thrust that was already used')
   return released ? release(paid) : paid
 }
@@ -52,14 +56,14 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
   }
 
   /** Fly one ship up to a tick. Afterwards it is still away, back on its site, or down somewhere else. */
-  function fly(ship: LandedShip, power: PowerLedger, { tick, epoch }: Pick<SimulationTick, 'tick' | 'epoch'>, ticksPerStep = 1) {
+  function fly(ship: LandedShip, machines: ShipMachines, { tick, epoch }: Pick<SimulationTick, 'tick' | 'epoch'>, ticksPerStep = 1) {
     let { flight, ...landed } = ship
     let quanta = 0, released = false
     let left = flight && !flight.down ? Number(BigInt(tick) - BigInt(flight.tick)) : 0
     const fund = (needed: number) => {
-      const paid = pay(power, needed)
+      const paid = pay(machines, needed)
       if (!paid) return false
-      power = paid
+      machines = paid
       quanta += needed
       return true
     }
@@ -70,23 +74,23 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       // The universe clock is exact. Adding up steps would drift from it.
       const motion = { ...step.flight.motion, epochS: secondsAt(epoch) - left / 60 }
       if (!step.flight.program && flight.program) {
-        power = release(power)
+        machines = release(machines)
         released = true
       }
       const reached = String(BigInt(tick) - BigInt(left))
       if (step.kind === 'landed') {
-        power = release(power)
+        machines = release(machines)
         released = true
         flight = undefined
       } else if (step.kind === 'contact') {
-        power = release(power)
+        machines = release(machines)
         released = true
         const { program, orbiting, ...rest } = step.flight
         flight = { ...rest, motion: { ...motion, velocityMps: [0, 0, 0] }, tick: reached, down: { speedMps: step.speedMps } }
         break
       } else flight = { ...step.flight, motion, tick: reached }
     }
-    return { ship: flight ? { ...landed, flight } : landed, power, quanta, released }
+    return { ship: flight ? { ...landed, flight } : landed, machines, quanta, released }
   }
 
   function flyAll(state: OnlineState, at: Pick<SimulationTick, 'tick' | 'epoch'>, ticksPerStep?: number): OnlineState {
@@ -95,10 +99,10 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       if (!ship.flight || ship.flight.down) continue
       const live = machines[shipId]
       if (!live) throw Error('Flying ship has no machines')
-      const flown = fly(ship, live.machines.power, at, ticksPerStep)
+      const flown = fly(ship, live.machines, at, ticksPerStep)
       ships = { ...ships, [shipId]: flown.ship }
-      if (flown.power !== live.machines.power) {
-        machines = { ...machines, [shipId]: { ...live, machines: { ...live.machines, power: flown.power } } }
+      if (flown.machines !== live.machines) {
+        machines = { ...machines, [shipId]: { ...live, machines: flown.machines } }
         const before = thrust[shipId]
         thrust = { ...thrust, [shipId]: { quanta: (before?.quanta ?? 0) + flown.quanta, released: Boolean(before?.released) || flown.released } }
       }

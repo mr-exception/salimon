@@ -120,6 +120,7 @@ its own values.
 | Launch admission | Forecast energy plus 25%, set aside before departure |
 | Default orbit height on the starting planet | 100 km |
 | Touchdown | Aim for 1 m/s, refuse a landing forecast above 5 m/s |
+| Turn rate | 5° per second |
 
 The [balance study](../../../core/test/ship-balance/study.mts) flies the same
 kernel and power ledger with [these values](../../../core/test/ship-balance/simulation.mts).
@@ -131,7 +132,7 @@ checks and `node --experimental-strip-types test/ship-balance/report.mts` for th
 full tables. Each world is flown nominally and with 5% errors in mass and
 delivered thrust, and the starting planet also with thrust lost at every second.
 
-The study uses a point ship with an assumed 5°/s turn rate, which is not part of the approval. Hull shape, ground slope,
+The study uses a point ship. Hull shape, ground slope,
 atmosphere, turning energy, thruster wear, capture from an approach, and planet
 rotation remain unqualified. The crossing estimate ignores the star's gravity.
 

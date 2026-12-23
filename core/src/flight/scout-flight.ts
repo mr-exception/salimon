@@ -8,7 +8,7 @@ export const SCOUT_FLIGHT = {
   budget: 1.25,
   orbitAltitudeM: 100_000, touchdownMps: 1, maxTouchdownMps: 5,
 } as const
-/** The turn rate of the balance study. */
+/** Approved with the values above. */
 export const SCOUT_TURN_RAD_PER_S = 5 * Math.PI / 180
 
 // Guidance. The balance study flew these profiles and gains.

@@ -99,6 +99,24 @@ queue. The reference tracker assumes instantaneous commanded point-thrust
 direction. Hull clearance, attitude and torque, the gameplay landing
 handoff and final numerical balance remain separate qualification.
 
+### Starter Scout balance candidate, awaiting owner approval
+
+The [balance study](../../../core/test/ship-balance/study.mts) flies the same
+kernel and power ledger with one [candidate set](../../../core/test/ship-balance/simulation.mts)
+of ship, fuel and safety values. These values are a proposal. No runtime reads
+them, and the provisional targets above stand until the owner approves a change.
+
+It covers the live starting planet with its published terrain and motion, and 14
+airless spheres with the rounded radius and gravity of the archived U10 cohort's
+rocky planets between 2 and 12 m/s². From `core/`, run `npm run test:ship-balance` for the
+checks and `node --experimental-strip-types test/ship-balance/report.mts` for the
+full tables. Each world is flown nominally and with 5% errors in mass and
+delivered thrust, and the starting planet also with thrust lost at every second.
+
+The study uses a point ship with a limited turn rate. Hull shape, ground slope,
+atmosphere, turning energy, thruster wear, capture from an approach, and planet
+rotation remain unqualified. The crossing estimate ignores the star's gravity.
+
 ### Internal D2.6 relative-flight qualification
 
 The [relative flight kernel](../../../core/src/flight/relative-flight.ts)

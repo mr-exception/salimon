@@ -44,8 +44,9 @@ function sweepTerrain(terrain: Terrain, start: Vec3, { linear, quadratic }: Step
 }
 
 /** Opt-in point-flight kernel. epochS is SI seconds from the pinned reference TT instant. */
-export async function openVesperFlightKernel(worldBytes: string, motionBytes: string) {
-  const source = await openVesperMotionSource(worldBytes, motionBytes)
+export async function openVesperFlightKernel(worldBytes: string, motionBytes: string,
+  referenceDigests?: Parameters<typeof openVesperMotionSource>[2]) {
+  const source = await openVesperMotionSource(worldBytes, motionBytes, referenceDigests)
   function gravity(positionM: Vec3, epochS: number): Vec3 {
     finiteVector(positionM)
     const sample = source.sampleTtOffsetS(epochS)

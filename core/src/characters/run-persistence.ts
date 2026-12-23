@@ -13,7 +13,7 @@ interface FramePosition {
 }
 
 export type LifecycleFrame = FramePosition & (
-  { readonly kind: 'planet-fixed' | 'ship-local' | 'wreck-local' } |
+  { readonly kind: 'planet-fixed' | 'ship-local' | 'station-local' | 'wreck-local' } |
   { readonly kind: 'open-space'; readonly velocity: Vector3; readonly angularVelocity: Vector3;
     readonly orientation: readonly [number, number, number, number]; readonly gravityModelId: string }
 )
@@ -30,7 +30,7 @@ export function assertLifecycleFrame(frame: LifecycleFrame) {
     return
   }
   requireLifecycleIds(frame.supportId)
-  if (frame.kind === 'ship-local' || frame.kind === 'wreck-local') return
+  if (frame.kind === 'ship-local' || frame.kind === 'station-local' || frame.kind === 'wreck-local') return
   if (frame.kind !== 'open-space' || !finiteVector(frame.velocity, 3) ||
       !finiteVector(frame.angularVelocity, 3) || !finiteVector(frame.orientation, 4) ||
       Math.abs(Math.hypot(...frame.orientation) - 1) > 1e-10) throw Error('Invalid lifecycle frame')

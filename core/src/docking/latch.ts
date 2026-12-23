@@ -48,7 +48,8 @@ const matchesPort = (sample: DockPortSample, requested: Port, context: Context) 
   sample.tick.tick === context.tick.tick && sample.tick.fence === context.tick.fence
 const occupancyKey = (regionId: string, port: Port) => shipKey(regionId, port.bodyId, port.portId)
 
-export function openDockLatch(db: Db, ports: DockingPorts) {
+/** The source is always a ship. Each opened latch serves one target kind and cannot release links of the other kind. */
+export function openDockLatch(db: Db, ports: DockingPorts, targetKind: 'ship' | 'station' = 'ship') {
   const lifecycle = new RunPersistence(db, ports, () => { throw Error('Docking may not replace carried inventory') })
   const links = db.collection<DockLink>('docking_links')
   const occupied = db.collection<OccupiedPort>('docking_port_occupancy')
@@ -62,7 +63,7 @@ export function openDockLatch(db: Db, ports: DockingPorts) {
         async ({ session }, command) => {
           const { source, target, approachId } = command.intent
           const contact = await ports.resolveContact(command, { source, target, approachId }, session)
-          if (!contact || contact.source.bodyKind !== 'ship' || contact.target.bodyKind !== 'ship' ||
+          if (!contact || contact.source.bodyKind !== 'ship' || contact.target.bodyKind !== targetKind ||
               contact.source.body.gravityModelId !== contact.target.body.gravityModelId) {
             throw Error('No verified funded docking contact')
           }
@@ -85,7 +86,7 @@ export function openDockLatch(db: Db, ports: DockingPorts) {
     undock(context: Context, dockId: string) {
       requireLifecycleIds(dockId)
       return lifecycle.execute({ ...context, intent: { kind: 'dock-release', dockId } }, async ({ session }, command) => {
-        const link = await links.findOne({ _id: command.intent.dockId, regionId: command.regionId, version: 1 },
+        const link = await links.findOne({ _id: command.intent.dockId, regionId: command.regionId, version: 1, targetKind },
           { session, projection: { passageLock: 0 } })
         if (!link) throw Error('No verified docking release')
         const release = await ports.resolveRelease(command, link, session)

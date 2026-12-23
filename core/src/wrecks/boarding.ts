@@ -5,12 +5,8 @@ import { utcClock, type Clock } from '../accounts/lifecycle'
 import { gameplayCommand, gameplayRuns, openPresence, ownedRun, type GameplayContext, type Run } from '../characters/presence'
 import { assertLifecycleFrame, requireLifecycleIds, type LifecycleAuthority, type LifecycleFrame } from '../characters/run-persistence'
 import { nonnegative, verifyShipTick } from '../ship/ship-custody'
+import { supportTransform, type Inertial, type SupportedMotion } from '../world/support-frame'
 import type { Wreck } from './terminal-conversion'
-
-type Vector = LifecycleFrame['position']
-type Motion = Extract<LifecycleFrame, { kind: 'open-space' }>
-type Rotation = Motion['orientation']
-type BoardingMotion = Readonly<{ velocity: Vector; angularVelocity: Vector; orientation: Rotation }>
 
 interface BoardingRequest {
   readonly runId: string
@@ -26,8 +22,8 @@ interface PhysicalPassage {
   readonly passageId: string
   readonly mode: 'direct' | 'eva'
   // The current avatar at the crossing, and the current wreck ephemeris in the same inertial frame.
-  readonly avatar: Motion
-  readonly wreck: Motion
+  readonly avatar: Inertial
+  readonly wreck: Inertial
   readonly stationKeeping: boolean
   readonly reachable: boolean
   readonly clear: boolean
@@ -48,17 +44,8 @@ export interface BoardingPorts extends LifecycleAuthority {
    * Store the re-expressed physical avatar motion in the world checkpoint, in the same transaction as
    * the character anchor. Reject if the world checkpoint has changed or cannot represent the result.
    */
-  commitMotion(run: Run, destination: LifecycleFrame, motion: BoardingMotion, tick: GameplayContext['tick'],
+  commitMotion(run: Run, destination: LifecycleFrame, motion: SupportedMotion, tick: GameplayContext['tick'],
     session: ClientSession): Promise<boolean>
-}
-
-const subtract = (a: Vector, b: Vector): Vector => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-const cross = (a: Vector, b: Vector): Vector =>
-  [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-
-function multiply([ax, ay, az, aw]: Rotation, [bx, by, bz, bw]: Rotation): Rotation {
-  return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
-    aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz]
 }
 
 function crossing(proof: PhysicalPassage, context: GameplayContext, request: BoardingRequest) {
@@ -75,25 +62,9 @@ function crossing(proof: PhysicalPassage, context: GameplayContext, request: Boa
       wreck.regionId !== context.regionId || avatar.supportId !== wreck.supportId ||
       avatar.gravityModelId !== wreck.gravityModelId) throw Error('Wreck passage reference frame changed')
 
-  const offset = subtract(avatar.position, wreck.position)
-  // The world velocity of the crossing point includes the wreck's rotation about its origin.
-  const relativeVelocity = subtract(subtract(avatar.velocity, wreck.velocity), cross(wreck.angularVelocity, offset))
-  if (Math.hypot(...relativeVelocity) > proof.maxRelativeSpeed) throw Error('Wreck passage relative speed exceeded')
-
-  const [x, y, z, w] = wreck.orientation
-  const inverse: Rotation = [-x, -y, -z, w]
-  const toLocal = ([a, b, c]: Vector): Vector => {
-    const [lx, ly, lz] = multiply(multiply(inverse, [a, b, c, 0]), wreck.orientation)
-    return [lx, ly, lz]
-  }
-  const destination: LifecycleFrame = { version: 1, kind: 'wreck-local', regionId: context.regionId,
-    supportId: request.wreckId, position: toLocal(offset) }
-  const motion = { velocity: toLocal(relativeVelocity), angularVelocity: toLocal(subtract(avatar.angularVelocity, wreck.angularVelocity)),
-    orientation: multiply(inverse, avatar.orientation) }
-  assertLifecycleFrame(destination)
-  if (![...motion.velocity, ...motion.angularVelocity, ...motion.orientation].every(Number.isFinite)) {
-    throw Error('Invalid wreck passage motion')
-  }
+  const { frame: destination, motion } = supportTransform('wreck-local', request.wreckId, wreck).toLocal(avatar)
+  // Relative to the crossing point, which also moves with the wreck's rotation about its origin.
+  if (Math.hypot(...motion.velocity) > proof.maxRelativeSpeed) throw Error('Wreck passage relative speed exceeded')
   return { destination, motion }
 }
 

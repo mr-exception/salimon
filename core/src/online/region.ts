@@ -18,7 +18,8 @@ import { OperationRejected, type CriticalOutcome, type CriticalResult } from '..
 import type { SimulationTick } from '../simulation/scheduler'
 import { openStarterCatalog } from '../world/catalog'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepOnline, type Avatar,
-  type LifecycleEffect, type LifecycleRequest, type OnlineState, type World, type WorldChange } from './region-state'
+  type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World, type WorldChange } from './region-state'
+import { openWalking } from './walking'
 
 type StarterShip = Ship<{ starter: { landed: LifecycleFrame }; funding: { power: PowerLedger } }>
 type Intent = Extract<LifecycleRequest, { kind: 'intent' }>
@@ -39,7 +40,7 @@ export interface OnlineRegionOptions {
   readonly checkpointAgeMs: () => number
   /** Reports each lifecycle request after its outcome is durable and live. */
   readonly settled: (token: string, outcome: { readonly accepted: boolean; readonly result?: Result }) => void
-  readonly published: (tick: LiveTick, world: World) => void
+  readonly published: (tick: LiveTick, state: OnlineState) => void
   readonly graceSeconds?: number
   readonly clock?: Clock
 }
@@ -60,6 +61,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const { regionId } = (publication as { starter: { regionId: string } }).starter
   const planetId = source.arrival.bodyId
   const hullM = source.arrival.shipClearanceRadiusM
+  const { radiusM, surfacePointM } = source.terrain
+  const walk = openWalking({ regionId, planetId, radiusM, surfacePointM, 
+    // Beyond the authored cap there is no qualified walking ground.
+    limitM: source.arrival.authoredCapRadiusM - surfaceToleranceM })
   const { clock = utcClock } = options
   const key = Buffer.from(options.transferKey)
   const runs = db.collection<Run>('characters')
@@ -319,7 +324,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     try {
       const { result, change = {} } = request.kind === 'intent' ? await perform(request, context, active) :
         await settleAvatar(request.kind, request.avatar, context)
-      return { kind: 'committed', receipt: JSON.stringify(result), recovery: JSON.stringify(change) }
+      const inPlace = (change.avatars ?? []).filter(({ runId, frame }) => effect.world.avatars[runId]?.frame === frame)
+        .map(({ runId }) => runId)
+      return { kind: 'committed', receipt: JSON.stringify(result), recovery: JSON.stringify(inPlace.length ? { ...change, inPlace } : change) }
     } catch (error) {
       // Lifecycle rules refuse a player's request with a plain Error. Anything else, and any refusal of
       // the server's own presence events, suspends the owner instead of leaving the world undecided.
@@ -330,14 +337,19 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     } finally { active = undefined }
   }
 
-  const region: CheckpointedRegion<OnlineState, LifecycleRequest, LifecycleEffect> = {
+  const region: CheckpointedRegion<OnlineState, OnlineCommand, LifecycleEffect> = {
     id: regionId,
-    domain: { step: stepOnline },
+    domain: {
+      step(state, tick, commands, blocked) {
+        const next = stepOnline(state, tick, commands, blocked)
+        return { ...next, state: walk(next.state, tick.fence) }
+      },
+    },
     checkpoint: {
       initialState: emptyWorld,
       capture: captureOnline,
       restore: restoreOnline,
-      clearTransient: state => ({ ...state, queue: [] }),
+      clearTransient: state => ({ ...state, queue: [], walks: {} }),
       apply: (state, recovery) => applyChange(state, JSON.parse(recovery) as WorldChange),
       // Every recovered avatar belongs to an earlier owner and stays withdrawn. Landed ships are at rest.
       advance: async state => state,

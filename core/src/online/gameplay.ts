@@ -7,10 +7,10 @@ import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import type { openCheckpointedSimulation } from '../simulation/runtime'
 import { starterWorldPublication } from '../world/catalog'
 import { openOnlineRegion } from './region'
-import { inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type OnlineState, type World } from './region-state'
+import { inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World } from './region-state'
 
 type Simulation = Awaited<ReturnType<typeof openCheckpointedSimulation>>
-type Region = CheckpointedRegion<OnlineState, LifecycleRequest, LifecycleEffect>
+type Region = CheckpointedRegion<OnlineState, OnlineCommand, LifecycleEffect>
 type Frame = World['ships'][string]['frame']
 type Reply = Exclude<Awaited<ReturnType<GameplayAuthority['admit']>>, string>
 
@@ -36,8 +36,10 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   const waiting = new Map<string, (reply: Reply) => void>()
   const ended = new Map<string, Extract<LifecycleRequest, { kind: 'lost' | 'outage' }>>()
   const attached = new Set<string>()
+  /** Connections whose character is in the world. */
+  const playing = new Set<string>()
   const listeners = new Set<() => void>()
-  let view: { readonly tick: string; readonly fence: number; readonly world: World } | undefined
+  let view: { readonly tick: string; readonly fence: number; readonly world: OnlineState } | undefined
 
   const region = await openOnlineRegion(db, {
     ...options,
@@ -49,8 +51,8 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       waiting.get(token)?.({ status: accepted ? 'accepted' : 'rejected', ...(result && { result: result as GameplayResult }) })
       waiting.delete(token)
     },
-    published(tick, world) {
-      view = { ...tick, world }
+    published(tick, state) {
+      view = { ...tick, world: state }
       reportEnded()
       for (const listener of listeners) listener()
     },
@@ -70,6 +72,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     attached.add(connectionId)
     signal.addEventListener('abort', () => {
       attached.delete(connectionId)
+      playing.delete(connectionId)
       ended.set(connectionId, { kind: signal.reason as ConnectionEnd, connectionId })
       reportEnded()
     }, { once: true })
@@ -79,9 +82,17 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     ready: () => simulation.ready() && view !== undefined,
 
     async admit(connection, { intent, sequence, operationId }) {
-      if (intent.kind !== 'enter' && !isLifecycleIntent(intent)) return 'rejected'
       if (!connection.current()) return 'rejected'
       const { accountId, sessionId, connectionId } = connection
+      if (intent.kind === 'move') {
+        if (!playing.has(connectionId)) return 'rejected'
+        // Walking never waits for a lifecycle request to settle.
+        try {
+          simulation.admit(region.id, { kind: 'move', connectionId, sequence, direction: [intent.x, intent.y] }, ['walk:' + connectionId])
+        } catch { return 'unavailable' }
+        return 'accepted'
+      }
+      if (intent.kind !== 'enter' && !isLifecycleIntent(intent)) return 'rejected'
       const token = randomUUID()
       const reply = new Promise<Reply>(resolve => waiting.set(token, resolve))
       try {
@@ -94,17 +105,22 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         return 'unavailable'
       }
       attach(connection)
-      return reply
+      const { status, result } = await reply
+      if (status === 'accepted' && !connection.signal.aborted) {
+        if (intent.kind === 'enter' && result && 'frame' in result) playing.add(connectionId)
+        if (intent.kind === 'leave' || intent.kind === 'confirm-logout') playing.delete(connectionId)
+      }
+      return { status, ...(result && { result }) }
     },
 
     async observe({ accountId, connectionId }) {
       if (!view) throw Error('Online world has not been published')
-      const { tick, fence, world: { avatars, ships } } = view
+      const { tick, fence, world: { avatars, ships, walks } } = view
       const present = Object.values(avatars).filter(avatar => inWorld(avatar, fence))
       const own = present.find(avatar => avatar.accountId === accountId && avatar.connectionId === connectionId && !avatar.grace)
       const snapshot = { tick, catalogRevision: starterWorldPublication.revision }
       if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
-      // Until #1211 owns interest, a character observes its own support frame and the ship carrying it.
+      // A character observes its own support frame and the ship carrying it.
       const frame = frameId(own.frame)
       const entities = [
         ...present.filter(avatar => frameId(avatar.frame) === frame)
@@ -114,6 +130,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           .map(ship => visible('ship', ship.shipId, 0, ship.frame)),
       ]
       return { snapshot: { ...snapshot, entities, self: { characterId: own.runId,
+        lastProcessedInputSequence: walks[own.runId]?.connectionId === connectionId ? walks[own.runId]!.sequence : '0',
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
       interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }
     },

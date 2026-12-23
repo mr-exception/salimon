@@ -15,7 +15,7 @@ async function newCharacter(core, account) {
   return { client, ...result }
 }
 
-/** Stand in for walking (#1211): place a character that has not entered yet. */
+/** Skip the walk: place a character that has not entered yet. */
 async function place(world, { runId, shipId }, position) {
   const { frame } = await run(world, runId)
   await world.collection('characters').updateOne({ _id: runId },
@@ -260,4 +260,60 @@ test('approved transfer moves the invitee once, drops gear at departure and stor
 
   // The host gave away its only pod, so ending the session is permanent.
   assert.equal((await host.client.ask({ kind: 'leave' })).result.kind, 'terminal')
+})
+
+test('characters see each other walk, board through the aft door, stop on connection loss and keep their place', options, async t => {
+  const world = await online(t)
+  let core = await world.start()
+  const account = await world.account('Walker')
+  const walker = await newCharacter(core, account)
+  const other = await newCharacter(core, await world.account('Watcher'))
+  assert.equal((await walker.client.ask({ kind: 'move', x: 0, y: -1 })).status, 'rejected')
+  const entered = (await walker.client.ask({ kind: 'enter' })).result
+  await other.client.ask({ kind: 'enter' })
+  const at = (client, runId) => client.last().entities.find(entity => entity.id === runId)?.position
+  const offset = (client, runId, axis) => Number(at(client, runId).offsets[axis])
+  const [, , landingZ] = entered.frame.position
+  // A receipt confirms admission. The snapshot that names the input shows its effect.
+  const halt = async client => {
+    const { status, sequence } = await client.ask({ kind: 'move', x: 0, y: 0 })
+    assert.equal(status, 'accepted')
+    await client.see(({ self }) => self.lastProcessedInputSequence === sequence)
+    return at(client, walker.runId)
+  }
+
+  // The other player observes the walk, and the acknowledgement names the applied input.
+  const push = await walker.client.ask({ kind: 'move', x: 0, y: -1 })
+  assert.equal(push.status, 'accepted')
+  await walker.client.see(({ self }) => self?.lastProcessedInputSequence === push.sequence)
+  await other.client.see(() => offset(other.client, walker.runId, 2) < landingZ - .5)
+  await walker.client.see(() => at(walker.client, walker.runId).frameId === 'ship:' + walker.shipId)
+  const aboard = await halt(walker.client)
+
+  // A lifecycle request settles while the character keeps its walked position.
+  await walker.client.ask({ kind: 'issue-transfer-code' })
+  assert.deepEqual(await halt(walker.client), aboard)
+
+  // Loss of the connection drops the held input. The character resumes where it stopped.
+  await walker.client.ask({ kind: 'move', x: 0, y: 1 })
+  walker.client.ws.terminate()
+  await until(async () => (await presence(world, walker.runId)).grace)
+  const again = await core.connect(await account.login())
+  const resumed = (await again.ask({ kind: 'enter' })).result
+  assert.equal(resumed.kind, 'reconnected')
+  await world.elapse(core, 2)
+  await again.see(({ self }) => self?.lastProcessedInputSequence === '0')
+  assert.deepEqual(at(again, walker.runId).offsets.map(Number), resumed.frame.position)
+
+  // A clean restart recovers the walked position from the final checkpoint.
+  await again.ask({ kind: 'move', x: 1, y: 0 })
+  await world.elapse(core, 5)
+  const stopped = await halt(again)
+  assert.equal(await core.close(), undefined)
+  core = await world.start()
+  const back = await core.connect(await account.login())
+  assert.equal((await back.ask({ kind: 'enter' })).result.kind, 'reconnected')
+  await back.see(({ self }) => self)
+  assert.deepEqual(at(back, walker.runId), stopped)
+  assert.equal(core.simulation.ready(), true)
 })

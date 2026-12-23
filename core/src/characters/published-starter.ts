@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db } from 'mongodb'
 import type { Clock } from '../accounts/lifecycle'
 import { WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { SCOUT_POD_BERTH } from '../movement/scout-geometry'
 import { nonnegative, shipKey } from '../ship/ship-custody'
 import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
 import { openCanonicalStarterProvisioning, type CanonicalStarterSite } from './canonical-starter-allocation'
@@ -55,7 +56,7 @@ export async function openPublishedStarterProvisioning(db: Db, owner: StarterReg
   const safe = (point: Point, extent = 0) => Math.hypot(...point) + extent <= cap &&
     Math.max(...point.map(Math.abs)) + extent <= environment.safeHalfWidthM
   if (environment.temperatureC !== 24 || environment.toxicity !== 0 || environment.radiation !== 0 ||
-      hull >= siteClearanceM || pod[0] !== -2.2 || pod[1] !== 0 || pod[2] !== 0.5) {
+      hull >= siteClearanceM || pod[0] !== SCOUT_POD_BERTH[0] || pod[1] !== 0 || pod[2] !== SCOUT_POD_BERTH[1]) {
     throw Error('Starter environment or Scout pod berth is unsupported')
   }
   const qualified = sites.map(site => {

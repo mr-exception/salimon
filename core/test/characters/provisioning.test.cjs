@@ -5,7 +5,7 @@ const { openStarterProvisioning, validateCarriedStock } = require('../../dist/ch
 const { openCanonicalStarterProvisioning } = require('../../dist/characters/canonical-starter-allocation.js')
 const { openPublishedStarterProvisioning } = require('../../dist/characters/published-starter.js')
 const { openCheckpointedSimulation } = require('../../dist/simulation/runtime.js')
-const { openWorldCatalog, starterWorldPublication } = require('../../dist/world/catalog.js')
+const { openStarterCatalog, openWorldCatalog, starterWorldPublication } = require('../../dist/world/catalog.js')
 const { shipKey } = require('../../dist/ship/ship-custody.js')
 const { RunPersistence } = require('../../dist/characters/run-persistence.js')
 const { fixture, frame, command } = require('./fixture.cjs')
@@ -230,10 +230,11 @@ test('compiled starter publication provisions a clear, stocked site in the bundl
     }, clock)
     const request = { operationId: 'published-start' }
     await assert.rejects(provision(context, request), /starting site unavailable/)
-    const outcropId = 'starter-s000007:west:mineral'
     const siteId = `site:${source.arrival.bodyId}:arrival`
-    await db.collection('world_outcrop_depletion').insertOne({ _id: shipKey(siteId, outcropId), siteId, outcropId,
-      publication: starterWorldPublication, removedGrams: source.arrivalOutcrop(outcropId).initialGrams })
+    const { sites } = (await openStarterCatalog()).world.starter
+    const spent = sites.map(site => site.resources[0]).filter(id => id !== 'starter-s000007:east:mineral')
+    await db.collection('world_outcrop_depletion').insertMany(spent.map(outcropId => ({ _id: shipKey(siteId, outcropId),
+      siteId, outcropId, publication: starterWorldPublication, removedGrams: source.arrivalOutcrop(outcropId).initialGrams })))
     available = true
     const result = await provision(context, request)
     const run = await db.collection('characters').findOne({ _id: result.runId })
@@ -249,6 +250,25 @@ test('compiled starter publication provisions a clear, stocked site in the bundl
     await assert.rejects(provision({ ...context, accountId: second.accountId, actorId: second.actorId,
       sessionId: second.sessionId }, request), /starting site unavailable/)
     assert.equal(await db.collection('starter_site_reservations').countDocuments(), 1)
+
+    // Replenish the zone and let more accounts compete than it has sites left.
+    await db.collection('world_outcrop_depletion').deleteMany({})
+    const crowd = Array.from({ length: 17 }, (_, index) => ({ ...context, accountId: 'crowd-' + index,
+      actorId: 'crowd-actor-' + index, sessionId: 'crowd-session-' + index }))
+    for (const entry of crowd) await seedB1(db, entry)
+    let waiting = crowd
+    while (waiting.length) {
+      const results = await Promise.allSettled(waiting.map(entry => provision(entry, request)))
+      // Two accounts that pick one site collide on its reservation, and the loser can try again.
+      const contested = waiting.filter((_, index) => results[index].reason?.code === 11000)
+      for (const { reason } of results) if (reason && reason.code !== 11000) assert.match(reason.message, /starting site unavailable/)
+      assert.ok(contested.length < waiting.length)
+      waiting = contested
+    }
+    const ships = await db.collection('ship_custody').find().toArray()
+    assert.equal(ships.length, 16)
+    assert.deepEqual(ships.map(entry => entry.state.starter.siteId).sort(), sites.map(site => site.id).sort())
+    assert.equal(await db.collection('characters').countDocuments(), 16)
   } finally { await runtime.close() }
 })
 

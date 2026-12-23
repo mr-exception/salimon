@@ -72,6 +72,11 @@ console.log(['C0000201', '192.0.2.1', 2, (Date.now() / 1000).toFixed(3), '0.001'
   const client = await until(async () => connect(url, await account.login()).catch(() => null))
   const { result } = await client.ask({ kind: 'provision' })
   assert.equal((await client.ask({ kind: 'enter' })).result.runId, result.runId)
+  for (const name of ['Second', 'Third']) {
+    const other = await connect(url, await (await env.account(name)).login())
+    const provisioned = (await other.ask({ kind: 'provision' })).result
+    assert.equal((await other.ask({ kind: 'enter' })).result.runId, provisioned.runId)
+  }
   first.child.kill('SIGTERM')
   await first.exited
   assert.equal(await client.closed, 1001)

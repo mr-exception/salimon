@@ -1,4 +1,5 @@
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog.ts'
+import * as q from '../crafting/exact.ts'
 import { exactCraftingCounts, reserveCraftingStock, type CraftingStore } from '../crafting/craftingSources.ts'
 import { SUIT_REPAIR_ID, benchGrams, claimGear, gearIngredients, startGearJob, stepGearBench, validateGearBench,
   type GearBench } from '../crafting/gear-bench.ts'
@@ -11,7 +12,8 @@ import { claimFabricatorOutput, fabricatorGrams, fabricatorRecipe, FABRICATOR_WA
 import { countedFuelGrams, exchangeCoreFuel, settleCoreTick, validateCountedFuel, type CoreFuelExchange,
   type CountedFuelCustody } from '../power/countedCore.ts'
 import { validatePowerLedger, type PowerLedger, type PowerRequest } from '../power/powerLedger.ts'
-import { energyLeft, repairScoutModule, validateScoutModules, wearByEnergy, type ScoutModules, type WornByEnergy } from './scout-modules.ts'
+import { beginScoutUpgrade, commission, commissioning, energyLeft, repairScoutModule, SCOUT_MODULE_BALANCE, validateScoutModules, wearByEnergy,
+  type ScoutModules, type UpgradedProperty, type WornByEnergy } from './scout-modules.ts'
 
 /** Everything aboard one ship that changes with paid time. All values survive JSON unchanged. */
 export interface ShipMachines {
@@ -38,6 +40,7 @@ export type MachineRequest =
   | { readonly kind: 'claim'; readonly machine: 'fabricator' | 'bench'; readonly jobId: number }
   | { readonly kind: 'repair'; readonly gearId: string; readonly amount: string }
   | { readonly kind: 'repair-module'; readonly module: WornByEnergy; readonly minerals: number }
+  | { readonly kind: 'upgrade-module'; readonly module: keyof ScoutModules; readonly property: UpgradedProperty; readonly level: number }
 
 export function validateShipMachines(machines: ShipMachines): ShipMachines {
   validatePowerLedger(machines.power)
@@ -53,19 +56,25 @@ export function validateShipMachines(machines: ShipMachines): ShipMachines {
 const systemsLoad = (systemsWatts: number): PowerRequest[] => systemsWatts ? [{ consumerId: 'ship-systems', eligibility: 'critical',
   priority: 0, watts: systemsWatts, shortage: 'degrade' }] : []
 
-/** Ship systems draw first, then the Fabricator, then the bench. */
-function requests({ systemsWatts, fabricator, bench }: ShipMachines): PowerRequest[] {
+const upgradeId = (id: string) => `${id}-upgrade`
+const upgradeLoads = (modules: ScoutModules) => commissioning(modules).map(({ id, remainingQ }) => ({ remainingQ,
+  request: { consumerId: upgradeId(id), priority: 2, watts: Math.min(SCOUT_MODULE_BALANCE.upgradeWatts, remainingQ) } }))
+
+/** Ship systems draw first, then the Fabricator, then the bench, then module upgrades. */
+function requests({ systemsWatts, fabricator, bench, modules }: ShipMachines): PowerRequest[] {
   return [...systemsLoad(systemsWatts), ...[
     ...(fabricator.job ? [{ consumerId: 'fabricator', priority: 0, watts: FABRICATOR_WATTS }] : []),
     ...(bench.job ? [{ consumerId: 'gear-bench', priority: 1, watts: benchTickCost(bench.job) }] : []),
+    ...upgradeLoads(modules).map(({ request }) => request),
   ].map((load): PowerRequest => ({ ...load, eligibility: 'ordinary', shortage: 'pause' }))]
 }
 
 /** Known future draw over the horizon: ship systems throughout, and each job under way until it ends. */
-export function machineLoadPhases({ systemsWatts, fabricator, bench }: ShipMachines, horizonTicks: number) {
+export function machineLoadPhases({ systemsWatts, fabricator, bench, modules }: ShipMachines, horizonTicks: number) {
   const jobs = [
     { ticks: fabricator.job?.remainingTicks ?? 0, request: { consumerId: 'fabricator', priority: 0, watts: FABRICATOR_WATTS } },
     { ticks: bench.job?.remainingTicks ?? 0, request: { consumerId: 'gear-bench', priority: 1, watts: BENCH_WATTS } },
+    ...upgradeLoads(modules).map(({ remainingQ, request }) => ({ ticks: Math.ceil(remainingQ / SCOUT_MODULE_BALANCE.upgradeWatts), request })),
   ].filter(({ ticks }) => ticks).sort((a, b) => a.ticks - b.ticks)
   let elapsed = 0
   return [...jobs, { ticks: horizonTicks }].flatMap(({ ticks }, index) => {
@@ -81,14 +90,14 @@ export function stepShipMachines(machines: ShipMachines, shipId: string): ShipMa
   const { power, fuel, systemsWatts, fabricator, bench, modules } = machines
   // A worn-out Core keeps its charge and its fuel, but converts nothing.
   const rated = Math.min(fuel.maxWatts, energyLeft(modules, 'core'))
-  const working = fabricator.job || bench.job || (systemsWatts && power.freeQ)
+  const working = fabricator.job || bench.job || commissioning(modules).length || (systemsWatts && power.freeQ)
   const converting = rated > 0 && fuel.queue.some(slot => slot !== null) && validatePowerLedger(power) < power.capacityQ
   if (!working && !converting) return machines
   const loads = requests(machines)
   const { allocation, ...converted } = settleCoreTick(power, { ...fuel, maxWatts: rated }, loads)
   const paid = (consumerId: string) => allocation.grants.find(grant => grant.consumerId === consumerId)?.fundedQ ?? 0
   return { power: allocation.state, fuel: converted.fuel ? { ...converted.fuel, maxWatts: fuel.maxWatts } : fuel, systemsWatts,
-    modules: wearByEnergy(modules, 'core', allocation.generatedQ), fabricator: stepFabricator(fabricator, paid('fabricator')),
+    modules: commission(wearByEnergy(modules, 'core', allocation.generatedQ), id => paid(upgradeId(id))), fabricator: stepFabricator(fabricator, paid('fabricator')),
     bench: stepGearBench(bench, paid('gear-bench'), jobId => `gear:0:bench-${shipId}-${jobId}`) }
 }
 
@@ -99,11 +108,19 @@ export const aboardGrams = ({ stores, machines: { fuel, fabricator, bench } }: O
   Object.values(stores).reduce((total, { items = {}, capacitySlots = 0, ...store }) => total + inventoryGrams({ ...store, items, capacitySlots }), 0)
 const goodsGrams = (goods: MachineGoods) => inventoryGrams(goods.inventory) + aboardGrams(goods)
 
+function scaled(value: number, multiplier: string): number {
+  const [n, d] = q.mul(q.ratio(BigInt(value)), q.decode(multiplier))
+  if (d !== 1n || !Number.isSafeInteger(Number(n))) throw Error('Module level has no whole rating')
+  return Number(n)
+}
+
 /** Module work uses its material up. Everything else only moves goods. */
 function transition(goods: MachineGoods, request: MachineRequest, shipId: string): MachineGoods & { readonly spentGrams?: number } {
   const { inventory, stores, machines } = goods
+  // Storage is out of use while it is being upgraded.
+  const usable = new Set(machines.modules.storage.commissioning ? [] : Object.keys(stores))
   const reserve = (carried: ResourceInventory, ingredients: Readonly<Record<string, number>>) =>
-    reserveCraftingStock({ inventory: carried, stores }, stores, { shipId, authorizedContainerIds: new Set(Object.keys(stores)) },
+    reserveCraftingStock({ inventory: carried, stores }, stores, { shipId, authorizedContainerIds: usable },
       ingredients, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
   switch (request.kind) {
     case 'load':
@@ -139,6 +156,20 @@ function transition(goods: MachineGoods, request: MachineRequest, shipId: string
     case 'repair-module': {
       const { modules, ...paid } = repairScoutModule(machines.modules, request.module, request.minerals, inventory)
       return { stores, ...paid, machines: { ...machines, modules } }
+    }
+    case 'upgrade-module': {
+      const { module, property, level } = request
+      const { modules, multiplier, ...paid } = beginScoutUpgrade(machines.modules, module, property, level, inventory)
+      const { power, fuel } = machines
+      const upgraded = { stores, ...paid, machines: { ...machines, modules } }
+      if (property === 'generation') return { ...upgraded, machines: { ...upgraded.machines, fuel: { ...fuel, maxWatts: scaled(fuel.maxWatts, multiplier) } } }
+      if (property !== 'capacity') return upgraded
+      if (module === 'core') return { ...upgraded, machines: { ...upgraded.machines, power: { ...power, capacityQ: scaled(power.capacityQ, multiplier) } } }
+      // Nothing moves in or out before commissioning ends, so the larger capacity can be recorded with the payment.
+      const id = 'cargo:' + shipId, store = stores[id]
+      if (store?.capacitySlots === undefined) throw Error('Ship storage is not authorized')
+      return { ...upgraded, stores: { ...stores, [id]: { ...store, capacityGrams: scaled(store.capacityGrams, multiplier),
+        capacitySlots: scaled(store.capacitySlots, multiplier) } } }
     }
   }
 }

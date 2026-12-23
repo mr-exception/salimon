@@ -27,6 +27,9 @@ export type LifecycleIntent =
   | MachineRevisions & { readonly kind: 'repair-suit'; readonly gearId: string; readonly amount: string }
   /** Restore the Core at the Core, or the thrusters at the cockpit, at once with whole carried minerals. */
   | MachineRevisions & { readonly kind: 'repair-module'; readonly module: WearingModule; readonly minerals: number }
+  /** Buy the next level of a module with carried materials. The Core has it at once. The thrusters, at the cockpit, and
+   * the storage are out of use until the ship has paid for the work. */
+  | MachineRevisions & { readonly kind: 'upgrade-module'; readonly module: UpgradedModule; readonly property: UpgradedProperty; readonly level: number }
   /** Improve the character's own gathering tool at a bench, with carried materials only. */
   | { readonly kind: 'upgrade-tool'; readonly recipeId: string; readonly carriedRevision: string }
   /** Fly the character's own Scout from its pilot chair. A forecast changes nothing. Starting sets aside the forecast energy and a margin. */
@@ -148,8 +151,19 @@ const wearingModules = ['core', 'thruster'] as const
 export type WearingModule = typeof wearingModules[number]
 const moduleStatuses = ['normal', 'warning', 'critical', 'broken'] as const
 
+const upgradedModules = [...wearingModules, 'storage'] as const
+const upgradedProperties = ['capacity', 'generation', 'durability'] as const
+type UpgradedModule = typeof upgradedModules[number]
+type UpgradedProperty = typeof upgradedProperties[number]
+
+/** Levels bought so far. A module that is being upgraded is out of use until its work is done. */
+export interface UpgradeView {
+  readonly levels: Readonly<Partial<Record<UpgradedProperty, number>>>
+  readonly upgrading?: { readonly property: UpgradedProperty; readonly progress: number }
+}
+
 /** Whole points of condition left. Only thrusters warn before they break. */
-export interface ModuleView {
+export interface ModuleView extends UpgradeView {
   readonly condition: number
   readonly maximum: number
   readonly status: typeof moduleStatuses[number]
@@ -168,7 +182,7 @@ export interface ShipView {
   readonly stock: Readonly<Record<string, number>>
   readonly fabricator: MachineView
   readonly bench: MachineView
-  readonly modules: Readonly<Record<WearingModule, ModuleView>>
+  readonly modules: Readonly<Record<WearingModule, ModuleView>> & { readonly storage: UpgradeView }
 }
 
 export interface VisibleSnapshot {
@@ -253,6 +267,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['upgrade-tool', { recipeId: id, carriedRevision: counter }],
   ['repair-suit', { gearId: id, amount: durability, ...machineRevisions }],
   ['repair-module', { module: value => wearingModules.includes(value as WearingModule), minerals: value => amount(value) && value !== 0, ...machineRevisions }],
+  ['upgrade-module', { module: value => upgradedModules.includes(value as UpgradedModule), property: value => upgradedProperties.includes(value as UpgradedProperty),
+    level: value => amount(value) && value !== 0, ...machineRevisions }],
   ['load-fuel', { slot: amount, itemId: id, ...machineRevisions }],
   ['take-fuel', { slot: amount, ...machineRevisions }],
   ['start-job', { machine: value => machines.includes(value as Machine), recipeId: id, ...machineRevisions }],
@@ -345,15 +361,25 @@ function validMachine(value: unknown) {
     (finished === undefined || output !== null && exact(output, ['jobId', 'recipeId']) && amount(output.jobId) && id(output.recipeId))
 }
 
+function validUpgrade(value: unknown) {
+  const module = fields(value), levels = fields(module?.levels), upgrading = fields(module?.upgrading)
+  return module !== null && levels !== null && exact(module, ['levels', ...(module.upgrading === undefined ? [] : ['upgrading'])]) &&
+    Object.entries(levels).every(([name, level]) => upgradedProperties.includes(name as UpgradedProperty) && amount(level)) &&
+    (module.upgrading === undefined || upgrading !== null && exact(upgrading, ['property', 'progress']) &&
+      upgradedProperties.includes(upgrading.property as UpgradedProperty) && axis(upgrading.progress) && (upgrading.progress as number) >= 0)
+}
+
 function validModule(value: unknown) {
   const module = fields(value)
-  return module !== null && exact(module, ['condition', 'maximum', 'status']) && amount(module.condition) && amount(module.maximum) &&
+  if (!module) return false
+  const { condition, maximum, status, ...upgrade } = module
+  return validUpgrade(upgrade) && amount(module.condition) && amount(module.maximum) &&
     (module.condition as number) <= (module.maximum as number) && moduleStatuses.includes(module.status as ModuleView['status'])
 }
 
 function validModules(value: unknown) {
   const modules = fields(value)
-  return modules !== null && exact(modules, wearingModules) && wearingModules.every(name => validModule(modules[name]))
+  return modules !== null && exact(modules, upgradedModules) && wearingModules.every(name => validModule(modules[name])) && validUpgrade(modules.storage)
 }
 
 function validShip(value: unknown) {

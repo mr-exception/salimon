@@ -117,11 +117,11 @@ test('a Scout without the energy or the thruster life for a flight and its margi
   await prepare(world, owner, { kind: 'ship-local', supportId: shipId, position: [.9, 0, -3.6] })
   assert.equal(await core.close(), undefined)
   // Close the door and leave exactly one joule less than takeoff sets aside.
-  let freeQ = 40e9 * 60, thruster = '1000/1'
+  let freeQ = 40e9 * 60, thruster = { durability: '1000/1' }
   const edit = chunks => chunks.map(chunk => {
     const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
     if (chunk.kind === 'ships') entries[0].door = 'closed'
-    if (chunk.kind === 'scheduler') entries[0].machines.modules.thruster.durability = thruster
+    if (chunk.kind === 'scheduler') Object.assign(entries[0].machines.modules.thruster, thruster)
     if (chunk.kind === 'scheduler') Object.assign(entries[0].machines, { systemsWatts: 0, power: { ...entries[0].machines.power, freeQ } })
     return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
   })
@@ -144,7 +144,11 @@ test('a Scout without the energy or the thruster life for a flight and its margi
   assert.equal(await core.close(), undefined)
   // Enough energy again, but the thrusters would last for the forecast and not for its margin.
   freeQ = 40e9 * 60
-  thruster = reduced(BigInt(Math.floor(result.reserveJ * 60) - 100), 12_000_000_000n)
+  thruster = { durability: reduced(BigInt(Math.floor(result.reserveJ * 60) - 100), 12_000_000_000n) }
+  assert.equal((await (await board()).start()).status, 'rejected')
+  assert.equal(await core.close(), undefined)
+  // New thrusters are out of use while an upgrade is under way.
+  thruster = { durability: '1000/1', commissioning: { property: 'durability', remainingQ: 18_000_000 } }
   assert.equal((await (await board()).start()).status, 'rejected')
   assert.equal(core.simulation.ready(), true)
   assert.equal((await world.collection('ship_custody').findOne({ shipId })).revision, 0)

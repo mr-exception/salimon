@@ -4,7 +4,7 @@ const { act, atMachine, drawnBetween, inBay, itemJ, machine, move, newCharacter,
 const { online, rewriteCheckpoint } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
-const unworn = { condition: 1000, maximum: 1000, status: 'normal' }
+const unworn = { condition: 1000, maximum: 1000, status: 'normal', levels: {} }
 const shipOf = (world, shipId) => world.collection('ship_custody').findOne({ shipId })
 
 test('a player loads and takes Core fuel, and the ship is charged with exactly the converted energy', options, async t => {
@@ -20,7 +20,7 @@ test('a player loads and takes Core fuel, and the ship is charged with exactly t
   const opening = client.last()
   const { chargeJ, ...shown } = opening.self.ship
   assert.deepEqual(shown, { id: shipId, revision: '0', capacityJ: 60_000_000_000, fuel: Array(5).fill(null), stock: {}, fabricator: {}, bench: {},
-    modules: { core: unworn, thruster: unworn } })
+    modules: { core: unworn, thruster: unworn, storage: { levels: {} } } })
   assert.ok(systemsJ(opening) > 0 && systemsJ(opening) <= drawnBetween({ tick: '0' }, opening) + 1, String(chargeJ))
   const at = revision => client.see(({ self: { cargo, ship } }) => cargo.revision === revision && ship.revision === revision)
 
@@ -120,7 +120,7 @@ test('permitted characters repair the Core and the thrusters in their own places
   for (const person of [client, partner]) await person.ask({ kind: 'enter' })
   for (const person of [client, partner]) await person.see(({ self }) => self?.ship)
   const repair = (module, minerals, person = client) => machine(person, 'repair-module', { module, minerals })
-  const conditions = () => Object.values(client.last().self.ship.modules).map(({ condition }) => condition)
+  const conditions = () => ['core', 'thruster'].map(id => client.last().self.ship.modules[id].condition)
   assert.deepEqual(conditions(), [750, 750])
   // The thrusters are serviced at the cockpit, out of reach from here.
   for (const request of [repair('core', 4), repair('thruster', 1), { ...repair('core', 1), shipRevision: '9' }]) {
@@ -142,6 +142,57 @@ test('permitted characters repair the Core and the thrusters in their own places
   assert.deepEqual(conditions(), [1000, 850])
   assert.deepEqual((await run(world, pilot.runId)).carried.inventory.items, { mineral: 1 })
   assert.equal((await shipOf(world, shipId)).state.modules.thruster.durability, '850/1')
+  assert.equal(core.simulation.ready(), true)
+})
+
+test('a storage upgrade closes the storage, continues through a restart and then holds more', options, async t => {
+  const world = await online(t)
+  let core = await world.start()
+  const account = await world.account('Outfitter')
+  const owner = await newCharacter(core, account)
+  const { shipId } = owner
+  await world.collection('ship_custody').updateOne({ shipId }, { $set: { [`state.stores.cargo:${shipId}.items`]: { mineral: 1 } } })
+  // Between the Core and the storage, within reach of both.
+  await prepare(world, owner, inBay(shipId, 3), { mineral: 8, biomass: 4 })
+  let { client } = owner
+  const upgrade = (module, property, level) => machine(client, 'upgrade-module', { module, property, level })
+  const modules = () => client.last().self.ship.modules
+  const settled = async request => {
+    const answer = await client.ask(request)
+    assert.equal(answer.status, 'accepted', JSON.stringify(request))
+    await client.see(({ self }) => self.ship.revision === answer.result.shipRevision)
+  }
+  await client.ask({ kind: 'enter' })
+  await client.see(({ self }) => self?.ship && self.storage)
+  for (const request of [upgrade('storage', 'capacity', 2), upgrade('thruster', 'durability', 1), upgrade('storage', 'durability', 1)]) {
+    assert.equal((await client.ask(request)).status, 'rejected', JSON.stringify(request))
+  }
+  await settled(upgrade('core', 'capacity', 1))
+  assert.deepEqual([client.last().self.ship.capacityJ, modules().core.levels], [90_000_000_000, { capacity: 1 }])
+
+  const before = client.last()
+  await settled(upgrade('storage', 'capacity', 1))
+  assert.deepEqual(client.last().self.cargo.items, {})
+  const refused = async () => assert.equal((await client.ask(move(client, 'take'))).status, 'rejected')
+  await refused()
+  await world.elapse(core, 30)
+  await client.see(() => modules().storage.upgrading.progress > .4)
+  const { progress } = modules().storage.upgrading
+  assert.equal(await core.close(), undefined)
+  core = await world.start()
+  client = await core.connect(await account.login())
+  await client.ask({ kind: 'enter' })
+  await client.see(({ self }) => self?.ship && self.storage)
+  assert.ok(modules().storage.upgrading.progress >= progress)
+  await refused()
+  await world.elapse(core, 40)
+  await client.see(() => modules().storage.levels.capacity === 1)
+  const { capacityGrams, capacitySlots, items } = client.last().self.storage[0]
+  assert.deepEqual([capacityGrams, capacitySlots, items], [75_000, 18, { mineral: 1 }])
+  // The work took exactly 5 kW for one minute. Ship systems took the rest, and downtime took nothing.
+  assert.ok(systemsJ(client.last(), -300_000) - systemsJ(before) <= drawnBetween(before, client.last()) + 2)
+  assert.ok(systemsJ(client.last(), -300_000) - systemsJ(before) >= 60 * 5000)
+  assert.equal((await client.ask(move(client, 'take'))).status, 'accepted')
   assert.equal(core.simulation.ready(), true)
 })
 

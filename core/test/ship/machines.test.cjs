@@ -5,7 +5,7 @@ const { freshFabricator, FABRICATOR_RECIPE_ID, RATION_ID } = require('../../dist
 const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
 const { PLAYTEST_FUEL_CATALOG_VERSION, SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
 const { machineLoadPhases, requestMachines, stepShipMachines, validateShipMachines } = require('../../dist/ship/machines')
-const { freshScoutModules, moduleView, wearByEnergy } = require('../../dist/ship/scout-modules')
+const { energyLeft, freshScoutModules, moduleView, upgradeView, wearByEnergy } = require('../../dist/ship/scout-modules')
 const { refitStarterCore } = require('../../dist/ship/starter-refit')
 
 const shipId = 'scout', hold = 'cargo:scout', locker = 'cargo:locker'
@@ -150,7 +150,7 @@ test('the Core wears by exactly the energy it converts and stops at the end of i
   assert.equal(working.machines.modules.thruster, loaded.machines.modules.thruster)
   // Nine quanta short of its end, it converts nine more and then only keeps what it has.
   const worn = { ...loaded, machines: { ...loaded.machines, modules: wearByEnergy(loaded.machines.modules, 'core', life - 9) } }
-  assert.deepEqual(moduleView(worn.machines.modules, 'core'), { condition: 0, maximum: 1000, status: 'normal' })
+  assert.deepEqual(moduleView(worn.machines.modules, 'core'), { condition: 0, maximum: 1000, status: 'normal', levels: {} })
   const broken = run(worn, 2)
   assert.equal(stored(broken), 30_000_009)
   assert.deepEqual([broken.machines.fuel.queue[0].generatedJ60, broken.machines.fuel.maxWatts], ['9', 10_000])
@@ -162,7 +162,7 @@ test('the Core wears by exactly the energy it converts and stops at the end of i
 test('thrusters warn at a quarter and a tenth of their life', () => {
   const after = spent => moduleView(wearByEnergy(freshScoutModules(), 'thruster', spent * 60), 'thruster')
   assert.deepEqual([0, 149e9, 150e9, 180e9, 200e9].map(spent => after(spent).status), ['normal', 'normal', 'warning', 'critical', 'broken'])
-  assert.deepEqual(after(150e9), { condition: 250, maximum: 1000, status: 'warning' })
+  assert.deepEqual(after(150e9), { condition: 250, maximum: 1000, status: 'warning', levels: {} })
   const { storage, ...missing } = freshScoutModules()
   assert.throws(() => validateShipMachines({ ...machines(), modules: missing }), /Invalid ship modules/)
 })
@@ -184,10 +184,59 @@ test('whole minerals restore a module at once, up to its full condition and neve
   // Only the character's own load pays.
   assert.throws(() => repair(worn('thruster', 200e9), 'thruster', 6))
   const revived = repair(worn('thruster', 200e9), 'thruster', 1)
-  assert.deepEqual(moduleView(revived.machines.modules, 'thruster'), { condition: 100, maximum: 1000, status: 'critical' })
+  assert.deepEqual(moduleView(revived.machines.modules, 'thruster'), { condition: 100, maximum: 1000, status: 'critical', levels: {} })
   // A worn-out Core converts again after a part repair.
   const broken = repair(ask(worn('core', 600e9), { kind: 'load', slot: 0, itemId: 'mineral' }), 'core', 1)
   assert.ok(stored(run(broken, 1)) > stored(broken))
+})
+
+test('upgrades cost carried materials, keep the condition and reach exactly 1.5, 2 and 3 times the starter value', () => {
+  const upgrade = (state, module, property, level) => ask(state, { kind: 'upgrade-module', module, property, level })
+  const stock = { mineral: 8, biomass: 4 }
+  let state = goods(stock)
+  for (const request of [['core', 'capacity', 2], ['core', 'capacity', 0], ['core', 'speed', 1], ['thruster', 'capacity', 1], ['storage', 'durability', 1], ['pod', 'durability', 1]]) {
+    assert.throws(() => upgrade(state, ...request), undefined, request.join())
+  }
+  // Ship storage does not pay for modules.
+  assert.throws(() => upgrade(goods({ mineral: 3, biomass: 2 }, { [hold]: { mineral: 9 } }), 'core', 'capacity', 1))
+  const worn = wearByEnergy(state.machines.modules, 'core', 150e9 * 60)
+  state = { ...state, machines: { ...state.machines, modules: worn } }
+  const seen = []
+  for (const level of [1, 2, 3]) {
+    for (const property of ['capacity', 'generation', 'durability']) state = upgrade({ ...state, inventory: load(stock) }, 'core', property, level)
+    seen.push([state.machines.power.capacityQ / 120_000_000, state.machines.fuel.maxWatts / 10_000, moduleView(state.machines.modules, 'core').maximum, state.inventory.items])
+  }
+  assert.deepEqual(seen, [[1.5, 1.5, 1500, { mineral: 4, biomass: 2 }], [2, 2, 2000, { mineral: 2 }], [3, 3, 3000, {}]])
+  assert.deepEqual([moduleView(state.machines.modules, 'core').condition, state.machines.power.freeQ], [750, 30_000_000])
+  assert.throws(() => upgrade({ ...state, inventory: load(stock) }, 'core', 'capacity', 4), /unavailable|limit/)
+  assert.deepEqual(validateShipMachines(state.machines), state.machines)
+})
+
+test('storage and thrusters are out of use until 5 kW has paid for their work, and pause without energy', () => {
+  const cost = { mineral: 4, biomass: 2 }
+  const upgrade = (state, module, property) => ask({ ...state, inventory: load(cost) }, { kind: 'upgrade-module', module, property, level: 1 })
+  // Exactly one upgrade can be paid, and a second one needs fuel.
+  const start = { ...goods({}, { [hold]: { mineral: 2, biomass: 1 } }), machines: machines({ chargeQ: 60 * 60 * 5000 + 4999 }) }
+  let state = upgrade(start, 'storage', 'capacity')
+  assert.deepEqual([state.inventory.items, state.stores[hold].items], [{}, { mineral: 2, biomass: 1 }])
+  assert.deepEqual(upgradeView(state.machines.modules, 'storage'), { levels: {}, upgrading: { property: 'capacity', progress: 0 } })
+  assert.throws(() => upgrade(state, 'storage', 'capacity'), /unavailable/)
+  const job = { kind: 'start', machine: 'bench', recipeId: 'module:radiation:t1' }
+  assert.throws(() => ask(state, job), /Insufficient/)
+  assert.deepEqual(machineLoadPhases(state.machines, 5000).map(({ ticks, other }) => [ticks, other.length]), [[3600, 1], [1400, 0]])
+  state = run(state, 3599)
+  assert.ok(state.machines.modules.storage.commissioning)
+  state = run(state, 1)
+  assert.deepEqual([upgradeView(state.machines.modules, 'storage'), stored(state)], [{ levels: { capacity: 1 } }, 4999])
+  assert.deepEqual([state.stores[hold].capacityGrams, state.stores[hold].capacitySlots], [75_000, 18])
+  assert.equal(ask(state, job).stores[hold].items.mineral, 1)
+
+  state = upgrade(state, 'thruster', 'durability')
+  const waiting = run(state, 100)
+  assert.deepEqual([waiting.machines.modules, stored(waiting), energyLeft(waiting.machines.modules, 'thruster')], [state.machines.modules, 4999, 0])
+  assert.throws(() => ask({ ...waiting, inventory: load({ mineral: 1 }) }, { kind: 'repair-module', module: 'thruster', minerals: 1 }))
+  const fuelled = run(ask({ ...waiting, inventory: load({ mineral: 1 }) }, { kind: 'load', slot: 0, itemId: 'mineral' }), 3602)
+  assert.deepEqual(moduleView(fuelled.machines.modules, 'thruster'), { condition: 1000, maximum: 1500, status: 'normal', levels: { durability: 1 } })
 })
 
 test('a repair holds the suit and its module, restores exactly the paid amount and hands both back', () => {

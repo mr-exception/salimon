@@ -372,6 +372,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const shipId = avatar.frame.supportId
         requireAwake(avatar)
         if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'storage')) throw Error('Storage is out of reach')
+        if (commit.effect.machines[shipId]?.machines.modules.storage.commissioning) throw Error('Storage is being upgraded')
         const run = await requireLive(avatar, session)
         const { carried, stored } = await items.transfer(carrier(run), shipId, { ...request,
           carriedRevision: Number(request.carriedRevision), storedRevision: Number(request.storedRevision) }, session)
@@ -397,6 +398,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         // The Core pauses for the repair. Coasting uses no thrust, so only a flight program keeps the thrusters busy.
         if (module === 'thruster' && commit.effect.world.ships[avatar.frame.supportId]?.flight?.program) throw Error('Thrusters are in use')
         return useMachines(avatar, module === 'core' ? 'core' : 'cockpit', { kind: 'repair-module', module, minerals }, intent, commit)
+      }
+      case 'upgrade-module': {
+        const { module, property, level } = intent
+        // Thrusters are out of use during the work, so a ship that is away from its site keeps them.
+        if (module === 'thruster' && commit.effect.world.ships[avatar.frame.supportId]?.flight) throw Error('Thrusters are in use')
+        return useMachines(avatar, module === 'thruster' ? 'cockpit' : module, { kind: 'upgrade-module', module, property, level }, intent, commit)
       }
       case 'place-gear':
       case 'switch-suit': {
@@ -475,7 +482,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     world.ships[shipId]?.flight ? { flown: [world.ships[shipId]] } : {}
 
   /** Settle one request to a machine of the ship the character stands in, together with the live progress it builds on. */
-  async function useMachines(avatar: Avatar, fixture: 'core' | 'cockpit' | Machine, request: MachineRequest,
+  async function useMachines(avatar: Avatar, fixture: 'core' | 'cockpit' | 'storage' | Machine, request: MachineRequest,
     { kind, carriedRevision, shipRevision }: { readonly kind: string; readonly carriedRevision: string; readonly shipRevision: string },
     { session, tick, effect }: Commit): Promise<{ result: Result; change: WorldChange }> {
     const { runId, frame: { supportId } } = avatar

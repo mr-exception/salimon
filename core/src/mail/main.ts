@@ -9,6 +9,7 @@ import { verificationMail } from '../registration/verification-mail'
 import { createOutbox } from './outbox'
 import { mailpitProvider, MockMailProvider, sesProvider } from './provider'
 import { createMailNotificationHandler, isMailTopic } from './sns'
+import { consumeMailQueue, isMailQueueUrl } from './sqs'
 import { defaultMailRegion, resolveMailRegion } from './region'
 
 async function run() {
@@ -18,7 +19,7 @@ async function run() {
   const encodedKey = process.env.MAIL_PAYLOAD_KEY ?? ''
   const encodedSuppressionKey = process.env.MAIL_SUPPRESSION_KEY ?? ''
   const isKey = (value: string) => /^[a-zA-Z0-9+/]{43}=$/.test(value)
-  if ((command !== 'worker' && command !== 'sns') ||
+  if ((command !== 'worker' && command !== 'sns' && command !== 'sqs') ||
       (!isKey(encodedKey) || !isKey(encodedSuppressionKey)) ||
       !['mock', 'mailpit', 'ses'].includes(mode) || (config.mode === 'production' && mode !== 'ses')) {
     throw new Error('Invalid mail configuration')
@@ -29,7 +30,9 @@ async function run() {
   if (mode === 'ses' && (!isMailTopic(topic, region) || !/^[A-Za-z0-9_-]{1,64}$/.test(configurationSet))) {
     throw new Error('Invalid SES configuration')
   }
-  if (command === 'sns' && mode !== 'ses') throw new Error('SNS requires SES configuration')
+  if (command !== 'worker' && mode !== 'ses') throw new Error('SNS requires SES configuration')
+  const queueUrl = process.env.SES_SQS_QUEUE_URL ?? ''
+  if (command === 'sqs' && !isMailQueueUrl(queueUrl, region)) throw new Error('Invalid SQS configuration')
   const encodedAbuseKey = process.env.AUTH_ABUSE_KEY ?? ''
   if (command === 'worker' && (!isKey(encodedAbuseKey) ||
       [encodedKey, encodedSuppressionKey].includes(encodedAbuseKey))) throw new Error('Invalid worker key')
@@ -37,7 +40,7 @@ async function run() {
   if (mode === 'mailpit' && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new Error('Invalid Mailpit port')
 
   const stop = new AbortController()
-  if (command === 'worker') {
+  if (command === 'worker' || command === 'sqs') {
     process.once('SIGTERM', () => stop.abort())
     process.once('SIGINT', () => stop.abort())
   }
@@ -46,6 +49,11 @@ async function run() {
     await repository.verifyRuntimeSchema()
     const ingressKey = Buffer.from(encodedKey, 'base64')
     const outbox = createOutbox(repository.models, ingressKey, Buffer.from(encodedSuppressionKey, 'base64'))
+    if (command === 'sqs') {
+      const handle = createMailNotificationHandler(topic, outbox.suppress, undefined, region)
+      await consumeMailQueue({ queueUrl, region, handle, signal: stop.signal })
+      return
+    }
     if (command === 'sns') {
       const chunks: Buffer[] = []
       let size = 0

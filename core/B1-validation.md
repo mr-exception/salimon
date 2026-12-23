@@ -107,7 +107,9 @@ Follow the steps below to prepare the services for [owner qualification](#owner-
    index metadata verification and suppression/outbox writes. Configure
    the relay to acknowledge only after a successful exit. Complete SNS
    subscription confirmation out of band and verify the exact topic and
-   signature version 2.
+   signature version 2. For continuous deployment, run the
+   [queue consumer](#automatic-bounce-and-complaint-intake-1237) instead and
+   keep this command for diagnosing a single envelope.
 5. The recovery routes commit account-independent admission before their
    generic response. IP and identifier limits and the 32 pending slots per
    kind also give generic responses when filtered or full. A storage error
@@ -129,6 +131,124 @@ Follow the steps below to prepare the services for [owner qualification](#owner-
    behavior, proxy limits, legal/age/export/retention policies, and rollback.
    Keep public auth off until those gates and the B1 gaps below are resolved.
 
+## Automatic bounce and complaint intake (#1237)
+
+The `mail-events` Compose service runs `node dist/mail/main.js sqs`
+(`npm run mail:sqs`). It long-polls one SQS queue that is subscribed to the
+SES events topic, and replaces relaying envelopes to `mail-sns` by hand. It
+opens no listener. Each message body goes unchanged to the same SNS verifier
+and suppression code as `mail-sns`.
+
+### Configuration
+
+| Variable | Value |
+| --- | --- |
+| `SES_SQS_QUEUE_URL` | `https://sqs.<region>.amazonaws.com/<account>/salimon-ses-events-queue`. Must be a Standard queue in `AWS_REGION`. Other forms stop startup. |
+| `AWS_REGION`, `SES_SNS_TOPIC_ARN`, `SES_CONFIGURATION_SET`, `MAIL_PAYLOAD_KEY`, `MAIL_SUPPRESSION_KEY` | The values used by the mail worker. |
+| `CORE_STAGING_SNS_MONGODB_URI` | The restricted database identity already used by `mail-sns`. |
+| `CORE_STAGING_SQS_ACCESS_KEY_ID`, `CORE_STAGING_SQS_SECRET_ACCESS_KEY`, optional `CORE_STAGING_SQS_SESSION_TOKEN` | A dedicated queue consumer identity. Compose passes these to this service only, as its AWS credentials. Do not reuse the SES sending identity. |
+
+Enter secrets in the restricted Coolify environment or approved secret manager.
+
+### AWS setup
+
+Create everything in the account and region of the SES events topic. Replace
+the placeholders in angle brackets.
+
+1. Create a Standard dead-letter queue `salimon-ses-events-dlq` with 14-day
+   retention, then a Standard queue `salimon-ses-events-queue` with 4-day
+   retention. Keep SQS-managed encryption (SSE-SQS) enabled on both. A customer
+   KMS key additionally needs a key policy that lets `sns.amazonaws.com` use
+   it, and `kms:Decrypt` for the consumer. Message age counts from the
+   original send, so the dead-letter queue needs the longer retention.
+2. Set the redrive policy on `salimon-ses-events-queue`:
+
+   ```json
+   {"deadLetterTargetArn": "arn:aws:sqs:<region>:<account>:salimon-ses-events-dlq", "maxReceiveCount": 10}
+   ```
+
+3. Allow only the exact topic to send to `salimon-ses-events-queue`:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Principal": {"Service": "sns.amazonaws.com"},
+       "Action": "sqs:SendMessage",
+       "Resource": "arn:aws:sqs:<region>:<account>:salimon-ses-events-queue",
+       "Condition": {"ArnEquals": {"aws:SourceArn": "<exact SES_SNS_TOPIC_ARN>"}}
+     }]
+   }
+   ```
+
+4. Subscribe the queue to the topic with **raw message delivery off**. Raw
+   delivery removes the signature, so every event would be rejected. Confirm
+   the topic uses signature version 2.
+5. Give the consumer identity only this policy:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"],
+       "Resource": "arn:aws:sqs:<region>:<account>:salimon-ses-events-queue"
+     }]
+   }
+   ```
+
+6. Add an alarm for any visible message in the dead-letter queue.
+
+### Start, verify and roll back
+
+After the account migration, set the variables and start the service with the
+`mail-events` Compose profile. In Coolify, add it to `COMPOSE_PROFILES`. The
+log shows `core.mail_events_started`. In private staging, send from the worker
+identity to `bounce@simulator.amazonses.com` and
+`complaint@simulator.amazonses.com`. Expect `core.mail_event_processed`, a new
+`mail_suppression` record for each address and an empty queue. Then send a
+message to the queue that is not a signed envelope and confirm that it is
+rejected and reaches the dead-letter queue. Queue access for this test belongs
+to an operator, not to the consumer. Remove the simulator records from the
+staging database before repeating the test. These live checks are owner-run and
+unverified until recorded in #1202.
+
+To roll back, stop `mail-events` or remove its profile. Events wait in the
+queue for up to 4 days, and `mail-sns` still accepts a single envelope.
+Suppressions already recorded remain valid. The service adds no schema change.
+
+### Delivery and failure behavior
+
+- One receive takes up to 10 messages with a 20-second long poll and a
+  120-second visibility timeout. The batch is handled concurrently, and the
+  next receive waits for it to finish.
+- A message is deleted only after its signature is verified and every
+  recipient is suppressed, or after a verified event needs no suppression.
+  Duplicates and redelivery after a crash repeat an idempotent write.
+- Any other message stays queued. Its retry delay is 120, 240, 480 and then
+  900 seconds. With `maxReceiveCount` 10, a dependency outage of about 100
+  minutes passes before an event moves to the dead-letter queue. After a
+  longer outage, fix the cause and use the SQS dead-letter queue redrive.
+  Inspect rejected messages before redriving them.
+- A queue, certificate, database or acknowledgement failure also pauses
+  intake for 1 second, doubling to at most 60 seconds. Rejected envelopes do
+  not pause intake.
+- On `SIGTERM`, polling stops and in-flight messages get at most 30 seconds
+  to finish, followed by one 5-second queue request. The Compose stop grace
+  period is 60 seconds. Unfinished messages return to the queue.
+
+Logs are JSON lines with the SQS message ID, receive count and an error
+category. They never contain addresses, message bodies, URLs or credentials.
+
+| Event | Meaning |
+| --- | --- |
+| `core.mail_event_processed` | Verified, applied and deleted. |
+| `core.mail_event_retry` | The certificate, database or time limit failed. It will be retried. |
+| `core.mail_event_rejected` | The envelope is untrusted or malformed. Check raw delivery, topic and region first. |
+| `core.mail_event_ack_failed`, `core.mail_event_defer_failed` | The delete or retry-delay request failed. The message returns after its visibility timeout. |
+| `core.mail_queue_unavailable` | Polling failed. `AccessDenied` or `QueueDoesNotExist` indicates setup. |
+
 ## Owner staging qualification (#1202)
 
 Select an immutable Core image digest and record the matching Git revision,
@@ -142,7 +262,7 @@ including access to the Google callback and email-link pages.
 | 1. Prepare staging | Set the exact Core and private client HTTPS origins and the trusted immediate proxy addresses. Configure the [provider prerequisites](../docs/architecture/backend/backend-b1-configuration.md#handover-checklist) for this environment. Render the intended Compose service and profiles with `docker compose -f compose.staging.yml --profile auth-mail --profile operations config --quiet`. Start Core in health-only mode and confirm the existing public client remains available independently. |
 | 2. Verify MongoDB and migration (AC-1) | From the isolated service network, connect with the staged TLS and authentication settings. Confirm `hello` reports `setName: rs0` and a writable primary. Confirm the application identities work for their documented responsibilities and privileges reserved for migration are denied to runtime identities. Run the explicit migration above and verify startup recognizes the resulting indexes. Take a staging backup and restore it into a disposable database. Record the restore outcome and representative data/index checks before removing the disposable database. |
 | 3. Verify ingress and rollback (AC-1) | Confirm HTTPS, exact CORS origins, rejection of an untrusted Origin, Core liveness/readiness under `/api/v1/health`, and that `/api/v1/docs` and `/api/v1/docs-json` are unavailable. Verify an unauthenticated visitor is denied access by staging ingress. Rehearse restoring the prior image and configuration, accounting for migration compatibility, and verify Core readiness and the existing public client after rollback. Return to the recorded candidate digest for smoke tests. |
-| 4. Qualify mail (AC-2) | Verify the selected-region SES domain, DKIM/SPF/DMARC, sending approval, `noreply@salimon.net` and the selected configuration set. Start the staged worker and use controlled recipients to prove delivery. Trigger controlled bounce and complaint events, confirm the signed notification traverses the authenticated relay, and verify recipient suppression. On a test delivery, exercise a recoverable provider failure and worker restart. Record the retry and final disposition. Verify quota and billing notifications reach the intended operator. |
+| 4. Qualify mail (AC-2) | Verify the selected-region SES domain, DKIM/SPF/DMARC, sending approval, `noreply@salimon.net` and the selected configuration set. Start the staged worker and use controlled recipients to prove delivery. Trigger controlled bounce and complaint events, confirm the signed notification traverses the [queue consumer](#automatic-bounce-and-complaint-intake-1237), and verify recipient suppression. On a test delivery, exercise a recoverable provider failure and worker restart. Record the retry and final disposition. Verify quota and billing notifications reach the intended operator. |
 | 5. Exercise private browser flows (AC-3) | Keep the access restriction in place and enable auth for the test audience. Confirm the Google consent screen and test-user access, the exact `/api/v1/auth/google/callback` redirect, and successful sign-in with a staged account. Confirm Turnstile works on the staged client hostname and rejects a failed or repeated challenge. With a disposable account, complete controlled registration, verification email, sign-in, password reset and reactivation. Verify a used reset/recovery link is rejected and the pre-reset session is revoked. Confirm the normal client remains independent. |
 | 6. Record results | In #1202, record the candidate source SHA and image digest, previous digest, UTC times, procedures exercised, per-criterion outcomes, and any failures or limitations. Use nonsecret identifiers and redacted excerpts. Mark each unexecuted live check as unverified. Keep public registration closed. |
 
@@ -172,7 +292,7 @@ production activation. Real HTTPS, provider and rollback gates above apply.
 | Composed account authority | `test/auth-integration.test.cjs` follows registration and mock Turnstile through SES SDK command capture, verification, email change, key rollover, concurrent refresh and password reset. Checks CSRF/Origin, generic login responses, encrypted payload cleanup and HMAC-scoped limits. |
 | OIDC | `test/oidc.test.cjs` exercises signed synthetic provider responses, browser binding, linking, last-method rule and reserved/deleted identities. |
 | Authentication primitives | `test/auth.test.cjs`, `test/auth-persistence.test.cjs` and `test/sessions.test.cjs` cover Argon2id and screening, key/claims policy, atomic token consumption/expiry, anti-abuse limits and challenge replay, concurrent rotation and revocation. |
-| Mail | `test/mail.test.cjs` and `test/outbox.test.cjs` cover authenticated mock SNS, lease fencing, retry and restart, bounce suppression, stale jobs and payload removal. |
+| Mail | `test/mail.test.cjs` and `test/outbox.test.cjs` cover authenticated mock SNS, lease fencing, retry and restart, bounce suppression, stale jobs and payload removal. `test/mail-queue.test.cjs` covers queue configuration, acknowledgement order, retry bounds, rejected envelopes and shutdown. `test/mail-events.test.cjs` runs the compiled queue consumer with the real AWS SDK against a loopback SQS stub and MongoDB, including a crash before acknowledgement. |
 | Lifecycle | Registration, password, email-change and account-lifecycle API fixtures check grace deadlines, address/identity races, replay, rollback, other-session versus all-session revocation, reactivation and purge. |
 | Audit and minimization | The composed fixture verifies the 90-day audit TTL index and absence of raw identifier/IP data in audit and rate-limit rows. Lifecycle fixtures verify purge and minimal username retention. These checks validate the index contract and explicit cleanup without waiting for MongoDB TTL's background deletion. |
 | Isolation | `test/api.test.cjs` covers the compiled production entry point. Build and run a bounded client production smoke independently. Full E2E stays nightly. |

@@ -1,9 +1,9 @@
-import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db } from 'mongodb'
 import { requireLifecycleIds, type LifecycleCommand } from '../characters/run-persistence'
-import { nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick } from '../ship/ship-custody'
+import { shipTransaction, verifyShipTick, type LiveTick } from '../ship/ship-custody'
 import { resolveArrivalSite } from './arrival-site'
 import type { openWorldCatalog, WorldPublicationReference } from './catalog'
+import { arrivalSiteId, outcropDepletion } from './outcrop-depletion'
 
 type Catalog = Awaited<ReturnType<typeof openWorldCatalog>>
 type Context = Omit<LifecycleCommand<never>, 'intent'>
@@ -27,14 +27,6 @@ export interface ArrivalScannerAuthority {
   visibleOutcrops(context: Context, siteId: string, session: ClientSession): Promise<readonly string[] | null>
 }
 
-interface Depletion {
-  readonly _id: string
-  readonly siteId: string
-  readonly outcropId: string
-  readonly publication: WorldPublicationReference
-  readonly removedGrams: number
-}
-
 function prepare(catalog: Catalog, context: Context, reference: WorldPublicationReference, bodyId: string) {
   const admitted = structuredClone(context)
   const publication = structuredClone(reference)
@@ -42,7 +34,7 @@ function prepare(catalog: Catalog, context: Context, reference: WorldPublication
   verifyShipTick(admitted.tick)
   const source = catalog.requireSource(publication)
   if (bodyId !== source.arrival.bodyId) throw Error('Unknown canonical arrival body')
-  return { admitted, publication, source, bodyId, siteId: `site:${bodyId}:arrival` }
+  return { admitted, publication, source, bodyId, siteId: arrivalSiteId(bodyId) }
 }
 
 async function projectArrival(db: Db, catalog: Catalog, request: ReturnType<typeof prepare>, epoch: Epoch,
@@ -50,15 +42,12 @@ async function projectArrival(db: Db, catalog: Catalog, request: ReturnType<type
   if (!visible) throw Error('Arrival observation not authorized')
   const { publication, source, bodyId, siteId } = request
   const snapshot = resolveArrivalSite(catalog, publication, bodyId, epoch)
-  const deltas = db.collection<Depletion>('world_outcrop_depletion')
+  const depletion = outcropDepletion(db, publication, siteId)
   const outcrops = []
   for (const id of new Set(visible)) {
     const outcrop = source.arrivalOutcrop(id)
     if (!outcrop) throw Error('Unknown visible outcrop')
-    const delta = await deltas.findOne({ _id: shipKey(siteId, id) }, { session })
-    const removed = delta?.removedGrams ?? 0
-    if (delta && (delta.siteId !== siteId || delta.outcropId !== id || !isDeepStrictEqual(delta.publication, publication) ||
-        !nonnegative(delta.removedGrams) || removed > outcrop.initialGrams)) throw Error('Invalid arrival depletion')
+    const removed = await depletion.removedGrams(outcrop, session)
     outcrops.push({ ...outcrop, remainingGrams: outcrop.initialGrams - removed })
   }
   return { ...snapshot, outcrops }

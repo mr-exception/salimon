@@ -1,4 +1,5 @@
 import { AUTHORED_SURFACE } from './authoredSurface.ts'
+import { GATHERING_REACH_M } from './resourceGathering.ts'
 import { point2, type Anchor } from './topDownFrames.ts'
 import type { Entity2D } from './topDownRuntime.ts'
 
@@ -34,10 +35,10 @@ export function planetaryEntities(): Entity2D[] {
     surface('stones:south', 'stones'),
     { ...surface('source:landing:mineral:01', 'mineral'),
       source: { siteId: STARTING_SITE.id, kind: 'mineral', archetype: 'banded-outcrop' },
-      interaction: { label: 'Banded mineral outcrop', action: 'Inspect', reachM: 2.3 } },
+      interaction: { label: 'Banded mineral outcrop', action: 'Inspect', reachM: GATHERING_REACH_M.mineral } },
     { ...surface('source:landing:biology:01', 'flora'),
       source: { siteId: STARTING_SITE.id, kind: 'biological', archetype: 'plate-colony' },
-      interaction: { label: 'Alien plate colony', action: 'Inspect', reachM: 1.9 } },
+      interaction: { label: 'Alien plate colony', action: 'Inspect', reachM: GATHERING_REACH_M.biomass } },
     surface('flora:west', 'flora'),
     surface('flora:south', 'flora'),
     surface('flora:east', 'flora'),

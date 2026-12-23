@@ -15,6 +15,9 @@ Delivery is split across #914–#922. Persistent equipment (#914), ship-only tra
 
 ## Equipment and custody
 
+Core runs these rules in the live world, with loose gear in the shared Scout Storage. See
+[live gear](../../architecture/backend/backend-architecture.md#live-gear).
+
 A tierless basic suit weighs **3,000 g**, has **1,000 HP repairable durability**
 and **two module slots**, with no intrinsic protection or movement penalty.
 A fresh character starts with this suit equipped and one temperature T1 installed;

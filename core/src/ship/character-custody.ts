@@ -13,6 +13,8 @@ interface CarriedInventory<Inventory extends Document> {
   readonly shipId: string
   readonly revision: number
   readonly inventory: Inventory
+  /** Recipes applied to the character's own gathering tool, in order. */
+  readonly toolUpgrades?: readonly string[]
 }
 
 interface Character<Inventory extends Document> {
@@ -45,7 +47,8 @@ export class CharacterCustody<Inventory extends Document> {
     return record.carried
   }
 
-  async replace(binding: CharacterBinding, revision: number, inventory: Inventory, session: ClientSession) {
+  async replace(binding: CharacterBinding, revision: number, inventory: Inventory, session: ClientSession,
+    toolUpgrades?: readonly string[]) {
     if (!session.inTransaction()) throw Error('Character custody requires a transaction')
     if (!Number.isSafeInteger(revision) || revision < 0 || revision === Number.MAX_SAFE_INTEGER) {
       throw Error('Invalid character inventory revision')
@@ -53,7 +56,7 @@ export class CharacterCustody<Inventory extends Document> {
     this.validateInventory(inventory)
     const result = await this.db.collection<Character<Inventory>>('characters').updateOne(
       { ...this.filter(binding), 'carried.revision': revision },
-      { $set: { 'carried.inventory': inventory }, $inc: { 'carried.revision': 1 } }, { session },
+      { $set: { 'carried.inventory': inventory, ...(toolUpgrades && { 'carried.toolUpgrades': toolUpgrades }) }, $inc: { 'carried.revision': 1 } }, { session },
     )
     if (result.modifiedCount !== 1) throw Error('Character inventory revision or binding changed')
   }

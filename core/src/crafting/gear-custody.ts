@@ -3,6 +3,10 @@ import type { ResourceInventory } from './resourceInventory.ts'
 
 const generationOf = (gear: readonly GearInstance[]) => Math.max(0, ...gear.map(({ id }) => Number(id.split(':')[1])))
 
+/** Whether an inventory holds nothing worn or reserved, as a storage container must. */
+export const onlyLooseGear = ({ equipment }: Pick<ResourceInventory, 'equipment'>) =>
+  !equipment?.instances.some(({ location }) => location.kind !== 'inventory' && location.kind !== 'installed')
+
 /** Take one loose instance out of an inventory. A suit always brings its installed modules. */
 export function withdrawGear(inventory: ResourceInventory, gearId: string) {
   const { equipment } = inventory

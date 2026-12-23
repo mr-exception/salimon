@@ -152,11 +152,20 @@ const machineStock = ['wreck-core-waiting', 'wreck-fabricator-tray', 'wreck-gear
 
 function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplementalStorage'] = []) {
   const stock = new Map<string, Loot>()
+  const identities = new Set<string>()
+  const claim = (gear: Loot['equipment']) => {
+    for (const { id } of gear) {
+      if (identities.has(id)) throw Error('Duplicate wreck equipment custody')
+      identities.add(id)
+    }
+  }
   for (const [id, store] of Object.entries(ship.state.stores)) {
     requireLifecycleIds(id)
     if (store.id !== id || store.shipId !== ship.shipId || Object.keys(store.quantities).length || !store.items ||
         machineStock.includes(id)) throw Error('Invalid wreck store custody')
-    if (Object.keys(store.items).length) stock.set(id, exactLoot(store.items, []))
+    const gear = [...store.equipment?.instances ?? []]
+    claim(gear)
+    if (Object.keys(store.items).length || gear.length) stock.set(id, exactLoot(store.items, gear))
   }
   const fabrication = validateFabricator(ship.state.fabricator)
   if (fabrication.tray) stock.set('wreck-fabricator-tray', exactLoot({ [fabrication.tray.itemId]: fabrication.tray.count }, []))
@@ -171,12 +180,11 @@ function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplemen
     else activeFuelGrams += WHOLE_ITEM_CATALOG[slot.itemId]!.gramsPerItem
   }
   if (Object.keys(waiting).length) stock.set('wreck-core-waiting', exactLoot(waiting, []))
-  const identities = new Set<string>()
   const bench = ship.state.bench && validateGearBench(ship.state.bench)
   // A suit under repair is still whole. Only the repair material is lost to the process.
-  const benched = bench?.tray?.gear ?? bench?.job?.repair?.gear ?? []
-  if (benched.length) stock.set('wreck-gear-bench', exactLoot({}, [...benched]))
-  for (const gear of benched) identities.add(gear.id)
+  const benched = [...bench?.tray?.gear ?? bench?.job?.repair?.gear ?? []]
+  claim(benched)
+  if (benched.length) stock.set('wreck-gear-bench', exactLoot({}, benched))
   for (const { id, contents } of extra) {
     requireLifecycleIds(id)
     if (stock.has(id) || Object.hasOwn(ship.state.stores, id) || machineStock.includes(id)) {
@@ -184,10 +192,7 @@ function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplemen
     }
     const canonical = exactLoot(contents.items, contents.equipment)
     if (!canonical.grams || canonical.grams !== contents.grams) throw Error('Invalid supplemental wreck custody')
-    for (const gear of canonical.equipment) {
-      if (identities.has(gear.id)) throw Error('Duplicate wreck equipment custody')
-      identities.add(gear.id)
-    }
+    claim(canonical.equipment)
     stock.set(id, canonical)
   }
   return { identities, stock, activeFuelGrams, fabricationGrams: fabrication.job ? FABRICATOR_GRAMS : 0,

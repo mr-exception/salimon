@@ -1,5 +1,6 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { TOOL_UPGRADES } from '../crafting/gear-recipes'
 import { BASE_MINING_WORK, extractionWork, gatherItem, GATHERING_REACH_M } from '../crafting/resourceGathering'
 import type { CountedSource } from '../crafting/resourceInventory'
 import { depositItems, type Deposit } from '../ship/item-custody'
@@ -21,6 +22,9 @@ export function openGathering(published: readonly PlacedDeposit[]) {
     ({ id: deposit.id, resourceId: deposit.itemId, remainingCount: remaining(state, deposit) })
   const required = (state: OnlineState, deposit: Deposit) => extractionWork(source(state, deposit))
   const worked = (state: OnlineState, runId: string, depositId: string) => state.deposits[depositId]?.work[runId] ?? 0
+
+  const workPerTick = ({ cargo }: OnlineState, runId: string) =>
+    TOOL_UPGRADES[(cargo[runId]?.toolUpgrades?.length ?? 0) - 1]?.workUnitsPerTick ?? BASE_MINING_WORK
 
   function reaches(avatar: Avatar, deposit: PlacedDeposit) {
     const { frame } = avatar
@@ -91,7 +95,7 @@ export function openGathering(published: readonly PlacedDeposit[]) {
         }
         const before = worked(state, runId, deposit.id)
         const cycle = required(state, deposit)
-        const units = Math.min(before + BASE_MINING_WORK, Math.max(before, tool.settling ? 2 * cycle : cycle))
+        const units = Math.min(before + workPerTick(state, runId), Math.max(before, tool.settling ? 2 * cycle : cycle))
         if (units === before) continue
         const { work = {} } = next.deposits[deposit.id] ?? {}
         next = { ...next, deposits: { ...next.deposits, [deposit.id]:

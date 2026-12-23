@@ -21,7 +21,30 @@ export type LifecycleIntent =
   | MachineRevisions & { readonly kind: 'take-fuel'; readonly slot: number }
   /** Ingredients come from the character's own load first, then from the ship storage it may use. */
   | MachineRevisions & { readonly kind: 'start-job'; readonly machine: Machine; readonly recipeId: string }
+  /** Take a loose suit into the bench and restore an exact amount of its durability, written as a reduced fraction. */
+  | MachineRevisions & { readonly kind: 'repair-suit'; readonly gearId: string; readonly amount: string }
+  /** Improve the character's own gathering tool at a bench, with carried materials only. */
+  | { readonly kind: 'upgrade-tool'; readonly recipeId: string; readonly carriedRevision: string }
+  /** Move one loose suit, with its modules, or one loose module. */
+  | { readonly kind: 'move-gear'; readonly containerId: string; readonly direction: 'store' | 'take'; readonly gearId: string;
+      readonly carriedRevision: string; readonly storedRevision: string }
+  /** Wear, install or take off the character's own gear inside a Scout. An occupied place refuses it. */
+  | { readonly kind: 'place-gear'; readonly gearId: string; readonly to: GearPlace; readonly carriedRevision: string }
+  /** Wear one carried suit and carry the named worn one, together. */
+  | { readonly kind: 'switch-suit'; readonly gearId: string; readonly wornId: string; readonly carriedRevision: string }
   | MachineRevisions & { readonly kind: 'claim-output'; readonly machine: Machine; readonly jobId: number }
+
+export type GearPlace = { readonly kind: 'inventory' | 'equipped' } |
+  { readonly kind: 'installed'; readonly suitId: string; readonly slot: 0 | 1 }
+
+/** One suit or module. Its identity stays the same wherever it goes. */
+export interface GearView {
+  readonly id: string
+  readonly definitionId: string
+  /** Exact durability as a reduced fraction. */
+  readonly remaining: string
+  readonly location: GearPlace
+}
 
 const machines = ['fabricator', 'bench'] as const
 export type Machine = typeof machines[number]
@@ -78,7 +101,7 @@ export interface VisibleEntity {
   readonly deposit?: { readonly itemId: string; readonly remaining: number }
 }
 
-/** Committed contents. Usage includes equipment that `items` does not list. */
+/** Committed contents. Usage includes loose gear, and worn gear adds nothing to it. */
 export interface CargoView {
   readonly revision: string
   readonly items: Readonly<Record<string, number>>
@@ -86,6 +109,8 @@ export interface CargoView {
   readonly slots: number
   readonly capacityGrams: number
   readonly capacitySlots: number
+  /** Present when there is any. */
+  readonly gear?: readonly GearView[]
 }
 
 /** Storage in reach that this character may use. */
@@ -126,6 +151,8 @@ export interface VisibleSnapshot {
     /** Progress of the latest walk-to. */
     readonly route?: 'planning' | 'moving' | 'arrived' | 'failed'
     readonly cargo?: CargoView
+    /** Upgrades of the character's own gathering tool, when it has any. */
+    readonly toolUpgrades?: readonly string[]
     readonly storage?: readonly StorageView[]
     readonly ship?: ShipView
     /** Present while the gathering tool is in hand. Work that ends by itself says why. */
@@ -163,6 +190,13 @@ function exact(value: Fields, expected: readonly string[]) {
   return Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key))
 }
 
+const durability = (value: unknown) => typeof value === 'string' && /^[0-9]{1,2048}\/[1-9][0-9]{0,2047}$/.test(value)
+function gearPlace(value: unknown) {
+  const place = fields(value)
+  return place !== null && (place.kind === 'installed'
+    ? exact(place, ['kind', 'suitId', 'slot']) && id(place.suitId) && (place.slot === 0 || place.slot === 1)
+    : exact(place, ['kind']) && (place.kind === 'inventory' || place.kind === 'equipped'))
+}
 const machineRevisions = { carriedRevision: counter, shipRevision: counter }
 const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => boolean>>>([
   ...['provision', 'leave', 'prepare-logout', 'issue-transfer-code', 'revoke-transfer-code'].map(kind => [kind, {}] as const),
@@ -174,6 +208,12 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['commit-transfer', { proposalId: id }],
   ['move-items', { containerId: id, direction: value => ['store', 'take'].includes(value as string), itemId: id,
     count: value => amount(value) && value !== 0, carriedRevision: counter, storedRevision: counter }],
+  ['move-gear', { containerId: id, direction: value => ['store', 'take'].includes(value as string), gearId: id,
+    carriedRevision: counter, storedRevision: counter }],
+  ['place-gear', { gearId: id, to: gearPlace, carriedRevision: counter }],
+  ['switch-suit', { gearId: id, wornId: id, carriedRevision: counter }],
+  ['upgrade-tool', { recipeId: id, carriedRevision: counter }],
+  ['repair-suit', { gearId: id, amount: durability, ...machineRevisions }],
   ['load-fuel', { slot: amount, itemId: id, ...machineRevisions }],
   ['take-fuel', { slot: amount, ...machineRevisions }],
   ['start-job', { machine: value => machines.includes(value as Machine), recipeId: id, ...machineRevisions }],
@@ -239,9 +279,16 @@ function validItems(value: unknown) {
   return items !== null && Object.entries(items).every(([item, count]) => id(item) && amount(count) && count !== 0)
 }
 
+function validGear(value: unknown) {
+  const gear = fields(value)
+  return gear !== null && exact(gear, ['id', 'definitionId', 'remaining', 'location']) && id(gear.id) && id(gear.definitionId) &&
+    durability(gear.remaining) && gearPlace(gear.location)
+}
+
 function validCargo(value: unknown, ...identity: string[]) {
   const cargo = fields(value)
-  return cargo !== null && exact(cargo, [...identity, 'revision', 'items', 'grams', 'slots', 'capacityGrams', 'capacitySlots']) &&
+  return cargo !== null && exact(cargo, [...identity, 'revision', 'items', 'grams', 'slots', 'capacityGrams', 'capacitySlots',
+    ...(Object.hasOwn(cargo, 'gear') ? ['gear'] : [])]) && (!Object.hasOwn(cargo, 'gear') || Array.isArray(cargo.gear) && cargo.gear.every(validGear)) &&
     identity.every(name => id(cargo[name])) && counter(cargo.revision) && [cargo.grams, cargo.slots, cargo.capacityGrams, cargo.capacitySlots].every(amount) &&
     validItems(cargo.items)
 }
@@ -304,7 +351,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['ship', validShip], ['gathering', validGathering]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

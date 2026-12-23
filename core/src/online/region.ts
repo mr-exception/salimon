@@ -12,8 +12,11 @@ import { assertLifecycleFrame, type LifecycleFrame, type PodModule, type SpawnBi
 import { openSafeLogout, type SafeLogoutPorts } from '../characters/safe-logout'
 import { openStasisTransfer, type StasisTransferPorts } from '../characters/stasis-transfer'
 import { openUnsafeLogout } from '../characters/unsafe-logout'
-import { WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { applyGearCommand } from '../crafting/gear-command'
+import { nextToolUpgrade } from '../crafting/gear-recipes'
 import { GATHERING_REACH_M } from '../crafting/resourceGathering'
+import { removeCountItem } from '../crafting/resourceInventory'
 import type { Machine } from '../gameplay-network/protocol'
 import { validatePowerLedger } from '../power/powerLedger'
 import { openItemCustody } from '../ship/item-custody'
@@ -338,14 +341,15 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const { runId: invitee, proposalId, offlineRunId } = intent
         return { result: await invitations.confirmOfflineDeath(context, { runId: invitee, proposalId }, offlineRunId, true) }
       }
-      case 'move-items': {
+      case 'move-items':
+      case 'move-gear': {
         const { kind, ...request } = intent
         const shipId = avatar.frame.supportId
         if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'storage')) throw Error('Storage is out of reach')
         const run = await requireLive(avatar, session)
         const { carried, stored } = await items.transfer(carrier(run), shipId, { ...request,
           carriedRevision: Number(request.carriedRevision), storedRevision: Number(request.storedRevision) }, session)
-        return { result: { ...request, kind: 'items-moved', carriedRevision: String(carried.revision), storedRevision: String(stored.revision) },
+        return { result: { ...request, kind: kind === 'move-items' ? 'items-moved' : 'gear-moved', carriedRevision: String(carried.revision), storedRevision: String(stored.revision) },
           change: { cargo: [{ runId, ...carried }], stored: [stored] } }
       }
       case 'load-fuel':
@@ -357,6 +361,37 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'start-job': {
         const { machine, recipeId } = intent
         return useMachines(avatar, machine, { kind: 'start', machine, recipeId }, intent, commit)
+      }
+      case 'repair-suit': {
+        const { gearId, amount } = intent
+        return useMachines(avatar, 'bench', { kind: 'repair', gearId, amount }, intent, commit)
+      }
+      case 'place-gear':
+      case 'switch-suit': {
+        const { gearId, carriedRevision } = intent
+        if (posture(avatar) !== 'standing' || avatar.frame.kind !== 'ship-local') throw Error('Gear can only be changed standing inside a Scout')
+        return rearrange(avatar, intent.kind, carriedRevision, session, ({ inventory }) => {
+          const { equipment } = inventory
+          const from = equipment?.instances.find(({ id }) => id === gearId)?.location
+          if (!equipment || !from) throw Error('Equipment is not carried')
+          return { inventory: { ...inventory, equipment: applyGearCommand(equipment, intent.kind === 'place-gear'
+            ? { kind: 'move', id: gearId, from, to: intent.to }
+            : { kind: 'switch', id: gearId, from, equippedId: intent.wornId, unequipTo: { kind: 'inventory' } }) } }
+        })
+      }
+      case 'upgrade-tool': {
+        const { recipeId, carriedRevision } = intent
+        const shipId = avatar.frame.supportId
+        if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'bench') ||
+            !await ships.findOne({ _id: shipKey(regionId, shipId), 'craftingGrants.actorId': avatar.actorId }, { session })) {
+          throw Error('Gear Bench is out of reach')
+        }
+        return rearrange(avatar, intent.kind, carriedRevision, session, ({ inventory, toolUpgrades = [] }) => {
+          const recipe = nextToolUpgrade(toolUpgrades)
+          if (recipe?.id !== recipeId) throw Error('Tool upgrade is unavailable')
+          return { toolUpgrades: [...toolUpgrades, recipeId], inventory: Object.entries(recipe.ingredients).reduce((load, [itemId, count]) =>
+            removeCountItem(load, itemId, count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG), inventory) }
+        })
       }
       case 'claim-output': {
         const { machine, jobId } = intent
@@ -370,6 +405,15 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
           avatars: [{ ...rest, frame: result.frame, presenceRevision: result.presenceRevision }] } }
       }
     }
+  }
+
+  /** Settle one change that only concerns the character's own load. */
+  async function rearrange(avatar: Avatar, kind: string, carriedRevision: string, session: ClientSession,
+    change: Parameters<typeof items.rearrange>[3]): Promise<{ result: Result; change: WorldChange }> {
+    const { runId } = avatar
+    const run = await requireLive(avatar, session)
+    const carried = await items.rearrange(carrier(run), Number(carriedRevision), session, change)
+    return { result: { kind, carriedRevision: String(carried.revision) }, change: { cargo: [{ runId, ...carried }] } }
   }
 
   /** Settle one request to a machine of the ship the character stands in, together with the live progress it builds on. */

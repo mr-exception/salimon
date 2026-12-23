@@ -44,9 +44,15 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const stored = { ...cargo, id: 'cargo:1' }
   const ship = { id: 'scout', revision: '4', chargeJ: 500_000, capacityJ: 2_000_000, fuel: [null, { itemId: 'mineral', remaining: .25 }],
     stock: { mineral: 2 }, fabricator: {}, bench: { job: { id: 1, recipeId: 'module:poison:t1', progress: .5, paused: false } } }
+  const suit = { id: 'gear:0:suit', definitionId: 'suit:basic', remaining: '1999/2', location: { kind: 'equipped' } }
+  const fitted = { ...suit, id: 'gear:0:part', location: { kind: 'installed', suitId: suit.id, slot: 1 } }
   const done = { output: { jobId: 1, recipeId: 'field-marker-kit:v1' } }
-  for (const value of [{ cargo }, { cargo, storage: [stored] }, { ship }, { ship: { ...ship, fabricator: done } }, { gathering: {} }, { gathering: { targetId: 'ore', progress: .5 } }, { cargo, gathering: { stopped: 'full' } }]) {
+  for (const value of [{ cargo }, { cargo, storage: [stored] }, { cargo: { ...cargo, gear: [suit, fitted] }, toolUpgrades: ['tool-v1'] }, { ship }, { ship: { ...ship, fabricator: done } }, { gathering: {} }, { gathering: { targetId: 'ore', progress: .5 } }, { cargo, gathering: { stopped: 'full' } }]) {
     assert.doesNotThrow(() => decodeGameplayMessage(own(value)))
+  }
+  for (const value of [{ toolUpgrades: 'tool-v1' }, ...[{ ...suit, remaining: '.5' }, { ...suit, location: { kind: 'bench' } }, { ...suit, owner: 'x' },
+    { ...fitted, location: { ...fitted.location, slot: 2 } }].map(gear => ({ cargo: { ...cargo, gear: [gear] } }))]) {
+    assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
   for (const value of [{ ship: cargo }, { ship: { ...ship, power: {} } }, { ship: { ...ship, stock: { mineral: 0 } } }, { ship: { ...ship, bench: { output: null } } },
     { ship: { ...ship, bench: { job: { ...ship.bench.job, progress: 2 } } } }, { ship: { ...ship, bench: { ...done, tray: [] } } }, { ship: { ...ship, chargeJ: .5 } }, { ship: { ...ship, fuel: [{ itemId: 'mineral', remaining: 0 }] } }]) {
@@ -67,7 +73,15 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const load = { ...take, intent: { ...take.intent, kind: 'load-fuel', itemId: 'mineral' } } as const
   const claim = { ...take, intent: { kind: 'claim-output', machine: 'bench', jobId: 1, carriedRevision: '4', shipRevision: '2' } } as const
   const start = { ...take, intent: { kind: 'start-job', machine: 'fabricator', recipeId: 'field-marker-kit:v1', carriedRevision: '4', shipRevision: '2' } } as const
-  for (const intent of [{ ...claim.intent, machine: 'core' }, { ...claim.intent, jobId: '1' }, { ...start.intent, ingredients: {} }, { ...take.intent, slot: -1 }, { ...take.intent, itemId: 'mineral' }, { ...load.intent, shipRevision: 2 }, { ...load.intent, shipId: 'other' }]) {
+  const place = { ...take, intent: { kind: 'place-gear', gearId: suit.id, to: suit.location, carriedRevision: '4' } } as const
+  const gear = [place, { ...take, intent: { kind: 'place-gear', gearId: fitted.id, to: fitted.location, carriedRevision: '4' } },
+    { ...take, intent: { kind: 'switch-suit', gearId: 'gear:0:other', wornId: suit.id, carriedRevision: '4' } },
+    { ...take, intent: { kind: 'move-gear', containerId: 'cargo:1', direction: 'store', gearId: suit.id, carriedRevision: '4', storedRevision: '2' } },
+    { ...take, intent: { kind: 'repair-suit', gearId: suit.id, amount: '1/2', carriedRevision: '4', shipRevision: '2' } },
+    { ...take, intent: { kind: 'upgrade-tool', recipeId: 'tool-v1', carriedRevision: '4' } }]
+  for (const value of gear) assert.deepEqual(decodeGameplayCommand(JSON.stringify(value)), value)
+  for (const intent of [{ ...place.intent, to: { kind: 'drawer' } }, { ...place.intent, to: { kind: 'equipped', suitId: suit.id } }, { ...gear[4]!.intent, amount: '1' },
+    { ...claim.intent, machine: 'core' }, { ...claim.intent, jobId: '1' }, { ...start.intent, ingredients: {} }, { ...take.intent, slot: -1 }, { ...take.intent, itemId: 'mineral' }, { ...load.intent, shipRevision: 2 }, { ...load.intent, shipId: 'other' }]) {
     assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)
   }
   for (const value of [enter, review, walk, move, take, load, start, claim]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)

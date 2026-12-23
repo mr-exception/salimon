@@ -1,6 +1,7 @@
 import type { ClientSession, Db } from 'mongodb'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import type { CraftingStore } from '../crafting/craftingSources'
+import { depositGear, onlyLooseGear, withdrawGear } from '../crafting/gear-custody'
 import { gatherItem, moveItems } from '../crafting/resourceGathering'
 import { resourceInventoryUsage, type CountedSource, type ResourceInventory } from '../crafting/resourceInventory'
 import { OperationRejected } from '../simulation/critical-operations'
@@ -11,7 +12,11 @@ import { commitShipCustody, shipKey, type Ship } from './ship-custody'
 export interface Cargo {
   readonly revision: number
   readonly inventory: ResourceInventory
+  /** Characters only: upgrades of their own gathering tool. */
+  readonly toolUpgrades?: readonly string[]
 }
+
+export const cargoOf = ({ revision, inventory, toolUpgrades }: Cargo): Cargo => ({ revision, inventory, ...(toolUpgrades && { toolUpgrades }) })
 
 /** One storage container. Its revision is that of the ship record which owns it. */
 export interface StoredCargo extends Cargo {
@@ -26,11 +31,9 @@ export interface Deposit {
   readonly initialGrams: number
 }
 
-export interface ItemTransfer {
+export type ItemTransfer = ({ readonly itemId: string; readonly count: number } | { readonly gearId: string }) & {
   readonly containerId: string
   readonly direction: 'store' | 'take'
-  readonly itemId: string
-  readonly count: number
   /** Balances the requester saw. Any other change to either side refuses the transfer. */
   readonly carriedRevision: number
   readonly storedRevision: number
@@ -51,9 +54,10 @@ export function storedCargo(ship: CargoShip, containerId: string): StoredCargo {
   if (!store?.items || store.id !== containerId || store.shipId !== ship.shipId || store.capacitySlots === undefined) {
     throw Error('Invalid ship storage')
   }
-  const { items, quantities, capacityGrams, capacitySlots } = store
-  const inventory = { items, quantities, capacityGrams, capacitySlots }
+  const { items, quantities, capacityGrams, capacitySlots, equipment } = store
+  const inventory = { items, quantities, capacityGrams, capacitySlots, ...(equipment && { equipment }) }
   validateCountedCargo(inventory)
+  if (!onlyLooseGear(inventory)) throw Error('Invalid ship storage')
   return { containerId, shipId: ship.shipId, revision: ship.revision, inventory }
 }
 
@@ -70,8 +74,7 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
 
   return {
     async carried(binding: CharacterBinding, session: ClientSession): Promise<Cargo> {
-      const { revision, inventory } = await characters.read(binding, session)
-      return { revision, inventory }
+      return cargoOf(await characters.read(binding, session))
     },
 
     /** Every container in one region that this actor may use. */
@@ -90,38 +93,60 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
     /** Credit one whole item and debit exactly its mass from the outcrop. */
     async gather(binding: CharacterBinding, deposit: Deposit, observed: { readonly remaining: number; readonly carriedRevision: number },
       session: ClientSession): Promise<{ carried: Cargo; remaining: number }> {
-      const { revision, inventory } = await characters.read(binding, session)
+      const carried = cargoOf(await characters.read(binding, session))
+      const { revision, inventory } = carried
       if (revision !== observed.carriedRevision) throw Error('Stale character inventory revision')
       const source: CountedSource = { id: deposit.id, resourceId: deposit.itemId, remainingCount: observed.remaining }
       const next = gatherItem(inventory, source, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
       const { gramsPerItem } = WHOLE_ITEM_CATALOG[deposit.itemId]!
       await depletion.remove(deposit, (depositItems(deposit) - observed.remaining) * gramsPerItem, gramsPerItem, session)
       await characters.replace(binding, revision, next.inventory, session)
-      return { carried: { revision: revision + 1, inventory: next.inventory }, remaining: next.source.remainingCount }
+      return { carried: { ...carried, revision: revision + 1, inventory: next.inventory }, remaining: next.source.remainingCount }
     },
 
-    /** Move whole items between a character and one container it may use. */
+    /** Change what a character carries without moving anything to or from it, except materials that a tool upgrade spends. */
+    async rearrange(binding: CharacterBinding, carriedRevision: number, session: ClientSession,
+      change: (carried: Cargo) => Pick<Cargo, 'inventory' | 'toolUpgrades'>): Promise<Cargo> {
+      const carried = cargoOf(await characters.read(binding, session))
+      if (carried.revision !== carriedRevision) throw Error('Stale character inventory revision')
+      let next: Pick<Cargo, 'inventory' | 'toolUpgrades'>
+      // The load is valid here, so any error comes from what the player asked for.
+      try {
+        next = change(carried)
+        validateCountedCargo(next.inventory)
+      } catch (error) { throw new OperationRejected((error as Error).message) }
+      await characters.replace(binding, carriedRevision, next.inventory, session, next.toolUpgrades)
+      return { ...carried, ...next, revision: carriedRevision + 1 }
+    },
+
+    /** Move whole items, or one loose suit or module, between a character and one container it may use. */
     async transfer(binding: CharacterBinding, shipId: string, request: ItemTransfer,
       session: ClientSession): Promise<{ carried: Cargo; stored: StoredCargo }> {
-      const { containerId, direction, itemId, count } = request
+      const { containerId, direction } = request
       const ship = await ships.findOne({ _id: shipKey(binding.regionId, shipId), regionId: binding.regionId, shipId }, { session })
       if (!ship || !grantedContainers(ship, binding.actorId).includes(containerId)) throw Error('Ship storage is not authorized')
-      const carried = await characters.read(binding, session)
+      const carried = cargoOf(await characters.read(binding, session))
       if (carried.revision !== request.carriedRevision || ship.revision !== request.storedRevision) {
         throw Error('Stale transfer revision')
       }
       const stored = storedCargo(ship, containerId)
       const [from, to] = direction === 'store' ? [carried, stored] : [stored, carried]
-      let moved: ReturnType<typeof moveItems>
+      let moved: { readonly from: ResourceInventory; readonly to: ResourceInventory }
       // Both inventories are valid here, so any error comes from what the player asked for.
-      try { moved = moveItems(from.inventory, to.inventory, itemId, count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG) }
-      catch (error) { throw new OperationRejected((error as Error).message) }
+      try {
+        if ('gearId' in request) {
+          const { gear, inventory } = withdrawGear(from.inventory, request.gearId)
+          moved = { from: inventory, to: depositGear(to.inventory, gear) }
+          validateCountedCargo(moved.to)
+        } else moved = moveItems(from.inventory, to.inventory, request.itemId, request.count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+      } catch (error) { throw new OperationRejected((error as Error).message) }
       const [nextCarried, nextStored] = direction === 'store' ? [moved.from, moved.to] : [moved.to, moved.from]
       await characters.replace(binding, carried.revision, nextCarried, session)
-      const store = { ...ship.state.stores[containerId]!, items: nextStored.items }
+      const store = { ...ship.state.stores[containerId]!, items: nextStored.items,
+        ...(nextStored.equipment && { equipment: nextStored.equipment }) }
       const { revision } = await commitShipCustody(db, ship,
         { ...ship.state, stores: { ...ship.state.stores, [containerId]: store } }, session)
-      return { carried: { revision: carried.revision + 1, inventory: nextCarried },
+      return { carried: { ...carried, revision: carried.revision + 1, inventory: nextCarried },
         stored: { ...stored, revision, inventory: nextStored } }
     },
   }

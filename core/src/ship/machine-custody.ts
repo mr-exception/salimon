@@ -8,6 +8,8 @@ import { OperationRejected } from '../simulation/critical-operations'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
 import { cargoOf, grantedContainers, storedCargo, validateCountedCargo, type Cargo, type StoredCargo } from './item-custody'
 import { requestMachines, stepShipMachines, validateShipMachines, type MachineGoods, type MachineRequest, type ShipMachines } from './machines'
+import type { PodModule } from '../characters/run-persistence'
+import { installedPod, type LivePod } from './live-pod'
 import type { ScoutModules } from './scout-modules'
 import { commitShipCustody, shipKey, verifyShipTick, type LiveTick, type Ship } from './ship-custody'
 
@@ -45,10 +47,10 @@ const sameTick = (a: LiveTick | null, b: LiveTick | null) => a?.fence === b?.fen
 /** The live record and the durable one no longer describe the same machines. No player request can cause this. */
 class MachineCustodyConflict extends Error {}
 
-export function committedMachines({ shipId, state: { funding, fabricator, modules, bench = freshGearBench() } }: MachineShip): LiveMachines {
+export function committedMachines({ shipId, state: { funding, fabricator, modules, bench = freshGearBench() } }: MachineShip, pod?: LivePod): LiveMachines {
   const { power, fuel, systemsWatts, clock } = funding
   return { shipId, since: clock && { fence: clock.fence, tick: clock.tick },
-    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench, modules }) }
+    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench, modules, ...(pod && { pod }) }) }
 }
 
 /** The ship record with its machines as they are at one tick. */
@@ -80,6 +82,15 @@ export function openMachineCustody(db: Db) {
   const characters = new CharacterCustody(db, validateCountedCargo)
   const ships = db.collection<MachineShip>('ship_custody')
 
+  /** The pod has its own record, which other lifecycle rules change too. */
+  async function commitPod({ pod }: ShipMachines, session: ClientSession) {
+    if (!pod) return
+    const { power, upgrade } = pod
+    const { matchedCount } = await db.collection<PodModule>('stasis_pods').updateOne({ _id: power.podId, version: 1, status: { $ne: 'destroyed' } },
+      { $set: { power, upgrade, status: power.durability ? 'functional' : 'disabled' } }, { session })
+    if (!matchedCount) throw new MachineCustodyConflict('The pod of a live ship is gone')
+  }
+
   const storedFor = (ship: MachineShip, actorId: string) => grantedContainers(ship, actorId).map(id => storedCargo(ship, id))
 
   /** Commit live machines after one change to their energy. A null revision accepts whatever is committed. */
@@ -92,6 +103,7 @@ export function openMachineCustody(db: Db) {
     if (shipRevision !== null && ship.revision !== shipRevision) throw Error('Stale flight request revision')
     const machines = { ...live.machines, power: change(live.machines.power) }
     const state = recorded(ship, machines, tick)
+    await commitPod(machines, session)
     const { revision } = await commitShipCustody(db, ship, state, session)
     return { ship: { ...ship, revision, state }, revision, live: { shipId, since: tick, machines } satisfies LiveMachines }
   }
@@ -118,6 +130,7 @@ export function openMachineCustody(db: Db) {
       try { next = requestMachines(goods, request, shipId) }
       catch (error) { throw new OperationRejected((error as Error).message) }
       await characters.replace(binding, carried.revision, next.inventory, session)
+      await commitPod(next.machines, session)
       const state = { ...recorded(ship, next.machines, tick), stores: { ...ship.state.stores, ...next.stores } }
       const { revision } = await commitShipCustody(db, ship, state, session)
       return { revision, carried: { ...carried, revision: carried.revision + 1, inventory: next.inventory },

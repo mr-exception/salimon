@@ -4,6 +4,8 @@ const { freshGearBench, validateGearBench } = require('../../dist/crafting/gear-
 const { freshFabricator, FABRICATOR_RECIPE_ID, RATION_ID } = require('../../dist/crafting/scoutFabricator')
 const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
 const { PLAYTEST_FUEL_CATALOG_VERSION, SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
+const { startPodPower } = require('../../dist/characters/pod-power')
+const { installedPod, podFailed, podView } = require('../../dist/ship/live-pod')
 const { machineLoadPhases, requestMachines, stepShipMachines, validateShipMachines } = require('../../dist/ship/machines')
 const { energyLeft, freshScoutModules, moduleView, upgradeView, wearByEnergy } = require('../../dist/ship/scout-modules')
 const { refitStarterCore } = require('../../dist/ship/starter-refit')
@@ -237,6 +239,59 @@ test('storage and thrusters are out of use until 5 kW has paid for their work, a
   assert.throws(() => ask({ ...waiting, inventory: load({ mineral: 1 }) }, { kind: 'repair-module', module: 'thruster', minerals: 1 }))
   const fuelled = run(ask({ ...waiting, inventory: load({ mineral: 1 }) }, { kind: 'load', slot: 0, itemId: 'mineral' }), 3602)
   assert.deepEqual(moduleView(fuelled.machines.modules, 'thruster'), { condition: 1000, maximum: 1500, status: 'normal', levels: { durability: 1 } })
+})
+
+test('a pod draws and wears only while occupied, may use the emergency reserve, and stays lost to an offline occupant', () => {
+  const rating = { watts: 2, wearPerTick: 1, maximumDurability: 60 * 86_400 * 60 + 1, priority: 0 }
+  const occupant = { runId: 'sleeper', presence: 'offline' }
+  const pod = installedPod({ power: startPodPower('pod-one', rating) })
+  const reserve = { version: 1, revision: 0, capacityQ: 100, freeQ: 1, safetyTargetQ: 20, safetyQ: 5, reservations: [] }
+  const at = (changes, power = reserve) => ({ ...goods({}), machines: { ...machines(), power, pod: { ...pod, ...changes } } })
+  const empty = run(at({}), 5)
+  assert.equal(empty.machines.power.freeQ + empty.machines.power.safetyQ, 6)
+  assert.deepEqual(empty.machines.pod, pod)
+  // Three paid ticks, and then the pod is lost although one tick was never enough to be charged for.
+  const slept = run(at({ occupant }), 3)
+  assert.deepEqual([slept.machines.pod.power.durability, stored(slept)], [rating.maximumDurability - 3, 0])
+  const lost = run(slept, 1)
+  assert.equal(podFailed(lost.machines.pod), true)
+  const charged = { ...lost, machines: { ...lost.machines, power: { ...reserve, freeQ: 50 } } }
+  assert.equal(run(charged, 5).machines.pod, lost.machines.pod)
+  // For someone awake, or nobody, the pod works again with its power.
+  assert.equal(run({ ...charged, machines: { ...charged.machines, pod: { ...lost.machines.pod, occupant: null } } }, 1).machines.pod.power.operational, true)
+
+  const worn = at({ occupant, power: { ...pod.power, durability: 1 } })
+  assert.deepEqual([podFailed(worn.machines.pod), podFailed(run(worn, 1).machines.pod)], [false, true])
+  assert.throws(() => validateShipMachines({ ...machines(), pod: { ...pod, upgrade: { levels: { durability: 1 }, commissioning: null } } }), /pod life/)
+})
+
+test('pod repairs and upgrades cost the approved materials, wait for an empty pod and keep its condition', () => {
+  const rating = { watts: 2, wearPerTick: 1, maximumDurability: 60 * 86_400 * 60 + 1, priority: 0 }
+  const pod = installedPod({ power: startPodPower('pod-one', rating) })
+  const day = 86_400 * 60, inside = { runId: 'guest', presence: 'online' }
+  const at = (items, changes) => ({ ...goods(items), machines: { ...machines({ chargeQ: 120_000_000 }), pod: { ...pod, ...changes } } })
+  const repair = minerals => ({ kind: 'repair-module', module: 'pod', minerals })
+  const upgrade = level => ({ kind: 'upgrade-module', module: 'pod', property: 'durability', level })
+  // Seven days of sleep need a second mineral for the last one.
+  const worn = { power: { ...pod.power, durability: rating.maximumDurability - 7 * day } }
+  assert.equal(ask(at({ mineral: 2 }, worn), repair(1)).machines.pod.power.durability, 59 * day + 1)
+  assert.deepEqual(ask(at({ mineral: 2 }, worn), repair(2)).machines.pod.power, pod.power)
+  for (const [state, request] of [[at({ mineral: 3 }, worn), repair(3)], [at({ mineral: 2 }), repair(1)], [at({ mineral: 2 }, { ...worn, occupant: inside }), repair(1)],
+    [at({ mineral: 4, biomass: 2 }, { occupant: inside }), upgrade(1)], [at({ mineral: 4, biomass: 2 }), upgrade(2)]]) {
+    assert.throws(() => ask(state, request), undefined, JSON.stringify(request))
+  }
+  let state = ask(at({ mineral: 4, biomass: 2 }, worn), upgrade(1))
+  assert.deepEqual([state.inventory.items, state.machines.pod.power.operational], [{}, true])
+  const entered = run({ ...state, machines: { ...state.machines, pod: { ...state.machines.pod, occupant: inside } } }, 10)
+  assert.deepEqual([entered.machines.pod.upgrade, stored(state) - stored(entered)], [state.machines.pod.upgrade, 20])
+  state = run(state, 3600)
+  assert.deepEqual([state.machines.pod.power.durability, state.machines.pod.power.rating.maximumDurability], [rating.maximumDurability - 7 * day, 90 * day + 1])
+  assert.equal(120_000_000 - stored(state), 3600 * 5000)
+  for (const [level, days] of [[2, 120], [3, 180]]) {
+    state = run(ask({ ...state, inventory: load({ mineral: 8, biomass: 4 }) }, upgrade(level)), 3600 * level)
+    assert.equal(state.machines.pod.power.rating.maximumDurability, days * day + 1)
+  }
+  assert.deepEqual(podView(state.machines.pod), { condition: 883, maximum: 3000, status: 'normal', levels: { durability: 3 } })
 })
 
 test('a repair holds the suit and its module, restores exactly the paid amount and hands both back', () => {

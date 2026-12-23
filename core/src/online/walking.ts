@@ -7,7 +7,7 @@ import { samplePhysicalSurface, WALK_RADIUS_M, type SurfaceObstacle } from '../m
 import { length, sub, type Vec3 } from '../world/vector'
 import { crossesScoutEntry, occupiesScoutEntry, slidingSweeps, WALK_SPEED_MPS, WALK_STEP_S, walkDisplacement } from '../movement/walking'
 import { abilities } from './vitals'
-import { inWorld, type ActCommand, type Avatar, type LandedShip, type OnlineState, type Walk, type World } from './region-state'
+import { inBerth, inWorld, type ActCommand, type Avatar, type LandedShip, type OnlineState, type Walk, type World } from './region-state'
 
 export interface WalkingGround {
   readonly regionId: string
@@ -28,7 +28,6 @@ const minus = (a: Point2, b: Point2): Point2 => [a[0] - b[0], a[1] - b[1]]
 const plus = (a: Point2, b: Point2): Point2 => [a[0] + b[0], a[1] + b[1]]
 const local = ({ position: [x, , z] }: LifecycleFrame): Point2 => [x, z]
 const stands = ({ kind, position: [x, , z] }: LifecycleFrame, point: Point2) => kind === 'ship-local' && x === point[0] && z === point[1]
-const berthed = (frame: LifecycleFrame) => stands(frame, SCOUT_POD_BERTH)
 const touching = ([x, y]: Point2, obstacles: readonly SurfaceObstacle[]) =>
   samplePhysicalSurface({ x, y, radiusM: WALK_RADIUS_M }, obstacles).collision
 
@@ -37,7 +36,7 @@ const solids = ({ door }: LandedShip, at: Point2): SurfaceObstacle[] =>
     .map(fixture => ({ ...fixture, x: fixture.x + at[0], y: fixture.y + at[1] }))
 
 export const posture = ({ frame, seated }: Pick<Avatar, 'frame' | 'seated'>): 'standing' | 'seated' | 'in-pod' =>
-  seated ? 'seated' : berthed(frame) ? 'in-pod' : 'standing'
+  seated ? 'seated' : inBerth(frame) ? 'in-pod' : 'standing'
 
 /** Advance walking characters by one fixed step over the published flat starter ground.
  * A landed Scout's bow points to -Z, so ship-local and ground axes are parallel. */
@@ -106,7 +105,7 @@ export function openWalking(ground: WalkingGround) {
     const { onShip, origin, inFrame, people, start } = around
     const { movement } = abilities(avatar)
     const stepM = WALK_SPEED_MPS * WALK_STEP_S * movement
-    if (onShip && berthed(frame)) {
+    if (onShip && inBerth(frame)) {
       const exit = SCOUT_POD_EXITS.find(point => !touching(point, people))
       if (exit) return { frame: aboard(onShip.shipId, exit), walk }
       return following ? end('failed') : idle

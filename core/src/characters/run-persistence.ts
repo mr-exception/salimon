@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db, Document } from 'mongodb'
 import { validatePodPower, type PodPowerState } from './pod-power'
 import { nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick } from '../ship/ship-custody'
+import type { PodUpgrade } from '../ship/live-pod'
 import type { SurvivalState } from '../survival/survival'
 
 type Vector3 = readonly [number, number, number]
@@ -58,7 +59,9 @@ export interface PodModule {
   readonly shipId: string
   readonly frame: LifecycleFrame
   readonly status: 'functional' | 'disabled' | 'destroyed'
+  /** Current while its ship is not live. The owner of a live ship runs the pod and commits it here. */
   readonly power?: PodPowerState
+  readonly upgrade?: PodUpgrade
   readonly revision: number
 }
 
@@ -112,6 +115,8 @@ export interface LifecycleAuthority {
   // Optional owner coordination for a previous binding or recoverable anchor in another region.
   authorizeRelatedRegion?(regionId: string, command: LifecycleCommand<Document>, session: ClientSession): Promise<boolean>
   validateFrame(frame: LifecycleFrame, tick: LiveTick, session: ClientSession): Promise<boolean>
+  /** A pod record as the region owner runs it at this tick. */
+  livePod?(pod: PodModule): PodModule
   /** Join the region owner's already fenced transaction. Its owner commits, retries and acknowledges. */
   transaction?(): ClientSession | undefined
 }
@@ -234,7 +239,10 @@ export class RunTransaction<Inventory extends Document> {
   }
 
   run(id: string) { return this.runs.findOne({ _id: id, version: 1 }, { session: this.session }) }
-  pod(id: string) { return this.pods.findOne({ _id: id, version: 1 }, { session: this.session }) }
+  async pod(id: string) {
+    const pod = await this.pods.findOne({ _id: id, version: 1 }, { session: this.session })
+    return pod && (this.authority.livePod?.(pod) ?? pod)
+  }
   activeRun(accountId: string) { return this.runs.findOne({ accountId, version: 1, status: 'alive' }, { session: this.session }) }
   bindingForRun(runId: string) { return this.bindings.findOne({ runId, active: true }, { session: this.session }) }
   bindingForPod(podId: string) { return this.bindings.findOne({ podId, active: true }, { session: this.session }) }

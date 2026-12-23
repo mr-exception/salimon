@@ -225,9 +225,9 @@ reports progress. A blocked route ends as `failed` where the character stands.
 Door, stand, tool and gathering actions settle at their tick. Pod entry and sitting
 settle like the other lifecycle requests. Snapshots carry each visible character's
 posture and each visible Scout's door state. Live power loss does not yet change a
-seated pilot's view, because continuous pod power and wear settlement belongs to
+seated pilot's view, which belongs to
 [#1214](https://github.com/mr-exception/salimon/issues/1214). Admission respects
-committed pod loss and death, but no live tick drains a pod yet.
+committed pod loss and death, and the [live pod](#live-stasis-pod) wears at every tick.
 
 ### Live health, hunger and tiredness
 
@@ -423,10 +423,25 @@ being upgraded refuses transfers and is no source for crafting. The ship record 
 with the payment, because nothing can use it before the work ends. Thrusters can only be upgraded while the ship
 stands on its site, and no flight starts during the work. `self.ship.modules` shows levels and progress.
 
-Not live yet: pod power, wear, repair and upgrade.
+#### Live Stasis Pod
+
+The [live pod](../../../core/src/ship/live-pod.ts) runs with the machines of its ship. It draws its 2 W and wears by
+one tick only while someone is inside, asleep offline or online. Ship systems and the pod draw first, and only the
+pod may use the emergency reserve. Time while Core is down costs no power and no wear. Lifecycle rules read the
+condition of this tick, and every committed machine request writes it to the pod record.
+
+When a pod loses its power or its last condition with an offline character inside, that character dies at that
+tick, like every other [pod loss](../../specifications/characters/character-lifecycle-d1.md#internal-pod-assignment-and-loss-implementation).
+The outcome settles before anything else, and power that returns meanwhile does not undo it. Someone online inside
+stays alive, but the pod is not a safe place to leave from until it works again.
+
+`repair-module` and `upgrade-module` also accept the pod, from within its 1.9 m and only while it is empty. One
+mineral restores six days. Unlike other modules, a pod stays usable during an upgrade. The work waits
+while someone is inside. Otherwise a lost connection during the work would leave its character without a
+working pod, which is permanent death.
 
 The [machine crash test](../../../core/test/online/machine-crash.test.cjs) kills the compiled
-Core around fuel, start, claim, module repair and module upgrade requests and during paid work. It checks energy, materials and
+Core around fuel, start, claim, module repair and module upgrade requests, sleep and a failing pod, and during paid work. It checks energy, materials and
 single outcomes after each restart. The older internal ship command boundary and Fabricator settlement open
 their own transactions and are not used by the live region.
 

@@ -45,7 +45,8 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const ship = { id: 'scout', revision: '4', chargeJ: 500_000, capacityJ: 2_000_000, fuel: [null, { itemId: 'mineral', remaining: .25 }],
     stock: { mineral: 2 }, fabricator: {}, bench: { job: { id: 1, recipeId: 'module:poison:t1', progress: .5, paused: false } },
     modules: { core: { condition: 1000, maximum: 1000, status: 'normal', levels: { capacity: 2 } },
-      thruster: { condition: 90, maximum: 1000, status: 'critical', levels: {}, upgrading: { property: 'durability', progress: .5 } }, storage: { levels: {} } } }
+      thruster: { condition: 90, maximum: 1000, status: 'critical', levels: {}, upgrading: { property: 'durability', progress: .5 } }, storage: { levels: {} },
+      pod: { condition: 0, maximum: 1500, status: 'broken', levels: { durability: 1 } } } }
   const suit = { id: 'gear:0:suit', definitionId: 'suit:basic', remaining: '1999/2', location: { kind: 'equipped' } }
   const fitted = { ...suit, id: 'gear:0:part', location: { kind: 'installed', suitId: suit.id, slot: 1 } }
   const done = { output: { jobId: 1, recipeId: 'field-marker-kit:v1' } }

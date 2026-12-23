@@ -44,6 +44,7 @@ export function gameplayRuns(db: Db, authority: LifecycleAuthority, context: Gam
     },
     authorizeRelatedRegion: authority.authorizeRelatedRegion?.bind(authority),
     validateFrame: authority.validateFrame.bind(authority),
+    livePod: authority.livePod?.bind(authority),
     transaction: authority.transaction?.bind(authority),
   }, validateCarriedStock)
 }

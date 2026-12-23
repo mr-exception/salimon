@@ -20,7 +20,7 @@ test('a player loads and takes Core fuel, and the ship is charged with exactly t
   const opening = client.last()
   const { chargeJ, ...shown } = opening.self.ship
   assert.deepEqual(shown, { id: shipId, revision: '0', capacityJ: 60_000_000_000, fuel: Array(5).fill(null), stock: {}, fabricator: {}, bench: {},
-    modules: { core: unworn, thruster: unworn, storage: { levels: {} } } })
+    modules: { core: unworn, thruster: unworn, storage: { levels: {} }, pod: unworn } })
   assert.ok(systemsJ(opening) > 0 && systemsJ(opening) <= drawnBetween({ tick: '0' }, opening) + 1, String(chargeJ))
   const at = revision => client.see(({ self: { cargo, ship } }) => cargo.revision === revision && ship.revision === revision)
 

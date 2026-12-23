@@ -94,7 +94,7 @@ test('replacement, revocation and grace expiry settle once and return the charac
   assert.equal(returned.result.kind, 'admitted')
   const pod = await world.collection('stasis_pods').findOne({ _id: podId })
   assert.deepEqual(returned.result.frame, pod.frame)
-  await third.see(({ self, entities }) => self && entities.some(entity => entity.id === shipId))
+  await third.see(({ self, entities }) => self && entities.some(entity => entity.id === shipId) && entities.some(({ id }) => id === 'loot:' + loot[0]._id))
   assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 1)
 })
 
@@ -253,7 +253,7 @@ test('approved transfer moves the invitee once, drops gear at departure and stor
   const loot = await world.collection('character_loot_outcomes').find().toArray()
   assert.equal(loot.length, 1)
   assert.deepEqual(loot[0].frame, departure)
-  await host.client.see(({ entities }) => entities.some(entity => entity.id === guest.runId))
+  await host.client.see(({ entities }) => [guest.runId, 'loot:' + loot[0]._id].every(id => entities.some(entity => entity.id === id)))
   assert.equal((await host.client.ask({ kind: 'submit-transfer', podId: host.podId, code })).result.kind, 'unavailable')
   for (const { name } of await world.db.listCollections().toArray()) {
     const rows = await world.collection(name).find().toArray()

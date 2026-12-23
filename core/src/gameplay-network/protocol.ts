@@ -122,6 +122,8 @@ export interface VisibleEntity {
   readonly flight?: { readonly status: FlightStatus; readonly velocity: Direction; readonly heading: Direction }
   /** Gatherable objects only. A spent outcrop stays visible with nothing remaining. */
   readonly deposit?: { readonly itemId: string; readonly remaining: number }
+  /** Objects that hold what someone dropped. The contents show within reach. */
+  readonly loot?: true
 }
 
 /** Committed contents. Usage includes loose gear, and worn gear adds nothing to it. */
@@ -138,6 +140,11 @@ export interface CargoView {
 
 /** Storage in reach that this character may use. */
 export interface StorageView extends CargoView {
+  readonly id: string
+}
+
+/** Dropped things within reach. Anyone may take them. A worn suit keeps its place in the list, with its modules. */
+export interface LootView extends Pick<CargoView, 'revision' | 'items' | 'grams' | 'gear'> {
   readonly id: string
 }
 
@@ -200,6 +207,7 @@ export interface VisibleSnapshot {
     /** Upgrades of the character's own gathering tool, when it has any. */
     readonly toolUpgrades?: readonly string[]
     readonly storage?: readonly StorageView[]
+    readonly loot?: readonly LootView[]
     readonly ship?: ShipView
     /** Present while the gathering tool is in hand. Work that ends by itself says why. */
     readonly gathering?: { readonly targetId?: string; readonly progress?: number;
@@ -350,6 +358,14 @@ function validCargo(value: unknown, ...identity: string[]) {
 
 const validStorage = (value: unknown) => Array.isArray(value) && value.every(store => validCargo(store, 'id'))
 
+function validLoot(value: unknown) {
+  const loot = fields(value)
+  if (!loot) return false
+  const geared = Object.hasOwn(loot, 'gear')
+  return exact(loot, ['id', 'revision', 'items', 'grams', ...(geared ? ['gear'] : [])]) && id(loot.id) && counter(loot.revision) && amount(loot.grams) &&
+    validItems(loot.items) && (!geared || Array.isArray(loot.gear) && loot.gear.every(validGear))
+}
+
 function validMachine(value: unknown) {
   const machine = fields(value)
   if (!machine) return false
@@ -410,7 +426,7 @@ function validVitals(value: unknown) {
 }
 
 const oneOf = (...values: unknown[]) => (value: unknown) => values.includes(value)
-const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('open', 'closed'), deposit: validDeposit }
+const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('open', 'closed'), deposit: validDeposit, loot: oneOf(true) }
 
 function validFlight(value: unknown) {
   const flight = fields(value)
@@ -421,7 +437,7 @@ function validFlight(value: unknown) {
 function validEntity(value: unknown) {
   const entity = fields(value)
   const detail = entity?.kind === 'character' ? 'posture' : entity?.kind === 'ship' ? 'door' :
-    entity?.kind === 'object' ? 'deposit' : undefined
+    entity?.kind === 'object' ? Object.hasOwn(entity, 'loot') ? 'loot' : 'deposit' : undefined
   const described = detail !== undefined && entity !== null && Object.hasOwn(entity, detail)
   const flying = entity?.kind === 'ship' && Object.hasOwn(entity, 'flight')
   if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position', ...(described ? [detail] : []), ...(flying ? ['flight'] : [])]) ||
@@ -441,7 +457,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

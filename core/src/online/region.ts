@@ -34,6 +34,7 @@ import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
 import { openCrashes } from './crashes'
 import { openFlights } from './flights'
 import { openGathering, type PlacedDeposit } from './gathering'
+import { openLiveLoot } from './loot'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
   type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type World, type WorldChange } from './region-state'
 import { abilities, rested, stepVitals } from './vitals'
@@ -97,6 +98,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const flights = openFlights(kernel, source.sampleTtOffsetS(0).bodies.find(({ id }) => id === planetId)!.muM3PerS2)
   const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
   const machinery = openMachineCustody(db)
+  const loot = openLiveLoot(db, regionId)
   const presence = openPresence(db)
   const { clock = utcClock } = options
   const key = Buffer.from(options.transferKey)
@@ -367,7 +369,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const run = await runs.findOne({ _id: runId }, { session })
         const result = await unsafe(context, { runId, presenceRevision, carriedRevision: run!.carried.revision })
         await retire(avatar, session)
-        return { result: { ...result, exit: 'unsafe-logout' }, change: { removed: [runId], ...await resting(runId, session) } }
+        return { result: { ...result, exit: 'unsafe-logout' }, change: { removed: [runId], ...await resting(runId, session), ...await loot.read([result.lootId], session) } }
       }
       case 'prepare-logout':
         return { result: { kind: 'confirm-logout', ...await safe.prepare(context, await podExit()) } }
@@ -487,7 +489,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const result = await transfer.commit(context, { runId, proposalId: intent.proposalId })
         const { transferRequest, seated, ...rest } = avatar
         const run = (await runs.findOne({ _id: runId }, { session }))!
-        return { result, change: { ...await resting(runId, session), cargo: [{ runId, ...await items.carried(carrier(run), session) }],
+        return { result, change: { ...await resting(runId, session), ...await loot.read([result.lootId, result.offlineOutcome?.lootId], session), cargo: [{ runId, ...await items.carried(carrier(run), session) }],
           avatars: [{ ...rest, frame: result.frame, presenceRevision: result.presenceRevision }] } }
       }
     }
@@ -580,7 +582,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const { terminalRunId } = await podLoss.commit(context, { kind: 'power', podId, expectedPodRevision: revision })
     if (terminalRunId !== runId) throw Error('Pod failure did not end its occupant')
     const { power } = (await pods.findOne({ _id: podId, version: 1 }, { session }))!
-    return { result: { kind: 'pod-failed', podId, runId }, change: { pods: [{ shipId, sleeper: null, power }] } }
+    return { result: { kind: 'pod-failed', podId, runId }, change: { pods: [{ shipId, sleeper: null, power }], ...await loot.read([runId], session) } }
   }
 
   async function settleGathered({ avatar, depositId, remaining, carriedRevision, work }: GatherRequest,
@@ -597,12 +599,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     Promise<{ result: Result; change: WorldChange }> {
     const { runId, presenceRevision } = avatar
     if (kind === 'die') {
-      return { result: await die(context, { runId, presenceRevision }, 'starvation'), change: { removed: [runId] } }
+      const result = await die(context, { runId, presenceRevision }, 'starvation')
+      return { result, change: { removed: [runId], ...await loot.read([result.lootId], session) } }
     }
     if (kind === 'expire') {
       const result = await grace.expire(context, { runId, presenceRevision })
       await retire(avatar, session)
-      return { result, change: { removed: [runId], ...await resting(runId, session) } }
+      return { result, change: { removed: [runId], ...await resting(runId, session), ...await loot.read([result.kind === 'terminal' ? result.outcome.lootId : result.lootId], session) } }
     }
     const result = await grace.disconnect(context, { runId, presenceRevision })
     const { transferRequest, ...rest } = unseat(avatar)
@@ -699,7 +702,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         for (const [shipId, pod] of Object.entries(podless.length ? await committedPods(podless, session) : {})) {
           machines[shipId] = { ...machines[shipId]!, machines: { ...machines[shipId]!.machines, pod } }
         }
-        return flights.recover({ ...state, machines }, through)
+        return flights.recover({ ...state, machines, loot: await loot.all(session) }, through)
       },
       async validate(state, _tick, session) {
         const online = await presences.find({ regionId, state: 'online' }, { session }).toArray()
@@ -709,6 +712,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
             landed.some(ship => !Object.hasOwn(state.ships, ship.shipId) || !continuesCommitted(state.machines[ship.shipId], ship)) ||
             await runs.countDocuments({ _id: { $in: online.map(row => row._id) }, status: 'alive' }, { session }) !== online.length) {
           throw Error('Online region disagrees with canonical character presence or ships')
+        }
+        const lying = await loot.all(session)
+        if (Object.keys(lying).length !== Object.keys(state.loot).length ||
+            Object.values(lying).some(({ lootId, revision }) => state.loot[lootId]?.revision !== revision)) {
+          throw Error('Online region disagrees with canonical loot')
         }
         for (const deposit of gathering.deposits) {
           if (await items.remaining(deposit, session) !== gathering.remaining(state, deposit)) {
@@ -743,5 +751,6 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const live = machines[frame.supportId]
     return stores.length && live ? { stores, machines: live.machines } : undefined
   }
-  return { ...region, gathering, storageInReach, shipInUse, nearby: walking.nearby }
+  const lootInReach = (state: OnlineState, avatar: Avatar) => Object.values(state.loot).filter(container => loot.reaches(avatar, container))
+  return { ...region, gathering, lootInReach, storageInReach, shipInUse, nearby: walking.nearby }
 }

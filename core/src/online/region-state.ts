@@ -1,3 +1,4 @@
+import type { Loot } from '../characters/loot-custody'
 import type { LifecycleFrame } from '../characters/run-persistence'
 import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
 import type { ShipFlight } from '../flight/scout-flight'
@@ -101,6 +102,14 @@ export interface DepositState {
   readonly work: Readonly<Record<string, number>>
 }
 
+/** Everything one character dropped at one place, as last committed. Anyone may take from it. */
+export interface LiveLoot {
+  readonly lootId: string
+  readonly revision: number
+  readonly frame: LifecycleFrame
+  readonly contents: Loot
+}
+
 /** One finished work cycle, with the balances it was finished against. */
 export interface GatherRequest {
   readonly kind: 'gather'
@@ -145,6 +154,8 @@ export interface OnlineState extends World {
   readonly walks: Readonly<Record<string, Walk>>
   readonly tools: Readonly<Record<string, Gathering>>
   readonly deposits: Readonly<Record<string, DepositState>>
+  /** Public loot on the ground and aboard ships. It is never checkpointed, because its records are canonical. */
+  readonly loot: Readonly<Record<string, LiveLoot>>
   /** Committed inventories of characters that entered under this owner. Entering always reads them again. */
   readonly cargo: Readonly<Record<string, Cargo>>
   /** Committed ship storage that each of those characters may use, read again on entering. */
@@ -172,12 +183,14 @@ export interface WorldChange {
   readonly pods?: readonly { readonly shipId: string; readonly sleeper: string | null; readonly power?: LivePod['power'] }[]
   /** A character that ate one ration. */
   readonly fed?: string
+  /** Containers as this outcome left them. An empty one is gone. */
+  readonly loot?: readonly LiveLoot[]
   readonly gathered?: { readonly runId: string; readonly depositId: string; readonly remaining: number; readonly work: number }
 }
 
 /** Lifecycle outcomes settle one at a time, so every effect sees the preceding one. */
 export const lifecycleScope = 'character-lifecycle'
-export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, cargo: {}, storage: {} }
+export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, cargo: {}, storage: {} }
 
 export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Avatar => avatar?.fence === fence
 
@@ -267,6 +280,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   const deposits = { ...state.deposits }
   const cargo = { ...state.cargo }
   let storage = { ...state.storage }
+  let loot = { ...state.loot }
   for (const changed of change.avatars ?? []) {
     const { runId, fence } = changed
     const present = avatars[runId]
@@ -308,7 +322,13 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     if (pod) machines[shipId] = { ...live, machines: { ...live.machines, pod: { ...pod, ...(power && { power }),
       occupant: sleeper === null ? null : { runId: sleeper, presence: 'offline' } } } }
   }
+  for (const container of change.loot ?? []) {
+    if (container.contents.grams) loot[container.lootId] = container
+    else delete loot[container.lootId]
+  }
   for (const shipId of change.destroyed ?? []) {
+    // What lay aboard belongs to the wreck now.
+    loot = Object.fromEntries(Object.entries(loot).filter(([, { frame }]) => frame.kind !== 'ship-local' || frame.supportId !== shipId))
     delete ships[shipId]
     delete machines[shipId]
     storage = Object.fromEntries(Object.entries(storage).map(([runId, stores]) => [runId, stores.filter(store => store.shipId !== shipId)]))
@@ -334,7 +354,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
       tools[runId] = rest
     }
   }
-  return { ...state, avatars, ships, machines, walks, tools, deposits, cargo, storage }
+  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, cargo, storage }
 }
 
 const codecVersion = 1

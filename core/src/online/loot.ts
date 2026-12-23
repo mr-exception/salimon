@@ -1,0 +1,43 @@
+import type { ClientSession, Db } from 'mongodb'
+import type { LootOutcome } from '../characters/loot-custody'
+import { exactLoot } from '../loot/physical-recovery'
+import type { Avatar, LiveLoot, OnlineState } from './region-state'
+import { posture } from './walking'
+
+/** The published Scout fixtures share this interaction reach. */
+const lootReachM = 1.9
+
+/** The entity ID of a container. The container of a dead character has that character's own ID in its record. */
+const entityId = (id: string) => 'loot:' + id
+/** The record behind an entity ID. */
+export const lootRecordId = (lootId: string) => lootId.slice(entityId('').length)
+
+const live = ({ _id, frame, recovery, items, equipment }: LootOutcome): LiveLoot => ({ lootId: entityId(_id), revision: recovery?.revision ?? 0, frame,
+  contents: recovery ? exactLoot(recovery.remaining.items, recovery.remaining.equipment) : exactLoot(items, equipment) })
+
+/** Read the public loot of one region that lies on the ground or aboard a ship. Its records are canonical. */
+export function openLiveLoot(db: Db, regionId: string) {
+  const records = db.collection<LootOutcome>('character_loot_outcomes')
+  // Loot inside a wreck stays out of the live world, because nobody can reach a wreck yet.
+  const placed = { version: 1, 'frame.regionId': regionId, 'frame.kind': { $in: ['planet-fixed', 'ship-local'] } } as const
+
+  return {
+    /** Everything that is still there. */
+    async all(session: ClientSession): Promise<OnlineState['loot']> {
+      const rows = await records.find({ ...placed, $or: [{ recovery: { $exists: false } }, { 'recovery.status': 'public' }] }, { session }).toArray()
+      return Object.fromEntries(rows.map(row => [entityId(row._id), live(row)]))
+    },
+    /** Containers that an outcome filled or changed, also when they are empty now. */
+    async read(ids: readonly (string | null | undefined)[], session: ClientSession): Promise<{ readonly loot?: readonly LiveLoot[] }> {
+      const known = ids.filter(id => id != null)
+      const rows = known.length ? await records.find({ ...placed, _id: { $in: known } }, { session }).toArray() : []
+      return rows.length ? { loot: rows.map(live) } : {}
+    },
+    /** Physical access is the only condition. It does not matter whose things these were. */
+    reaches(avatar: Avatar, { frame }: LiveLoot) {
+      const at = avatar.frame
+      return posture(avatar) === 'standing' && at.kind === frame.kind && at.supportId === frame.supportId &&
+        Math.hypot(...at.position.map((value, axis) => value - frame.position[axis]!)) <= lootReachM + 1e-9
+    },
+  }
+}

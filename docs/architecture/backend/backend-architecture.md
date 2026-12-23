@@ -344,6 +344,22 @@ while one player transfers and another gathers, and checks every balance after e
 restart. A killed Core can leave a MongoDB transaction open. Its replacement can then wait
 for the server's transaction lifetime, a minute by default, before it can start.
 
+### Live loot
+
+Everything that a character drops lies in one public container, where the character stood or in the
+pod that it slept in. That covers unsafe logout, a lost connection, death and Stasis Transfer. The
+[live loot](../../../core/src/online/loot.ts) comes from the canonical loot records, so a restart
+reads them again and refuses to start on a difference. Loot aboard a ship moves with it.
+
+A container is a visible object with `loot`. `self.loot` lists what is in the containers that a
+standing character can reach. Reach is 1.9 m, like the fixtures of a Scout, on the same ground or aboard
+the same ship. A closed door therefore protects loot in a ship. It does not matter who dropped it.
+
+Loot stays until someone takes it. The [approved lifetimes](../../specifications/characters/loot-wreck-recovery-d2.md#d22--valuation-and-retention)
+need grades, and no scoring formula or grade thresholds are approved. A crash moves the loot aboard into the
+wreck, which players cannot see or reach yet. A new Scout can be placed over loot on a free
+site. The loot is kept, but nobody can reach the part of the ground under a hull.
+
 ### Live gear
 
 `self.cargo.gear` and each entry of `self.storage` list suits and modules with their identity,

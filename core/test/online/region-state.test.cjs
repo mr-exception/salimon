@@ -66,6 +66,16 @@ test('everyone who may use a container sees it change, and containers of one shi
   assert.deepEqual(Object.keys(applyChange(state, { removed: ['a'] }).storage), ['b'])
 })
 
+test('an outcome fills, changes and empties public loot, and a destroyed ship takes along what lay aboard', () => {
+  const container = (lootId, frame, revision = 0, grams = 1000) => ({ lootId, revision, frame, contents: { items: {}, equipment: [], grams } })
+  const aboard = { ...frame, kind: 'ship-local', supportId: 'scout' }
+  const state = applyChange(emptyWorld, { loot: [container('ground', frame), container('hold', aboard)] })
+  assert.deepEqual(Object.keys(state.loot), ['ground', 'hold'])
+  assert.equal(applyChange(state, { loot: [container('hold', aboard, 1, 500)] }).loot.hold.contents.grams, 500)
+  assert.deepEqual(Object.keys(applyChange(state, { loot: [container('ground', frame, 1, 0)] }).loot), ['hold'])
+  assert.deepEqual(Object.keys(applyChange(state, { destroyed: ['scout'] }).loot), ['ground'])
+})
+
 test('ship machines run every live tick, catch up after an outcome settles and earn nothing for downtime', () => {
   const idle = { ...emptyWorld, machines: { scout: ship() } }
   assert.equal(stepMachines(idle, '7').machines, idle.machines)

@@ -23,4 +23,18 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...snapshot, owner: 'server-only' })), /Invalid/)
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...command, sessionId: 'client-selected' })), /Invalid/)
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...command, intent: { ...command.intent, health: 1 } })), /Invalid/)
+  const entered = { ...snapshot, self: { characterId: 'run-1',
+    transferRequest: { proposalId: 'proposal-1', expiresAt: '2026-12-23T10:00:00.000Z' } } } as const
+  assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(entered)), entered)
+  assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...entered, self: { characterId: 'run-1', frame: 'hidden' } })), /Invalid/)
+  const envelope = { version: 1, kind: 'command', sequence: '1' } as const
+  const enter = { ...envelope, intent: { kind: 'enter' } } as const
+  const review = { ...envelope, operationId: 'review-1',
+    intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const
+  for (const value of [enter, review]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
+  // Entry belongs to its connection; durable lifecycle operations always carry a retry identity.
+  assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...enter, operationId: 'enter-1' })), /Invalid/)
+  assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...envelope, intent: { kind: 'provision' } })), /Invalid/)
+  assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...review, intent: { ...review.intent, decision: 'force' } })), /Invalid/)
+  assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...review, intent: { ...review.intent, runId: 'other' } })), /Invalid/)
 })

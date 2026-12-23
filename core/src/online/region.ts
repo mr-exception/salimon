@@ -1,0 +1,373 @@
+import { createHash, createHmac } from 'node:crypto'
+import type { ClientSession, Db } from 'mongodb'
+import { utcClock, type Clock } from '../accounts/lifecycle'
+import { openDisconnectGrace, type DisconnectPorts } from '../characters/disconnect-grace'
+import { TEN_DAY_TICKS, type PodLoad } from '../characters/pod-power'
+import { operationalPod, type GameplayContext, type Presence, type Run } from '../characters/presence'
+import type { StarterAllocation } from '../characters/provisioning'
+import { openPublishedStarterProvisioning } from '../characters/published-starter'
+import { assertLifecycleFrame, type LifecycleFrame, type PodModule, type SpawnBinding,
+  type TerminalOutcome } from '../characters/run-persistence'
+import { openSafeLogout, type SafeLogoutPorts } from '../characters/safe-logout'
+import { openStasisTransfer, type StasisTransferPorts } from '../characters/stasis-transfer'
+import { openUnsafeLogout } from '../characters/unsafe-logout'
+import type { PowerLedger } from '../power/powerLedger'
+import { shipKey, type LiveTick, type Ship } from '../ship/ship-custody'
+import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
+import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
+import type { SimulationTick } from '../simulation/scheduler'
+import { openStarterCatalog } from '../world/catalog'
+import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepOnline, type Avatar,
+  type LifecycleEffect, type LifecycleRequest, type OnlineState, type World, type WorldChange } from './region-state'
+
+type StarterShip = Ship<{ starter: { landed: LifecycleFrame }; funding: { power: PowerLedger } }>
+type Intent = Extract<LifecycleRequest, { kind: 'intent' }>
+type Result = Readonly<Record<string, unknown>>
+type Point = LifecycleFrame['position']
+
+interface Commit {
+  readonly session: ClientSession
+  readonly tick: LiveTick
+  readonly effect: LifecycleEffect
+  /** Ship admitted by this transaction's verified starter allocation. */
+  allocatedShip?: string
+}
+
+export interface OnlineRegionOptions {
+  readonly transferKey: Uint8Array
+  /** Age of this region's last verified checkpoint, reported by its running owner. */
+  readonly checkpointAgeMs: () => number
+  /** Reports each lifecycle request after its outcome is durable and live. */
+  readonly settled: (token: string, outcome: { readonly accepted: boolean; readonly result?: Result }) => void
+  readonly published: (tick: LiveTick, world: World) => void
+  readonly graceSeconds?: number
+  readonly clock?: Clock
+}
+
+// The published Scout fixtures share this ship-local interaction reach.
+const podReachM = 1.9
+const avatarRadiusM = 0.5
+const surfaceToleranceM = 0.01
+const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+const sameFrame = (a: LifecycleFrame, b: LifecycleFrame) =>
+  a.kind === b.kind && a.regionId === b.regionId && a.supportId === b.supportId
+const occupies = (avatar: Avatar, pod: PodModule) =>
+  sameFrame(avatar.frame, pod.frame) && distance(avatar.frame.position, pod.frame.position) === 0
+
+/** Compose the durable character lifecycle with the starter zone's fenced region owner. */
+export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
+  const { source, world: publication } = await openStarterCatalog()
+  const { regionId } = (publication as { starter: { regionId: string } }).starter
+  const planetId = source.arrival.bodyId
+  const hullM = source.arrival.shipClearanceRadiusM
+  const { clock = utcClock } = options
+  const key = Buffer.from(options.transferKey)
+  const runs = db.collection<Run>('characters')
+  const presences = db.collection<Presence>('presence_records')
+  const pods = db.collection<PodModule>('stasis_pods')
+  const bindings = db.collection<SpawnBinding>('spawn_bindings')
+  const ships = db.collection<StarterShip>('ship_custody')
+  const codes = new Map<string, string>()
+  // The checkpoint owner settles one effect at a time and joins all of its writes in one transaction.
+  let active: Commit | undefined
+
+  function current() {
+    if (!active) throw Error('Lifecycle facts are only available to the settling region owner')
+    return active
+  }
+  const avatarOf = (run: Run) => current().effect.world.avatars[run._id]
+  const occupantOf = (pod: PodModule) => Object.values(current().effect.world.avatars).find(avatar => occupies(avatar, pod))
+
+  function onSurface(position: Point) {
+    const radius = Math.hypot(...position)
+    if (!radius) return false
+    const elevation = source.terrain.elevationM(position)
+    const [x, y, z] = position
+    return y > 0 && Math.hypot(x, z) <= source.arrival.authoredCapRadiusM &&
+      Math.abs(radius - source.terrain.radiusM - elevation) <= surfaceToleranceM
+  }
+
+  const ports: DisconnectPorts & SafeLogoutPorts & StasisTransferPorts = {
+    transaction: () => current().session,
+    async authorize(command) {
+      // The surrounding transaction already holds the owner fence at this causal tick.
+      const { tick } = current()
+      return command.regionId === regionId && command.tick.fence === tick.fence && command.tick.tick === tick.tick
+    },
+    async validateFrame(frame) {
+      assertLifecycleFrame(frame)
+      const { effect, allocatedShip } = current()
+      if (frame.regionId !== regionId) return false
+      if (frame.kind === 'planet-fixed') return frame.supportId === planetId && onSurface(frame.position)
+      return frame.kind === 'ship-local' && Math.hypot(...frame.position) <= hullM &&
+        (frame.supportId === allocatedShip || Object.hasOwn(effect.world.ships, frame.supportId))
+    },
+    async liveClock(tick) {
+      return { clockId: 'core-owner:' + tick.fence, tick, verifiedCheckpointAgeMs: Math.ceil(options.checkpointAgeMs()) }
+    },
+    async networkLoss(run, row) {
+      const { request } = current().effect
+      return request.kind === 'disconnect' && request.avatar.runId === run._id && request.avatar.sessionId === row.sessionId
+    },
+    async authorityInterrupted(run, _row, tick) {
+      const avatar = avatarOf(run)
+      return avatar !== undefined && !inWorld(avatar, tick.fence)
+    },
+    async avatarFrame(run) { return avatarOf(run)?.frame ?? null },
+    async departure(run, _presence, tick) {
+      const avatar = avatarOf(run)
+      return inWorld(avatar, tick.fence) ? { frame: avatar.frame, tick, proofId: 'avatar:' + run._id + ':' + tick.tick } : null
+    },
+    async atAssignedPod(run, pod, context) {
+      const avatar = avatarOf(run)
+      return inWorld(avatar, context.tick.fence) && occupies(avatar, pod)
+    },
+    async podSpawn(run, pod) {
+      const occupant = occupantOf(pod)
+      return !occupant || occupant.runId === run._id ? pod.frame : null
+    },
+    async forecastInputs(pod, _context, session) {
+      const ship = await ships.findOne({ _id: shipKey(regionId, pod.shipId) }, { session })
+      if (!ship) return null
+      const loads: PodLoad[] = []
+      for (const module of await pods.find({ shipId: pod.shipId, version: 1 }, { session }).toArray()) {
+        if (!module.power) return null
+        const binding = await bindings.findOne({ podId: module._id, active: true }, { session })
+        const row = binding && await presences.findOne({ _id: binding.runId }, { session })
+        loads.push({ pod: module.power, occupant: binding && row?.state === 'offline'
+          ? { runId: binding.runId, presence: 'offline' } : null })
+      }
+      // No ship machine or flight load is live yet. The D1 warning threshold is still an owner decision,
+      // so only a forecast that exhausts the reserve is reported as low.
+      return { power: ship.state.funding.power, loads, phases: [{ ticks: TEN_DAY_TICKS, other: [] }], warningReserveQ: 0 }
+    },
+    async assignAccess(host, pod, tick, session) {
+      const avatar = avatarOf(host)
+      const ship = await ships.findOne({ _id: shipKey(regionId, pod.shipId) }, { session })
+      const account = await db.collection<{ _id: string; username?: string }>('accounts').findOne({ _id: host.accountId }, { session })
+      if (!ship || !account?.username || pod.shipId !== host.ownedShipId || !inWorld(avatar, tick.fence) ||
+          !sameFrame(avatar.frame, pod.frame) || distance(avatar.frame.position, pod.frame.position) > podReachM) return null
+      return { revision: ship.revision, hostName: account.username, shipName: account.username + '’s Scout',
+        physicalOccupantRunId: occupantOf(pod)?.runId ?? null }
+    },
+    // No live system can start combat or deal damage yet. Its owner must supply these facts when it is composed.
+    async combat() { return { active: false, lastDamageTick: null } },
+    async arrival(_run, pod, tick) {
+      // Provisioning only admits starter sites whose published exterior is free of exposure hazards.
+      return { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick.tick, ready: !occupantOf(pod),
+        habitable: operationalPod(pod), outsideUnsafe: false }
+    },
+    async offlineLootAnchor(_run, pod, tick) { return { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick.tick } },
+    async exitHazard() { return false },
+    async equipmentGift() { return false },
+  }
+
+  const provision = await openPublishedStarterProvisioning(db, {
+    authorize: ports.authorize, validateFrame: ports.validateFrame, transaction: ports.transaction,
+    async verifyClearance(allocation: StarterAllocation) {
+      const commit = current()
+      const { avatars, ships } = commit.effect.world
+      const clear = Object.values(ships).every(ship =>
+        distance(ship.frame.position, allocation.landedScout.position) > 2 * hullM &&
+        distance(ship.frame.position, allocation.exteriorAvatar.position) > hullM + avatarRadiusM) &&
+        Object.values(avatars).every(({ frame }) => frame.kind !== 'planet-fixed' ||
+          distance(frame.position, allocation.landedScout.position) > hullM + avatarRadiusM &&
+          distance(frame.position, allocation.exteriorAvatar.position) > 2 * avatarRadiusM)
+      if (clear) commit.allocatedShip = allocation.supportedPod.supportId
+      return clear
+    },
+  }, clock)
+  const safe = openSafeLogout(db, ports, clock)
+  const unsafe = openUnsafeLogout(db, ports, clock)
+  const grace = openDisconnectGrace(db, ports, options.graceSeconds, clock)
+  const transfer = openStasisTransfer(db, ports, key, clock)
+  const { invitations } = transfer
+
+  async function latestDeath(accountId: string, session: ClientSession) {
+    const dead = await runs.find({ accountId, version: 1, status: 'dead' }, { session, projection: { _id: 1 } }).toArray()
+    const outcomes = await db.collection<TerminalOutcome>('character_terminal_outcomes')
+      .find({ _id: { $in: dead.map(run => run._id) } }, { session }).toArray()
+    return outcomes.reduce<TerminalOutcome | null>((latest, outcome) =>
+      !latest || BigInt(outcome.tick.tick) > BigInt(latest.tick.tick) ? outcome : latest, null)
+  }
+
+  async function enter(request: Intent, context: GameplayContext, { session, effect }: Commit) {
+    const { accountId, sessionId, connectionId } = request
+    const run = await runs.findOne({ accountId, version: 1, status: 'alive' }, { session })
+    if (!run) {
+      const outcome = await latestDeath(accountId, session)
+      return { result: outcome ? { kind: 'terminal', outcome } : { kind: 'no-run' } }
+    }
+    const row = await presences.findOne({ _id: run._id }, { session })
+    const avatar = effect.world.avatars[run._id]
+    let entered
+    if (row?.state !== 'online') entered = await safe.admit(context, run._id, row?.revision ?? null)
+    else {
+      const observed = { runId: run._id, presenceRevision: row.revision }
+      if (avatar && !inWorld(avatar, context.tick.fence)) entered = await grace.resume(context, observed)
+      else if (avatar?.grace) entered = await grace.reconnect(context, observed)
+      else throw Error('Character already has a live connection')
+    }
+    if (entered.kind === 'terminal') throw Error('Living run has a terminal outcome')
+    const { presenceRevision, frame } = entered
+    const binding = await bindings.findOne({ runId: run._id, active: true }, { session })
+    return { result: { ...entered, shipId: run.ownedShipId, podId: binding?.podId ?? null },
+      change: { avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
+        fence: context.tick.fence, frame }] } }
+  }
+
+  async function perform(request: Intent, context: GameplayContext, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
+    const { session, effect: { world } } = commit
+    const { intent, accountId, connectionId, operationId } = request
+    const avatar = Object.values(world.avatars).find(entry => entry.accountId === accountId)
+    if (intent.kind === 'enter') return enter(request, context, commit)
+    if (intent.kind === 'provision') {
+      const provisioned = await provision(context, { operationId })
+      const ship = await ships.findOne({ _id: shipKey(regionId, provisioned.shipId) }, { session })
+      if (!ship) throw Error('Provisioned Scout is unavailable')
+      return { result: { kind: 'provisioned', ...provisioned },
+        change: { ships: [{ shipId: provisioned.shipId, frame: ship.state.starter.landed }] } }
+    }
+    if (!inWorld(avatar, context.tick.fence) || avatar.grace || avatar.connectionId !== connectionId) {
+      throw Error('This connection has no character in the world')
+    }
+    const { runId, presenceRevision } = avatar
+    const withoutRequest = (runId: string): WorldChange => {
+      const invitee = world.avatars[runId]
+      if (!invitee) return {}
+      const { transferRequest, ...rest } = invitee
+      return { avatars: [rest] }
+    }
+    const podExit = async () => {
+      const binding = await bindings.findOne({ runId, active: true }, { session })
+      if (!binding) throw Error('Safe logout requires an assigned pod')
+      return { runId, podId: binding.podId, presenceRevision }
+    }
+    switch (intent.kind) {
+      case 'leave': {
+        const run = await runs.findOne({ _id: runId }, { session })
+        const result = await unsafe(context, { runId, presenceRevision, carriedRevision: run!.carried.revision })
+        return { result: { ...result, exit: 'unsafe-logout' }, change: { removed: [runId] } }
+      }
+      case 'prepare-logout':
+        return { result: { kind: 'confirm-logout', ...await safe.prepare(context, await podExit()) } }
+      case 'confirm-logout':
+        return { result: await safe.confirm(context, await podExit(), intent.confirmationId, true), change: { removed: [runId] } }
+      case 'cancel-logout':
+        return { result: await safe.cancel(context, runId, intent.confirmationId) }
+      case 'issue-transfer-code': {
+        const { code, ...issued } = await invitations.generate(context, runId, presenceRevision)
+        // Only the live reply carries the code. Receipts and recovery records never contain it.
+        if (code) codes.set(request.token, code)
+        return { result: { kind: 'transfer-code', ...issued }, change: withoutRequest(runId) }
+      }
+      case 'revoke-transfer-code':
+        return { result: await invitations.revoke(context, runId), change: withoutRequest(runId) }
+      case 'submit-transfer': {
+        const result = await invitations.submit(context, runId, intent.podId, intent.code, presenceRevision)
+        const invitee = result.kind === 'pending' ? world.avatars[result.request.runId] : undefined
+        return { result, ...(result.kind === 'pending' && invitee && { change: { avatars: [{ ...invitee,
+          transferRequest: { proposalId: result.request.proposalId, expiresAt: result.expiresAt.toISOString() } }] } }) }
+      }
+      case 'review-transfer': {
+        const result = await invitations.review(context, { runId, proposalId: intent.proposalId }, intent.decision)
+        return { result, ...(['rejected', 'unavailable'].includes(result.kind) &&
+          avatar.transferRequest?.proposalId === intent.proposalId && { change: withoutRequest(runId) }) }
+      }
+      case 'confirm-transfer-death': {
+        const { runId: invitee, proposalId, offlineRunId } = intent
+        return { result: await invitations.confirmOfflineDeath(context, { runId: invitee, proposalId }, offlineRunId, true) }
+      }
+      case 'commit-transfer': {
+        const result = await transfer.commit(context, { runId, proposalId: intent.proposalId })
+        const { transferRequest, ...rest } = avatar
+        return { result, change: { avatars: [{ ...rest, frame: result.frame, presenceRevision: result.presenceRevision }] } }
+      }
+    }
+  }
+
+  async function settleAvatar(kind: 'disconnect' | 'expire', avatar: Avatar, context: GameplayContext):
+    Promise<{ result: Result; change: WorldChange }> {
+    const { runId, presenceRevision } = avatar
+    if (kind === 'expire') {
+      return { result: await grace.expire(context, { runId, presenceRevision }), change: { removed: [runId] } }
+    }
+    const result = await grace.disconnect(context, { runId, presenceRevision })
+    const { transferRequest, ...rest } = avatar
+    return { result, change: { avatars: [{ ...rest, presenceRevision: result.presenceRevision,
+      grace: { expiresAtTick: result.expiresAtTick } }] } }
+  }
+
+  function identify({ request }: LifecycleEffect) {
+    if (request.kind === 'intent') {
+      return { accountId: request.accountId, operationId: request.operationId, facts: request.intent }
+    }
+    const { accountId, runId, presenceRevision } = request.avatar
+    return { accountId, facts: { kind: request.kind, runId, presenceRevision },
+      operationId: 'presence:' + createHash('sha256').update(JSON.stringify([request.kind, runId, presenceRevision])).digest('hex') }
+  }
+
+  async function commit(tick: SimulationTick, effect: LifecycleEffect, session: ClientSession): Promise<CriticalOutcome> {
+    const { request } = effect
+    const { accountId, operationId } = identify(effect)
+    const live = { fence: tick.fence, tick: tick.tick }
+    const context: GameplayContext = { accountId, operationId, regionId, tick: live,
+      actorId: request.kind === 'intent' ? 'actor:' + accountId : request.avatar.actorId,
+      sessionId: request.kind === 'intent' ? request.sessionId : request.avatar.sessionId }
+    if (active) throw Error('Overlapping lifecycle settlement')
+    active = { session, tick: live, effect }
+    try {
+      const { result, change = {} } = request.kind === 'intent' ? await perform(request, context, active) :
+        await settleAvatar(request.kind, request.avatar, context)
+      return { kind: 'committed', receipt: JSON.stringify(result), recovery: JSON.stringify(change) }
+    } catch (error) {
+      // Lifecycle rules refuse a player's request with a plain Error. Anything else, and any refusal of
+      // the server's own presence events, suspends the owner instead of leaving the world undecided.
+      if (request.kind === 'intent' && error instanceof Error && error.constructor === Error) {
+        throw new OperationRejected(error.message)
+      }
+      throw error
+    } finally { active = undefined }
+  }
+
+  const region: CheckpointedRegion<OnlineState, LifecycleRequest, LifecycleEffect> = {
+    id: regionId,
+    domain: { step: stepOnline },
+    checkpoint: {
+      initialState: emptyWorld,
+      capture: captureOnline,
+      restore: restoreOnline,
+      clearTransient: state => ({ ...state, queue: [] }),
+      apply: (state, recovery) => applyChange(state, JSON.parse(recovery) as WorldChange),
+      // Every recovered avatar belongs to an earlier owner and stays withdrawn. Landed ships are at rest.
+      advance: async state => state,
+      async validate(state, _tick, session) {
+        const online = await presences.find({ regionId, state: 'online' }, { session }).toArray()
+        const landed = await ships.find({ regionId }, { session, projection: { shipId: 1 } }).toArray()
+        if (online.length !== Object.keys(state.avatars).length || landed.length !== Object.keys(state.ships).length ||
+            online.some(row => state.avatars[row._id]?.presenceRevision !== row.revision) ||
+            landed.some(ship => !Object.hasOwn(state.ships, ship.shipId)) ||
+            await runs.countDocuments({ _id: { $in: online.map(row => row._id) }, status: 'alive' }, { session }) !== online.length) {
+          throw Error('Online region disagrees with canonical character presence')
+        }
+      },
+    },
+    identity(effect) {
+      const { accountId, operationId, facts } = identify(effect)
+      const ordered = Object.entries(facts).sort(([a], [b]) => a < b ? -1 : 1)
+      // Keyed so that a stored digest cannot be searched for a short transfer code.
+      return { scope: accountId, operationId, intentDigest: createHmac('sha256', key).update(JSON.stringify(ordered)).digest('hex') }
+    },
+    commit,
+    async publish() {},
+    published: (tick, state) => options.published(tick, state),
+    settled({ request }, result: CriticalResult) {
+      if (request.kind !== 'intent') return
+      const code = codes.get(request.token)
+      codes.delete(request.token)
+      options.settled(request.token, result.kind === 'committed'
+        ? { accepted: true, result: { ...JSON.parse(result.receipt) as Result, ...(code && { code }) } } : { accepted: false })
+    },
+  }
+  return region
+}

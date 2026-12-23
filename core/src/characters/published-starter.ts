@@ -88,6 +88,7 @@ export async function openPublishedStarterProvisioning(db: Db, owner: StarterReg
     manifestId: manifest.id, planets: [{ planetId, earthDistanceLy, sites: qualified }] }, {
     authorize: (command, session) => owner.authorize(command, session),
     validateFrame: (frame, tick, session) => owner.validateFrame(frame, tick, session),
+    transaction: owner.transaction?.bind(owner),
     async verifySite(_world, _manifest, allocation, context, session) {
       const resources = bySite.get(allocation.siteId)
       if (!resources || !await owner.verifyClearance(allocation, context, session)) return false

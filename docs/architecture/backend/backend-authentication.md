@@ -78,4 +78,4 @@ starter resources. The regional owner verifies current obstruction and frame
 evidence. The shipped starter publication is verified in compiled Core against
 an isolated replica set. B6 owns public
 admission and transport and must supply verified account, actor, session, and
-owner context. This internal provisioning boundary is not public admission. The production allocator and admission composition are tracked in [delivery status](../../STATUS.md#backend).
+owner context. This internal provisioning boundary is not public admission. [Live character admission](backend-architecture.md#live-character-admission) composes it with gameplay connections; see [delivery status](../../STATUS.md#backend).

@@ -330,8 +330,9 @@ The configured tick-debt limit bounds each recovery attempt. See the [clock
 setup](../../../core/README.md#gameplay-clock) for deployment inputs. The
 production gameplay owners supply the coverage for their regions as part of
 the [ship composition](https://github.com/mr-exception/salimon/issues/1214)
-and [session admission](https://github.com/mr-exception/salimon/issues/1210).
-The default HTTP/authentication entry point still has no live gameplay regions.
+and the [online starter region](backend-architecture.md#live-character-admission).
+The default HTTP/authentication entry point has no live gameplay region unless
+gameplay is explicitly activated.
 
 ## Internal character lifecycle records
 
@@ -407,10 +408,12 @@ default 60-second duration. The clock port fences the current owner, continuity
 and verified checkpoint head. Checkpoints target five seconds, and at 30 seconds
 of verified checkpoint age the service rejects further grace transitions until
 recovery. Maintenance and crashes supply no network-loss proof or elapsed grace
-credit. Reconnect strictly before expiry revalidates the live avatar's current
-frame and replaces the session. At expiry the owner reuses the unsafe-exit
-transaction after checking current binding, pose and terminal state. Socket
-routing, avatar updates and checkpoint publication remain runtime integrations.
+credit. After such an outage the owner resumes the living presence at its
+recovered frame and voids any earlier window. Reconnect strictly before expiry
+revalidates the live avatar's current frame and replaces the session. At expiry
+the owner reuses the unsafe-exit transaction after checking current binding, pose
+and terminal state. [Live character admission](backend-architecture.md#live-character-admission)
+supplies the socket, avatar and checkpoint integration.
 
 Core's internal Stasis Transfer invitation gate issues a run-bound one-hour
 code with a keyed verifier. Supply a deployment-owned secret of at least 32

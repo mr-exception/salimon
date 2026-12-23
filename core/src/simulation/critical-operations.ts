@@ -20,7 +20,12 @@ export type CriticalOutcome =
   | { readonly kind: 'committed'; readonly receipt: string; readonly recovery: string }
   | { readonly kind: 'rejected'; readonly receipt: string }
 
-type CriticalResult =
+/** Thrown by a domain commit to refuse the operation. The owner rolls back every write made by the
+ * attempt and records the definitive rejection separately. Any other error is an infrastructure failure.
+ */
+export class OperationRejected extends Error {}
+
+export type CriticalResult =
   | { readonly kind: 'committed'; readonly receipt: string; readonly sequence: string; readonly recovery?: string }
   | { readonly kind: 'rejected'; readonly receipt: string }
   | { readonly kind: 'expired' | 'conflict' }

@@ -3,7 +3,20 @@ export const gameplayVersion = 1
 export const gameplaySubprotocol = 'salimon.gameplay.v1'
 export const gameplayPath = '/api/v1/gameplay'
 
+/** Durable character lifecycle requests. The server resolves the character, revisions and physical facts. */
+export type LifecycleIntent =
+  | { readonly kind: 'provision' | 'leave' | 'prepare-logout' | 'issue-transfer-code' | 'revoke-transfer-code' }
+  | { readonly kind: 'confirm-logout' | 'cancel-logout'; readonly confirmationId: string }
+  | { readonly kind: 'submit-transfer'; readonly podId: string; readonly code: string }
+  | { readonly kind: 'review-transfer'; readonly proposalId: string; readonly decision: 'read' | 'approve' | 'reject' }
+  | { readonly kind: 'confirm-transfer-death'; readonly runId: string; readonly proposalId: string;
+      readonly offlineRunId: string }
+  | { readonly kind: 'commit-transfer'; readonly proposalId: string }
+
 export type GameplayIntent =
+  | LifecycleIntent
+  /** Bound to this connection. A new connection always enters again. */
+  | { readonly kind: 'enter' }
   | { readonly kind: 'move'; readonly x: number; readonly y: number }
   | { readonly kind: 'interact'; readonly targetId: string }
   | { readonly kind: 'sync' }
@@ -33,15 +46,21 @@ export interface VisibleSnapshot {
   readonly tick: string
   readonly catalogRevision: string
   readonly entities: readonly VisibleEntity[]
+  /** Present while this connection controls a character in the world. */
+  readonly self?: {
+    readonly characterId: string
+    readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
+  }
 }
 
 export type GameplayReceipt = 'accepted' | 'rejected' | 'unavailable'
+export type GameplayResult = Readonly<Record<string, unknown>>
 
 export type GameplayMessage =
   | { readonly version: 1; readonly kind: 'connected'; readonly connectionId: string }
   | ({ readonly version: 1; readonly kind: 'snapshot' } & VisibleSnapshot)
   | { readonly version: 1; readonly kind: 'receipt'; readonly sequence: string;
-      readonly status: GameplayReceipt; readonly operationId?: string }
+      readonly status: GameplayReceipt; readonly operationId?: string; readonly result?: GameplayResult }
   | { readonly version: 1; readonly kind: 'unavailable' }
 
 type Fields = Record<string, unknown>
@@ -60,8 +79,29 @@ function exact(value: Fields, expected: readonly string[]) {
   return Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key))
 }
 
+const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => boolean>>>([
+  ...['provision', 'leave', 'prepare-logout', 'issue-transfer-code', 'revoke-transfer-code'].map(kind => [kind, {}] as const),
+  ['confirm-logout', { confirmationId: id }],
+  ['cancel-logout', { confirmationId: id }],
+  ['submit-transfer', { podId: id, code: value => typeof value === 'string' && value.length <= 64 }],
+  ['review-transfer', { proposalId: id, decision: value => ['read', 'approve', 'reject'].includes(value as string) }],
+  ['confirm-transfer-death', { runId: id, proposalId: id, offlineRunId: id }],
+  ['commit-transfer', { proposalId: id }],
+])
+
+export const isLifecycleIntent = (intent: GameplayIntent): intent is LifecycleIntent => lifecycle.has(intent.kind)
+
 function readIntention(value: unknown): GameplayIntent {
   const intent = fields(value)
+  const parameters = lifecycle.get(intent?.kind)
+  if (intent && parameters) {
+    const names = Object.keys(parameters)
+    if (exact(intent, ['kind', ...names]) && names.every(name => parameters[name]!(intent[name]))) {
+      return intent as unknown as GameplayIntent
+    }
+    throw Error('Invalid gameplay intent')
+  }
+  if (intent?.kind === 'enter' && exact(intent, ['kind'])) return { kind: 'enter' }
   if (intent?.kind === 'move' && exact(intent, ['kind', 'x', 'y']) && axis(intent.x) && axis(intent.y)) {
     return intent as unknown as GameplayIntent
   }
@@ -78,7 +118,7 @@ export function decodeGameplayCommand(text: string): GameplayCommand {
       !counter(value.sequence) || value.sequence === '0') throw Error('Invalid gameplay command')
   const intent = readIntention(value.intent)
   const base = ['version', 'kind', 'sequence', 'intent']
-  if (intent.kind === 'interact'
+  if (intent.kind === 'interact' || isLifecycleIntent(intent)
     ? !exact(value, [...base, 'operationId']) || !id(value.operationId)
     : !exact(value, base)) throw Error('Invalid gameplay command identity')
   return value as unknown as GameplayCommand
@@ -102,6 +142,16 @@ function validEntity(value: unknown) {
     triple(position.cells, cell) && triple(position.offsets, coordinate)
 }
 
+function validSelf(value: unknown) {
+  const self = fields(value)
+  if (!self || !id(self.characterId)) return false
+  if (!Object.hasOwn(self, 'transferRequest')) return exact(self, ['characterId'])
+  const request = fields(self.transferRequest)
+  return exact(self, ['characterId', 'transferRequest']) && request !== null &&
+    exact(request, ['proposalId', 'expiresAt']) && id(request.proposalId) &&
+    typeof request.expiresAt === 'string' && Number.isFinite(Date.parse(request.expiresAt))
+}
+
 export function decodeGameplayMessage(text: string): GameplayMessage {
   const value = fields(JSON.parse(text))
   if (!value || value.version !== gameplayVersion) throw Error('Unsupported gameplay message')
@@ -113,7 +163,8 @@ export function decodeGameplayMessage(text: string): GameplayMessage {
       }
       break
     case 'snapshot':
-      if (exact(value, [...envelope, 'tick', 'catalogRevision', 'entities']) && counter(value.tick) &&
+      if (exact(value, [...envelope, 'tick', 'catalogRevision', 'entities', ...(Object.hasOwn(value, 'self') ? ['self'] : [])]) &&
+          (!Object.hasOwn(value, 'self') || validSelf(value.self)) && counter(value.tick) &&
           id(value.catalogRevision) && Array.isArray(value.entities) && value.entities.every(validEntity) &&
           new Set(value.entities.map(entity => entity.id)).size === value.entities.length) {
         return value as unknown as GameplayMessage
@@ -122,9 +173,11 @@ export function decodeGameplayMessage(text: string): GameplayMessage {
     case 'receipt': {
       const expected = [...envelope, 'sequence', 'status']
       if (Object.hasOwn(value, 'operationId')) expected.push('operationId')
+      if (Object.hasOwn(value, 'result')) expected.push('result')
       if (exact(value, expected) && counter(value.sequence) && value.sequence !== '0' &&
           ['accepted', 'rejected', 'unavailable'].includes(value.status as string) &&
-          (!expected.includes('operationId') || id(value.operationId))) return value as unknown as GameplayMessage
+          (!expected.includes('operationId') || id(value.operationId)) &&
+          (!expected.includes('result') || fields(value.result))) return value as unknown as GameplayMessage
       break
     }
     case 'unavailable':

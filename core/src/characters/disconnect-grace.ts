@@ -19,6 +19,8 @@ export interface DisconnectPorts extends UnsafeLogoutPorts {
   } | null>
   /** Only a network-loss event for the observed session qualifies. Crash and drain events return false. */
   readonly networkLoss: (run: Run, row: Presence, tick: LiveTick, session: ClientSession) => Promise<boolean>
+  /** The authority itself, not the player, ended the observed session. Such an outage earns no grace credit or loss. */
+  readonly authorityInterrupted?: (run: Run, row: Presence, tick: LiveTick, session: ClientSession) => Promise<boolean>
   /** Read and fence the living avatar at the current simulated tick, with resolved support. */
   readonly avatarFrame: (run: Run, row: Presence, tick: LiveTick, session: ClientSession) => Promise<LifecycleFrame | null>
 }
@@ -73,15 +75,26 @@ export function openDisconnectGrace(db: Db, ports: DisconnectPorts, graceSeconds
     return { kind: 'grace' as const, run, row, expired: current >= BigInt(expiresAtTick) }
   }
 
+  async function restore(records: Records, run: Run, row: Presence, sessionId: string) {
+    const frame = await ports.avatarFrame(run, row, records.command.tick, records.session)
+    if (!frame || frame.regionId !== records.command.regionId) throw Error('Current avatar frame unavailable')
+    const advanced = await records.setFrame(run, frame)
+    const next = await presence.change(advanced, row, { state: 'online', sessionId }, records.session)
+    return { kind: 'reconnected' as const, runId: run._id, frame, presenceRevision: next.revision, controls: 'clear' as const }
+  }
+
   const graceResult = (run: Run, revision: number, grace: GraceWindow) => ({ kind: 'grace' as const, runId: run._id,
     presenceRevision: revision, expiresAtTick: grace.expiresAtTick, avatar: 'retain' as const, controls: 'clear' as const })
 
   return {
-    /** Server event entry point. Runtime applies the acknowledged directive by revision. */
+    /** Server event entry point. Runtime applies the acknowledged directive by revision.
+     * The region owner authorizes it because a revoked session must still lose its live controls.
+     */
     disconnect(admitted: GameplayContext, input: GraceRequest) {
       const request = requestOf(input)
       const context = structuredClone(admitted)
-      return gameplayRuns(db, ports, context, clock).execute(gameplayCommand(context,
+      requireLifecycleIds(context.sessionId)
+      return systemRuns.execute(gameplayCommand(context,
         { kind: 'network-disconnect', ...request }), async records => {
         const run = await ownedRun(records, request.runId)
         const row = await presence.lock(run, records.session)
@@ -110,12 +123,25 @@ export function openDisconnectGrace(db: Db, ports: DisconnectPorts, graceSeconds
         const found = await readGrace(records, request)
         if (found.kind === 'terminal') return found
         if (found.expired) throw Error('Disconnect grace expired')
-        const { run, row } = found
-        const frame = await ports.avatarFrame(run, row, records.command.tick, records.session)
-        if (!frame || frame.regionId !== context.regionId) throw Error('Current avatar frame unavailable')
-        const advanced = await records.setFrame(run, frame)
-        const next = await presence.change(advanced, row, { state: 'online', sessionId: context.sessionId }, records.session)
-        return { kind: 'reconnected' as const, runId: run._id, frame, presenceRevision: next.revision, controls: 'clear' as const }
+        return restore(records, found.run, found.row, context.sessionId)
+      })
+    },
+
+    /** Resume a living avatar after an authority outage. A grace window from before the outage is void. */
+    resume(admitted: GameplayContext, input: GraceRequest) {
+      const request = requestOf(input)
+      const context = structuredClone(admitted)
+      return gameplayRuns(db, ports, context, clock).execute(gameplayCommand(context,
+        { kind: 'outage-resume', ...request }), async records => {
+        const run = await ownedRun(records, request.runId)
+        const row = await presence.lock(run, records.session)
+        if (run.status !== 'alive' || row?.state !== 'online' || row.revision !== request.presenceRevision ||
+            row.regionId !== context.regionId || row.regionId !== run.frame.regionId) throw Error('Interrupted presence changed')
+        await live(records)
+        if (!await ports.authorityInterrupted?.(run, row, records.command.tick, records.session)) {
+          throw Error('Authority interruption unverified')
+        }
+        return restore(records, run, row, context.sessionId)
       })
     },
 

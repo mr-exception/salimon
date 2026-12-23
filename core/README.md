@@ -1,6 +1,6 @@
 # Salimon Core
 
-Core is independent of the normal browser client. It contains deployable authentication and account operations, MongoDB persistence, internal gameplay domains, canonical world readers, an internal authoritative scheduler and fenced physical checkpoint recovery. The compiled entry point uses `createRuntimeApp`; `AUTH_ENABLED=false` (default when absent) keeps auth disabled. Private staging activation requires validated credentials and the [B1 runbook](B1-validation.md). The [opt-in gameplay WebSocket](../docs/architecture/backend/backend-architecture.md#internal-gameplay-websocket) requires explicit B1 and simulation composition. Live gameplay admission, offline advancement and client cutover remain separate; see [delivery status](../docs/STATUS.md#backend). The local `createApp` examples below describe synthetic fixtures, not the production activation path.
+Core is independent of the normal browser client. It contains deployable authentication and account operations, MongoDB persistence, internal gameplay domains, canonical world readers, an internal authoritative scheduler and fenced physical checkpoint recovery. The compiled entry point uses `createRuntimeApp`; `AUTH_ENABLED=false` (default when absent) keeps auth disabled. Private staging activation requires validated credentials and the [B1 runbook](B1-validation.md). The [opt-in gameplay WebSocket](../docs/architecture/backend/backend-architecture.md#internal-gameplay-websocket) requires explicit B1 and simulation composition. [Live gameplay](#live-gameplay) is off by default and client cutover remains separate; see [delivery status](../docs/STATUS.md#backend). The local `createApp` examples below describe synthetic fixtures, not the production activation path.
 
 ## Development
 
@@ -61,6 +61,28 @@ admitting gameplay. The owner can inspect tracking with
 Verify both activation with a synchronized reference and suspension when
 tracking or leap-second evidence becomes unavailable. On recovery use a new
 owner activation so the durable timeline and checkpoint are verified again.
+
+### Live gameplay
+
+`GAMEPLAY_ENABLED=true` makes the entry point own the starter region and accept
+gameplay connections. It requires `AUTH_ENABLED=true`, a synchronized Chrony
+daemon and both migrations (`migrate:accounts` and `migrate:characters`). The
+default is `false`. Supply:
+
+- `GAMEPLAY_TRANSFER_KEY`: a base64 32-byte secret for Stasis Transfer codes.
+  Changing it invalidates outstanding codes and pending operation retries.
+- `GAMEPLAY_SETTINGS`: one JSON object with exactly the sections `epoch`,
+  `simulation`, `transport`, `chrony` and `clock`. The accepted fields are listed
+  in the [parser](src/online/runtime-config.ts). There are no defaults. The
+  [entry point test](test/online/main.test.cjs) contains a complete fixture, which
+  is not a production recommendation.
+
+`epoch` is the universe's TT origin. The first activation pins it to the database.
+`simulation.tickDebt` also bounds how much downtime a restart can recover, at 60
+ticks per second. A longer outage blocks gameplay until the bound is raised.
+
+The published zone has two landing sites, and a Scout keeps its site after its
+owner dies, so a database supports two runs in total.
 
 ## Checks
 

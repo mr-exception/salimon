@@ -109,6 +109,8 @@ export interface LifecycleAuthority {
   // Optional owner coordination for a previous binding or recoverable anchor in another region.
   authorizeRelatedRegion?(regionId: string, command: LifecycleCommand<Document>, session: ClientSession): Promise<boolean>
   validateFrame(frame: LifecycleFrame, tick: LiveTick, session: ClientSession): Promise<boolean>
+  /** Join the region owner's already fenced transaction. Its owner commits, retries and acknowledges. */
+  transaction?(): ClientSession | undefined
 }
 
 const schemaId = 'character-lifecycle-v1'
@@ -176,12 +178,12 @@ export class RunPersistence<Inventory extends Document> {
    * transactional writes. Return the canonical result after majority-journaled acknowledgement.
    */
   execute<Intent extends Document, Result extends Document>(requested: LifecycleCommand<Intent>,
-    work: (records: RunTransaction<Inventory>, command: LifecycleCommand<Intent>) => Promise<Result>) {
+    work: (records: RunTransaction<Inventory>, command: LifecycleCommand<Intent>) => Promise<Result>): Promise<Result> {
     const command = structuredClone(requested)
     requireLifecycleIds(command.accountId, command.actorId, command.regionId, command.operationId)
     verifyShipTick(command.tick)
     const id = shipKey(command.accountId, command.operationId)
-    return this.db.client.withSession(session => session.withTransaction(async () => {
+    const commit = async (session: ClientSession) => {
       if (!await this.db.collection<{ _id: string }>('lifecycle_schema').findOne({ _id: schemaId }, { session })) {
         throw Error('Character lifecycle indexes require migration')
       }
@@ -198,7 +200,13 @@ export class RunPersistence<Inventory extends Document> {
       const result = await work(records, command)
       await receipts.insertOne({ _id: id, version: 1, command, result }, { session })
       return result
-    }, shipTransaction))
+    }
+    const joined = this.authority.transaction?.()
+    if (joined) {
+      if (!joined.inTransaction()) throw Error('Joined lifecycle operation requires a transaction')
+      return commit(joined)
+    }
+    return this.db.client.withSession(session => session.withTransaction(() => commit(session), shipTransaction))
   }
 }
 

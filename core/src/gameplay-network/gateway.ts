@@ -5,7 +5,7 @@ import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import { accessCookie, cookie } from '../sessions/controller'
 import {
   decodeGameplayCommand, encodeGameplayMessage, gameplayPath, gameplaySubprotocol, gameplayVersion,
-  type GameplayCommand, type GameplayMessage, type GameplayReceipt, type VisibleSnapshot,
+  type GameplayCommand, type GameplayMessage, type GameplayReceipt, type GameplayResult, type VisibleSnapshot,
 } from './protocol'
 
 interface Session {
@@ -13,6 +13,9 @@ interface Session {
   readonly sessionId: string
   readonly gameplayAccess: boolean
 }
+
+/** Abort reason of a connection's signal. An outage is caused by Core, never by the player's network or session. */
+export type ConnectionEnd = 'lost' | 'outage'
 
 export interface GameplayConnection {
   readonly accountId: string
@@ -25,7 +28,8 @@ export interface GameplayConnection {
 
 export interface GameplayAuthority {
   ready(): boolean
-  admit(connection: GameplayConnection, command: GameplayCommand): Promise<GameplayReceipt>
+  admit(connection: GameplayConnection, command: GameplayCommand): Promise<GameplayReceipt |
+    { readonly status: GameplayReceipt; readonly result?: GameplayResult }>
   /** The live owner resolves interest and scanner grants using this authenticated connection. */
   observe(connection: GameplayConnection): Promise<{
     readonly snapshot: VisibleSnapshot
@@ -56,7 +60,7 @@ type Options = GameplayTransport & {
 }
 
 interface Peer {
-  stop(code: number, reason: string): void
+  stop(code: number, reason: string, end?: ConnectionEnd): void
   refresh(): Promise<void>
   refreshSession(): Promise<void>
 }
@@ -109,24 +113,24 @@ export function attachGameplayGateway(server: Server, options: Options) {
     let lastSnapshotTick: bigint | undefined
     let catalogRevision: string | undefined
 
-    function detach() {
+    function detach(end: ConnectionEnd) {
       if (peers.get(accountId) === peer) peers.delete(accountId)
-      abort.abort()
+      abort.abort(end)
     }
 
-    function stop(code: number, reason: string) {
-      detach()
+    function stop(code: number, reason: string, end: ConnectionEnd = 'lost') {
+      detach(end)
       socket.close(code, reason)
     }
 
-    socket.on('close', detach)
-    socket.on('error', () => { detach(); socket.terminate() })
+    socket.on('close', () => detach('lost'))
+    socket.on('error', () => { detach('lost'); socket.terminate() })
 
     function send(message: GameplayMessage) {
       if (!current()) return false
       const encoded = encodeGameplayMessage(message)
       if (socket.bufferedAmount + Buffer.byteLength(encoded) > limits.outboundBytes) {
-        detach()
+        detach('lost')
         socket.terminate()
         return false
       }
@@ -136,7 +140,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
 
     function unavailable() {
       send({ version: gameplayVersion, kind: 'unavailable' })
-      stop(1013, 'Gameplay unavailable')
+      stop(1013, 'Gameplay unavailable', 'outage')
     }
 
     async function bounded<T>(run: () => Promise<T>) {
@@ -183,7 +187,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
         const entities = visible.entities.filter(entity =>
           (entity.kind === 'scanner-contact' ? scanner : interest).has(entity.id))
         if (send({ version: gameplayVersion, kind: 'snapshot', tick: visible.tick,
-          catalogRevision: visible.catalogRevision, entities })) {
+          catalogRevision: visible.catalogRevision, entities, ...(visible.self && { self: visible.self }) })) {
           lastSnapshotTick = tick
           catalogRevision = visible.catalogRevision
         }
@@ -219,10 +223,12 @@ export function attachGameplayGateway(server: Server, options: Options) {
       queued++
       commands = commands.then(async () => {
         if (!await authorize()) return
-        const status = command.intent.kind === 'sync' ? 'accepted' : await bounded(() => options.authority.admit(connection, command))
+        const outcome = command.intent.kind === 'sync' ? 'accepted' : await bounded(() => options.authority.admit(connection, command))
+        const { status, result }: { status: GameplayReceipt; result?: GameplayResult } =
+          typeof outcome === 'string' ? { status: outcome } : outcome
         if (!await authorize()) return
         if (send({ version: gameplayVersion, kind: 'receipt', sequence: command.sequence, status,
-          ...(command.operationId === undefined ? {} : { operationId: command.operationId }) }) && status === 'accepted') {
+          ...(command.operationId === undefined ? {} : { operationId: command.operationId }), ...(result && { result }) }) && status === 'accepted') {
           await refresh()
         }
       }).catch(() => { if (current()) unavailable() }).finally(() => { queued-- })
@@ -286,7 +292,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
       clearInterval(revalidation)
       server.off('upgrade', upgrade)
       for (const socket of handshakes) socket.destroy()
-      for (const peer of peers.values()) peer.stop(1001, 'Core shutting down')
+      for (const peer of peers.values()) peer.stop(1001, 'Core shutting down', 'outage')
       for (const socket of sockets.clients) socket.terminate()
       sockets.close()
     },

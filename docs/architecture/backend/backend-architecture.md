@@ -158,9 +158,40 @@ continues to require the durable gameplay transaction.
 The caller supplies connection, queue, payload, request timeout, revalidation,
 input rate and outbound buffer limits. The gateway closes overloaded sockets
 and signals temporary unavailability on authority or storage failure. Production
-network budgets still require qualification. The default HTTP entry point has no
-gameplay route enabled. Live character admission/presence and browser cutover
-remain [#1210](https://github.com/mr-exception/salimon/issues/1210) and B8 work.
+network budgets still require qualification. Browser cutover remains B8 work.
+
+### Live character admission
+
+The [online composition](../../../core/src/online/gameplay.ts) binds gameplay
+connections to canonical characters in the published starter region. The compiled
+entry point starts it only when `GAMEPLAY_ENABLED=true`; see the [activation
+settings](../../../core/README.md#live-gameplay). A connection starts without a
+character. `provision` explicitly creates the run, Scout and pod. `enter` places
+the account's living character in the world and reports `no-run` or the terminal
+outcome otherwise. Safe logout, intentional departure and Stasis Transfer use
+lifecycle intents with retry identities. Receipts return after the durable
+outcome is live. A refused request rolls back its writes and records the refusal.
+
+The [region owner](../../../core/src/online/region.ts) settles lifecycle requests
+one at a time at their causal tick. Each joins the fenced critical-operation
+transaction, so character custody, receipts and the recovery record commit
+together. Physical facts such as pod occupancy, departure pose and site clearance
+come from the region state at that tick. The server resolves the character,
+actor and revisions. Clients never supply them.
+
+Losing, replacing or revoking a connection starts the D1.3 grace window, and the
+next `enter` before expiry resumes the character in place. Core outages and
+restarts supply no network-loss evidence. They withdraw the avatar without loot
+loss, void any running window and let the player resume at the recovered position.
+A snapshot carries the entities on the character's own support frame and, for the
+invitee alone, the pending transfer request.
+
+Walking and interaction reach belong to
+[#1211](https://github.com/mr-exception/salimon/issues/1211). Until then a
+character can only use a pod it arrived in, and a host must already stand beside
+its pod. Continuous pod power and wear settlement belongs to
+[#1214](https://github.com/mr-exception/salimon/issues/1214). Admission respects
+committed pod loss and death, but no live tick drains a pod yet.
 
 ### Command and snapshot contract (illustrative)
 

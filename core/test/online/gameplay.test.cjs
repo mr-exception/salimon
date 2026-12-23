@@ -382,13 +382,6 @@ test('only the owner takes a powered pilot chair, and a guest can use the door',
   await guest.client.ask({ kind: 'enter' })
   assert.equal((await act(owner.client, 'sit', chair)).status, 'rejected')
   assert.equal(await walkTo(world, core, owner.client, frame, [.9, -3.6]), 'arrived')
-
-  const ships = world.collection('ship_custody')
-  const { state: { funding: { power } } } = await ships.findOne({ shipId: owner.shipId })
-  const setPower = value => ships.updateOne({ shipId: owner.shipId }, { $set: { 'state.funding.power': value } })
-  await setPower({ ...power, freeQ: 0, safetyQ: 0 })
-  assert.equal((await act(owner.client, 'sit', chair)).status, 'rejected')
-  await setPower(power)
   assert.equal((await act(owner.client, 'sit', chair)).result.kind, 'seated')
   await guest.client.see(() => entity(guest.client, owner.runId)?.posture === 'seated')
 

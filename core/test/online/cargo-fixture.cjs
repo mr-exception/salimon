@@ -37,4 +37,14 @@ function move(client, direction, count = 1, itemId = 'mineral') {
   return { kind: 'move-items', containerId: id, direction, itemId, count, carriedRevision: cargo.revision, storedRevision: revision }
 }
 
-module.exports = { act, beside, biomass, gather, inBay, mineral, move, newCharacter, prepare, removed, run }
+/** A place beside one of a Scout's machines. */
+const machinePlaces = { core: [.9, 0, 1.8] }
+const atMachine = (shipId, machine) => ({ kind: 'ship-local', supportId: shipId, position: machinePlaces[machine] })
+
+/** A machine request against the load and ship that this client currently sees. */
+function machine(client, kind, values) {
+  const { cargo, ship } = client.last().self
+  return { kind, ...values, carriedRevision: cargo.revision, shipRevision: ship.revision }
+}
+
+module.exports = { act, atMachine, beside, biomass, gather, inBay, machine, mineral, move, newCharacter, prepare, removed, run }

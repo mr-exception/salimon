@@ -14,20 +14,22 @@ import { openStasisTransfer, type StasisTransferPorts } from '../characters/stas
 import { openUnsafeLogout } from '../characters/unsafe-logout'
 import { WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { GATHERING_REACH_M } from '../crafting/resourceGathering'
-import { validatePowerLedger, type PowerLedger } from '../power/powerLedger'
+import { validatePowerLedger } from '../power/powerLedger'
 import { openItemCustody } from '../ship/item-custody'
-import { shipKey, type LiveTick, type Ship } from '../ship/ship-custody'
+import { committedMachines, continuesCommitted, openMachineCustody, type MachineShip } from '../ship/machine-custody'
+import { machineLoadPhases, type MachineRequest } from '../ship/machines'
+import { shipKey, type LiveTick } from '../ship/ship-custody'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
 import type { SimulationTick } from '../simulation/scheduler'
 import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
 import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
 import { openGathering, type PlacedDeposit } from './gathering'
-import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepOnline, type Avatar,
+import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
   type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World, type WorldChange } from './region-state'
 import { openWalking, posture } from './walking'
 
-type StarterShip = Ship<{ starter: { landed: LifecycleFrame }; funding: { power: PowerLedger } }>
+type StarterShip = MachineShip & { readonly state: { readonly starter: { readonly landed: LifecycleFrame } } }
 type Intent = Extract<LifecycleRequest, { kind: 'intent' }>
 type Result = Readonly<Record<string, unknown>>
 type Point = LifecycleFrame['position']
@@ -81,6 +83,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       frame: { version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: positionM } }
   }))
   const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
+  const machinery = openMachineCustody(db)
   const presence = openPresence(db)
   const { clock = utcClock } = options
   const key = Buffer.from(options.transferKey)
@@ -161,8 +164,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       return !occupant || occupant.runId === run._id ? pod.frame : null
     },
     async forecastInputs(pod, _context, session) {
-      const ship = await ships.findOne({ _id: shipKey(regionId, pod.shipId) }, { session })
-      if (!ship) return null
+      const live = current().effect.machines[pod.shipId]
+      if (!live) return null
       const loads: PodLoad[] = []
       for (const module of await pods.find({ shipId: pod.shipId, version: 1 }, { session }).toArray()) {
         if (!module.power) return null
@@ -171,9 +174,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         loads.push({ pod: module.power, occupant: binding && row?.state === 'offline'
           ? { runId: binding.runId, presence: 'offline' } : null })
       }
-      // No ship machine or flight load is live yet. The D1 warning threshold is still an owner decision,
+      const jobs = machineLoadPhases(live.machines)
+      const idle = TEN_DAY_TICKS - jobs.reduce((ticks, phase) => ticks + phase.ticks, 0)
+      // No flight load is live yet. The D1 warning threshold is still an owner decision,
       // so only a forecast that exhausts the reserve is reported as low.
-      return { power: ship.state.funding.power, loads, phases: [{ ticks: TEN_DAY_TICKS, other: [] }], warningReserveQ: 0 }
+      return { power: live.machines.power, loads, phases: [...jobs, { ticks: idle, other: [] }], warningReserveQ: 0 }
     },
     async assignAccess(host, pod, tick, session) {
       const avatar = avatarOf(host)
@@ -253,7 +258,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   async function perform(request: Intent, context: GameplayContext, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
-    const { session, effect: { world } } = commit
+    const { session, effect: { world, machines } } = commit
     const { intent, accountId, connectionId, operationId } = request
     const avatar = Object.values(world.avatars).find(entry => entry.accountId === accountId)
     if (intent.kind === 'enter') return enter(request, context, commit)
@@ -262,7 +267,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       const ship = await ships.findOne({ _id: shipKey(regionId, provisioned.shipId) }, { session })
       if (!ship) throw Error('Provisioned Scout is unavailable')
       return { result: { kind: 'provisioned', ...provisioned },
-        change: { ships: [{ shipId: provisioned.shipId, frame: ship.state.starter.landed }] } }
+        change: { ships: [{ shipId: provisioned.shipId, frame: ship.state.starter.landed }], machines: [committedMachines(ship)] } }
     }
     if (!inWorld(avatar, context.tick.fence) || avatar.grace || avatar.connectionId !== connectionId) {
       throw Error('This connection has no character in the world')
@@ -293,9 +298,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const shipId = avatar.ownedShipId
         if (action !== 'sit' || !shipId || targetId !== shipId + ':cockpit') throw Error('Only the owner can take the pilot chair')
         if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'cockpit')) throw Error('Cockpit is out of reach')
-        const ship = await ships.findOne({ _id: shipKey(regionId, shipId) }, { session })
+        const live = machines[shipId]
         // One owner and one living character per ship, so the chair cannot hold anyone else.
-        if (!ship || validatePowerLedger(ship.state.funding.power) === 0) throw Error('Cockpit has no power')
+        if (!live || validatePowerLedger(live.machines.power) === 0) throw Error('Cockpit has no power')
         return { result: { kind: 'seated', shipId }, change: { avatars: [{ ...avatar, seated: true, frame: walking.seat(shipId) }] } }
       }
       case 'leave': {
@@ -340,7 +345,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const { carried, stored } = await items.transfer(carrier(run), shipId, { ...request,
           carriedRevision: Number(request.carriedRevision), storedRevision: Number(request.storedRevision) }, session)
         return { result: { ...request, kind: 'items-moved', carriedRevision: String(carried.revision), storedRevision: String(stored.revision) },
-          change: { cargo: [{ runId, ...carried }], stored } }
+          change: { cargo: [{ runId, ...carried }], stored: [stored] } }
+      }
+      case 'load-fuel':
+      case 'take-fuel': {
+        const { slot } = intent
+        return useMachines(avatar, 'core', intent.kind === 'load-fuel' ? { kind: 'load', slot, itemId: intent.itemId } : { kind: 'take', slot },
+          intent, commit)
       }
       case 'commit-transfer': {
         const result = await transfer.commit(context, { runId, proposalId: intent.proposalId })
@@ -350,6 +361,21 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
           avatars: [{ ...rest, frame: result.frame, presenceRevision: result.presenceRevision }] } }
       }
     }
+  }
+
+  /** Settle one request to a machine of the ship the character stands in, together with the live progress it builds on. */
+  async function useMachines(avatar: Avatar, fixture: 'core', request: MachineRequest,
+    { kind, carriedRevision, shipRevision }: { readonly kind: string; readonly carriedRevision: string; readonly shipRevision: string },
+    { session, tick, effect }: Commit): Promise<{ result: Result; change: WorldChange }> {
+    const { runId, frame: { supportId } } = avatar
+    if (posture(avatar) !== 'standing' || !walking.reaches(avatar, supportId, fixture)) throw Error('Ship machine is out of reach')
+    const live = effect.machines[supportId]
+    if (!live) throw Error('Ship machines are unavailable')
+    const run = await requireLive(avatar, session)
+    const settled = await machinery.settle(carrier(run), live, request,
+      { carriedRevision: Number(carriedRevision), shipRevision: Number(shipRevision) }, tick, session)
+    return { result: { kind, shipId: supportId, carriedRevision: String(settled.carried.revision), shipRevision: String(settled.revision) },
+      change: { cargo: [{ runId, ...settled.carried }], stored: settled.stored, machines: [settled.live] } }
   }
 
   /** Join this transaction to the account's live session and the character's current presence. */
@@ -431,7 +457,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     id: regionId,
     domain: {
       step(state, tick, commands, blocked) {
-        const next = stepOnline(state, tick, commands, blocked, gathering.complete)
+        // Machines run first, so a request at this tick builds on the work that this tick paid for.
+        const next = stepOnline(stepMachines(state, tick.tick), tick, commands, blocked, gathering.complete)
         let world = walking.walk(next.state, tick.fence, tick.tick)
         for (const { command } of commands) {
           if (command.kind !== 'act') continue
@@ -447,18 +474,25 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       initialState: emptyWorld,
       capture: captureOnline,
       restore: restoreOnline,
-      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {} }),
+      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {}, machineTick: undefined }),
       apply: (state, recovery) => applyChange(state, JSON.parse(recovery) as WorldChange),
-      // Every recovered avatar belongs to an earlier owner and stays withdrawn. Landed ships are at rest.
-      advance: async state => state,
+      /** Every recovered avatar belongs to an earlier owner and stays withdrawn. Landed ships are at rest,
+       * and machines earn no progress for downtime. */
+      async advance(state, _from, _through, session) {
+        // Checkpoints from before live machines hold none. Their committed state is still current.
+        const missing = Object.keys(state.ships).filter(shipId => !Object.hasOwn(state.machines, shipId))
+        if (!missing.length) return state
+        const committed = await ships.find({ regionId, shipId: { $in: missing } }, { session }).toArray()
+        return { ...state, machines: { ...state.machines, ...Object.fromEntries(committed.map(ship => [ship.shipId, committedMachines(ship)])) } }
+      },
       async validate(state, _tick, session) {
         const online = await presences.find({ regionId, state: 'online' }, { session }).toArray()
-        const landed = await ships.find({ regionId }, { session, projection: { shipId: 1 } }).toArray()
+        const landed = await ships.find({ regionId }, { session, projection: { shipId: 1, 'state.funding.clock': 1 } }).toArray()
         if (online.length !== Object.keys(state.avatars).length || landed.length !== Object.keys(state.ships).length ||
             online.some(row => state.avatars[row._id]?.presenceRevision !== row.revision) ||
-            landed.some(ship => !Object.hasOwn(state.ships, ship.shipId)) ||
+            landed.some(ship => !Object.hasOwn(state.ships, ship.shipId) || !continuesCommitted(state.machines[ship.shipId], ship)) ||
             await runs.countDocuments({ _id: { $in: online.map(row => row._id) }, status: 'alive' }, { session }) !== online.length) {
-          throw Error('Online region disagrees with canonical character presence')
+          throw Error('Online region disagrees with canonical character presence or ships')
         }
         for (const deposit of gathering.deposits) {
           if (await items.remaining(deposit, session) !== gathering.remaining(state, deposit)) {
@@ -487,5 +521,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   /** Storage that a character may use from where it stands. */
   const storageInReach = ({ storage }: OnlineState, avatar: Avatar) => posture(avatar) !== 'standing' ? [] :
     (storage[avatar.runId] ?? []).filter(({ shipId }) => walking.reaches(avatar, shipId, 'storage'))
-  return { ...region, gathering, storageInReach, nearby: walking.nearby }
+  /** The ship that a character is aboard and may use. */
+  const shipInUse = ({ storage, machines }: OnlineState, { runId, frame }: Avatar) => {
+    const usable = frame.kind === 'ship-local' && storage[runId]?.find(({ shipId }) => shipId === frame.supportId)
+    const live = machines[frame.supportId]
+    return usable && live ? { revision: usable.revision, ...live } : undefined
+  }
+  return { ...region, gathering, storageInReach, shipInUse, nearby: walking.nearby }
 }

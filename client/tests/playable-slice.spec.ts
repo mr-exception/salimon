@@ -3,7 +3,7 @@ import { distances } from '../src/contact.ts'
 import { createTopDownState } from '../src/topDownRuntime.ts'
 import { test, expect } from '@playwright/test'
 import { compareImages, POLICY } from '../scripts/visual-comparison.ts'
-import { boot, scene, walkTo, walkTicks, position, positionIn } from './worldJourney'
+import { boot, scene, waitForWorldCapture, walkTo, walkTicks, position, positionIn } from './worldJourney'
 
 // One uninterrupted user journey through the built production entry. The
 // second fresh browser context replays the same actual input, not state setters.
@@ -119,6 +119,8 @@ test('SLICE-1 built outdoor sources, doorway, cutaway, radar, standing exit and 
       })
       await page.getByRole('button', { name: 'Exit cockpit' }).click()
       await expect(main).toHaveAttribute('data-player-mode', 'standing'); await expect(main).toHaveAttribute('data-occupant', '')
+      // Leaving the cockpit remounts the cabin sprites; wait for them before comparing.
+      await waitForWorldCapture(page)
       await capture('slice-standing-return')
       await page.keyboard.press('e')
       await expect(main).toHaveAttribute('data-cockpit-view', 'radar')

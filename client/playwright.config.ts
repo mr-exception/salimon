@@ -3,7 +3,9 @@ import {fileURLToPath} from 'node:url'
 const launchOptions={executablePath:process.env.CHROMIUM_PATH,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-lcd-text']}
 const referenceLaunchOptions={...launchOptions,env:{...process.env,FONTCONFIG_FILE:fileURLToPath(new URL('./tests/assets/fonts.conf',import.meta.url))}}
 // SVG uses CPU rasterization; cockpit WebGL uses ANGLE SwiftShader.
-const topDownLaunchOptions={...referenceLaunchOptions,args:[...launchOptions.args,'--disable-gpu']}
+// Repaint whole tiles: partial raster keeps earlier pixels around each dirty
+// rectangle, so an unchanged page can differ by one color level between captures.
+const topDownLaunchOptions={...referenceLaunchOptions,args:[...launchOptions.args,'--disable-gpu','--disable-partial-raster']}
 // Action traces and filmstrips retain failures without duplicating immutable
 // sprite bytes in thousands of DOM snapshots. Explicit state JSON is retained.
 const worldTrace={mode:'retain-on-failure',snapshots:false,screenshots:true,sources:true} as const

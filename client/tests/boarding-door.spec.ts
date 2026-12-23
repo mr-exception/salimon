@@ -3,16 +3,9 @@ import { PNG } from 'pngjs'
 import { compareImages, POLICY } from '../scripts/visual-comparison.ts'
 import { boot, walkTo, walkTicks, position, waitForWorldCapture } from './worldJourney'
 
-const fullRasterTest = test.extend({
-  launchOptions: [async ({ launchOptions }, use) => {
-    // Repaint the full tile so repeated SVG captures do not depend on dirty-tile history.
-    await use({ ...launchOptions, args: [...(launchOptions.args ?? []), '--disable-partial-raster'] })
-  }, { scope: 'worker' }],
-})
-
 // Production route and built assets; only real keyboard/mouse actions mutate the run.
-fullRasterTest('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit journey repeat', async ({browser},info)=>{
- fullRasterTest.setTimeout(300000)
+test('DOOR-839 built boarding interaction, blocked crossing, reload and cockpit journey repeat', async ({browser},info)=>{
+ test.setTimeout(300000)
  const originals = new Map<string, Buffer>()
  const records = []
  for(let replay=0;replay<2;replay++){

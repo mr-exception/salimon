@@ -2,7 +2,7 @@ import { NavigationRuntime } from '../src/navigationRuntime.ts'
 import { SAMPLE_BODIES } from '../src/sampleUniverse.ts'
 import { test, expect } from '@playwright/test'
 import { compareImages } from '../scripts/visual-comparison.ts'
-import { boot, walkTo, walkTicks } from './worldJourney'
+import { boot, waitForWorldCapture, walkTo, walkTicks } from './worldJourney'
 
 // Keep original screenshots/state explicitly; avoid per-frame software-render traces.
 test.use({trace:{mode:'retain-on-failure',snapshots:false,screenshots:false,sources:true}})
@@ -181,6 +181,8 @@ test('FLIGHT-841 built cockpit launches, owns steering once and preserves flight
  expect(coast.tick-exited.tick).toBe(Number(await main.getAttribute('data-tick'))-worldExit)
  expect(coast.yaw).toBe(exited.yaw);expect(coast.velocityMps).toEqual(exited.velocityMps)
  await expect(page.locator('[data-entity][data-frame="planet:fixture"]')).toHaveCount(0)
+ // Leaving the cockpit remounts the cabin sprites; wait for them before comparing.
+ await waitForWorldCapture(page)
  await capture('production-flight-interior')
  await page.keyboard.press('e');await page.clock.runFor(64)
  await expect(pano).toBeVisible();expect((await ship()).yaw).toBe(coast.yaw)

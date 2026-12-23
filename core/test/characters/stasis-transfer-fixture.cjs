@@ -1,7 +1,6 @@
 const { MongoClient } = require('mongodb')
 const { openStasisTransfer } = require('../../dist/characters/stasis-transfer.js')
 const { localAuthMongoUri, requireLocalReplicaPrimary } = require('../local-auth-mongo.cjs')
-const { catalog } = require('./pod-binding-fixture.cjs')
 const { ports } = require('./safe-logout-fixture.cjs')
 
 function transferPorts(db, state = {}) {
@@ -39,7 +38,7 @@ if (require.main === module) {
       if (!/^character_test_[a-f0-9]{32}$/.test(name)) throw Error('Invalid fixture database')
       await requireLocalReplicaPrimary(client)
       const db = client.db(name)
-      const service = openStasisTransfer(db, transferPorts(db), Buffer.from(secret, 'hex'), catalog,
+      const service = openStasisTransfer(db, transferPorts(db), Buffer.from(secret, 'hex'),
         { now: () => new Date(milliseconds) })
       await service.commit(...request)
       // No response is returned to the caller before this process closes.

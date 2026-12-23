@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db, Document } from 'mongodb'
-import type { PrimaryItemInstance } from '../crafting/primaryItems'
 import { validatePodPower, type PodPowerState } from './pod-power'
 import { nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick } from '../ship/ship-custody'
 
@@ -47,7 +46,6 @@ export interface CharacterRun<Inventory extends Document> {
   readonly status: 'alive' | 'dead'
   readonly revision: number
   readonly frame: LifecycleFrame
-  readonly primaryItems?: readonly PrimaryItemInstance[]
   readonly carried: { readonly regionId: string; readonly shipId: string; readonly revision: number; readonly inventory: Inventory }
 }
 
@@ -347,8 +345,8 @@ export class RunTransaction<Inventory extends Document> {
     const result = await this.runs.updateOne({ _id: run._id, version: 1, accountId: run.accountId,
       actorId: run.actorId, status: 'alive', revision: run.revision,
       ...(movesCarried && { 'carried.revision': run.carried.revision }) },
-    { $set: { status, revision, frame, ...(movesCarried && { carried }), ...(terminal && { primaryItems: [] }) } }, { session: this.session })
+    { $set: { status, revision, frame, ...(movesCarried && { carried }) } }, { session: this.session })
     if (result.modifiedCount !== 1) throw Error('Living run revision changed')
-    return { ...run, status, revision, frame, carried, ...(terminal && { primaryItems: [] }) } as CharacterRun<Inventory>
+    return { ...run, status, revision, frame, carried } as CharacterRun<Inventory>
   }
 }

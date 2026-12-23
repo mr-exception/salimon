@@ -4,7 +4,7 @@ const { openSafeLogout } = require('../../dist/characters/safe-logout.js')
 const { startingResourceInventory } = require('../../dist/crafting/resourceInventory.js')
 const { freshEquipment } = require('../../dist/crafting/equipment.js')
 const { command, fixture, frame } = require('./fixture.cjs')
-const { fixturePorts, catalog } = require('./pod-binding-fixture.cjs')
+const { fixturePorts } = require('./pod-binding-fixture.cjs')
 const { openPodBinding } = require('../../dist/characters/pod-binding.js')
 
 function context(id, sessionId = 'active-session', tick = '2') {
@@ -33,7 +33,7 @@ async function setup(t) {
   const env = await fixture(t, validateCarriedStock)
   const { db, runs } = env
   const safe = openSafeLogout(db, ports(db))
-  const pods = openPodBinding(db, { ...ports(db), lockPresence: safe.lockPresence }, catalog)
+  const pods = openPodBinding(db, { ...ports(db), lockPresence: safe.lockPresence })
   const accountId = 'account-a', runId = 'run-a', podId = 'pod-a', shipId = 'ship-a'
   const deadline = new Date(Date.now() + 3600000)
   await db.collection('accounts').insertOne({ _id: accountId, status: 'active', verificationDeadline: deadline })
@@ -45,8 +45,6 @@ async function setup(t) {
     const pod = await records.createPod(podId, shipId, frame('ship-local', shipId),
       startPodPower(podId, { watts: 2, priority: 1, maximumDurability: 10, wearPerTick: 1 }))
     await records.bind(run, pod)
-    await db.collection('characters').updateOne({ _id: runId },
-      { $set: { primaryItems: [{ id: 'protected-a', runId, definitionId: 'fixture-only' }] } }, { session: records.session })
     return { runId }
   })
   const flags = fields => db.collection('fixture_flags').updateOne({ _id: podId }, { $set: fields }, { upsert: true })

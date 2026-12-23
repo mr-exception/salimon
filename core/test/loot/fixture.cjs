@@ -3,7 +3,6 @@ const { openUnsafeLogout } = require('../../dist/characters/unsafe-logout.js')
 const { openPresence } = require('../../dist/characters/presence.js')
 const { startingResourceInventory } = require('../../dist/crafting/resourceInventory.js')
 const { command, frame } = require('../characters/fixture.cjs')
-const { catalog } = require('../characters/pod-binding-fixture.cjs')
 const { context, ports, setup } = require('../characters/safe-logout-fixture.cjs')
 
 const openSpace = { ...frame('open-space', 'orbit'), velocity: [60, 0, 0], angularVelocity: [0, 0, 0],
@@ -39,7 +38,7 @@ async function makeLoot(t, departure = frame('planet-fixed', 'landing')) {
   await safe.admit(context('initial'), 'run-a', null)
   const exit = openUnsafeLogout(db, { ...ports(db), async departure(_run, _presence, tick) {
     return { frame: departure, proofId: 'loot-test', tick }
-  } }, catalog)
+  } })
   const result = await exit(context('drop'), { runId: 'run-a', presenceRevision: 0, carriedRevision: 0 })
   const lootId = result.lootId
 

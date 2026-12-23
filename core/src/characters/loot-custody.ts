@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { PRIMARY_ITEM_CATALOG, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
-import { resolvePossessions, type PrimaryItemCatalog } from '../crafting/primaryItems'
+import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { resolvePossessions } from '../crafting/possessions'
 import type { Valuation } from '../loot/valuation'
 import type { LiveTick } from '../ship/ship-custody'
 import type { Records, Run } from './presence'
@@ -39,11 +39,10 @@ export interface LootOutcome extends Loot, LootAnchor {
 
 /** Only an authoritative lifecycle transaction may debit its run and credit this cache. */
 export async function stageLoot(records: Records, run: Run, event: LootEvent,
-  validateAnchor: (loot: Loot) => Promise<LootAnchor | null>, primary: PrimaryItemCatalog = PRIMARY_ITEM_CATALOG) {
+  validateAnchor: (loot: Loot) => Promise<LootAnchor | null>) {
   const settlement = event.reason === 'stasis-transfer' ? 'transfer' : event.reason
-  const { retained, loot } = resolvePossessions(run._id, { inventory: run.carried.inventory, primary: run.primaryItems ?? [] },
-    settlement, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG, primary)
-  if (!loot || (!Object.keys(loot.items).length && !loot.equipment.length)) return { inventory: retained.inventory }
+  const { retained, loot } = resolvePossessions(run.carried.inventory, settlement, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+  if (!loot || (!Object.keys(loot.items).length && !loot.equipment.length)) return { inventory: retained }
   const validated = await validateAnchor(loot)
   if (!validated) throw Error('Recoverable loot outcome unavailable')
   const { frame, proofId } = validated
@@ -55,5 +54,5 @@ export async function stageLoot(records: Records, run: Run, event: LootEvent,
     _id: lootId, version: 1, runId: run._id, operationId: records.command.operationId,
     tick: records.command.tick, frame, proofId, ...event, ...loot,
   }, { session: records.session })
-  return { inventory: retained.inventory, lootId }
+  return { inventory: retained, lootId }
 }

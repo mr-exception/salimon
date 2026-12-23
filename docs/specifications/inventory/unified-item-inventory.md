@@ -92,11 +92,11 @@ The normal **New journey** menu starts with the [trusted whole-item catalog](../
 
 Earlier saves retain the predecessor machine paths. Fresh journeys use the [counted machine playtest](#1102-browser-machine-playtest). Final energy balance and authoritative offline work have their own qualification. This playtest does not introduce legacy-save conversion.
 
-### D1 protected possessions in the shared domain
+### D1 possessions in the shared domain
 
-**Superseded implementation (#1165):** the former shared lifecycle partition supported a separate character-bound, zero-mass/slot protected catalog, retained those instances through unsafe logout/transfer, and discarded them on death. It is not the approved target. The production primary catalog was empty.
+The [possessions module](../../../core/src/crafting/possessions.ts) treats every carried item alike. Unsafe logout, Stasis Transfer and death move all counted items and equipment into the recoverable loot; safe logout keeps them. The former character-bound protected catalog (#1165) has been removed. Its production catalog was always empty, so no stored items need migration.
 
-Under the owner-approved [D1.7 revision](../characters/character-lifecycle-d1.md#d17--primary-items), all physical items use R1 inventory and transferable custody, including rare, unique and main-mission items. Use stable nonstacking instance identity where applicable. Remove protected retention/discard behavior from the lifecycle domain and integration before live delivery; verify exact custody, ordinary mass/slot limits, and contested loot without duplication.
+Under the owner-approved [D1.7 revision](../characters/character-lifecycle-d1.md#d17--primary-items), all physical items use R1 inventory and transferable custody, including rare, unique and main-mission items. Use stable nonstacking instance identity where applicable. Before live delivery, verify exact custody, ordinary mass/slot limits, and contested loot without duplication in the integrated game.
 
 [D2](../characters/loot-wreck-recovery-d2.md) governs public recovery of
 all recoverable dropped items and wreck contents. Apply the recipient's R1 stack,

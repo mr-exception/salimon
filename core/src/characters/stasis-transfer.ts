@@ -1,9 +1,9 @@
 import type { ClientSession, Db } from 'mongodb'
 import { lockGameplaySession } from '../accounts/gameplay-session'
 import { utcClock, type Clock } from '../accounts/lifecycle'
-import { PRIMARY_ITEM_CATALOG, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { validateEquipment } from '../crafting/equipment'
-import { partitionCharacterPossessions, type PrimaryItemCatalog } from '../crafting/primaryItems'
+import { partitionCharacterPossessions } from '../crafting/possessions'
 import { nonnegative, type LiveTick } from '../ship/ship-custody'
 import { stageLoot, type LootAnchor } from './loot-custody'
 import { assignedPod, gameplayCommand, gameplayRuns, openPresence, operationalPod, ownedRun,
@@ -33,7 +33,7 @@ export interface StasisTransferPorts extends TransferInvitationPorts, UnsafeLogo
 const hasSuit = (run: Run) => run.carried.inventory.equipment?.instances.some(item => item.location.kind === 'equipped') === true
 
 export function openStasisTransfer(db: Db, ports: StasisTransferPorts, secret: Uint8Array,
-  primary: PrimaryItemCatalog = PRIMARY_ITEM_CATALOG, clock: Clock = utcClock) {
+  clock: Clock = utcClock) {
   const presence = openPresence(db)
   const invitations = openTransferInvitations(db, ports, secret, clock)
 
@@ -64,13 +64,13 @@ export function openStasisTransfer(db: Db, ports: StasisTransferPorts, secret: U
           }
           requireLifecycleIds(departure.proofId)
           await records.verifyFrame(departure.frame)
-          const loot = await stageLoot(records, invitee, { reason: 'stasis-transfer' }, async () => departure, primary)
+          const loot = await stageLoot(records, invitee, { reason: 'stasis-transfer' }, async () => departure)
 
           let destinationPod = pod
           let offlineOutcome
           if (offlineOccupant && destinationBinding) {
             const offlineLoot = await stageLoot(records, offlineOccupant, { reason: 'death', cause: 'reassigned', podId: pod._id },
-              () => ports.offlineLootAnchor(offlineOccupant, pod, tick, session), primary)
+              () => ports.offlineLootAnchor(offlineOccupant, pod, tick, session))
             const ended = await records.terminate(offlineOccupant, destinationBinding, pod, 'reassigned',
               offlineLoot.inventory, offlineLoot.lootId)
             destinationPod = ended.pod
@@ -147,8 +147,7 @@ export function openStasisTransfer(db: Db, ports: StasisTransferPorts, secret: U
         const nextRecipient = { ...received, equipment: { ...carried, generation: Math.max(carried.generation, stock.generation),
           instances: [...carried.instances, root, ...attachments] } }
         for (const [run, inventory] of [[donor, nextDonor], [recipient, nextRecipient]] as const) {
-          partitionCharacterPossessions(run._id, { inventory, primary: run.primaryItems ?? [] },
-            RESOURCE_CATALOG, WHOLE_ITEM_CATALOG, primary)
+          partitionCharacterPossessions(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
           await records.replaceCarried(run, inventory, run.frame)
         }
         return { gearId, recipientRevision: carriedRevision + 1, donorRevision: donorCarriedRevision + 1 }

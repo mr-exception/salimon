@@ -367,10 +367,10 @@ confirmation in the same journaled transaction. A previous binding or loot
 anchor in another region requires the related owner to fence that region
 before the transition can proceed.
 
-Historical internal implementation: terminal loss uses the predecessor shared item policy; protected instances were removed. D1.7 now requires all physically recoverable items to enter recoverable custody, and this predecessor settlement must be revised.
-Ordinary stock and equipment move into a unique durable
+Under D1.7, terminal loss moves every carried item into recoverable custody.
+Counted stock and equipment move into a unique durable
 `character_loot_outcomes` record with exact mass and a validated recoverable
-frame and proof reference. If recoverable ordinary possessions exist and the
+frame and proof reference. If recoverable possessions exist and the
 owner cannot validate their anchor, the transaction aborts. D2 owns the
 physical loot object and recovery behavior.
 
@@ -395,7 +395,7 @@ injected or deferred to their B6/world owners.
 Intentional unsafe logout requires a live session and an authoritative
 departure proof at the command tick. Its shared settlement commits carried
 debit and the recoverable `character_loot_outcomes` record with presence and
-the account-scoped receipt. The predecessor implementation kept the run and protected instances on a functional assignment, otherwise discarding protected instances. This behavior is superseded by D1.7: all carried physical items must enter recoverable loot, regardless of mission relevance or rarity; terminal run status remains separate. The cache keeps counted stock and the original
+the account-scoped receipt. Under D1.7, all carried physical items enter recoverable loot, regardless of mission relevance or rarity. The run stays alive with a functional assigned pod and otherwise becomes terminal. The cache keeps counted stock and the original
 equipment graph, departure support, authorizing operation and tick. Invalid
 support, missing related authority or failed writes leave custody in place.
 D2 owns materialization and access to the recovered cache.

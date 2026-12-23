@@ -1,6 +1,5 @@
 import type { ClientSession, Db } from 'mongodb'
 import type { Clock } from '../accounts/lifecycle'
-import type { PrimaryItemCatalog } from '../crafting/primaryItems'
 import { nonnegative, verifyShipTick, type LiveTick } from '../ship/ship-custody'
 import { POD_TICK_HZ } from './pod-power'
 import { gameplayCommand, gameplayRuns, openPresence, ownedRun,
@@ -36,8 +35,7 @@ function requestOf(request: GraceRequest) {
   return { runId, presenceRevision }
 }
 
-export function openDisconnectGrace(db: Db, ports: DisconnectPorts, graceSeconds = 60,
-  primary?: PrimaryItemCatalog, clock?: Clock) {
+export function openDisconnectGrace(db: Db, ports: DisconnectPorts, graceSeconds = 60, clock?: Clock) {
   const durationTicks = graceSeconds * POD_TICK_HZ
   if (!nonnegative(durationTicks) || !durationTicks) throw Error('Invalid disconnect grace duration')
   const graceTicks = BigInt(durationTicks)
@@ -130,7 +128,7 @@ export function openDisconnectGrace(db: Db, ports: DisconnectPorts, graceSeconds
         const found = await readGrace(records, request, context.sessionId)
         if (found.kind === 'terminal') return found
         if (!found.expired) throw Error('Disconnect grace is still active')
-        return settleUnsafeExit(records, found.run, found.row, ports, primary)
+        return settleUnsafeExit(records, found.run, found.row, ports)
       })
     },
   }

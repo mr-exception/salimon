@@ -48,7 +48,6 @@ function resource(catalog: ResourceCatalog, id: string): void {
 export function countItemDefinition(catalog: CountItemCatalog, id: string): CountItemDefinition {
   if (!id || !Object.hasOwn(catalog, id) || !catalog[id]) throw new RangeError('Unknown item: ' + id)
   const value = catalog[id]!
-  if (Object.hasOwn(value, 'classification')) throw new RangeError('Classified item cannot be counted: ' + id)
   integer(value.gramsPerItem, 'gramsPerItem', 1)
   integer(value.stackSize, 'stackSize', 1)
   return value

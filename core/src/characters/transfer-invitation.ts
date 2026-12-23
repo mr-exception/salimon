@@ -259,7 +259,7 @@ export function openTransferInvitations(db: Db, ports: TransferInvitationPorts, 
         }
         return { kind: 'prompt' as const, proposalId: found.proposal.id, expiresAt: found.proposal.expiresAt,
           hostName: target.hostName, shipName: target.shipName,
-          warning: 'Transfer drops all ordinary inventory, equipped suit, tools and installed modules at departure.' }
+          warning: 'Transfer drops all carried inventory, equipped suit, tools and installed modules at departure.' }
       })
     },
 

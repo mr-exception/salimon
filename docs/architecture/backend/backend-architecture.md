@@ -219,12 +219,40 @@ reports progress. A blocked route ends as `failed` where the character stands.
   `stand` returns to the first clear spot beside the chair. An ended connection frees the chair.
   Sitting grants no flight control yet.
 
-Door and stand settle at their tick. Pod entry and sitting read durable facts, so they
+- `equip-tool` and `stow-tool` take the gathering tool in and out of hand. `gather` works
+  an outcrop with the tool, and `stop-gathering` ends that.
+
+Door, stand, tool and gathering actions settle at their tick. Pod entry and sitting read durable facts, so they
 settle like the other lifecycle requests. Snapshots carry each visible character's
 posture and each visible Scout's door state. Live power loss does not yet change a
 seated pilot's view, because continuous pod power and wear settlement belongs to
 [#1214](https://github.com/mr-exception/salimon/issues/1214). Admission respects
 committed pod loss and death, but no live tick drains a pod yet.
+
+### Live gathering
+
+Every published outcrop is a shared visible object with one balance of whole items. A
+standing character with the tool in hand gathers within the
+[shared reach](../../../core/src/crafting/resourceGathering.ts), 2.3 m for mineral and
+1.9 m for biomass, at the rested pace of the R1 playtest catalog. The
+[gathering step](../../../core/src/online/gathering.ts) adds work at the fixed tick.
+Walking, leaving reach, stowing the tool or losing the connection stops it. Partial work
+belongs to one character at one outcrop, grants no item and is checkpointed with
+physical state, so a crash can lose the newest few seconds of it.
+
+A finished item settles like a lifecycle request, in the owner's fenced transaction. It
+debits the outcrop, credits the character and stores the recovery record together,
+conditional on both observed balances. The live balances change only after that commit,
+so snapshots never show an unconfirmed item. An empty outcrop, or a load without room
+for the next whole item, stops the work, and `self.gathering.stopped` says why. A spent
+outcrop stays visible with nothing remaining. `self.cargo` shows the character's own
+committed load.
+
+Recovery compares every outcrop balance with its depletion record and refuses to start
+on a difference. The starter zone is published free of exposure hazards, so gathering
+has no hazard check there. Hunger, fatigue and hazard limits on work wait for live
+survival in [#1214](https://github.com/mr-exception/salimon/issues/1214), and tool
+upgrades for [#1213](https://github.com/mr-exception/salimon/issues/1213).
 
 ### Command and snapshot contract (illustrative)
 

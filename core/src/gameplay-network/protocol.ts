@@ -13,7 +13,10 @@ export type LifecycleIntent =
       readonly offlineRunId: string }
   | { readonly kind: 'commit-transfer'; readonly proposalId: string }
 
-export type PhysicalAction = 'open' | 'close' | 'stand'
+const physicalActions = ['open', 'close', 'stand', 'equip-tool', 'stow-tool', 'gather', 'stop-gathering'] as const
+/** Actions that settle at their tick without a durable transaction. */
+export type PhysicalAction = typeof physicalActions[number]
+export const isPhysicalAction = (action: string): action is PhysicalAction => physicalActions.includes(action as PhysicalAction)
 
 export type GameplayIntent =
   | LifecycleIntent
@@ -24,6 +27,7 @@ export type GameplayIntent =
   /** Walk around obstacles to a spot, given by its x and z offsets in a visible frame. */
   | { readonly kind: 'walk-to'; readonly frameId: string; readonly x: number; readonly y: number }
   /** `open` and `close` use `<shipId>:entry`, `sit` and `stand` use `<shipId>:cockpit`, `enter-pod` uses the pod ID.
+   * `equip-tool` and `stow-tool` use `gathering-tool`, `gather` and `stop-gathering` use the outcrop's entity ID.
    * Actions name the wanted state, so a repeated request never undoes itself. */
   | { readonly kind: 'interact'; readonly action: PhysicalAction | 'sit' | 'enter-pod'; readonly targetId: string }
   | { readonly kind: 'sync' }
@@ -51,6 +55,18 @@ export interface VisibleEntity {
   readonly posture?: 'standing' | 'seated' | 'in-pod'
   /** Ships only: the aft boarding door. */
   readonly door?: 'open' | 'closed'
+  /** Gatherable objects only. A spent outcrop stays visible with nothing remaining. */
+  readonly deposit?: { readonly itemId: string; readonly remaining: number }
+}
+
+/** Committed contents. Usage includes equipment that `items` does not list. */
+export interface CargoView {
+  readonly revision: string
+  readonly items: Readonly<Record<string, number>>
+  readonly grams: number
+  readonly slots: number
+  readonly capacityGrams: number
+  readonly capacitySlots: number
 }
 
 export interface VisibleSnapshot {
@@ -64,6 +80,10 @@ export interface VisibleSnapshot {
     readonly lastProcessedInputSequence: string
     /** Progress of the latest walk-to. */
     readonly route?: 'planning' | 'moving' | 'arrived' | 'failed'
+    readonly cargo?: CargoView
+    /** Present while the gathering tool is in hand. Work that ends by itself says why. */
+    readonly gathering?: { readonly targetId?: string; readonly progress?: number;
+      readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' }
     readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
   }
 }
@@ -126,7 +146,7 @@ function readIntention(value: unknown): GameplayIntent {
     return intent as unknown as GameplayIntent
   }
   if (intent?.kind === 'interact' && exact(intent, ['kind', 'action', 'targetId']) && id(intent.targetId) &&
-      ['open', 'close', 'sit', 'stand', 'enter-pod'].includes(intent.action as string)) {
+      ['sit', 'enter-pod', ...physicalActions].includes(intent.action as string)) {
     return intent as unknown as GameplayIntent
   }
   if (intent?.kind === 'sync' && exact(intent, ['kind'])) return { kind: 'sync' }
@@ -154,14 +174,41 @@ export function encodeGameplayCommand(command: GameplayCommand) {
 const triple = (value: unknown, validate: (part: unknown) => boolean) =>
   Array.isArray(value) && value.length === 3 && value.every(validate)
 
-const details = { posture: ['standing', 'seated', 'in-pod'], door: ['open', 'closed'] }
+const amount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0
+
+function validDeposit(value: unknown) {
+  const deposit = fields(value)
+  return deposit !== null && exact(deposit, ['itemId', 'remaining']) && id(deposit.itemId) && amount(deposit.remaining)
+}
+
+function validCargo(value: unknown) {
+  const cargo = fields(value)
+  const items = fields(cargo?.items)
+  return cargo !== null && items !== null && exact(cargo, ['revision', 'items', 'grams', 'slots', 'capacityGrams', 'capacitySlots']) &&
+    counter(cargo.revision) && [cargo.grams, cargo.slots, cargo.capacityGrams, cargo.capacitySlots].every(amount) &&
+    Object.entries(items).every(([item, count]) => id(item) && amount(count) && count !== 0)
+}
+
+function validGathering(value: unknown) {
+  const gathering = fields(value)
+  if (!gathering) return false
+  const working = Object.hasOwn(gathering, 'targetId')
+  const stopped = Object.hasOwn(gathering, 'stopped')
+  return exact(gathering, [...(working ? ['targetId', 'progress'] : []), ...(stopped ? ['stopped'] : [])]) &&
+    (!working || id(gathering.targetId) && axis(gathering.progress) && (gathering.progress as number) >= 0) &&
+    (!stopped || ['moved', 'depleted', 'full', 'refused'].includes(gathering.stopped as string))
+}
+
+const oneOf = (...values: unknown[]) => (value: unknown) => values.includes(value)
+const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('open', 'closed'), deposit: validDeposit }
 
 function validEntity(value: unknown) {
   const entity = fields(value)
-  const detail = entity?.kind === 'character' ? 'posture' : entity?.kind === 'ship' ? 'door' : undefined
+  const detail = entity?.kind === 'character' ? 'posture' : entity?.kind === 'ship' ? 'door' :
+    entity?.kind === 'object' ? 'deposit' : undefined
   const described = detail !== undefined && entity !== null && Object.hasOwn(entity, detail)
   if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position', ...(described ? [detail] : [])]) ||
-      described && !details[detail].includes(entity[detail] as string) || !id(entity.id) ||
+      described && !details[detail](entity[detail]) || !id(entity.id) ||
       !counter(entity.revision) || !['character', 'ship', 'object', 'scanner-contact'].includes(entity.kind as string)) return false
   const position = fields(entity.position)
   return position && exact(position, ['frameId', 'cells', 'offsets']) && id(position.frameId) &&
@@ -175,6 +222,11 @@ function validSelf(value: unknown) {
   if (Object.hasOwn(self, 'route')) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
+  }
+  for (const [name, valid] of [['cargo', validCargo], ['gathering', validGathering]] as const) {
+    if (!Object.hasOwn(self, name)) continue
+    if (!valid(self[name])) return false
+    expected.push(name)
   }
   if (!Object.hasOwn(self, 'transferRequest')) return exact(self, expected)
   const request = fields(self.transferRequest)

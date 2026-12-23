@@ -116,7 +116,13 @@ console.log(['C0000201', '192.0.2.1', 2, (Date.now() / 1000).toFixed(3), '0.001'
     let output = ''
     for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output += data })
     const exited = once(child, 'exit')
-    env.cleanups.push(async () => { child.kill('SIGKILL'); await exited })
+    env.cleanups.push(async () => {
+      // A killed process can leave a transaction open, and MongoDB holds its locks for a minute.
+      child.kill('SIGTERM')
+      await Promise.race([exited, delay(5000, undefined, { ref: false })])
+      child.kill('SIGKILL')
+      await exited
+    })
     await until(async () => {
       assert.equal(child.exitCode, null, output)
       return fetch(`http://127.0.0.1:${port}/api/v1/health/ready`).then(response => response.ok, () => false)

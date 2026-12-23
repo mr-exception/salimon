@@ -83,6 +83,9 @@ test('a version 1 database keeps its runs and reservations and gains the new sit
   assert.deepEqual(await world.collection('world_outcrop_depletion').findOne(),
     { ...depletion, publication: { ...starterWorldPublication } })
 
+  // This depletion has no operation behind it, and an owner refuses balances it cannot explain.
+  await assert.rejects(world.start(), /No verified physical checkpoint/)
+  await world.collection('world_outcrop_depletion').deleteOne({ _id: depletion._id })
   core = await world.start()
   const returned = await core.connect(await accounts[0].login())
   const resumed = await returned.ask({ kind: 'enter' })

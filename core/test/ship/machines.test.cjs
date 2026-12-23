@@ -3,8 +3,9 @@ const { test } = require('node:test')
 const { freshGearBench, validateGearBench } = require('../../dist/crafting/gear-bench')
 const { freshFabricator, FABRICATOR_RECIPE_ID } = require('../../dist/crafting/scoutFabricator')
 const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
-const { SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
+const { PLAYTEST_FUEL_CATALOG_VERSION, SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
 const { machineLoadPhases, requestMachines, stepShipMachines, validateShipMachines } = require('../../dist/ship/machines')
+const { refitStarterCore } = require('../../dist/ship/starter-refit')
 
 const shipId = 'scout', hold = 'cargo:scout', locker = 'cargo:locker'
 const suit = (id, remaining = '1000/1', kind = 'inventory') => ({ id, definitionId: 'suit:basic', remaining, location: { kind } })
@@ -14,8 +15,8 @@ const load = (items = {}, instances) => ({ capacityGrams: 10_000, capacitySlots:
 const store = (id, items) => ({ id, shipId, capacityGrams: 50_000, capacitySlots: 12, quantities: {}, items })
 const machines = ({ chargeQ = 30_000_000, capacityQ = 120_000_000 } = {}) => ({
   power: { version: 1, revision: 0, capacityQ, freeQ: chargeQ, safetyTargetQ: 0, safetyQ: 0, reservations: [] },
-  fuel: { catalogVersion: SCOUT_FUEL_CATALOG_VERSION, maxWatts: 10_000, queue: [...emptyCoreFuelQueue()], converted: {} },
-  fabricator: freshFabricator(), bench: freshGearBench() })
+  fuel: { catalogVersion: PLAYTEST_FUEL_CATALOG_VERSION, maxWatts: 10_000, queue: [...emptyCoreFuelQueue()], converted: {} },
+  systemsWatts: 0, fabricator: freshFabricator(), bench: freshGearBench() })
 const goods = (items, stored = {}, extra = {}) => ({ inventory: load(items), machines: machines(),
   stores: Object.fromEntries(Object.entries(stored).map(([id, held]) => [id, store(id, held)])), ...extra })
 const ask = (state, request) => requestMachines(state, request, shipId)
@@ -69,8 +70,8 @@ test('jobs pay for every tick, share one reserve and finish in their trays', () 
   const start = goods({ mineral: 2 }, {}, { machines: machines({ chargeQ: 6_000_000 + 1_800_000 }) })
   let state = ask(start, { kind: 'start', machine: 'fabricator', recipeId: FABRICATOR_RECIPE_ID })
   state = ask(state, { kind: 'start', machine: 'bench', recipeId: 'module:radiation:t1' })
-  assert.deepEqual(machineLoadPhases(state.machines).map(({ ticks, other }) => [ticks, other.map(load => load.consumerId).sort()]),
-    [[900, ['fabricator', 'gear-bench']], [300, ['fabricator']]])
+  assert.deepEqual(machineLoadPhases(state.machines, 5000).map(({ ticks, other }) => [ticks, other.map(load => load.consumerId).sort()]),
+    [[900, ['fabricator', 'gear-bench']], [300, ['fabricator']], [3800, []]])
   assert.throws(() => ask(state, { kind: 'claim', machine: 'bench', jobId: 1 }), /Stale/)
   state = run(state, 1199)
   assert.equal(state.machines.fabricator.job.remainingTicks, 1)
@@ -97,6 +98,36 @@ test('without charge a job waits unchanged and resumes where it stopped', () => 
   assert.equal(state.machines.fabricator.tray.jobId, 1)
   // 12,000 opening charge and 12,000,000 converted, less 1,200 ticks at 5 kW.
   assert.equal(stored(state) - 12_000, 10_000 * 1200 - 5000 * 1200)
+})
+
+test('ship systems draw before jobs and never touch the emergency reserve', () => {
+  const powered = machines({ chargeQ: 7000 * 900 + 5000 * 300 })
+  const start = goods({ mineral: 2 }, {}, { machines: { ...powered, systemsWatts: 5000,
+    power: { ...powered.power, safetyTargetQ: 60_000, safetyQ: 60_000 } } })
+  assert.deepEqual(machineLoadPhases(start.machines, 100).map(({ ticks, other }) => [ticks, other.map(load => load.watts)]), [[100, [5000]]])
+  let state = run(ask(start, { kind: 'start', machine: 'bench', recipeId: 'module:radiation:t1' }), 900)
+  assert.equal(state.machines.bench.tray.jobId, 1)
+  assert.equal(state.machines.power.freeQ, 5000 * 300)
+  state = run(state, 300)
+  assert.deepEqual([state.machines.power.freeQ, state.machines.power.safetyQ], [0, 60_000])
+  assert.equal(stepShipMachines(state.machines, shipId), state.machines)
+  for (const systemsWatts of [-1, .5, undefined]) assert.throws(() => validateShipMachines({ ...state.machines, systemsWatts }), /systems draw/)
+})
+
+test('a refit gives an earlier Scout the current starter Core and keeps its fuel and work', () => {
+  const starter = { maxWatts: 20_000_000, systemsWatts: 5000, power: { version: 1, revision: 0, capacityQ: 600, freeQ: 400,
+    safetyTargetQ: 50, safetyQ: 50, reservations: [] } }
+  const { machines: { systemsWatts, ...before } } = run(ask(ask(goods({ mineral: 3 }), { kind: 'load', slot: 0, itemId: 'mineral' }),
+    { kind: 'start', machine: 'bench', recipeId: 'module:radiation:t1' }), 750)
+  const after = refitStarterCore(before, starter)
+  assert.deepEqual(after, { ...before, systemsWatts: 5000, power: { ...starter.power, revision: 750 },
+    fuel: { ...before.fuel, catalogVersion: SCOUT_FUEL_CATALOG_VERSION, maxWatts: 20_000_000,
+      queue: [{ itemId: 'mineral', generatedJ60: '7500000000' }, null, null, null, null] } })
+  assert.equal(before.fuel.queue[0].generatedJ60, '7500000')
+  validateShipMachines(after)
+  assert.equal(refitStarterCore(after, starter), after)
+  const reservations = [{ consumerId: 'flight', remainingQ: 1 }]
+  assert.throws(() => refitStarterCore({ ...before, power: { ...before.power, reservations } }, starter), /reserved/)
 })
 
 test('a repair holds the suit and its module, restores exactly the paid amount and hands both back', () => {

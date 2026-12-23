@@ -102,9 +102,11 @@ handoff and final numerical balance remain separate qualification.
 ### Approved starter Scout balance (2026-12-23)
 
 The owner approved these values. They replace the provisional Scout targets
-above and the interim fuel yields once #1214 adopts them. Until then the live
-world and the browser keep their current values. Adopt the tank, generation,
-fuel and ship-systems values together.
+above and the interim fuel yields. The live world uses the Core, generation, fuel,
+ship-systems and reserve values, and a [refit](../universe/canonical-planet-generation.md#approved-publication-and-migration-policy-2026-10-21)
+gives them to earlier Scouts. Thrust, launch and landing values wait for live flight in
+[#1214](https://github.com/mr-exception/salimon/issues/1214). The browser playtest keeps
+its own values.
 
 | Value | Approved |
 | --- | --- |

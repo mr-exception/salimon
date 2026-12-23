@@ -215,7 +215,7 @@ reports progress. A blocked route ends as `failed` where the character stands.
   and its state is checkpointed.
 - `enter-pod` moves a character within 1.9 m into its own assigned operational pod,
   where safe logout can be prepared. Claiming another pod by entering it is not live.
-- `sit` puts the ship's owner in its pilot chair when the Scout has stored energy.
+- `sit` puts the ship's owner in its pilot chair when the Scout has energy outside its emergency reserve.
   `stand` returns to the first clear spot beside the chair. An ended connection frees the chair.
   Sitting grants no flight control yet.
 
@@ -300,8 +300,10 @@ are not live. See [module progression](../../specifications/spaceships/module-pr
 ### Live ship machines
 
 The region owner runs the Energy Core, Fabricator and Gear Bench of every ship at the fixed tick, with the
-[shared machine rules](../../../core/src/ship/machines.ts). Loads draw from stored charge
-first. Loaded fuel then converts into the free capacity and pauses while the Core is full.
+[shared machine rules](../../../core/src/ship/machines.ts) and the
+[approved Core and fuel values](../../specifications/navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23).
+The cockpit and artificial gravity draw 5 kW together all the time, before any other load.
+They and the machines never use the 3 GJ emergency reserve. Loads draw from stored charge first. Loaded fuel then converts into the free capacity and pauses while the Core is full.
 Machines keep running while their players are away. Each tick changes memory only, so an
 idle or working ship writes nothing to the database.
 

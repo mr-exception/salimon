@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { atMachine, inBay, machine, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
+const { atMachine, drawnBetween, inBay, machine, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
 const { online, until } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
@@ -60,13 +60,15 @@ test('a player changes suits and modules, repairs a suit exactly and improves th
   // The suit goes into the bench with its modules, and only the requested durability is paid for.
   await refused(client, ...['601/1', '0/1', '1200/2'].map(amount => machine(client, 'repair-suit', { gearId: spare.id, amount })),
     machine(client, 'repair-suit', { gearId: worn, amount: '1/1' }))
+  const before = client.last()
   await settle(client, machine(client, 'repair-suit', { gearId: spare.id, amount: '600/1' }))
   const during = client.last().self
   assert.deepEqual([during.cargo.gear.length, during.cargo.items, during.ship.bench.job.recipeId], [2, { mineral: 3 }, 'repair'])
   await refused(client, place(client, shield.id, inventory))
   await world.elapse(core, 31)
   await client.see(({ self }) => self.ship.bench.output)
-  assert.equal(client.last().self.ship.chargeJ, 500_000 - 60_000)
+  const after = client.last()
+  assert.ok(Math.abs(before.self.ship.chargeJ - after.self.ship.chargeJ - 60_000 - drawnBetween(before, after)) <= 2)
   await settle(client, machine(client, 'claim-output', { machine: 'bench', jobId: 1 }))
   const repaired = client.last().self.cargo.gear
   assert.deepEqual(repaired.filter(({ id }) => [spare.id, shield.id].includes(id)), [{ ...spare, remaining: '1000/1' }, shield])

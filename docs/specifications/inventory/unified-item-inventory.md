@@ -36,7 +36,7 @@ Remove independent raw input buffers and user-managed reserved storage. At job s
 
 ### #1102 browser machine playtest
 
-Fresh New Journey uses five counted fuel positions. The 10 kW browser generation cap and starter reserve remain at their existing settings. Interim yields derive directly from the signed-off mass-based rates and current whole-item masses: 500,000 J/mineral and 1,000,000 J/biomass. These are continuity values for the playtest, with final balance still open. A full reserve pauses without banking unused work. Waiting fuel remains withdrawable; an item becomes active when it first delivers energy.
+Fresh New Journey uses five counted fuel positions. The 10 kW browser generation cap and starter reserve remain at their existing settings. Interim yields derive directly from the signed-off mass-based rates and current whole-item masses: 500,000 J/mineral and 1,000,000 J/biomass. These are continuity values for the browser playtest. The live world uses the [approved yields](../navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23). A full reserve pauses without banking unused work. Waiting fuel remains withdrawable; an item becomes active when it first delivers energy.
 
 The fresh crafting route counts carried items and eligible same-ship stock from Scout Storage and the installed utility locker. It sources carried stock first and reserves the entire recipe atomically. Ingredient buffers are absent in this route. The Fabricator retains its approved marker recipe. The Gear Bench uses the following provisional whole-item catalog for every craft. Existing craft times, 2 kW paid advancement, and explicit tray claims carry forward.
 

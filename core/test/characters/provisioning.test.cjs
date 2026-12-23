@@ -15,7 +15,7 @@ const manifest = {
   version: 1, id: 'fixture-starter', startingPlanetId: 'fixture-vesper',
   characterItems: { biomass: 2 }, cargoItems: { mineral: 5 }, cargoCapacityGrams: 50_000, cargoCapacitySlots: 12,
   core: { power: { version: 1, revision: 0, capacityQ: 120_000_000, safetyTargetQ: 0,
-    freeQ: 30_000_000, safetyQ: 0, reservations: [] }, maxWatts: 10_000 },
+    freeQ: 30_000_000, safetyQ: 0, reservations: [] }, maxWatts: 10_000, systemsWatts: 0 },
   pod: { watts: 2, maximumDurability: 51_840_001, wearPerTick: 1, priority: 1 },
 }
 const now = new Date('2026-12-18T10:00:00Z')

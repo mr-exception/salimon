@@ -1,4 +1,4 @@
-import { scoutCountedFuelCatalog } from '../../core/src/power/scoutFuelCatalog.ts'
+import { PLAYTEST_FUEL_CATALOG_VERSION, scoutFuelCatalog } from '../../core/src/power/scoutFuelCatalog.ts'
 import { quoteJump, type JumpPriceInput } from './jumpPricing.ts'
 
 interface FuelSupply {
@@ -38,7 +38,7 @@ export function assessJumpEconomy(scenario: EconomyScenario) {
   const sources = scenario.supply.map(source => {
     const count = whole(source.accessibleCount) - whole(source.maintenanceCount)
     if (count < 0n) throw RangeError('Maintenance items exceed accessible stock')
-    const jPerItem = scoutCountedFuelCatalog.get(source.itemId).yieldJoules
+    const jPerItem = scoutFuelCatalog(PLAYTEST_FUEL_CATALOG_VERSION).get(source.itemId).yieldJoules
     return { count, qPerItem: BigInt(jPerItem) * 60n, ticksPerItem: whole(source.gatherTicksPerItem, 1) }
   })
   const availableFuelQ = sources.reduce((sum, source) => sum + source.count * source.qPerItem, 0n)

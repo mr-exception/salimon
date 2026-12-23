@@ -18,6 +18,7 @@ interface FabricatorTickReceipt extends LiveTick {
 export interface FabricatorFunding {
   readonly power: PowerLedger
   readonly fuel?: CountedFuelCustody
+  readonly systemsWatts?: number
   /** Null only on an explicitly provisioned ship awaiting its first verified anchor. */
   readonly clock: (LiveTick & { readonly last?: FabricatorTickReceipt }) | null
 }

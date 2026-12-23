@@ -3,7 +3,7 @@ const { test } = require('node:test')
 const { freshGearBench } = require('../../dist/crafting/gear-bench')
 const { freshFabricator } = require('../../dist/crafting/scoutFabricator')
 const { emptyCoreFuelQueue, encodeCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
-const { SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
+const { PLAYTEST_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
 const { applyChange, captureOnline, emptyWorld, lifecycleScope, restoreOnline, stepMachines, stepOnline } = require('../../dist/online/region-state')
 
 const frame = { version: 1, kind: 'planet-fixed', regionId: 'zone', supportId: 'planet', position: [1, 2, 3] }
@@ -16,9 +16,9 @@ const maxWatts = 10_000
 /** A Scout's machines with waiting fuel and room for its energy. */
 const ship = (fuel = {}, since = null) => ({ shipId: 'scout', since, machines: {
   power: { version: 1, revision: 0, capacityQ: 60_000_000, safetyTargetQ: 0, freeQ: 0, safetyQ: 0, reservations: [] },
-  fuel: { catalogVersion: SCOUT_FUEL_CATALOG_VERSION, maxWatts, converted: {},
+  fuel: { catalogVersion: PLAYTEST_FUEL_CATALOG_VERSION, maxWatts, converted: {},
     queue: encodeCoreFuelQueue([...Object.keys(fuel).map(itemId => ({ itemId, generatedJ60: 0n })), ...emptyCoreFuelQueue()].slice(0, 5)) },
-  fabricator: freshFabricator(), bench: freshGearBench() } })
+  systemsWatts: 0, fabricator: freshFabricator(), bench: freshGearBench() } })
 const kinds = step => step.effects.map(effect => effect.payload.request.kind)
 
 test('lifecycle requests settle one at a time in admission order, with due expiry first', () => {

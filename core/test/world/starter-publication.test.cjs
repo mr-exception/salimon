@@ -3,7 +3,8 @@ const { createHash } = require('node:crypto')
 const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { test } = require('node:test')
-const { openStarterCatalog, starterWorldPublication, supersededStarterPublication } = require('../../dist/world/catalog.js')
+const { openStarterCatalog, starterWorldPublication, supersededStarterPublications } = require('../../dist/world/catalog.js')
+const { SCOUT_FUEL_CATALOG_VERSION, scoutFuelCatalog } = require('../../dist/power/scoutFuelCatalog.js')
 
 const read = (name, version) => readFileSync(
   join(__dirname, `../../src/world/publications/starter-zone-s000007${name}-v${version}.json`), 'utf8').replace(/\n$/, '')
@@ -11,23 +12,32 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const seed = bytes => /"seed":(\d+)/.exec(bytes)[1]
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
 
-test('starter version 2 only adds sites and outcrops to the unchanged version 1 world', () => {
-  const [before, after] = [1, 2].map(version => read('', version))
-  const [motionBefore, motionAfter] = [1, 2].map(version => read('-motion', version))
-  assert.deepEqual([sha256(before), sha256(motionBefore)],
-    [supersededStarterPublication.worldDigest, supersededStarterPublication.motionDigest])
-  assert.deepEqual([sha256(after), sha256(motionAfter)],
-    [starterWorldPublication.worldDigest, starterWorldPublication.motionDigest])
-  assert.equal(seed(after), seed(before))
-  const old = JSON.parse(before)
-  const current = JSON.parse(after)
-  assert.deepEqual(current.starter.sites.slice(0, 2), old.starter.sites)
-  assert.deepEqual(current.resources.outcrops.slice(0, 4), old.resources.outcrops)
-  current.revision = old.revision
-  current.starter.sites = old.starter.sites
-  current.resources.outcrops = old.resources.outcrops
-  assert.deepEqual(current, old)
-  assert.deepEqual({ ...JSON.parse(motionAfter), world_sha256: '' }, { ...JSON.parse(motionBefore), world_sha256: '' })
+test('every starter version keeps the terrain, motion, sites and outcrops of the ones before it', () => {
+  const versions = [1, 2, 3].map(version => ({ bytes: read('', version), motion: read('-motion', version) }))
+  assert.deepEqual(versions.map(({ bytes, motion }) => [sha256(bytes), sha256(motion)]),
+    [...supersededStarterPublications, starterWorldPublication].map(({ worldDigest, motionDigest }) => [worldDigest, motionDigest]))
+  for (const { bytes, motion } of versions) {
+    assert.equal(seed(bytes), seed(versions[0].bytes))
+    assert.deepEqual({ ...JSON.parse(motion), world_sha256: '' }, { ...JSON.parse(versions[0].motion), world_sha256: '' })
+  }
+  const [first, second, third] = versions.map(({ bytes }) => JSON.parse(bytes))
+  assert.deepEqual(second.starter.sites.slice(0, 2), first.starter.sites)
+  assert.deepEqual(second.resources.outcrops.slice(0, 4), first.resources.outcrops)
+  assert.deepEqual({ ...second, revision: first.revision, resources: { ...second.resources, outcrops: first.resources.outcrops },
+    starter: { ...second.starter, sites: first.starter.sites } }, first)
+  const { manifest } = second.starter
+  assert.deepEqual({ ...third, revision: second.revision, starter: { ...third.starter, manifest: { ...third.starter.manifest,
+    id: manifest.id, core: manifest.core } } }, second)
+})
+
+test('a new Scout gets the approved Core and fuel yields', async () => {
+  const { world } = await openStarterCatalog()
+  const { core: { power, maxWatts, systemsWatts } } = world.starter.manifest
+  assert.deepEqual([power.capacityQ, power.freeQ + power.safetyQ, power.safetyTargetQ, power.safetyQ].map(quanta => quanta / 60),
+    [60e9, 45e9, 3e9, 3e9])
+  assert.deepEqual([maxWatts, systemsWatts], [20e6, 5000])
+  const fuel = scoutFuelCatalog(SCOUT_FUEL_CATALOG_VERSION)
+  assert.deepEqual(['mineral', 'biomass'].map(item => fuel.get(item).yieldJoules), [500e6, 1e9])
 })
 
 test('the starter zone publishes sixteen separate sites on level ground with their own resources', async () => {

@@ -3,11 +3,11 @@ const { randomUUID } = require('node:crypto')
 const { test } = require('node:test')
 const { setTimeout: delay } = require('node:timers/promises')
 const { gameplayPath } = require('../../dist/gameplay-network/protocol')
-const { atMachine, machine, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
+const { atMachine, drawnBetween, itemJ, machine, newCharacter, prepare, run, systemsJ } = require('./cargo-fixture.cjs')
 const { briefLease, connect, database, entryPoint, settings, until } = require('./fixture.cjs')
 
 const recipeId = 'module:radiation:t1'
-const jobJ = 30_000, fuelJ = 500_000
+const jobJ = 30_000
 
 test('killing Core while machines run never loses, repeats or reverts a job, its materials or its energy', { timeout: 120_000 }, async t => {
   const env = await database(t)
@@ -20,11 +20,14 @@ test('killing Core while machines run never loses, repeats or reverts a job, its
   let revision = 0
 
   /** Energy and materials agree with each other in every snapshot, however far a crash took them back. */
-  function balanced({ self: { cargo, ship: { chargeJ, fuel, bench: { job, output } } } }) {
+  function balanced(snapshot) {
+    const { self: { cargo, ship: { fuel, bench: { job, output } } } } = snapshot
     const slots = fuel.filter(Boolean)
     const worked = job ? job.progress * jobJ : output || revision > 2 ? jobJ : 0
     const converted = revision ? 1 - (slots[0]?.remaining ?? 0) : 0
-    assert.ok(Math.abs(500_000 + converted * fuelJ - worked - chargeJ) <= 1, JSON.stringify({ chargeJ, fuel, job, output }))
+    // Downtime draws nothing, so the ship systems can only have used less than this.
+    const drawn = systemsJ(snapshot, converted * itemJ.mineral - worked)
+    assert.ok(drawn >= 0 && drawn <= drawnBetween({ tick: '0' }, snapshot) + 2, JSON.stringify(snapshot.self.ship))
     assert.equal(cargo.items.mineral, 4 - (revision > 0) - (revision > 1))
   }
   async function restart() {

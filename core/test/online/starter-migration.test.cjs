@@ -3,8 +3,10 @@ const { test } = require('node:test')
 const { spawnSync } = require('node:child_process')
 const { join } = require('node:path')
 const { shipKey } = require('../../dist/ship/ship-custody')
-const { openStarterCatalog, starterWorldPublication, supersededStarterPublication } = require('../../dist/world/catalog')
+const { openStarterCatalog, starterWorldPublication, supersededStarterPublications } = require('../../dist/world/catalog')
 const { migrateStarterWorld } = require('../../dist/world/starter-migration')
+const { PLAYTEST_FUEL_CATALOG_VERSION, SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
+const { atMachine, itemJ, machine, prepare, systemsJ } = require('./cargo-fixture.cjs')
 const { online, rewriteCheckpoint } = require('./fixture.cjs')
 
 const region = 'starter-s000007'
@@ -18,14 +20,34 @@ async function newCharacter(core, account) {
   return { client, ...result }
 }
 
-/** Rewrite a stopped database's timeline and checkpoints to what a version 1 Core leaves behind. */
-async function asVersionOne(world) {
-  const epoch = await rewriteCheckpoint(world, { publication: supersededStarterPublication })
+/** The Core that every Scout had before the approved balance, with the same items loaded. */
+const playtestCore = ({ systemsWatts, ...core }) => ({ ...core,
+  power: { ...core.power, capacityQ: 120_000_000, freeQ: 30_000_000, safetyTargetQ: 0, safetyQ: 0 },
+  fuel: { ...core.fuel, catalogVersion: PLAYTEST_FUEL_CATALOG_VERSION, maxWatts: 10_000,
+    queue: core.fuel.queue.map(slot => slot && { ...slot, generatedJ60: String(BigInt(slot.generatedJ60) / 1000n) }) } })
+const playtestMachines = live => ({ ...live, machines: playtestCore(live.machines) })
+
+/** Rewrite a stopped database to what a Core of an earlier publication leaves behind. Its checkpoint
+ * misses the last outcome, as after a crash. */
+async function asVersion(world, publication) {
+  const { epoch, tick, watermark } = await rewriteCheckpoint(world, { publication, missing: 1, edit: chunks => chunks.map(chunk => {
+    if (chunk.kind !== 'scheduler') return chunk
+    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries: entries.map(playtestMachines) })).toString('base64') }
+  }) })
   await world.collection('simulation_metadata').updateOne({ _id: 'universe' },
-    { $set: { timeline: JSON.stringify([supersededStarterPublication, epoch]) } })
+    { $set: { timeline: JSON.stringify([publication, epoch]) } })
+  const events = world.collection('simulation_critical_events')
+  const [last] = await events.find().sort({ sequenceKey: -1 }).limit(1).toArray()
+  assert.equal(BigInt(last.sequenceKey), BigInt(watermark) + 1n)
+  const { machines, ...change } = JSON.parse(last.recovery)
+  assert.ok(machines)
+  await events.updateOne({ _id: last._id }, { $set: { tick, recovery: JSON.stringify({ ...change, machines: machines.map(playtestMachines) }) } })
+  const ships = world.collection('ship_custody')
+  for (const { _id, state } of await ships.find().toArray()) await ships.updateOne({ _id }, { $set: { 'state.funding': playtestCore(state.funding) } })
 }
 
-test('a version 1 database keeps its runs and reservations and gains the new sites', { timeout: 60_000 }, async t => {
+for (const [index, superseded] of supersededStarterPublications.entries()) test(`a version ${index + 1} database keeps its runs, sites and fuel and refits its Scouts`, { timeout: 60_000 }, async t => {
   const world = await online(t)
   assert.equal(await migrateStarterWorld(world.db, 5000), 'fresh')
   let core = await world.start()
@@ -36,14 +58,20 @@ test('a version 1 database keeps its runs and reservations and gains the new sit
   const accounts = [await world.account('First'), await world.account('Second')]
   const settlers = []
   for (const account of accounts) settlers.push(await newCharacter(core, account))
-  await settlers[0].client.ask({ kind: 'enter' })
+  const [{ client, shipId }] = settlers
+  await prepare(world, settlers[0], atMachine(shipId, 'core'), { mineral: 2 })
+  await client.ask({ kind: 'enter' })
+  for (const slot of [0, 1]) {
+    await client.see(({ self }) => self?.ship?.revision === String(slot))
+    assert.equal((await client.ask(machine(client, 'load-fuel', { slot, itemId: 'mineral' }))).status, 'accepted')
+  }
   assert.equal(await core.close(), undefined)
   await world.collection('starter_site_reservations').deleteMany({ _id: { $in: later.map(row => row._id) } })
-  await asVersionOne(world)
+  await asVersion(world, superseded)
   const siteId = `site:${planet}:arrival`
   const outcropId = region + ':west:mineral'
   const depletion = { _id: shipKey(siteId, outcropId), siteId, outcropId, removedGrams: 5000 }
-  await world.collection('world_outcrop_depletion').insertOne({ ...depletion, publication: { ...supersededStarterPublication } })
+  await world.collection('world_outcrop_depletion').insertOne({ ...depletion, publication: { ...superseded } })
 
   const kept = ['characters', 'ship_custody', 'stasis_pods', 'spawn_bindings', 'starter_site_reservations', 'presence_records']
   const contents = () => Promise.all(kept.map(name => world.collection(name).find().sort({ _id: 1 }).toArray()))
@@ -70,7 +98,17 @@ test('a version 1 database keeps its runs and reservations and gains the new sit
   assert.equal(command.status, 0, command.stderr)
   assert.equal(JSON.parse(command.stdout).outcome, 'migrated')
   assert.equal(await migrateStarterWorld(world.db, 5000), 'current')
-  assert.deepEqual(await contents(), before)
+  const migrated = await contents()
+  const shipsAt = kept.indexOf('ship_custody')
+  for (const [at, { state }] of migrated[shipsAt].entries()) {
+    const { funding } = state, old = before[shipsAt][at].state.funding
+    assert.deepEqual([funding.power.capacityQ, funding.power.freeQ + funding.power.safetyQ, funding.power.safetyTargetQ, funding.fuel.maxWatts, funding.systemsWatts],
+      [60e9 * 60, 45e9 * 60, 3e9 * 60, 20e6, 5000])
+    assert.equal(funding.fuel.catalogVersion, SCOUT_FUEL_CATALOG_VERSION)
+    assert.deepEqual([funding.clock, funding.fuel.queue.map(slot => slot?.itemId)], [old.clock, old.fuel.queue.map(slot => slot?.itemId)])
+    state.funding = old
+  }
+  assert.deepEqual(migrated, before)
   assert.deepEqual(await world.collection('world_outcrop_depletion').findOne(),
     { ...depletion, publication: { ...starterWorldPublication } })
 
@@ -82,6 +120,14 @@ test('a version 1 database keeps its runs and reservations and gains the new sit
   const resumed = await returned.ask({ kind: 'enter' })
   assert.equal(resumed.result.kind, 'reconnected')
   assert.equal(resumed.result.runId, settlers[0].runId)
+  // The last outcome, which only its recovery record held, continues with the new Core as well.
+  await returned.see(({ self }) => self?.ship)
+  const { self: { ship } } = returned.last()
+  assert.deepEqual([ship.capacityJ, ship.revision, ship.fuel.filter(Boolean).length], [60e9, '2', 2])
+  const converted = itemJ.mineral * (1 - ship.fuel[0].remaining)
+  assert.ok(converted > 0)
+  // It was committed partway through the first item, and its Core started over at the starting charge.
+  assert.ok(Math.abs(systemsJ(returned.last(), converted)) < itemJ.mineral)
   const second = await core.connect(await accounts[1].login())
   assert.equal((await second.ask({ kind: 'enter' })).result.runId, settlers[1].runId)
   const third = await newCharacter(core, await world.account('Third'))

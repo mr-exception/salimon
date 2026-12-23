@@ -24,7 +24,7 @@ export type MachineShip = Ship<{
   readonly fabricator: FabricatorState
   /** Absent on ships provisioned before the live bench. */
   readonly bench?: GearBench
-  readonly funding: { readonly power: PowerLedger; readonly fuel: CountedFuelCustody; readonly clock: LiveTick | null }
+  readonly funding: { readonly power: PowerLedger; readonly fuel: CountedFuelCustody; readonly systemsWatts: number; readonly clock: LiveTick | null }
 }>
 
 /** What the player saw. Any other change to either side refuses the request. */
@@ -39,9 +39,9 @@ const sameTick = (a: LiveTick | null, b: LiveTick | null) => a?.fence === b?.fen
 class MachineCustodyConflict extends Error {}
 
 export function committedMachines({ shipId, state: { funding, fabricator, bench = freshGearBench() } }: MachineShip): LiveMachines {
-  const { power, fuel, clock } = funding
+  const { power, fuel, systemsWatts, clock } = funding
   return { shipId, since: clock && { fence: clock.fence, tick: clock.tick },
-    machines: validateShipMachines({ power, fuel, fabricator, bench }) }
+    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench }) }
 }
 
 /** Run machines for some live ticks. Idle machines keep their identity. */

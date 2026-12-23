@@ -184,8 +184,9 @@ async function online(t, options = {}) {
   return { ...env, start, elapse, collection: name => db.collection(name) }
 }
 
-/** Leave a stopped database with one checkpoint, as another version of Core would have written it. */
-async function rewriteCheckpoint(world, { publication = starterWorldPublication, edit = state => state }) {
+/** Leave a stopped database with one checkpoint, as another version of Core would have written it.
+ * It can report the newest outcomes as missing, so that recovery applies them again. */
+async function rewriteCheckpoint(world, { publication = starterWorldPublication, edit = state => state, missing = 0 }) {
   const { timeline, fence } = await world.collection('simulation_metadata').findOne({ _id: 'universe' })
   const epoch = JSON.parse(timeline)[1]
   const transact = (_fence, action) => world.db.client.withSession(session => session.withTransaction(() => action(session)))
@@ -195,8 +196,9 @@ async function rewriteCheckpoint(world, { publication = starterWorldPublication,
   await world.collection('simulation_checkpoint_heads').deleteMany({})
   await world.collection('simulation_checkpoint_manifests').deleteMany({})
   const written = store(publication)
-  await written.publish(await written.stage({ regionId, fence, tick: manifest.tick, epoch: manifest.epoch }, manifest.watermark, edit(state)))
-  return epoch
+  const watermark = String(BigInt(manifest.watermark) - BigInt(missing))
+  await written.publish(await written.stage({ regionId, fence, tick: manifest.tick, epoch: manifest.epoch }, watermark, edit(state)))
+  return { epoch, tick: manifest.tick, watermark }
 }
 
 async function connect(url, token) {

@@ -149,6 +149,17 @@ export function criticalOperations(db: Db) {
       return { kind: 'committed', receipt: result.receipt, recovery: result.recovery, sequence }
     },
 
+    /** For a migration that holds the owner fence: change the recovery records that a checkpoint does not cover yet. */
+    async rewrite(regionId: string, watermark: string, change: (recovery: string) => string, session: ClientSession) {
+      requireTransaction(session)
+      if (!checkpointSequence(watermark)) throw Error('Invalid checkpoint operation barrier')
+      const later = await events.find({ regionId, sequenceKey: { $gt: sequenceKey(watermark) } }, { session }).toArray()
+      for (const { _id, recovery } of later) {
+        const next = change(recovery)
+        if (next !== recovery) await events.updateOne({ _id }, { $set: { recovery: next } }, { session })
+      }
+    },
+
     async reconcile<State>(regionId: string, watermark: string, checkpointTick: string, activationTick: string,
       state: State, session: ClientSession,
       apply: (state: State, recovery: string, tick: string, session: ClientSession) => Promise<State>) {

@@ -11,7 +11,7 @@ import { FABRICATOR_GRAMS, validateFabricator } from '../crafting/scoutFabricato
 import { exactLoot } from '../loot/physical-recovery'
 import { lootSubjects, type LootRetention } from '../loot/valuation'
 import { decodeCoreFuelQueue } from '../power/coreFuelQueue'
-import { SCOUT_FUEL_CATALOG_VERSION, scoutCountedFuelCatalog } from '../power/scoutFuelCatalog'
+import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
 import type { FabricatorCustody } from '../ship/fabricator-boundary'
 import { nextShipOperationSequence, nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick, type Ship } from '../ship/ship-custody'
 
@@ -170,8 +170,7 @@ function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplemen
   const fabrication = validateFabricator(ship.state.fabricator)
   if (fabrication.tray) stock.set('wreck-fabricator-tray', exactLoot({ [fabrication.tray.itemId]: fabrication.tray.count }, []))
   const fuel = ship.state.funding?.fuel
-  const queue = fuel ? decodeCoreFuelQueue(scoutCountedFuelCatalog, fuel.queue) : []
-  if (fuel && fuel.catalogVersion !== SCOUT_FUEL_CATALOG_VERSION) throw Error('Unverified wreck fuel catalog')
+  const queue = fuel ? decodeCoreFuelQueue(scoutFuelCatalog(fuel.catalogVersion), fuel.queue) : []
   const waiting: Record<string, number> = {}
   let activeFuelGrams = 0
   for (const slot of queue) {

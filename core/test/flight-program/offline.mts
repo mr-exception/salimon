@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import type { Collection, Db, MongoClient } from 'mongodb'
 import type { QualificationRegion } from '../../src/checkpoint-qualification/region.ts'
-import { createFlightKernel, type FlightState, type Source, type SourceRef } from '../../../client/src/flightPhysics/kernel.ts'
-import { freshModule, type ModuleDefinition } from '../../../client/src/moduleProgression.ts'
+import { createFlightKernel, type FlightState, type Source, type SourceRef } from '../../src/flight/kernel.ts'
+import { freshModule, type ModuleDefinition } from '../../src/ship/module-progression.ts'
 import { dt } from './rotation.mts'
 import { FlightProgramAuthority, type AuthorityState, type Program } from './authority.mts'
 

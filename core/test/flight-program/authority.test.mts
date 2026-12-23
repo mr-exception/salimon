@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { vacuumFixture, vacuumReference } from '../../../client/src/flightPhysics/fixtures.ts'
-import { createFlightKernel, lightSpeedMps } from '../../../client/src/flightPhysics/kernel.ts'
+import { createFlightKernel, lightSpeedMps } from '../../src/flight/kernel.ts'
 import type { PowerLedger } from '../../../client/src/flightPhysics/powerLedger.ts'
 import { dot, length, normal, sub, type Vec3 } from '../../../client/src/math.ts'
 import { FlightProgramAuthority, ratings, type Program, type TickReceipt } from './authority.mts'
-import { freshModule, moduleCondition, type ModuleDefinition } from '../../../client/src/moduleProgression.ts'
+import { freshModule, moduleCondition, type ModuleDefinition } from '../../src/ship/module-progression.ts'
 
 const owner = 'synthetic-pilot'
 const massKg = 100

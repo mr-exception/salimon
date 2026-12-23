@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { length, rotateVector, type Vec3 } from '../../../client/src/math.ts'
-import { freshModule, type ModuleDefinition } from '../../../client/src/moduleProgression.ts'
-import { createRelativeFlight, type RelativeFlightState, type RelativeProgram, type TargetSample } from '../../../client/src/flightPhysics/relativeFlight.ts'
+import { freshModule, type ModuleDefinition } from '../../src/ship/module-progression.ts'
+import { createRelativeFlight, type RelativeFlightState, type RelativeProgram, type TargetSample } from '../../src/flight/relative-flight.ts'
 import { validatePowerLedger } from '../../../client/src/flightPhysics/powerLedger.ts'
 
 const zero: Vec3 = [0, 0, 0]

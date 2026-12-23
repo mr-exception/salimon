@@ -129,8 +129,8 @@ modal and exact gram/derived kg presentation. TopDownView integrates cancellatio
 with the existing input/focus/scene path while retaining simulation state.
 
 
-Hazard arithmetic (#788) is owned by `hazards.ts` and reduced rational `exact.ts`.
-`survival.ts` applies hazard damage inside the sole 60 Hz loop before healing;
+Hazard arithmetic (#788) is owned by the shared `core/src/survival/hazards.ts` and reduced rational
+`core/src/crafting/exact.ts`. `core/src/survival/survival.ts` applies hazard damage inside the sole 60 Hz loop before healing;
 `resourceSession.ts` commits exact HP/exposure/budgets in schema v7 before
 publication. See [browser hazard invariants](../../implementation/browser-hazards.md) and the explicit,
 separately built `tests/hazards.html` fixture; normal gameplay has no sources or

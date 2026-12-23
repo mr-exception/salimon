@@ -25,7 +25,7 @@ built `tests/live-hazards.spec.ts`. Original evidence belongs in ignored
 **Current contract (#913–#920):** [planetary survival and equipment](../specifications/characters/spacesuit-and-hazards.md) governs persistent equipment, proportional wear, live sampling, crafting/repair and UI. Legacy synthetic hazard fixtures remain separate from production equipment; historical module declarations are retained for those fixtures.
 
 
-`client/src/hazards.ts` implements the deterministic subset of the approved
+`core/src/survival/hazards.ts`, shared by the browser and Core, implements the deterministic subset of the approved
 [spacesuit design](../specifications/characters/spacesuit-and-hazards.md). The production bridge is delivered in #917, using persistent equipment (#914/#915) and [environmental queries](browser-planet-surface.md#deterministic-planetary-environment-916). Equipment/storage and contextual hazard presentation are delivered by #920. Explicit declarations below describe the retained synthetic fixture API, not extra production protection.
 
 `ResourceSession.setHazardSources` accepts explicit stable-ID temperature readings

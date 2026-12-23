@@ -2,10 +2,10 @@
 
 This test-only server authority exercises the
 [approved N2 programs](../../../docs/navigation-design.md#approved-n2--flight-programming)
-using the [flight kernel](../../../client/src/flightPhysics/README.md) and
+using the [flight kernel](../../src/flight/README.md) and
 [integer ship power ledger](../../../client/src/flightPhysics/power-ledger.md).
 Run `npm run test:flight-program` from `core/` in the repository checkout.
-The Core test entry point includes it. No code here is compiled into Core or
+The Core test entry point includes it. No test code here is compiled into Core or
 imported by the browser.
 
 - Owner/revision admission and unique request IDs serialize mutations to

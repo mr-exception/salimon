@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { test, type TestContext } from 'node:test'
-import { createRelativeFlight, type RelativeFlightState, type TargetSample } from '../../../client/src/flightPhysics/relativeFlight.ts'
+import { createRelativeFlight, type RelativeFlightState, type TargetSample } from '../../src/flight/relative-flight.ts'
 import { releaseFlight, validatePowerLedger } from '../../../client/src/flightPhysics/powerLedger.ts'
 import { add, cross, length, rotateVector, scale, sub, type Vec3 } from '../../../client/src/math.ts'
-import { freshModule, type ModuleDefinition } from '../../../client/src/moduleProgression.ts'
+import { freshModule, type ModuleDefinition } from '../../src/ship/module-progression.ts'
 import type { StationDockingWorld, StationDockingDesign, openStationDocking as OpenStationDocking } from '../../src/docking/station-adapter.ts'
 import type { Inertial, supportTransform as SupportTransform } from '../../src/world/support-frame.ts'
 

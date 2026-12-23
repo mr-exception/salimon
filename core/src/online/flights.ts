@@ -1,5 +1,5 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
-import { forecastFlight, readyForTakeoff, SCOUT_FLIGHT, stepFlight, type FlightStep, type FlightWorld, type ShipFlight } from '../flight/scout-flight'
+import { cancelFlight, forecastFlight, readyForTakeoff, SCOUT_FLIGHT, stepFlight, type FlightStep, type FlightWorld, type ShipFlight } from '../flight/scout-flight'
 import { VesperSweepUncertainError } from '../flight/vesper-flight-kernel'
 import { allocatePowerTick, releaseFlight, type PowerLedger } from '../power/powerLedger'
 import { THRUST_ID } from '../ship/machine-custody'
@@ -29,6 +29,9 @@ export function repay(power: PowerLedger, { quanta, released }: OnlineState['thr
   if (!paid) throw Error('Settled machines cannot pay for thrust that was already used')
   return released ? release(paid) : paid
 }
+
+/** A ship that hit the ground too fast. Its destruction is due and settles next. */
+export const crashed = ({ flight }: LandedShip) => flight?.down !== undefined && flight.down.speedMps > SCOUT_FLIGHT.safeContactMps
 
 /** What the snapshot says about a ship that is away from its site. */
 export const flightStatus = ({ program, orbiting, down }: LiveFlight) =>
@@ -115,6 +118,11 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       if (kind === 'takeoff') return flight ? null :
         { ...readyForTakeoff(frame.position as LifecycleFrame['position'] & [number, number, number], world, SCOUT_FLIGHT.dryMassKg + goodsKg, secondsAt(epoch)), tick }
       return flight?.orbiting && !flight.program ? { ...flight, program: { kind: 'landing' } } : null
+    },
+    /** The same ship without its program, or null when it has none or needs it to stay whole. */
+    cancel(flight: LiveFlight): LiveFlight | null {
+      const free = cancelFlight(flight, world)
+      return free && { ...free, tick: flight.tick }
     },
     forecast: (flight: ShipFlight) => forecastFlight(flight, world, () => new Promise(resolve => setImmediate(resolve))),
   }

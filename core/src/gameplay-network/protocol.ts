@@ -30,6 +30,7 @@ export type LifecycleIntent =
   /** Fly the character's own Scout from its pilot chair. A forecast changes nothing. Starting sets aside the forecast energy and a margin. */
   | { readonly kind: 'forecast-flight'; readonly program: FlightProgramKind }
   | { readonly kind: 'start-flight'; readonly program: FlightProgramKind; readonly shipRevision: string }
+  | { readonly kind: 'cancel-flight'; readonly shipRevision: string }
   /** Eat one carried ration. What does not fit in the stomach is wasted. */
   | { readonly kind: 'eat'; readonly itemId: string; readonly carriedRevision: string }
   /** Move one loose suit, with its modules, or one loose module. */
@@ -96,7 +97,7 @@ export interface GameplayCommand {
 type Triple = readonly [string, string, string]
 type Direction = readonly [number, number, number]
 const flightStatuses = ['takeoff', 'orbit', 'landing', 'drifting', 'down'] as const
-/** A drifting ship only follows gravity. A ship that is down hit the ground outside a safe landing. */
+/** A drifting ship only follows gravity. A ship that is down hit the ground away from its site. */
 export type FlightStatus = typeof flightStatuses[number]
 
 export interface VisibleEntity {
@@ -233,6 +234,7 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['switch-suit', { gearId: id, wornId: id, carriedRevision: counter }],
   ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind) }],
   ['start-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), shipRevision: counter }],
+  ['cancel-flight', { shipRevision: counter }],
   ['eat', { itemId: id, carriedRevision: counter }],
   ['upgrade-tool', { recipeId: id, carriedRevision: counter }],
   ['repair-suit', { gearId: id, amount: durability, ...machineRevisions }],

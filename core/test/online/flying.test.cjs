@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { act, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
+const { act, inBay, move, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
 const { online, rewriteCheckpoint } = require('./fixture.cjs')
 
 const entity = (client, id) => client.last().entities.find(entry => entry.id === id)
@@ -61,7 +61,17 @@ test('only the seated owner flies a closed Scout to orbit and back, through rest
 
   assert.equal((await act(pilot, 'sit', shipId + ':cockpit')).status, 'accepted')
   await refused(pilot, { ...start('takeoff'), shipRevision: pilot.last().self.ship.revision })
-  const landing = await pilot.ask({ kind: 'start-flight', program: 'landing', shipRevision: pilot.last().self.ship.revision })
+  const land = () => pilot.ask({ kind: 'start-flight', program: 'landing', shipRevision: pilot.last().self.ship.revision })
+  const cancel = () => ({ kind: 'cancel-flight', shipRevision: pilot.last().self.ship.revision })
+  await refused(pilot, cancel())
+  const planned = await land(), charge = pilot.last().self.ship.chargeJ
+  await pilot.see(() => flightOf(pilot, shipId).status === 'landing')
+  await refused(pilot, { ...cancel(), shipRevision: '0' })
+  // While the landing still waits for its place in the orbit, it can be called off.
+  assert.equal((await pilot.ask(cancel())).result.kind, 'flight-cancelled')
+  await pilot.see(() => flightOf(pilot, shipId).status === 'orbit')
+  assert.ok(Math.abs(pilot.last().self.ship.chargeJ - charge) < planned.result.energyJ / 100)
+  const landing = await land()
   assert.equal(landing.result.kind, 'flight-started')
   assert.ok(landing.result.touchdownMps < 5)
   await pilot.see(() => flightOf(pilot, shipId).status === 'landing')
@@ -116,4 +126,131 @@ test('a Scout without the energy for a flight and its margin stays on its site',
   assert.equal((await start()).status, 'rejected')
   assert.equal(core.simulation.ready(), true)
   assert.equal((await world.collection('ship_custody').findOne({ shipId })).revision, 0)
+})
+
+/** Leave the ship falling from 20 km over ground that nobody has qualified, far from its site. */
+const drop = shipId => chunks => chunks.map(chunk => {
+  if (chunk.kind !== 'ships') return chunk
+  const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+  const { flight } = entries.find(ship => ship.shipId === shipId)
+  delete flight.program
+  Object.assign(flight.motion, { positionM: [2_761_085, 0, 0], velocityMps: [0, 0, 0] })
+  return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+})
+
+test('a crash kills everyone aboard once and leaves a wreck that keeps the cargo', { timeout: 120_000 }, async t => {
+  const world = await online(t)
+  let core = await world.start()
+  const accounts = [await world.account('Pilot'), await world.account('Passenger'), await world.account('Bystander')]
+  const [owner, guest, bystander] = [await newCharacter(core, accounts[0]), await newCharacter(core, accounts[1]), await newCharacter(core, accounts[2])]
+  const { shipId } = owner
+  const aboard = position => ({ kind: 'ship-local', supportId: shipId, position })
+  await prepare(world, owner, inBay(shipId), { mineral: 3 })
+  await prepare(world, guest, aboard([0, 0, 4.6]), { biomass: 2 })
+  for (const { client } of [owner, guest, bystander]) await client.ask({ kind: 'enter' })
+  await owner.client.see(({ self }) => self?.ship)
+  assert.equal((await owner.client.ask(move(owner.client, 'store', 2))).status, 'accepted')
+  assert.equal((await act(guest.client, 'close', shipId + ':entry')).status, 'accepted')
+  assert.equal(await core.close(), undefined)
+  // Take the pilot to the cockpit without the walk.
+  await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
+    if (chunk.kind !== 'characters') return chunk
+    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    entries.find(({ runId }) => runId === owner.runId).frame.position = [.9, 0, -3.6]
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+  }) })
+  core = await world.start()
+  const pilot = await core.connect(await accounts[0].login())
+  await pilot.ask({ kind: 'enter' })
+  await pilot.see(({ self }) => self?.ship)
+  assert.equal((await act(pilot, 'sit', shipId + ':cockpit')).status, 'accepted')
+  const started = await pilot.ask({ kind: 'start-flight', program: 'takeoff', shipRevision: pilot.last().self.ship.revision })
+  assert.equal(started.status, 'accepted')
+  await world.elapse(core, 40)
+  // High up, the program is the only safe way on.
+  assert.equal((await pilot.ask({ kind: 'cancel-flight', shipRevision: pilot.last().self.ship.revision })).status, 'rejected')
+  assert.equal(await core.close(), undefined)
+
+  // The pilot returns before the impact. The passenger's connection is still lost from the restart.
+  await rewriteCheckpoint(world, { edit: drop(shipId) })
+  const names = (await world.db.listCollections().toArray()).map(({ name }) => name).filter(name => name.startsWith('simulation_checkpoint'))
+  const beforeCrash = await Promise.all(names.map(async name => [name, await world.collection(name).find().toArray()]))
+  core = await world.start()
+  const falling = await core.connect(await accounts[0].login())
+  await falling.ask({ kind: 'enter' })
+  await falling.see(() => flightOf(falling, shipId)?.status === 'drifting')
+  await world.elapse(core, 120)
+  await falling.see(({ entities }) => entities.length === 0)
+  const records = name => world.collection(name)
+  for (const { runId } of [owner, guest]) {
+    assert.equal((await run(world, runId)).status, 'dead')
+    assert.equal((await records('character_terminal_outcomes').findOne({ _id: runId })).cause, 'crash')
+  }
+  assert.equal((await run(world, bystander.runId)).status, 'alive')
+  assert.equal(await records('ship_custody').countDocuments({ shipId }), 0)
+  assert.equal(await records('stasis_pods').countDocuments({ shipId, status: 'destroyed' }), 1)
+  const [wreck, ...others] = await records('wreck_custody').find({ shipId }).toArray()
+  assert.equal(others.length, 0)
+  assert.equal(wreck.pose.kind, 'planet-fixed')
+  assert.ok(wreck.pose.position[0] > 2_730_000 && Math.abs(wreck.pose.position[1]) < 1000)
+  assert.deepEqual(wreck.parts.map(({ id, status }) => [id, status]), [['scout', 'destroyed-salvageable']])
+  const loot = await records('character_loot_outcomes').find({ 'frame.kind': 'wreck-local', 'frame.supportId': wreck._id }).toArray()
+  const total = id => loot.reduce((sum, { items }) => sum + (items[id] ?? 0), 0)
+  // Two stored and one carried mineral, and the passenger's two biomass.
+  assert.deepEqual([total('mineral'), total('biomass')], [3, 2])
+  const { materialGrams } = await records('ship_terminal_outcomes').findOne({ _id: shipId })
+  assert.equal(materialGrams.opening, materialGrams.retained)
+
+  // Recovery from a checkpoint of the falling ship applies the same outcome again, and the dead start over.
+  assert.equal(await core.close(), undefined)
+  for (const [name, documents] of beforeCrash) {
+    await world.collection(name).deleteMany({})
+    if (documents.length) await world.collection(name).insertMany(documents)
+  }
+  core = await world.start()
+  const again = await core.connect(await accounts[0].login())
+  const { result } = await again.ask({ kind: 'enter' })
+  assert.deepEqual([result.kind, result.outcome.cause], ['terminal', 'crash'])
+  assert.equal((await again.ask({ kind: 'provision' })).status, 'accepted')
+  assert.equal(await records('wreck_custody').countDocuments(), 1)
+  assert.equal(core.simulation.ready(), true)
+})
+
+test('a crash while Core is down ends the character that slept aboard', { timeout: 60_000 }, async t => {
+  const world = await online(t)
+  let core = await world.start()
+  const account = await world.account('Sleeper')
+  const owner = await newCharacter(core, account)
+  const { shipId } = owner
+  await prepare(world, owner, inBay(shipId), { mineral: 1 })
+  await owner.client.ask({ kind: 'enter' })
+  await owner.client.see(({ self }) => self?.ship)
+  assert.equal(await core.close(), undefined)
+  await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
+    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    if (chunk.kind === 'ships') entries[0].door = 'closed'
+    if (chunk.kind === 'characters') entries[0].frame.position = [.9, 0, -3.6]
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+  }) })
+  core = await world.start()
+  const client = await core.connect(await account.login())
+  await client.ask({ kind: 'enter' })
+  await client.see(({ self }) => self?.ship)
+  assert.equal((await act(client, 'sit', shipId + ':cockpit')).status, 'accepted')
+  assert.equal((await client.ask({ kind: 'start-flight', program: 'takeoff', shipRevision: client.last().self.ship.revision })).status, 'accepted')
+  await world.elapse(core, 20)
+  assert.equal(await core.close(), undefined)
+  await rewriteCheckpoint(world, { edit: chunks => drop(shipId)(chunks).map(chunk => chunk.kind !== 'characters' ? chunk :
+    { ...chunk, payload: Buffer.from(JSON.stringify({ version: 1, entries: [] })).toString('base64') }) })
+  // It left the world safely before the fall.
+  await world.collection('presence_records').updateOne({ _id: owner.runId }, { $set: { state: 'offline', sessionId: null } })
+  world.skip(300)
+  core = await world.start()
+  await world.elapse(core, 5)
+  const { cause } = await world.collection('character_terminal_outcomes').findOne({ _id: owner.runId })
+  assert.equal(cause, 'destroyed')
+  const { _id } = await world.collection('wreck_custody').findOne({ shipId })
+  const loot = await world.collection('character_loot_outcomes').findOne({ runId: owner.runId })
+  assert.deepEqual([loot.frame.kind, loot.frame.supportId, loot.items], ['wreck-local', _id, { mineral: 1 }])
+  assert.equal(core.simulation.ready(), true)
 })

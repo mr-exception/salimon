@@ -7,7 +7,7 @@ import type { Cargo, StoredCargo } from '../ship/item-custody'
 import { runMachines, type LiveMachines } from '../ship/machine-custody'
 import { freshSurvival, type SurvivalState } from '../survival/survival'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
-import { repay } from './flights'
+import { crashed, repay } from './flights'
 import { fed } from './vitals'
 
 /** One living online character's place in the world. */
@@ -33,7 +33,7 @@ export interface Avatar {
 /** A ship away from its site, as it was at one tick. */
 export interface LiveFlight extends ShipFlight {
   readonly tick: string
-  /** It hit the ground outside a safe landing and rests there. */
+  /** It hit the ground away from its site, or too fast to stay whole. */
   readonly down?: { readonly speedMps: number }
 }
 
@@ -110,10 +110,13 @@ export interface GatherRequest {
   readonly work: number
 }
 
+/** A ship that hit the ground too fast, as of the tick it did. */
+export interface CrashEvent { readonly kind: 'crash'; readonly shipId: string; readonly tick: string }
+
 type AvatarEvent = { readonly kind: 'disconnect' | 'expire' | 'die'; readonly avatar: Avatar }
 
 export interface LifecycleEffect {
-  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | GatherRequest
+  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | GatherRequest
   /** Physical facts at the causal tick. No other lifecycle outcome can settle before this one. */
   readonly world: World
   /** Ship machines after their work at the causal tick. */
@@ -150,7 +153,10 @@ export interface WorldChange {
   /** Runs whose position and seat this outcome did not set. They may have moved on while it settled. */
   readonly inPlace?: readonly string[]
   readonly removed?: readonly string[]
+  /** Ships as this outcome left them. A ship in flight goes on from the tick it names. */
   readonly ships?: readonly LandedShip[]
+  /** Ships that no longer exist. */
+  readonly destroyed?: readonly string[]
   readonly cargo?: readonly (Cargo & { readonly runId: string })[]
   /** Everything one character may use, replacing what was known. */
   readonly access?: { readonly runId: string; readonly storage: readonly StoredCargo[] }
@@ -196,7 +202,10 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   const { ships } = state
   let { avatars } = state
   let request: LifecycleEffect['request'] | undefined
-  const dead = Object.values(avatars).find(avatar => inWorld(avatar, tick.fence) && avatar.vitals?.health === 0)
+  // Nobody aboard can act before the crash is settled.
+  const wrecked = Object.values(ships).find(crashed)
+  if (wrecked) request = { kind: 'crash', shipId: wrecked.shipId, tick: wrecked.flight!.tick }
+  const dead = !request && Object.values(avatars).find(avatar => inWorld(avatar, tick.fence) && avatar.vitals?.health === 0)
   if (dead) request = { kind: 'die', avatar: dead }
   const expired = !request && Object.values(avatars).find(avatar => inWorld(avatar, tick.fence) && avatar.grace &&
     BigInt(tick.tick) >= BigInt(avatar.grace.expiresAtTick))
@@ -269,8 +278,14 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     // The outcome holds the machines at its causal tick. They kept running while it settled.
     // During recovery nothing ran, and downtime earns no progress.
     const ran = runMachines(live, !recovering && live.since ? Number(BigInt(machineTick) - BigInt(live.since.tick)) : 0)
-    const used = recovering ? undefined : state.thrust[live.shipId]
+    // A ship that this outcome placed flies on from there, so thrust since then never happened.
+    const used = recovering || change.ships?.some(({ shipId }) => shipId === live.shipId) ? undefined : state.thrust[live.shipId]
     machines[live.shipId] = used ? { ...ran, machines: { ...ran.machines, power: repay(ran.machines.power, used) } } : ran
+  }
+  for (const shipId of change.destroyed ?? []) {
+    delete ships[shipId]
+    delete machines[shipId]
+    storage = Object.fromEntries(Object.entries(storage).map(([runId, stores]) => [runId, stores.filter(store => store.shipId !== shipId)]))
   }
   // Recovery records from before live machines hold one container without a list.
   for (const stored of [change.stored ?? []].flat()) {

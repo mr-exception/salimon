@@ -28,6 +28,7 @@ import { OperationRejected, type CriticalOutcome, type CriticalResult } from '..
 import type { SimulationTick } from '../simulation/scheduler'
 import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
 import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
+import { openCrashes } from './crashes'
 import { openFlights } from './flights'
 import { openGathering, type PlacedDeposit } from './gathering'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
@@ -37,7 +38,7 @@ import { openWalking, posture } from './walking'
 
 type StarterShip = MachineShip & { readonly state: { readonly starter: { readonly landed: LifecycleFrame } } }
 type Intent = Extract<LifecycleRequest, { kind: 'intent' }>
-type FlightIntent = Extract<Intent['intent'], { kind: 'forecast-flight' | 'start-flight' }>
+type FlightIntent = Extract<Intent['intent'], { kind: 'forecast-flight' | 'start-flight' | 'cancel-flight' }>
 type Result = Readonly<Record<string, unknown>>
 type Point = LifecycleFrame['position']
 
@@ -123,6 +124,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       Math.abs(radius - source.terrain.radiusM - elevation) <= surfaceToleranceM
   }
 
+  /** The place where the ship that this outcome destroys came to rest. It can be anywhere on the planet. */
+  function crashSite(position: Point) {
+    const { effect: { request, world } } = current()
+    const flight = request.kind === 'crash' ? world.ships[request.shipId]?.flight : undefined
+    return flight?.down !== undefined && distance(flight.motion.positionM, position) === 0
+  }
+
   /** An ended connection frees the chair. The character stays in it only while every spot beside it is taken. */
   function unseat(avatar: Avatar): Avatar {
     if (!avatar.seated) return avatar
@@ -141,7 +149,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       assertLifecycleFrame(frame)
       const { effect, allocatedShip } = current()
       if (frame.regionId !== regionId) return false
-      if (frame.kind === 'planet-fixed') return frame.supportId === planetId && onSurface(frame.position)
+      if (frame.kind === 'planet-fixed') return frame.supportId === planetId && (onSurface(frame.position) || crashSite(frame.position))
       return frame.kind === 'ship-local' && Math.hypot(...frame.position) <= hullM &&
         (frame.supportId === allocatedShip || Object.hasOwn(effect.world.ships, frame.supportId))
     },
@@ -162,7 +170,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     },
     async departure(run, _presence, tick) {
       const avatar = avatarOf(run)
-      return inWorld(avatar, tick.fence) ? { frame: avatar.frame, tick, proofId: 'avatar:' + run._id + ':' + tick.tick } : null
+      // A crash also reaches people whose connection an earlier owner lost.
+      return avatar && (inWorld(avatar, tick.fence) || current().effect.request.kind === 'crash') ? { frame: avatar.frame, tick, proofId: 'avatar:' + run._id + ':' + tick.tick } : null
     },
     async atAssignedPod(run, pod, context) {
       const avatar = avatarOf(run)
@@ -218,7 +227,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         distance(ship.frame.position, allocation.exteriorAvatar.position) > hullM + avatarRadiusM) &&
         Object.values(avatars).every(({ frame }) => frame.kind !== 'planet-fixed' ||
           distance(frame.position, allocation.landedScout.position) > hullM + avatarRadiusM &&
-          distance(frame.position, allocation.exteriorAvatar.position) > 2 * avatarRadiusM)
+          distance(frame.position, allocation.exteriorAvatar.position) > 2 * avatarRadiusM) &&
+        !await db.collection('wreck_custody').findOne({ regionId, 'pose.kind': 'planet-fixed', ...Object.fromEntries(allocation.landedScout.position.map((at, axis) =>
+          ['pose.position.' + axis, { $gt: at - 2 * hullM, $lt: at + 2 * hullM }])) }, { session: commit.session, projection: { _id: 1 } })
       if (clear) commit.allocatedShip = allocation.supportedPod.supportId
       return clear
     },
@@ -226,6 +237,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const safe = openSafeLogout(db, ports, clock)
   const unsafe = openUnsafeLogout(db, ports, clock)
   const die = openLiveDeath(db, ports)
+  const crash = openCrashes(db, ports, { lockPresence: safe.lockPresence, die, machinery }, kernel.frameId)
   const grace = openDisconnectGrace(db, ports, options.graceSeconds, clock)
   const transfer = openStasisTransfer(db, ports, key, clock)
   const { invitations } = transfer
@@ -394,7 +406,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         })
       }
       case 'forecast-flight':
-      case 'start-flight': return planFlight(avatar, intent, commit)
+      case 'start-flight':
+      case 'cancel-flight': return planFlight(avatar, intent, commit)
       case 'eat': {
         const { itemId, carriedRevision } = intent
         if (itemId !== RATION_ID) throw Error('Item is not food')
@@ -472,13 +485,20 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
 
   /** Only the seated owner of a closed, powered Scout can plan or start its flight. */
   async function planFlight(avatar: Avatar, intent: FlightIntent, { session, tick, epoch, effect }: Commit): Promise<{ result: Result; change?: WorldChange }> {
-    const { program } = intent
     const shipId = avatar.ownedShipId
     const ship = shipId === undefined ? undefined : effect.world.ships[shipId], live = shipId === undefined ? undefined : effect.machines[shipId]
     if (!avatar.seated || !ship || !live || avatar.frame.supportId !== shipId) throw Error('Only the seated owner can fly a Scout')
     requireAwake(avatar)
     if (ship.door !== 'closed') throw Error('Close the entry door first')
     const run = await requireLive(avatar, session)
+    if (intent.kind === 'cancel-flight') {
+      const flight = ship.flight && flights.cancel(ship.flight)
+      if (!flight) throw Error('This flight cannot stop safely now')
+      const settled = await machinery.giveBack(carrier(run), live, Number(intent.shipRevision), tick, session)
+      return { result: { kind: 'flight-cancelled', shipRevision: String(settled.revision) },
+        change: { ships: [{ ...ship, flight }], machines: [settled.live], stored: settled.stored } }
+    }
+    const { program } = intent
     const committed = await ships.findOne({ _id: shipKey(regionId, shipId) }, { session })
     if (!committed) throw Error('Ship is unavailable')
     const flight = flights.prepare(ship, program, aboardGrams({ stores: committed.state.stores, machines: live.machines }) / 1000, { ...tick, epoch })
@@ -530,6 +550,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   function identify({ request }: LifecycleEffect) {
+    if (request.kind === 'crash') {
+      // A ship crashes once, so the ship itself identifies the outcome.
+      return { accountId: request.shipId, operationId: 'crash:' + request.shipId, facts: { ...request } }
+    }
     if (request.kind === 'intent') {
       return { accountId: request.accountId, operationId: request.operationId, facts: request.intent }
     }
@@ -549,12 +573,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const { accountId, operationId } = identify(effect)
     const live = { fence: tick.fence, tick: tick.tick }
     const context: GameplayContext = { accountId, operationId, regionId, tick: live,
-      actorId: request.kind === 'intent' ? 'actor:' + accountId : request.avatar.actorId,
-      sessionId: request.kind === 'intent' ? request.sessionId : request.avatar.sessionId }
+      actorId: request.kind === 'intent' ? 'actor:' + accountId : request.kind === 'crash' ? accountId : request.avatar.actorId,
+      sessionId: request.kind === 'intent' ? request.sessionId : request.kind === 'crash' ? accountId : request.avatar.sessionId }
     if (active) throw Error('Overlapping lifecycle settlement')
     active = { session, tick: live, epoch: tick.epoch, effect }
     try {
       const { result, change = {} } = request.kind === 'intent' ? await perform(request, context, active) :
+        request.kind === 'crash' ? await crash(request.shipId, effect, context, session) :
         request.kind === 'gather' ? await settleGathered(request, session) :
         await settleAvatar(request.kind, request.avatar, context, session)
       const inPlace = (change.avatars ?? []).filter(({ runId, frame, seated }) => {

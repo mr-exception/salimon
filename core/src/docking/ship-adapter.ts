@@ -1,6 +1,5 @@
-import { isDeepStrictEqual } from 'node:util'
 import type { Db } from 'mongodb'
-import { nonnegative, shipKey } from '../ship/ship-custody'
+import { fundedApproach, openApproachLedger, type TerminalApproach } from './approach'
 import type { DockContactLimits, DockPortMount } from './contact'
 import { openDockLatch, type DockingPorts, type LatchRequest } from './latch'
 import { openDockPassage, type DockPassageAuthority } from './passage'
@@ -8,16 +7,6 @@ import { openDockPassage, type DockPassageAuthority } from './passage'
 type Contact = DockingPorts['resolveContact']
 type Release = DockingPorts['resolveRelease']
 type MountPose = DockPortMount['body']
-
-interface TerminalApproach {
-  readonly operationId: string
-  readonly tick: DockPortMount['tick']
-  readonly source: { readonly bodyId: string; readonly portId: string; readonly pose: MountPose }
-  readonly target: { readonly bodyId: string; readonly portId: string; readonly pose: MountPose }
-  readonly outcome: 'complete' | 'insufficient-energy' | 'aborted'
-  readonly requestedQ: number
-  readonly fundedQ: number
-}
 
 interface ShipContact {
   readonly source: DockPortMount
@@ -41,32 +30,21 @@ export interface ShipDockingWorld extends DockPassageAuthority {
   releaseConstraint: DockingPorts['releaseConstraint']
 }
 
-const matchesMount = (proof: TerminalApproach['source'], mount: DockPortMount) =>
-  proof.bodyId === mount.bodyId && proof.portId === mount.portId && isDeepStrictEqual(proof.pose, mount.body)
-
 /** Ship-to-ship docking adapter. No flight debit occurs here: flight and wear were already settled by the owner. */
 export function openShipDocking(db: Db, world: ShipDockingWorld) {
-  const consumed = db.collection<{ _id: string; dockId: string }>('docking_consumed_approaches')
+  const approaches = openApproachLedger(db)
   const latch = openDockLatch(db, {
     authorize: world.authorize.bind(world),
     validateFrame: world.validateFrame.bind(world),
     async resolveContact(context, request, session) {
       const contact = await world.lockTerminalContact(context, request, session)
       if (!contact) return null
-      const { approach, source, target } = contact
-      if (source.bodyKind !== 'ship' || target.bodyKind !== 'ship' ||
-          approach.operationId !== request.approachId || approach.outcome !== 'complete' ||
-          approach.tick.tick !== context.tick.tick || approach.tick.fence !== context.tick.fence ||
-          !nonnegative(approach.requestedQ) || approach.fundedQ !== approach.requestedQ ||
-          !matchesMount(approach.source, source) || !matchesMount(approach.target, target)) return null
+      if (contact.source.bodyKind !== 'ship' || contact.target.bodyKind !== 'ship' ||
+          !fundedApproach(context, request, contact)) return null
       return contact
     },
     async installConstraint(context, link, session) {
-      if (!link.approachId) return false
-      const id = shipKey(link.regionId, link.source.bodyId, link.approachId)
-      if (await consumed.findOne({ _id: id }, { session })) throw Error('Docking approach already consumed')
-      await consumed.insertOne({ _id: id, dockId: link._id }, { session })
-      return world.installConstraint(context, link, session)
+      return await approaches.consume(link, session) && world.installConstraint(context, link, session)
     },
     async resolveRelease(context, link, session) {
       if (link.sourceKind !== 'ship' || link.targetKind !== 'ship') return null

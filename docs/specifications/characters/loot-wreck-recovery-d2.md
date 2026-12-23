@@ -156,9 +156,8 @@ active dock against concurrent release while the world owner verifies and
 journals a physical crossing. The character anchor and receipt commit in
 that transaction. The
 [ship-to-ship delivery](https://github.com/mr-exception/salimon/issues/1181)
-does not admit station latches. The approved station passage, station-local
-avatar frame and authored port geometry are tracked separately in
-[#1225](https://github.com/mr-exception/salimon/issues/1225).
+does not admit or release station docks. Those use the separate station
+adapter described below.
 
 The internal [ship docking adapter](../../../core/src/docking/ship-adapter.ts)
 requires the owner's committed terminal flight outcome and its flight-only
@@ -172,6 +171,31 @@ Mongo-backed qualification owner. Fixture port geometry and limits qualify
 the internal transition. The live world owner still supplies installed port
 geometry, clearance and committed flight and frame custody under
 [#1215](https://github.com/mr-exception/salimon/issues/1215).
+
+The internal [station docking adapter](../../../core/src/docking/station-adapter.ts)
+([#1225](https://github.com/mr-exception/salimon/issues/1225)) reuses that
+latch, passage, funded approach and receipt custody with a station as the
+target. Its caller supplies the authored ports, fixed in the station's own
+frame, with their minimum clearance and walkable opening, plus the contact
+envelope and the envelope for an attached pair. Core has no built-in station
+geometry or limits, and an unknown port is refused.
+
+An avatar on a station has a `station-local` anchor that names the station.
+Each use needs the owner's
+[station support observation](../../../core/src/world/support-frame.ts): the
+station identity, availability and inertial pose for that exact tick and
+fence. A stale, foreign or unavailable support is refused. Changing between
+the ship, station and inertial frames keeps the avatar's physical position,
+velocity, spin and attitude, including the speed added by station rotation. A
+crossing must be inside the authored opening while both ports still move as
+one rigid body, and its motion commits with the character anchor. A failed
+port closes the walkway but does not by itself prevent release. Release is
+refused while the passage is occupied or blocked, or while the pair does not
+move rigidly. Otherwise the ship leaves with the motion the turning port gave
+it. The [fixture](../../../core/test/docking/station-adapter.test.mts) flies
+a funded approach to a drifting, rotating station. Its numbers are test
+inputs only. Real port geometry and limits still need qualification, and live
+composition belongs to [#1215](https://github.com/mr-exception/salimon/issues/1215).
 
 
 The [internal D2.6 flight kernel](../navigation/flight-physics-and-power.md#internal-d26-relative-flight-qualification)

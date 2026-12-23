@@ -184,7 +184,7 @@ function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplemen
 }
 
 function ensureMotion(pose: Motion, regionId: string) {
-  if (pose.regionId !== regionId || pose.kind === 'ship-local' || pose.kind === 'wreck-local' ||
+  if (pose.regionId !== regionId || pose.kind === 'ship-local' || pose.kind === 'station-local' || pose.kind === 'wreck-local' ||
       !Array.isArray(pose.velocity) || pose.velocity.length !== 3 ||
       !Array.isArray(pose.angularVelocity) || pose.angularVelocity.length !== 3 ||
       !Array.isArray(pose.orientation) || pose.orientation.length !== 4 ||

@@ -269,7 +269,7 @@ The [flight programs](../../../core/src/flight/scout-flight.ts) steer, and the s
 [flight kernel](../../../core/src/flight/README.md) moves the ship with the planet's and star's gravity and the
 published terrain. The [region owner](../../../core/src/online/flights.ts) runs both at the fixed tick with the
 [approved values](../../specifications/navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23).
-Every tick of thrust is paid in whole ledger quanta from the energy set aside. When it cannot be paid the program
+Every tick of thrust is paid in whole ledger quanta from the energy set aside. The same energy [wears the thrusters](#live-ship-modules). When it cannot be paid the program
 ends, the rest returns to the ship and the ship keeps its momentum. Ship mass is the dry mass plus everything
 stored aboard at the start of a program, without the people and what they carry.
 
@@ -277,7 +277,7 @@ People aboard keep walking and working, and the door stays shut. A flight does n
 after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
 its position from the planet's centre, with its `flight` status, velocity and heading.
 
-Not live yet: landing on another site, free manoeuvres, thruster wear, and energy for turning. A ship that touches
+Not live yet: landing on another site, free manoeuvres, and energy for turning. A ship that touches
 the ground slowly away from its site would rest there with the status `down`. No live program leads there.
 
 `cancel-flight` ends the running program and returns the energy that is left, in one durable outcome. The ship keeps
@@ -404,9 +404,11 @@ Every ship carries the condition and levels of its Core, thrusters and storage w
 one record, checkpoint and replay. The [catalog](../../../core/src/ship/scout-modules.ts) holds the
 [approved values](../../specifications/spaceships/module-progression-and-expeditions.md#approved-scout-module-balance-2026-12-23).
 The Core wears by exactly the energy that it converts. A worn-out Core converts nothing more. The ship keeps its
-charge and its fuel. `self.ship.modules` shows the whole points that are left in the Core and the thrusters.
+charge and its fuel. The thrusters wear by exactly the energy that pays for thrust, as `forecast-flight` shows in
+`thrusterWear`. A flight is refused when they could not last for its energy plus 25%. Thrusters that wear out in
+flight end the program like missing energy does. `self.ship.modules` shows the whole points that are left in the Core and the thrusters.
 
-Not live yet: repairs, upgrades, thruster wear, and pod power and wear.
+Not live yet: repairs, upgrades, and pod power and wear.
 
 The [machine crash test](../../../core/test/online/machine-crash.test.cjs) kills the compiled
 Core around fuel, start and claim requests and during paid work. It checks energy, materials and

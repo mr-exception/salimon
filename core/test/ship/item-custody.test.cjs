@@ -3,6 +3,7 @@ const { test } = require('node:test')
 const { WHOLE_ITEM_CATALOG } = require('../../dist/crafting/catalog')
 const { openItemCustody } = require('../../dist/ship/item-custody')
 const { shipKey, shipTransaction } = require('../../dist/ship/ship-custody')
+const { OperationRejected } = require('../../dist/simulation/critical-operations')
 const { starterWorldPublication } = require('../../dist/world/catalog')
 const { outcropDepletion } = require('../../dist/world/outcrop-depletion')
 const { fixture } = require('../characters/fixture.cjs')
@@ -94,8 +95,8 @@ test('transfers check the grant, both revisions, stock and capacity, and change 
   await assert.rejects(world.transfer('a', { ...store, containerId: 'cargo:other' }), /not authorized/)
   await assert.rejects(world.transfer('a', { ...store, carriedRevision: 1 }), /Stale transfer/)
   await assert.rejects(world.transfer('a', { ...store, storedRevision: 1 }), /Stale transfer/)
-  for (const count of [0, -1, 1.5, 7]) await assert.rejects(world.transfer('a', { ...store, count }), RangeError)
-  await assert.rejects(world.transfer('a', { ...store, itemId: 'unknown' }), RangeError)
+  for (const count of [0, -1, 1.5, 7]) await assert.rejects(world.transfer('a', { ...store, count }), OperationRejected)
+  await assert.rejects(world.transfer('a', { ...store, itemId: 'unknown' }), OperationRejected)
   await assert.rejects(world.transfer('a', { ...store, direction: 'take', itemId: 'biomass', count: 9 }), /capacity/)
   assert.equal((await world.ship()).revision, 0)
 
@@ -110,7 +111,7 @@ test('transfers check the grant, both revisions, stock and capacity, and change 
   await assert.rejects(world.transfer('a', store), /Stale transfer/)
   const last = await world.transfer('a', { ...store, count: 2, carriedRevision: 1, storedRevision: 1 })
   assert.deepEqual(last.carried.inventory.items, {})
-  assert.equal((await world.transact(session => world.items.stored(regionId, shipId, 'actor-stranger', session))).length, 0)
+  assert.equal((await world.transact(session => world.items.stored(regionId, 'actor-stranger', session))).length, 0)
 })
 
 test('simultaneous transfers of the same stock settle once and conserve every item', async t => {

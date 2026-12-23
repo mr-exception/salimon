@@ -41,10 +41,11 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   }
   const cargo = { revision: '4', items: { mineral: 2 }, grams: 2000, slots: 1, capacityGrams: 10_000, capacitySlots: 12 }
   const own = (value: object) => JSON.stringify({ ...entered, self: { ...entered.self, ...value } })
-  for (const value of [{ cargo }, { gathering: {} }, { gathering: { targetId: 'ore', progress: .5 } }, { cargo, gathering: { stopped: 'full' } }]) {
+  const stored = { ...cargo, id: 'cargo:1' }
+  for (const value of [{ cargo }, { cargo, storage: [stored] }, { gathering: {} }, { gathering: { targetId: 'ore', progress: .5 } }, { cargo, gathering: { stopped: 'full' } }]) {
     assert.doesNotThrow(() => decodeGameplayMessage(own(value)))
   }
-  for (const value of [{ cargo: { ...cargo, items: { mineral: .5 } } }, { cargo: { ...cargo, items: { mineral: 0 } } }, { cargo: { ...cargo, owner: 'x' } },
+  for (const value of [{ storage: [cargo] }, { storage: stored }, { cargo: stored }, { cargo: { ...cargo, items: { mineral: .5 } } }, { cargo: { ...cargo, items: { mineral: 0 } } }, { cargo: { ...cargo, owner: 'x' } },
     { gathering: { targetId: 'ore' } }, { gathering: { targetId: 'ore', progress: 2 } }, { gathering: { stopped: 'tired' } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
@@ -53,10 +54,15 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const review = { ...envelope, operationId: 'review-1',
     intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const
   const walk = { ...envelope, intent: { kind: 'walk-to', frameId: 'ship:one', x: 1, y: -2 } } as const
-  for (const value of [enter, review, walk]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
+  const move = { ...envelope, operationId: 'move-1', intent: { kind: 'move-items', containerId: 'cargo:1', direction: 'store',
+    itemId: 'mineral', count: 2, carriedRevision: '4', storedRevision: '0' } } as const
+  for (const value of [enter, review, walk, move]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
   // Entry belongs to its connection; durable lifecycle operations always carry a retry identity.
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...enter, operationId: 'enter-1' })), /Invalid/)
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...envelope, intent: { kind: 'provision' } })), /Invalid/)
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...review, intent: { ...review.intent, decision: 'force' } })), /Invalid/)
+  for (const value of [{ count: 0 }, { count: 1.5 }, { count: '2' }, { direction: 'drop' }, { storedRevision: 0 }, { shipId: 'other' }]) {
+    assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...move, intent: { ...move.intent, ...value } })), /Invalid/)
+  }
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...review, intent: { ...review.intent, runId: 'other' } })), /Invalid/)
 })

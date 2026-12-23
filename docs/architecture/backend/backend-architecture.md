@@ -254,6 +254,25 @@ has no hazard check there. Hunger, fatigue and hazard limits on work wait for li
 survival in [#1214](https://github.com/mr-exception/salimon/issues/1214), and tool
 upgrades for [#1213](https://github.com/mr-exception/salimon/issues/1213).
 
+### Live item transfers
+
+`move-items` stores or takes whole items between the character's own load and a ship
+container. The character must stand within the published 1.9 m of the Scout's storage and
+hold a [grant](../../../core/src/ship/item-custody.ts) for the container. Today only the
+owner holds one. `self.storage` lists the committed contents of the containers that the
+character can use from where it stands.
+
+Each request names the item, a count and the two revisions the player saw. It settles all
+or nothing in the owner's fenced transaction, together with its receipt and recovery
+record. A change to either side since then, too few items or too little room refuses it.
+A retry with the same operation ID reports the first outcome, also from a new connection
+and after a crash. A refused request keeps its refusal, so a corrected one needs a new ID.
+
+The [crash test](../../../core/test/online/cargo-crash.test.cjs) kills the compiled Core
+while one player transfers and another gathers, and checks every balance after each
+restart. A killed Core can leave a MongoDB transaction open. Its replacement can then wait
+for the server's transaction lifetime, a minute by default, before it can start.
+
 ### Command and snapshot contract (illustrative)
 
 ```ts

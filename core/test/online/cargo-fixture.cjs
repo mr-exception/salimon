@@ -1,0 +1,40 @@
+const assert = require('node:assert/strict')
+const { openStarterCatalog } = require('../../dist/world/catalog')
+
+const biomass = 'starter-s000007:west:biomass', mineral = 'starter-s000007:west:mineral'
+const run = (world, runId) => world.db.collection('characters').findOne({ _id: runId })
+const act = (client, action, targetId) => client.ask({ kind: 'interact', action, targetId })
+const removed = async (world, id) => (await world.db.collection('world_outcrop_depletion').findOne({ outcropId: id }))?.removedGrams ?? 0
+
+async function newCharacter(core, account) {
+  const client = await core.connect(await account.login())
+  const { result } = await client.ask({ kind: 'provision' })
+  return { client, account, ...result }
+}
+
+/** Skip the walk and earlier work: set a character's place and load before it enters. */
+async function prepare(world, { runId }, frame, items = {}) {
+  const { frame: landing } = await run(world, runId)
+  await world.db.collection('characters').updateOne({ _id: runId },
+    { $set: { frame: { ...landing, ...frame }, 'carried.inventory.items': items } })
+}
+async function beside(id, metres) {
+  const { source, world } = await openStarterCatalog()
+  const [x, z] = world.resources.outcrops.find(outcrop => outcrop.id === id).tangent_xz_meters
+  return { position: source.terrain.surfacePointM([x + metres, z]) }
+}
+/** A place in a Scout's cargo bay, within reach of its storage. */
+const inBay = (shipId, z = 4.25) => ({ kind: 'ship-local', supportId: shipId, position: [.7, 0, z] })
+
+async function gather(client, id) {
+  assert.equal((await act(client, 'equip-tool', 'gathering-tool')).status, 'accepted')
+  assert.equal((await act(client, 'gather', id)).status, 'accepted')
+}
+
+/** A transfer against the contents that this client currently sees. */
+function move(client, direction, count = 1, itemId = 'mineral') {
+  const { cargo, storage: [{ id, revision }] } = client.last().self
+  return { kind: 'move-items', containerId: id, direction, itemId, count, carriedRevision: cargo.revision, storedRevision: revision }
+}
+
+module.exports = { act, beside, biomass, gather, inBay, mineral, move, newCharacter, prepare, removed, run }

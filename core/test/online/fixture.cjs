@@ -27,6 +27,8 @@ const transport = { connections: 8, handshakeMs: 2000, revalidateMs: 50, ownerRe
   queuedCommands: 4, commandsPerSecond: 100, outboundBytes: 65_536 }
 const limits = { pulseMs: 5, leaseMs: 90_000, heartbeatMs: 45_000, ioTimeoutMs: 5000, clockGapMs: 40_000,
   regions: 1, catchUpSteps: 10_000, tickDebt: 100_000, queuedCommands: 8, pendingEffects: 8, snapshotEveryTicks: 2 }
+/** A lease that a restart outlasts quickly after its owner is killed. */
+const briefLease = { leaseMs: 4000, heartbeatMs: 500, ioTimeoutMs: 2500 }
 const visibility = { distanceM: 100 }
 /** Reaches across the zone. Its sites can lie more than 100 m apart, and an account's site is not predictable. */
 const wholeZone = { distanceM: 200 }
@@ -49,9 +51,11 @@ async function until(check, message = 'Online world did not settle') {
 
 /** Disposable database, real B1 sessions and environment for the compiled Core composition. */
 async function database(t, clientOrigin = origin) {
-  const mongodbUri = localAuthMongoUri()
+  const base = localAuthMongoUri()
   const mongodbDatabase = 'salimon_online_test_' + randomUUID().replaceAll('-', '')
-  const client = new MongoClient(mongodbUri)
+  // The name identifies this database's transactions among those of parallel tests.
+  const mongodbUri = base + (base.includes('?') ? '&' : '?') + 'appName=' + mongodbDatabase
+  const client = new MongoClient(base)
   const db = client.db(mongodbDatabase)
   const repository = await openAccountRepository({ mongodbUri, mongodbDatabase })
   const cleanups = []
@@ -86,7 +90,14 @@ async function database(t, clientOrigin = origin) {
       subject: username, createdAt: new Date() })
     return { id, login: async () => (await auth.issueFederated(id, identity.id)).access }
   }
-  return { db, config, env, mongodbUri, mongodbDatabase, auth, account, cleanups }
+  /** End transactions that a killed Core left open. MongoDB would otherwise hold their locks for a minute. */
+  async function endAbandonedTransactions() {
+    const admin = client.db('admin')
+    const open = await admin.aggregate([{ $currentOp: { allUsers: true, idleSessions: true } },
+      { $match: { appName: mongodbDatabase, transaction: { $exists: true } } }]).toArray()
+    if (open.length) await admin.command({ killSessions: open.map(({ lsid: { id } }) => ({ id })) })
+  }
+  return { db, config, env, mongodbUri, mongodbDatabase, auth, account, cleanups, endAbandonedTransactions }
 }
 
 /** Start the compiled entry point with a synthetic Chrony source. */
@@ -195,4 +206,4 @@ async function connect(url, token) {
   }
 }
 
-module.exports = { connect, database, entryPoint, online, settings, wholeZone, until, transport }
+module.exports = { briefLease, connect, database, entryPoint, online, settings, wholeZone, until, transport }

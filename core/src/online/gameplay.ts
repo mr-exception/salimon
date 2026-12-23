@@ -157,10 +157,12 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         }),
       ]
       const cargo = world.cargo[own.runId]
+      const storage = region.storageInReach(world, own)
       const tool = gathering.progress(world, own.runId)
       return { snapshot: { ...snapshot, entities, self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
-        ...(cargo && { cargo: contents(cargo) }), ...(tool && { gathering: tool }),
+        ...(cargo && { cargo: contents(cargo) }), ...(storage.length && {
+          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(tool && { gathering: tool }),
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
       interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }
     },

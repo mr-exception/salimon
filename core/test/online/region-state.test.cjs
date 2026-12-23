@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { captureOnline, emptyWorld, lifecycleScope, restoreOnline, stepOnline } = require('../../dist/online/region-state')
+const { applyChange, captureOnline, emptyWorld, lifecycleScope, restoreOnline, stepOnline } = require('../../dist/online/region-state')
 
 const frame = { version: 1, kind: 'planet-fixed', regionId: 'zone', supportId: 'planet', position: [1, 2, 3] }
 const avatar = { runId: 'run', accountId: 'account', actorId: 'actor', sessionId: 'session', connectionId: 'socket',
@@ -41,4 +41,14 @@ test('the region codec round-trips physical state and refuses unknown versions',
   assert.deepEqual(restoreOnline(chunks), state)
   const payload = Buffer.from(JSON.stringify({ version: 2, entries: [] })).toString('base64')
   assert.throws(() => restoreOnline(chunks.map(chunk => ({ ...chunk, payload }))), /Unsupported/)
+})
+
+test('everyone who may use a container sees it change, and containers of one ship share a revision', () => {
+  const store = (shipId, containerId, revision, items = {}) => ({ shipId, containerId, revision, inventory: { items } })
+  const shared = [store('scout', 'hold', 1), store('scout', 'locker', 1), store('other', 'hold-2', 5)]
+  let state = ['a', 'b'].reduce((next, runId) => applyChange(next, { access: { runId, storage: shared } }), emptyWorld)
+  const stored = store('scout', 'hold', 2, { mineral: 1 })
+  state = applyChange(state, { stored })
+  for (const runId of ['a', 'b']) assert.deepEqual(state.storage[runId], [stored, store('scout', 'locker', 2), shared[2]])
+  assert.deepEqual(Object.keys(applyChange(state, { removed: ['a'] }).storage), ['b'])
 })

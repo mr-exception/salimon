@@ -1,8 +1,8 @@
 import type { RegionResult } from '../../src/checkpoint-qualification/region.ts'
 import { allocatePowerTick, configureSafetyReserve, releaseFlight, reserveFlight, type Generation, type PowerLedger, type PowerRequest } from '../../../client/src/flightPhysics/powerLedger.ts'
-import { FlightSourceEpochError, type createFlightKernel, type FlightState } from '../../../client/src/flightPhysics/kernel.ts'
+import { FlightSourceEpochError, type createFlightKernel, type FlightState } from '../../src/flight/kernel.ts'
 import { add, dot, length, normal, scale, sub, type Vec3 } from '../../../client/src/math.ts'
-import { moduleFactor, moduleUseLimit, restoreModule, settleModuleUse, type ModuleDefinition, type ModuleState } from '../../../client/src/moduleProgression.ts'
+import { moduleFactor, moduleUseLimit, restoreModule, settleModuleUse, type ModuleDefinition, type ModuleState } from '../../src/ship/module-progression.ts'
 import { decode, div, encode, ratio, sub as subtractExact } from '../../../client/src/exact.ts'
 import { alignmentTolerance, applyRotation, brakeRotation, coastRotation, dt, rotateToward, turnAction,
   type AngularAction, type Rotation, type Turn } from './rotation.mts'

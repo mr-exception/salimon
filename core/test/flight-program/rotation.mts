@@ -1,1 +1,1 @@
-export * from '../../../client/src/flightPhysics/rotation.ts'
+export * from '../../src/flight/rotation.ts'

@@ -1,4 +1,4 @@
-import { createFlightKernel, type Body, type FlightState, type Source, type SourceRef } from '../../../client/src/flightPhysics/kernel.ts'
+import { createFlightKernel, type Body, type FlightState, type Source, type SourceRef } from '../../src/flight/kernel.ts'
 import type { PowerLedger } from '../../../client/src/flightPhysics/powerLedger.ts'
 import { cross, dot, length, scale, sub } from '../../../client/src/math.ts'
 import { FlightProgramAuthority, ratings, type Program, type TickReceipt } from './authority.mts'

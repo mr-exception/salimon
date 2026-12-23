@@ -6,7 +6,7 @@ status: implementation-record
 
 # Browser survival (#787)
 
-`client/src/survival.ts` owns deterministic 60 Hz hunger/fatigue/health; [hazards](browser-hazards.md) extend HP with exact fractional accounting.
+`core/src/survival/survival.ts`, shared by the browser and Core, owns deterministic 60 Hz hunger/fatigue/health; [hazards](browser-hazards.md) extend HP with exact fractional accounting.
 `ResourceSession` owns admission and the schema-v8 transaction with sources,
 player inventory, count definitions, ship stores and safe standing location.
 `TopDownView` drives the same owner outdoors, indoors and while the radar is open.

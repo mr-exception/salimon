@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
-import { createRelativeFlight, type RelativeFlightState, type TargetSample } from '../../../client/src/flightPhysics/relativeFlight.ts'
+import { createRelativeFlight, type RelativeFlightState, type TargetSample } from '../../src/flight/relative-flight.ts'
 import { validatePowerLedger } from '../../../client/src/flightPhysics/powerLedger.ts'
-import { freshModule, type ModuleDefinition } from '../../../client/src/moduleProgression.ts'
+import { freshModule, type ModuleDefinition } from '../../src/ship/module-progression.ts'
 import type { Vec3 } from '../../../client/src/math.ts'
 import type { openShipDocking as OpenShipDocking, ShipDockingWorld } from '../../src/docking/ship-adapter.ts'
 

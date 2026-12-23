@@ -1,36 +1,10 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { openStarterCatalog } = require('../../dist/world/catalog')
+const { act, beside, biomass, gather, inBay, mineral, move, newCharacter, prepare, removed, run } = require('./cargo-fixture.cjs')
 const { online, until } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
-const biomass = 'starter-s000007:west:biomass', mineral = 'starter-s000007:west:mineral'
-const run = (world, runId) => world.collection('characters').findOne({ _id: runId })
-const act = (client, action, targetId) => client.ask({ kind: 'interact', action, targetId })
 const deposit = (client, id) => client.last().entities.find(entity => entity.id === id)?.deposit.remaining
-const removed = async (world, id) => (await world.collection('world_outcrop_depletion').findOne({ outcropId: id }))?.removedGrams ?? 0
-
-async function newCharacter(core, account) {
-  const client = await core.connect(await account.login())
-  const { result } = await client.ask({ kind: 'provision' })
-  return { client, account, ...result }
-}
-
-/** Skip the walk and earlier work: set a character's place and load before it enters. */
-async function prepare(world, { runId }, frame, items = {}) {
-  const { frame: landing } = await run(world, runId)
-  await world.collection('characters').updateOne({ _id: runId },
-    { $set: { frame: { ...landing, ...frame }, 'carried.inventory.items': items } })
-}
-async function beside(id, metres) {
-  const { source, world } = await openStarterCatalog()
-  const [x, z] = world.resources.outcrops.find(outcrop => outcrop.id === id).tangent_xz_meters
-  return { position: source.terrain.surfacePointM([x + metres, z]) }
-}
-async function gather(client, id) {
-  assert.equal((await act(client, 'equip-tool', 'gathering-tool')).status, 'accepted')
-  assert.equal((await act(client, 'gather', id)).status, 'accepted')
-}
 
 test('two players empty one outcrop together without overdrawing it', options, async t => {
   const world = await online(t)
@@ -110,4 +84,94 @@ test('gathering stops at a full load, when walking and when the connection ends,
   await back.see(({ self }) => self?.cargo)
   assert.equal(back.last().self.gathering, undefined)
   assert.deepEqual(back.last().self.cargo.items, { mineral: 10 })
+})
+
+test('a player moves whole items to and from ship storage in reach, once per request', options, async t => {
+  const world = await online(t)
+  const core = await world.start()
+  const owner = await newCharacter(core, await world.account('Stower'))
+  const stranger = await newCharacter(core, await world.account('Stranger'))
+  await prepare(world, owner, inBay(owner.shipId), { mineral: 6 })
+  await prepare(world, stranger, inBay(owner.shipId, 3.3), { mineral: 1 })
+  for (const { client } of [owner, stranger]) await client.ask({ kind: 'enter' })
+  const { client, runId, shipId } = owner
+  await client.see(({ self }) => self?.storage)
+  const holds = (carried, stored) => client.see(({ self: { cargo, storage } }) =>
+    (cargo.items.mineral ?? 0) === carried && (storage[0].items.mineral ?? 0) === stored)
+  await holds(6, 0)
+
+  const first = move(client, 'store', 4)
+  const moved = await client.ask(first, 'store-4')
+  assert.equal(moved.status, 'accepted')
+  assert.deepEqual(moved.result, { ...first, kind: 'items-moved', carriedRevision: '1', storedRevision: '1' })
+  await holds(2, 4)
+  // The same request reports its first outcome. It cannot be reused for another one.
+  assert.deepEqual((await client.ask(first, 'store-4')).result, moved.result)
+  assert.equal((await client.ask({ ...first, count: 1 }, 'store-4')).status, 'rejected')
+  for (const request of [first, move(client, 'take', 5), move(client, 'store', 1, 'biomass'), move(client, 'store', 1, 'unknown'),
+    { ...move(client, 'take'), containerId: 'cargo:other' }, { ...move(client, 'take'), storedRevision: '0' }]) {
+    assert.equal((await client.ask(request)).status, 'rejected', JSON.stringify(request))
+  }
+  // No refusal may stop the world for everyone.
+  assert.equal(core.simulation.ready(), true)
+  await holds(2, 4)
+
+  // Two requests that saw the same contents cannot both settle.
+  const race = [move(client, 'take', 3), move(client, 'store', 2)]
+  const statuses = (await Promise.all(race.map(request => client.ask(request)))).map(({ status }) => status)
+  assert.deepEqual(statuses.sort(), ['accepted', 'rejected'])
+  await holds(5, 1)
+
+  // Standing beside someone's storage shows and grants nothing.
+  assert.equal(stranger.client.last().self.storage, undefined)
+  assert.equal((await stranger.client.ask({ ...move(client, 'take'), carriedRevision: '0' })).status, 'rejected')
+
+  // The connection ends before the acknowledgement. The retry finds one settled transfer.
+  const lost = move(client, 'store', 5)
+  void client.ask(lost, 'lost').catch(() => {})
+  await until(async () => (await run(world, runId)).carried.revision === 3)
+  client.ws.terminate()
+  const back = await core.connect(await owner.account.login())
+  await until(async () => (await world.collection('presence_records').findOne({ _id: runId })).grace)
+  assert.equal((await back.ask({ kind: 'enter' })).result.kind, 'reconnected')
+  const retried = await back.ask(lost, 'lost')
+  assert.equal(retried.status, 'accepted')
+  assert.equal(retried.result.carriedRevision, '3')
+  await back.see(({ self }) => self?.storage?.[0].items.mineral === 6 && !self.cargo.items.mineral)
+
+  // Out of reach, storage is neither shown nor usable.
+  const far = move(back, 'take')
+  await back.ask({ kind: 'move', x: 0, y: 1 })
+  await back.see(({ self }) => !self.storage)
+  assert.equal((await back.ask(far)).status, 'rejected')
+  assert.deepEqual((await run(world, runId)).carried.inventory.items, {})
+  assert.deepEqual((await world.collection('ship_custody').findOne({ shipId })).state.stores['cargo:' + shipId].items, { mineral: 6 })
+})
+
+test('two people sharing one container cannot take the same items', options, async t => {
+  const world = await online(t)
+  const core = await world.start()
+  const people = await Promise.all(['Host', 'Partner'].map(async name => newCharacter(core, await world.account(name))))
+  const [{ shipId }, partner] = people
+  const containerId = 'cargo:' + shipId
+  const { actorId } = await run(world, partner.runId)
+  await world.collection('ship_custody').updateOne({ shipId }, { $push: { craftingGrants: { actorId, containerIds: [containerId] } },
+    $set: { [`state.stores.${containerId}.items`]: { mineral: 7 } } })
+  await Promise.all(people.map((person, index) => prepare(world, person, inBay(shipId, index ? 4.9 : 3.7))))
+  for (const { client } of people) await client.ask({ kind: 'enter' })
+  for (const { client } of people) await client.see(({ self }) => self?.storage)
+  const accepted = [0, 0]
+  for (let left = 7; left > 0; left--) {
+    for (const { client } of people) await client.see(({ self }) => self.storage[0].items.mineral === left)
+    // Both ask for the same item at once.
+    const answers = await Promise.all(people.map(({ client }) => client.ask(move(client, 'take'))))
+    assert.deepEqual(answers.map(({ status }) => status).sort(), ['accepted', 'rejected'])
+    accepted[answers.findIndex(({ status }) => status === 'accepted')]++
+  }
+  for (const [index, { client, runId }] of people.entries()) {
+    await client.see(({ self }) => !self.storage[0].items.mineral)
+    assert.equal(client.last().self.storage[0].revision, '7')
+    assert.equal((await run(world, runId)).carried.inventory.items.mineral ?? 0, accepted[index])
+  }
+  assert.equal(accepted[0] + accepted[1], 7)
 })

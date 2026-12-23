@@ -3,7 +3,7 @@ export const gameplayVersion = 1
 export const gameplaySubprotocol = 'salimon.gameplay.v1'
 export const gameplayPath = '/api/v1/gameplay'
 
-/** Durable character lifecycle requests. The server resolves the character, revisions and physical facts. */
+/** Durable character requests. The server resolves the character and physical facts. */
 export type LifecycleIntent =
   | { readonly kind: 'provision' | 'leave' | 'prepare-logout' | 'issue-transfer-code' | 'revoke-transfer-code' }
   | { readonly kind: 'confirm-logout' | 'cancel-logout'; readonly confirmationId: string }
@@ -12,6 +12,10 @@ export type LifecycleIntent =
   | { readonly kind: 'confirm-transfer-death'; readonly runId: string; readonly proposalId: string;
       readonly offlineRunId: string }
   | { readonly kind: 'commit-transfer'; readonly proposalId: string }
+  /** Move whole items between the character's own load and storage in reach. Both revisions are the ones
+   * the player saw, so a transfer never settles against contents that changed meanwhile. */
+  | { readonly kind: 'move-items'; readonly containerId: string; readonly direction: 'store' | 'take';
+      readonly itemId: string; readonly count: number; readonly carriedRevision: string; readonly storedRevision: string }
 
 const physicalActions = ['open', 'close', 'stand', 'equip-tool', 'stow-tool', 'gather', 'stop-gathering'] as const
 /** Actions that settle at their tick without a durable transaction. */
@@ -69,6 +73,11 @@ export interface CargoView {
   readonly capacitySlots: number
 }
 
+/** Storage in reach that this character may use. */
+export interface StorageView extends CargoView {
+  readonly id: string
+}
+
 export interface VisibleSnapshot {
   readonly tick: string
   readonly catalogRevision: string
@@ -81,6 +90,7 @@ export interface VisibleSnapshot {
     /** Progress of the latest walk-to. */
     readonly route?: 'planning' | 'moving' | 'arrived' | 'failed'
     readonly cargo?: CargoView
+    readonly storage?: readonly StorageView[]
     /** Present while the gathering tool is in hand. Work that ends by itself says why. */
     readonly gathering?: { readonly targetId?: string; readonly progress?: number;
       readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' }
@@ -105,6 +115,7 @@ const cell = (value: unknown) => typeof value === 'string' && /^-?(0|[1-9][0-9]{
 const coordinate = (value: unknown) => typeof value === 'string' &&
   /^-?(0|[1-9][0-9]{0,39})(\.[0-9]{1,40})?([eE][+-]?[0-9]{1,3})?$/.test(value)
 const metres = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1e6
+const amount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0
 const axis = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1
 
 function fields(value: unknown): Fields | null {
@@ -123,6 +134,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['review-transfer', { proposalId: id, decision: value => ['read', 'approve', 'reject'].includes(value as string) }],
   ['confirm-transfer-death', { runId: id, proposalId: id, offlineRunId: id }],
   ['commit-transfer', { proposalId: id }],
+  ['move-items', { containerId: id, direction: value => ['store', 'take'].includes(value as string), itemId: id,
+    count: value => amount(value) && value !== 0, carriedRevision: counter, storedRevision: counter }],
 ])
 
 export const isLifecycleIntent = (intent: GameplayIntent): intent is LifecycleIntent => lifecycle.has(intent.kind)
@@ -174,20 +187,20 @@ export function encodeGameplayCommand(command: GameplayCommand) {
 const triple = (value: unknown, validate: (part: unknown) => boolean) =>
   Array.isArray(value) && value.length === 3 && value.every(validate)
 
-const amount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0
-
 function validDeposit(value: unknown) {
   const deposit = fields(value)
   return deposit !== null && exact(deposit, ['itemId', 'remaining']) && id(deposit.itemId) && amount(deposit.remaining)
 }
 
-function validCargo(value: unknown) {
+function validCargo(value: unknown, ...identity: string[]) {
   const cargo = fields(value)
   const items = fields(cargo?.items)
-  return cargo !== null && items !== null && exact(cargo, ['revision', 'items', 'grams', 'slots', 'capacityGrams', 'capacitySlots']) &&
-    counter(cargo.revision) && [cargo.grams, cargo.slots, cargo.capacityGrams, cargo.capacitySlots].every(amount) &&
+  return cargo !== null && items !== null && exact(cargo, [...identity, 'revision', 'items', 'grams', 'slots', 'capacityGrams', 'capacitySlots']) &&
+    identity.every(name => id(cargo[name])) && counter(cargo.revision) && [cargo.grams, cargo.slots, cargo.capacityGrams, cargo.capacitySlots].every(amount) &&
     Object.entries(items).every(([item, count]) => id(item) && amount(count) && count !== 0)
 }
+
+const validStorage = (value: unknown) => Array.isArray(value) && value.every(store => validCargo(store, 'id'))
 
 function validGathering(value: unknown) {
   const gathering = fields(value)
@@ -223,7 +236,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', validCargo], ['gathering', validGathering]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['gathering', validGathering]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

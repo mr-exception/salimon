@@ -185,10 +185,11 @@ export function openWalking(ground: WalkingGround) {
       return avatars === state.avatars && walks === state.walks ? state : { ...state, avatars, walks }
     },
 
-    /** Whether the character can use the pod or chair of the ship it is aboard. */
-    reaches({ frame }: Avatar, shipId: string, fixture: 'pod' | 'cockpit') {
+    /** Whether the character can use the pod, chair or storage of the ship it is aboard. */
+    reaches({ frame }: Avatar, shipId: string, fixture: 'pod' | 'cockpit' | 'storage') {
       if (frame.kind !== 'ship-local' || frame.supportId !== shipId) return false
       const points: readonly (readonly [Point2, number])[] = fixture === 'pod' ? [[SCOUT_POD_BERTH, 1.9]]
+        : fixture === 'storage' ? [[SCOUT_POINTS.storage, 1.9]]
         : [[SCOUT_POINTS.cockpit, 1.9], [SCOUT_POINTS.chair, 1]]
       return points.some(([point, reachM]) => Math.hypot(...minus(point, local(frame))) <= reachM + 1e-9)
     },

@@ -3,6 +3,7 @@ import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import type { CraftingStore } from '../crafting/craftingSources'
 import { gatherItem, moveItems } from '../crafting/resourceGathering'
 import { resourceInventoryUsage, type CountedSource, type ResourceInventory } from '../crafting/resourceInventory'
+import { OperationRejected } from '../simulation/critical-operations'
 import type { outcropDepletion } from '../world/outcrop-depletion'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
 import { commitShipCustody, shipKey, type Ship } from './ship-custody'
@@ -61,12 +62,10 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
     return { containerId, shipId: ship.shipId, revision: ship.revision, inventory }
   }
 
-  async function granted(regionId: string, shipId: string, actorId: string, session: ClientSession) {
-    const ship = await ships.findOne({ _id: shipKey(regionId, shipId), regionId, shipId }, { session })
-    const containers = ship?.craftingGrants.find(grant => grant.actorId === actorId)?.containerIds
-      .filter(id => ship.containers.some(container => container.id === id && container.shipId === shipId)) ?? []
-    return { ship, containers }
-  }
+  /** The containers of one ship that this actor may use. */
+  const granted = ({ shipId, containers, craftingGrants }: CargoShip, actorId: string) =>
+    craftingGrants.find(grant => grant.actorId === actorId)?.containerIds
+      .filter(id => containers.some(container => container.id === id && container.shipId === shipId)) ?? []
 
   return {
     async carried(binding: CharacterBinding, session: ClientSession): Promise<Cargo> {
@@ -74,10 +73,10 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
       return { revision, inventory }
     },
 
-    /** Every container on one ship that this actor may use. */
-    async stored(regionId: string, shipId: string, actorId: string, session: ClientSession) {
-      const { ship, containers } = await granted(regionId, shipId, actorId, session)
-      return ship ? containers.map(id => contents(ship, id)) : []
+    /** Every container in one region that this actor may use. */
+    async stored(regionId: string, actorId: string, session: ClientSession) {
+      const usable = await ships.find({ regionId, 'craftingGrants.actorId': actorId }, { session }).sort({ _id: 1 }).toArray()
+      return usable.flatMap(ship => granted(ship, actorId).map(id => contents(ship, id)))
     },
 
     remaining: async (deposit: Deposit, session: ClientSession) => {
@@ -104,15 +103,18 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
     async transfer(binding: CharacterBinding, shipId: string, request: ItemTransfer,
       session: ClientSession): Promise<{ carried: Cargo; stored: StoredCargo }> {
       const { containerId, direction, itemId, count } = request
-      const { ship, containers } = await granted(binding.regionId, shipId, binding.actorId, session)
-      if (!ship || !containers.includes(containerId)) throw Error('Ship storage is not authorized')
+      const ship = await ships.findOne({ _id: shipKey(binding.regionId, shipId), regionId: binding.regionId, shipId }, { session })
+      if (!ship || !granted(ship, binding.actorId).includes(containerId)) throw Error('Ship storage is not authorized')
       const carried = await characters.read(binding, session)
       if (carried.revision !== request.carriedRevision || ship.revision !== request.storedRevision) {
         throw Error('Stale transfer revision')
       }
       const stored = contents(ship, containerId)
       const [from, to] = direction === 'store' ? [carried, stored] : [stored, carried]
-      const moved = moveItems(from.inventory, to.inventory, itemId, count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+      let moved: ReturnType<typeof moveItems>
+      // Both inventories are valid here, so any error comes from what the player asked for.
+      try { moved = moveItems(from.inventory, to.inventory, itemId, count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG) }
+      catch (error) { throw new OperationRejected((error as Error).message) }
       const [nextCarried, nextStored] = direction === 'store' ? [moved.from, moved.to] : [moved.to, moved.from]
       await characters.replace(binding, carried.revision, nextCarried, session)
       const store = { ...ship.state.stores[containerId]!, items: nextStored.items }

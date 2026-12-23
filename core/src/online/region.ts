@@ -246,8 +246,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const { presenceRevision, frame } = entered
     const binding = await bindings.findOne({ runId: run._id, active: true }, { session })
     return { result: { ...entered, shipId: run.ownedShipId, podId: binding?.podId ?? null },
-      change: { cargo: [{ runId: run._id, ...await items.carried(carrier(run), session) }], avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
-        fence: context.tick.fence, frame, ownedShipId: run.ownedShipId }] } }
+      change: { cargo: [{ runId: run._id, ...await items.carried(carrier(run), session) }],
+        access: { runId: run._id, storage: await items.stored(regionId, run.actorId, session) },
+        avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
+          fence: context.tick.fence, frame, ownedShipId: run.ownedShipId }] } }
   }
 
   async function perform(request: Intent, context: GameplayContext, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
@@ -329,6 +331,16 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'confirm-transfer-death': {
         const { runId: invitee, proposalId, offlineRunId } = intent
         return { result: await invitations.confirmOfflineDeath(context, { runId: invitee, proposalId }, offlineRunId, true) }
+      }
+      case 'move-items': {
+        const { kind, ...request } = intent
+        const shipId = avatar.frame.supportId
+        if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'storage')) throw Error('Storage is out of reach')
+        const run = await requireLive(avatar, session)
+        const { carried, stored } = await items.transfer(carrier(run), shipId, { ...request,
+          carriedRevision: Number(request.carriedRevision), storedRevision: Number(request.storedRevision) }, session)
+        return { result: { ...request, kind: 'items-moved', carriedRevision: String(carried.revision), storedRevision: String(stored.revision) },
+          change: { cargo: [{ runId, ...carried }], stored } }
       }
       case 'commit-transfer': {
         const result = await transfer.commit(context, { runId, proposalId: intent.proposalId })
@@ -435,7 +447,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       initialState: emptyWorld,
       capture: captureOnline,
       restore: restoreOnline,
-      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {} }),
+      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {} }),
       apply: (state, recovery) => applyChange(state, JSON.parse(recovery) as WorldChange),
       // Every recovered avatar belongs to an earlier owner and stays withdrawn. Landed ships are at rest.
       advance: async state => state,
@@ -472,5 +484,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         ? { accepted: true, result: { ...JSON.parse(result.receipt) as Result, ...(code && { code }) } } : { accepted: false })
     },
   }
-  return { ...region, gathering, nearby: walking.nearby }
+  /** Storage that a character may use from where it stands. */
+  const storageInReach = ({ storage }: OnlineState, avatar: Avatar) => posture(avatar) !== 'standing' ? [] :
+    (storage[avatar.runId] ?? []).filter(({ shipId }) => walking.reaches(avatar, shipId, 'storage'))
+  return { ...region, gathering, storageInReach, nearby: walking.nearby }
 }

@@ -2,7 +2,7 @@ import type { LifecycleFrame } from '../characters/run-persistence'
 import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
 import type { Point2 } from '../movement/scout-geometry'
 import type { PhysicalChunk } from '../simulation/checkpoints'
-import type { Cargo } from '../ship/item-custody'
+import type { Cargo, StoredCargo } from '../ship/item-custody'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
 
 /** One living online character's place in the world. */
@@ -114,6 +114,8 @@ export interface OnlineState extends World {
   readonly deposits: Readonly<Record<string, DepositState>>
   /** Committed inventories of characters that entered under this owner. Entering always reads them again. */
   readonly cargo: Readonly<Record<string, Cargo>>
+  /** Committed ship storage that each of those characters may use, read again on entering. */
+  readonly storage: Readonly<Record<string, readonly StoredCargo[]>>
 }
 
 /** Durable recovery overlay for one lifecycle outcome. */
@@ -124,12 +126,15 @@ export interface WorldChange {
   readonly removed?: readonly string[]
   readonly ships?: readonly LandedShip[]
   readonly cargo?: readonly (Cargo & { readonly runId: string })[]
+  /** Everything one character may use, replacing what was known. */
+  readonly access?: { readonly runId: string; readonly storage: readonly StoredCargo[] }
+  readonly stored?: StoredCargo
   readonly gathered?: { readonly runId: string; readonly depositId: string; readonly remaining: number; readonly work: number }
 }
 
 /** Lifecycle outcomes settle one at a time, so every effect sees the preceding one. */
 export const lifecycleScope = 'character-lifecycle'
-export const emptyWorld: OnlineState = { avatars: {}, ships: {}, queue: [], walks: {}, tools: {}, deposits: {}, cargo: {} }
+export const emptyWorld: OnlineState = { avatars: {}, ships: {}, queue: [], walks: {}, tools: {}, deposits: {}, cargo: {}, storage: {} }
 
 export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Avatar => avatar?.fence === fence
 
@@ -186,6 +191,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   const tools = { ...state.tools }
   const deposits = { ...state.deposits }
   const cargo = { ...state.cargo }
+  let storage = { ...state.storage }
   for (const avatar of change.avatars ?? []) {
     const { runId, fence } = avatar
     const present = avatars[runId]
@@ -204,9 +210,17 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     delete walks[runId]
     delete tools[runId]
     delete cargo[runId]
+    delete storage[runId]
   }
   for (const ship of change.ships ?? []) ships[ship.shipId] = ship
   for (const { runId, ...carried } of change.cargo ?? []) cargo[runId] = carried
+  if (change.access) storage[change.access.runId] = change.access.storage
+  const { stored } = change
+  if (stored) {
+    // Everyone who may use the container sees it change. Containers of one ship share its revision.
+    storage = Object.fromEntries(Object.entries(storage).map(([runId, stores]) => [runId, stores.map(store =>
+      store.shipId !== stored.shipId ? store : store.containerId === stored.containerId ? stored : { ...store, revision: stored.revision })]))
+  }
   if (change.gathered) {
     const { runId, depositId, remaining, work: spent } = change.gathered
     const { [runId]: before = 0, ...others } = deposits[depositId]?.work ?? {}
@@ -219,7 +233,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
       tools[runId] = rest
     }
   }
-  return { ...state, avatars, ships, walks, tools, deposits, cargo }
+  return { ...state, avatars, ships, walks, tools, deposits, cargo, storage }
 }
 
 const codecVersion = 1

@@ -33,6 +33,8 @@ const briefLease = { leaseMs: 4000, heartbeatMs: 500, ioTimeoutMs: 2500 }
 const visibility = { distanceM: 100 }
 /** Reaches across the zone. Its sites can lie more than 100 m apart, and an account's site is not predictable. */
 const wholeZone = { distanceM: 200 }
+/** Longer than the 300 ticks between two checkpoints. */
+const checkpointDueMs = 6000
 const settings = {
   epoch: { day: Math.floor(Date.now() / 86_400_000), nanos: 0, scale: 'tt' },
   simulation: { ...limits, pulseMs: 10 }, transport, visibility,
@@ -130,7 +132,7 @@ console.log(['C0000201', '192.0.2.1', 2, ((Date.now() + offsetMs) / 1000).toFixe
         API_PUBLIC_URL: env.config.apiPublicUrl, CLIENT_PUBLIC_URL: env.config.clientPublicUrl,
         CORS_ALLOWED_ORIGINS: env.config.clientPublicUrl, MONGODB_URI: env.mongodbUri, MONGODB_DATABASE: env.mongodbDatabase,
         GAMEPLAY_SETTINGS: JSON.stringify({ ...settings, ...overrides, chrony: { ...settings.chrony, chronycPath, leapSecondsPath } }) } })
-    let output = ''
+    let output = '', unsavedMs = 0, savedAt
     for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output += data })
     const exited = once(child, 'exit')
     env.cleanups.push(async () => {
@@ -145,10 +147,23 @@ console.log(['C0000201', '192.0.2.1', 2, ((Date.now() + offsetMs) / 1000).toFixe
       return fetch(`http://127.0.0.1:${port}/api/v1/health/ready`).then(response => response.ok, () => false)
     }, 'Core did not become ready')
     return { child, exited, output: () => output,
-      /** Move Core's clock forward while it runs. */
+      /** Move Core's clock forward while it runs. MongoDB answers in real time, so wait for each due checkpoint
+       * instead of letting a slow machine run Core into its lease and staleness limits. */
       async advance(seconds) {
-        child.send({ advanceMs: seconds * 1000 })
-        offsetMs = (await once(child, 'message'))[0].offsetMs
+        const heads = env.db.collection('simulation_checkpoint_heads')
+        for (let leftMs = seconds * 1000; leftMs > 0;) {
+          const advanceMs = Math.min(leftMs, checkpointDueMs - unsavedMs)
+          child.send({ advanceMs })
+          offsetMs = (await once(child, 'message'))[0].offsetMs
+          leftMs -= advanceMs
+          unsavedMs += advanceMs
+          if (unsavedMs < checkpointDueMs) continue
+          savedAt = await until(async () => {
+            const { publishedAt } = await heads.findOne({})
+            return publishedAt.getTime() !== savedAt && publishedAt.getTime()
+          }, 'Core stopped saving checkpoints: ' + output)
+          unsavedMs = 0
+        }
       } }
   }
   /** Let time pass while Core is down. */

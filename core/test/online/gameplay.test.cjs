@@ -213,7 +213,7 @@ test('restart and crash cost no gear, void the old grace window and resume in pl
 })
 
 test('approved transfer moves the invitee once, drops gear at departure and stores no code', options, async t => {
-  const world = await online(t)
+  const world = await online(t, { visibility: wholeZone })
   const core = await world.start()
   const host = await newCharacter(core, await world.account('Host'))
   const guest = await newCharacter(core, await world.account('Guest'))

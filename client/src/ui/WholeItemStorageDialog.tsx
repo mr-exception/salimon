@@ -18,6 +18,8 @@ interface Props {
   blockedReason?: string
   feedback: ReactNode
   actions?: ReactNode
+  /** Shown below the stored items. */
+  cabinetDetails?: ReactNode
   onDismiss(): void
   onTransfer(source: string, destination: string, selection: Selection): void
 }
@@ -70,7 +72,7 @@ function WholeItemStock({ catalog, side, other, verb, blocked, shownUsage, attac
 }
 
 export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, cabinet, playerUsage, cabinetAttachedGrams = 0,
-  confirmTransfers, blockedReason, feedback, actions, onDismiss, onTransfer }: Props) {
+  confirmTransfers, blockedReason, feedback, actions, cabinetDetails, onDismiss, onTransfer }: Props) {
   const narrow = useEquipmentTransferNarrow()
   const blocked = blockedReason !== undefined
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -153,8 +155,8 @@ export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, 
     <EquipmentTransferDialog open={mode === 'transfer'} title={title} eyebrow={eyebrow}
       onDismiss={close} actions={actions} feedback={message || typeof feedback === 'string' ? <span role="status">{message || feedback}</span> : feedback}
       moduleDropTarget={drop(cabinet)} inventoryDropTarget={drop(player)}
-      moduleContent={<WholeItemStock catalog={catalog} side={cabinet} attachedGrams={cabinetAttachedGrams} other={player} verb="Take" blocked={blocked} onTransfer={review}
-        onDragStock={confirmTransfers && !narrow && !blocked && !draft ? start(cabinet) : undefined} onEndDrag={clearDrag} />}
+      moduleContent={<><WholeItemStock catalog={catalog} side={cabinet} attachedGrams={cabinetAttachedGrams} other={player} verb="Take" blocked={blocked} onTransfer={review}
+        onDragStock={confirmTransfers && !narrow && !blocked && !draft ? start(cabinet) : undefined} onEndDrag={clearDrag} />{cabinetDetails}</>}
       inventoryContent={<WholeItemStock catalog={catalog} side={player} shownUsage={playerUsage} other={cabinet} verb="Store" blocked={blocked} onTransfer={review}
         onDragStock={confirmTransfers && !narrow && !blocked && !draft ? start(player) : undefined} onEndDrag={clearDrag} />}>
       {activeDrag && sourceStack && <p className="storage-drag-preview">

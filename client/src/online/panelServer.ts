@@ -1,3 +1,4 @@
+export type { Machine } from '../../../core/src/gameplay-network/protocol.ts'
 import type { GameplayReceipt, GameplayResult, LifecycleIntent, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
 
 export type OwnState = NonNullable<VisibleSnapshot['self']>

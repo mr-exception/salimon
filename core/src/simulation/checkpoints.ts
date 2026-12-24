@@ -235,7 +235,7 @@ export function physicalCheckpointStore(db: Db, publication: WorldPublicationRef
 
     async *retained(regionId: string, fence: number) {
       if (!simulationId(regionId) || !validFence(fence)) throw Error('Invalid physical checkpoint recovery context')
-      const head = await heads.findOne({ _id: regionId }, { readConcern: { level: 'majority' }, timeoutMS: ioTimeoutMs })
+      const head = await heads.findOne({ _id: regionId }, { readConcern: { level: 'majority' }, maxTimeMS: ioTimeoutMs })
       checkHead(head)
       for (const entry of head?.entries ?? []) {
         const loaded = await transact(fence, session => loadEntry(regionId, fence, entry, session))

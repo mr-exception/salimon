@@ -13,6 +13,8 @@ interface OwnerRecord {
 
 /** One active Core process owns all active regions initially. MongoDB time
  * decides lease expiry and the same row serializes handoff and durable work.
+ * A lost connection can leave a transaction open on that row for a minute, so
+ * every wait for it is bounded. The driver ignores its own `timeoutMS` option.
  */
 export function simulationOwnerFence(db: Db, timeline: string, leaseMs: number, ioTimeoutMs: number) {
   const owner = randomUUID()
@@ -33,11 +35,11 @@ export function simulationOwnerFence(db: Db, timeline: string, leaseMs: number, 
 
   return {
     async acquire() {
-      const hello = await db.command({ hello: 1 }, { timeoutMS: ioTimeoutMs })
+      const hello = await db.command({ hello: 1, maxTimeMS: ioTimeoutMs })
       if (!hello.setName || !hello.isWritablePrimary) throw Error('Simulation requires a writable replica set')
       await records.updateOne(id, {
         $setOnInsert: { timeline, owner: null, fence: 0, expiresAt: new Date(0) },
-      }, { upsert: true, timeoutMS: ioTimeoutMs }).catch(error => {
+      }, { upsert: true, maxTimeMS: ioTimeoutMs }).catch(error => {
         if ((error as { code?: number }).code !== 11000) throw error
       })
       const record = await records.findOneAndUpdate({
@@ -45,25 +47,28 @@ export function simulationOwnerFence(db: Db, timeline: string, leaseMs: number, 
         $expr: { $lte: ['$expiresAt', '$$NOW'] },
       }, [{
         $set: { owner, fence: { $add: ['$fence', 1] }, expiresAt: { $add: ['$$NOW', leaseMs] } },
-      }], { returnDocument: 'after', timeoutMS: ioTimeoutMs })
+      }], { returnDocument: 'after', maxTimeMS: ioTimeoutMs })
       if (!record || !Number.isSafeInteger(record.fence)) throw Error('Simulation owner or timeline unavailable')
       return record.fence
     },
     async renew(fence: number) {
-      return (await records.updateOne(live(fence), expiry, { timeoutMS: ioTimeoutMs })).matchedCount === 1
+      return (await records.updateOne(live(fence), expiry, { maxTimeMS: ioTimeoutMs })).matchedCount === 1
     },
     async release(fence: number) {
       await records.updateOne({ ...id, timeline, owner, fence },
-        { $set: { owner: null, expiresAt: new Date(0) } }, { timeoutMS: ioTimeoutMs })
+        { $set: { owner: null, expiresAt: new Date(0) } }, { maxTimeMS: ioTimeoutMs })
     },
     lock,
+    /** The driver retries conflicts for up to two minutes. Start no attempt after the timeout. */
     async transact<T>(fence: number, action: (session: ClientSession) => Promise<T>) {
+      const deadline = performance.now() + ioTimeoutMs
       return db.client.withSession(session => session.withTransaction(async () => {
+        if (performance.now() > deadline) throw Error('Simulation transaction timed out')
         if (!await lock(fence, session)) throw Error('Stale simulation owner')
         const result = await action(session)
         if (!await records.findOne(live(fence), { session, projection: { _id: 1 } })) throw Error('Simulation lease expired')
         return result
-      }, { ...shipTransaction, timeoutMS: ioTimeoutMs }))
+      }, { ...shipTransaction, maxCommitTimeMS: ioTimeoutMs }))
     },
   }
 }

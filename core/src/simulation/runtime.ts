@@ -320,7 +320,8 @@ async function openRuntime<State, Command, Effect, Receipt>(
             for (const region of persistence.values()) await region.close()
           }
         } finally {
-          await lease.release(fence)
+          // A suspended world may have lost its database. Its lease then expires by itself.
+          await lease.release(fence).catch(error => { if (!failed) throw error })
         }
       })()
     },

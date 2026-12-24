@@ -7,6 +7,7 @@ import { usage, type Location, type Selection } from '../itemInventory/ledger.ts
 import { shipItemCatalog } from '../itemInventory/shipCatalog.ts'
 import { WholeItemStorageDialog } from '../ui/WholeItemStorageDialog.tsx'
 import { denialOf, inventoryOf, looseGear } from './cargo.ts'
+import { ModuleService } from './ModuleService.tsx'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 
 const title = 'Scout Storage', eyebrow = 'Scout / Cargo cabinet'
@@ -32,9 +33,10 @@ export function OnlineStoragePanel({ requests, onClose, onCue }: OnlinePanelProp
   if (!cargo || !store) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
   const blocked = state.blocked ?? (self.ship?.modules.storage.upgrading ? 'Scout Storage is out of use until its upgrade is done.' : undefined)
   const player = side(playerId, cargo), cabinet = side(store.id, store)
-  return <WholeItemStorageDialog mode="transfer" title={title} eyebrow={eyebrow} catalog={shipItemCatalog} player={player} cabinet={cabinet}
+  return <div className="online-panel"><WholeItemStorageDialog mode="transfer" title={title} eyebrow={eyebrow} catalog={shipItemCatalog} player={player} cabinet={cabinet}
     playerUsage={cargo} cabinetAttachedGrams={store.grams - Number(usage(shipItemCatalog, cabinet).grams)} confirmTransfers blockedReason={blocked}
     feedback={<PanelFeedback state={{ ...state, blocked }} />} actions={<RetryAction requests={requests} state={state} />} onDismiss={onClose}
+    cabinetDetails={self.ship && <ModuleService module="storage" view={self.ship.modules.storage} requests={requests} state={state} />}
     onTransfer={(source, _destination, selection) => {
       const direction = source === playerId ? 'store' : 'take'
       const target = { containerId: store.id, direction, carriedRevision: cargo.revision, storedRevision: store.revision } as const
@@ -42,5 +44,5 @@ export function OnlineStoragePanel({ requests, onClose, onCue }: OnlinePanelProp
       requests.send('instanceId' in selection ? { kind: 'move-gear', gearId: selection.instanceId, ...target }
         : { kind: 'move-items', itemId: selection.itemId, count: selection.count, ...target },
       direction === 'store' ? 'Stored in Scout Storage.' : 'Moved to your inventory.', transferDenial(from, to, selection))
-    }} />
+    }} /></div>
 }

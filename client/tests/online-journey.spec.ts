@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
-import { canonical, distance, join, live, localSave, ownId, server, travel, type Player } from './online-world/players.ts'
+import { canonical, distance, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
 const self = (player: Player) => player.view().self!
 const carried = (player: Player, itemId: string) => self(player).cargo!.items[itemId] ?? 0
@@ -140,4 +140,54 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   await live(loser)
   expect(self(loser).cargo!.items).toEqual({})
   expect(self(loser).cargo!.gear ?? []).toEqual([])
+})
+
+test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async ({ browser }, info) => {
+  const player = await join(browser, 'Pilot', { width: 1280, height: 800 })
+  const { page } = player, aboard = home(player)
+  const cockpit = dialog(player, 'Scout cockpit'), answer = cockpit.getByLabel('Server feedback')
+  const flight = () => player.view().scouts.get(id)!.flight?.status
+  const closed = async (seconds: number) => {
+    await server(player, false)
+    await time(player, { skipS: seconds })
+    await server(player, true)
+    await live(player)
+  }
+  await travel(player, aboard([0, 4.6]))
+  const { id, at: site } = [...player.view().scouts.values()].find(({ id }) => id === self(player).ship?.id)!
+  await page.getByRole('button', { name: 'Close door' }).click()
+  await travel(player, aboard([.9, -3.6]))
+  await page.getByRole('button', { name: 'Open Scout cockpit' }).click()
+  await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+  await cockpit.getByRole('button', { name: 'Plan takeoff' }).click()
+  await expect(answer).toHaveText('The takeoff is planned. Nothing has started yet.')
+  await page.screenshot({ path: info.outputPath('takeoff-plan-1280x800.png') })
+  await cockpit.getByRole('button', { name: 'Start takeoff' }).click()
+  await expect(answer).toHaveText(/The takeoff has started/)
+  await cockpit.getByRole('button', { name: 'Close Scout cockpit' }).click()
+  await time(player, { advanceS: 30 })
+  await expect(page.locator('.flight-status')).toContainText('Taking off into orbit')
+  await expect(page.locator('main')).toHaveAttribute('data-surface-bound', 'false')
+  await page.screenshot({ path: info.outputPath('takeoff-1280x800.png') })
+
+  // The Scout flies on while Core is down, and the pilot is still in the chair.
+  await closed(900)
+  await expect(page.locator('.flight-status')).toContainText('In orbit')
+  await page.keyboard.press('e')
+  if (player.view().characters.get(ownId(player))!.posture !== 'seated') await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+  await cockpit.getByRole('button', { name: 'Plan landing' }).click()
+  await expect(cockpit.getByRole('region', { name: 'Planned landing' })).toContainText('Touchdown speed')
+  await cockpit.getByRole('button', { name: 'Start landing' }).click()
+  await expect(answer).toHaveText(/The landing has started/)
+  await cockpit.getByRole('button', { name: 'Stop the flight program' }).click()
+  await expect.poll(flight).toBe('orbit')
+  await cockpit.getByRole('button', { name: 'Plan landing' }).click()
+  await cockpit.getByRole('button', { name: 'Start landing' }).click()
+  await expect(answer).toHaveText(/The landing has started/)
+  // The receipt names the exact duration. All but the last half minute passes while Core is down.
+  await closed(Math.floor(player.results.filter(({ kind }) => kind === 'flight-started').at(-1)!.seconds as number) - 30)
+  for (let waited = 0; flight() && waited < 300; waited += 10) await time(player, { advanceS: 10 })
+  await expect.poll(flight).toBe(undefined)
+  expect(player.view().scouts.get(id)!.at).toEqual(site)
+  await expect(page.locator('.flight-status')).toHaveCount(0)
 })

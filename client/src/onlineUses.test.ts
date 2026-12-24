@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { VisibleEntity, VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
+import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
+import type { OnlineFrame } from './online/session.ts'
+import { usesInReach } from './online/uses.ts'
+import { aboardScout, onlineCatalog, readSnapshot, spotOf } from './online/world.ts'
+
+type Extra = Partial<VisibleEntity>
+const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = onlineCatalog.groundFrame): VisibleEntity =>
+  ({ id, kind, revision: '0', position: { frameId, cells: ['0', '0', '0'], offsets: [String(x), '2741085', String(y)] }, ...extra })
+const scout = (extra: Extra = {}) => entity('scout', 'ship', [-30, 0], { door: 'closed', ...extra })
+const view = (entities: readonly VisibleEntity[], self = {}) => readSnapshot({ tick: '1', catalogRevision: onlineCatalog.revision, entities,
+  self: { characterId: 'me', lastProcessedInputSequence: '0', ...self } as NonNullable<VisibleSnapshot['self']> })
+const names = (seen: ReturnType<typeof view>) => {
+  const { place, posture } = seen.characters.get('me')!
+  const own = { id: 'me', own: true, posture, facing: 0, walking: false, spot: spotOf(place, seen.scouts)! }
+  return usesInReach({ view: seen, own, characters: [own] } satisfies OnlineFrame).map(use => use.kind === 'fixture' ? use.fixture : use.kind)
+}
+const aboard = (point: Point2, posture: VisibleEntity['posture'] = 'standing') => entity('me', 'character', point, { posture }, 'ship:scout')
+const ship = { ship: { id: 'scout' } }
+
+test('what is in reach is offered nearest first, and only aboard a ship that Core lets the character use', () => {
+  assert.deepEqual(names(view([scout(), aboard([.5, 4.6])], ship)), ['door', 'storage'])
+  assert.deepEqual(names(view([scout(), aboard([.5, 4.6])])), ['door'])
+  assert.deepEqual(names(view([scout(), aboard([.9, -3.6], 'seated')], ship)), ['cockpit'])
+  const outcrop = (id: string, x: number, remaining: number) => entity(id, 'object', [x, 40], { deposit: { itemId: 'mineral', remaining } })
+  const me = entity('me', 'character', [0, 40], { posture: 'standing' }), dropped = entity('bag', 'object', [1, 40], { loot: true })
+  assert.deepEqual(names(view([me, outcrop('near', 1.2, 3), outcrop('spent', .5, 0), outcrop('far', 9, 3), dropped])), ['outcrop'])
+  assert.deepEqual(names(view([me, outcrop('near', 1.2, 3), dropped], { loot: [{ id: 'bag' }] })), ['loot', 'outcrop'])
+})
+
+test('a ship in flight shows its height and speed, keeps its fixtures and has no door to use', () => {
+  const flight = { status: 'orbit', velocity: [3, 0, 4], heading: [1, 0, 0] } as const
+  const away = scout({ flight, position: { frameId: 'planet', cells: ['0', '0', '0'], offsets: ['0', '2841085', '0'] } })
+  const flying = view([away, aboard([0, 4.6])], ship)
+  assert.deepEqual(names(flying), ['storage'])
+  assert.deepEqual(aboardScout(flying, 'scout'), { closed: true, owned: true, seated: false, flight: { status: 'orbit', altitudeM: 100_000, speedMps: 5 } })
+  assert.equal(aboardScout(flying, 'other')!.owned, false)
+  assert.throws(() => view([{ ...away, position: { ...away.position, cells: ['0', '1', '0'] } }, aboard([0, 4.6])]), /flight position/)
+})

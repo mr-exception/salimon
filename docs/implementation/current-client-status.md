@@ -117,10 +117,15 @@ opens online versions, and the local panels and saves keep working as before unt
 | [Gear Crafting Bench](../../client/src/online/OnlineBenchPanel.tsx) | `start-job`, `repair-suit`, `claim-output`, `upgrade-tool` |
 | [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit` |
 | [Dropped belongings](../../client/src/online/OnlineLootPanel.tsx) | `take-loot`, `take-loot-gear` |
+| [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `interact` for the pilot chair, and `repair-module` and `upgrade-module` for the thrusters |
 | World and inventory | `interact` for doors and gathering, `eat` |
 
 Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be
 undone. Item transfers keep theirs.
+
+The cockpit asks Core for a plan before each takeoff or landing and shows its duration, energy, wear and touchdown
+speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Landing
+elsewhere, manual flight and jumps have no server rules yet, so the page does not offer them.
 
 The [browser checks](../../client/tests/online-panels.spec.ts) run with `npm run test:browser:panels`. They use a
 [sample server](../../client/tests/online-panels/sampleServer.ts) that settles requests with Core's own rules and the

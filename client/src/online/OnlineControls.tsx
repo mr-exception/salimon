@@ -6,6 +6,7 @@ import { Button } from '../ui/primitives.tsx'
 import { itemName } from './cargo.ts'
 import { ConnectionLost } from './connection.ts'
 import { OnlineBenchPanel } from './OnlineBenchPanel.tsx'
+import { OnlineCockpitPanel, OnlineFlightStatus } from './OnlineCockpitPanel.tsx'
 import { OnlineCorePanel } from './OnlineCorePanel.tsx'
 import { OnlineEquipmentPanel } from './OnlineEquipmentPanel.tsx'
 import { OnlineFabricatorPanel } from './OnlineFabricatorPanel.tsx'
@@ -21,9 +22,9 @@ import { atEdge } from './world.ts'
 // The world is drawn many times a second. An open panel only follows its own state.
 const panels = {
   storage: memo(OnlineStoragePanel), core: memo(OnlineCorePanel), fabricator: memo(OnlineFabricatorPanel),
-  bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel), loot: memo(OnlineLootPanel),
+  cockpit: memo(OnlineCockpitPanel), bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel), loot: memo(OnlineLootPanel),
 } as const
-const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench' } as const
+const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench', cockpit: 'Scout cockpit' } as const
 
 function describe(use: Use): readonly [name: string, action: string] {
   switch (use.kind) {
@@ -103,6 +104,7 @@ export function OnlineControls({ online, requests, frame, live, showHints, onSto
           })}
           {!open && <RetryAction requests={requests} state={state} />}
         </aside>
+        {state.scout?.flight && <OnlineFlightStatus flight={state.scout.flight} />}
         <OnlineGathering gathering={self?.gathering} onStop={targetId => requests.send({ kind: 'interact', action: 'stop-gathering', targetId }, '')} />
         {showHints && <footer><p>Right-click ground to walk · <strong>W A S D</strong> Walk · <strong>E</strong> Use · <strong>I</strong> Equipment · <strong>Esc</strong> Stop</p></footer>}
       </div>

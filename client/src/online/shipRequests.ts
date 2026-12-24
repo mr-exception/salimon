@@ -5,10 +5,13 @@ export interface RequestProgress {
   /** `unanswered` may or may not have happened. Repeating it with its operation ID reports the first outcome. */
   readonly phase: 'idle' | 'waiting' | 'unanswered' | 'done' | 'refused'
   readonly message: string
+  /** What Core told about the accepted request. */
+  readonly answer?: GameplayResult
 }
 
 export interface PanelState extends RequestProgress {
   readonly self: OwnState | undefined
+  readonly scout: PanelServer['scout']
   readonly live: boolean
   /** Why nothing can be requested now, not even by a character that is too tired to work. */
   readonly closed: string | undefined
@@ -21,8 +24,8 @@ interface Pending {
   readonly intent: PlayerIntent
   readonly operationId: string
   readonly done: string
-  /** The load after an accepted request. The panels wait until a snapshot shows it. */
-  readonly settledRevision?: bigint
+  /** The accepted answer. The panels wait until a snapshot shows the load and the ship that it names. */
+  readonly answer?: GameplayResult
 }
 
 /** What a character can still do when it is exhausted. */
@@ -33,11 +36,19 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   open: 'The door did not move. Step clear of the doorway and try again.',
   close: 'The door did not move. Step clear of the doorway and try again.',
   gather: 'You cannot gather here now. Stand still next to the outcrop, and check that you have room for one more item.',
+  sit: 'You cannot take the pilot chair now. Stand close to it and check that the Scout has energy.',
+  'forecast-flight': 'No safe flight was found from here. Nothing has started.',
+  'start-flight': 'The flight did not start. Plan it again to see what it needs.',
+  'cancel-flight': 'This flight cannot stop safely now. It goes on.',
   'place-gear': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
   'switch-suit': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
 }
 
 const idle: RequestProgress = { phase: 'idle', message: '' }
+
+/** Whether a snapshot already holds a committed revision. What is out of reach is not waited for. */
+const shows = (seen: { readonly revision: string } | undefined, committed: unknown) =>
+  !seen || typeof committed !== 'string' || BigInt(seen.revision) >= BigInt(committed)
 
 function closedReason({ live, self }: PanelServer, phase: RequestProgress['phase']) {
   if (!live) return 'Connection lost. Waiting for the server.'
@@ -107,9 +118,7 @@ export class ShipRequests {
   }
 
   #accept(asked: Pending, result: GameplayResult | undefined) {
-    const revision = result?.carriedRevision
-    if (typeof revision !== 'string') { this.#finish({ phase: 'done', message: asked.done }); return }
-    this.#pending = { ...asked, settledRevision: BigInt(revision) }
+    this.#pending = { ...asked, answer: result ?? {} }
     this.#observe()
   }
 
@@ -141,8 +150,9 @@ export class ShipRequests {
         this.#finish({ phase: 'refused', message: 'You control another character now. The last request belonged to the previous one.' })
         return
       }
-      if (pending.settledRevision !== undefined && (!self.cargo || BigInt(self.cargo.revision) >= pending.settledRevision)) {
-        this.#finish({ phase: 'done', message: pending.done })
+      const { answer } = pending
+      if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision)) {
+        this.#finish({ phase: 'done', message: pending.done, answer })
         return
       }
       if (resumed && this.#progress.phase === 'unanswered') {
@@ -161,9 +171,9 @@ export class ShipRequests {
   }
 
   #read(): PanelState {
-    const { self, live } = this.#server
+    const { self, scout, live } = this.#server
     const closed = closedReason(this.#server, this.#progress.phase)
-    return { ...this.#progress, self, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
+    return { ...this.#progress, self, scout, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
   }
 
   #publish() {

@@ -20,9 +20,10 @@ const factors = levels.reduce<number[]>((all, { multiplier }) => {
 type Props = { readonly requests: ShipRequests; readonly state: PanelState } & (
   | { readonly module: WearingModule; readonly view: ModuleView }
   | { readonly module: 'storage'; readonly view: UpgradeView })
+  & { /** Why no upgrade can start here now. */ readonly upgradeDenial?: string | undefined }
 
 /** Repairs and upgrades of one installed module, paid with carried materials only. */
-export function ModuleService({ module, view, requests, state: { self, blocked } }: Props) {
+export function ModuleService({ module, view, requests, state: { self, blocked }, upgradeDenial }: Props) {
   const [minerals, setMinerals] = useState(1)
   const cargo = self?.cargo, ship = self?.ship
   if (!cargo || !ship) return null
@@ -57,7 +58,7 @@ export function ModuleService({ module, view, requests, state: { self, blocked }
       return <li key={property}>
         <span>{effects[property]} · level {level}
           <small>Next: {factors[level + 1]} × the starter value for {cost.map(([id, count]) => `${count} ${itemName(id)}`).join(' and ')}{seconds ? ` and ${seconds} s of work at ${upgradeWatts / 1000} kW` : ''}</small></span>
-        <Button variant="secondary" unavailable={!!blocked} disabledReason={upgrading ? 'An upgrade is under way.' : missing ? 'You do not carry enough material.' : undefined}
+        <Button variant="secondary" unavailable={!!blocked} disabledReason={upgradeDenial ?? (upgrading ? 'An upgrade is under way.' : missing ? 'You do not carry enough material.' : undefined)}
           onClick={() => requests.send({ kind: 'upgrade-module', module, property, level: level + 1, ...seen },
             seconds ? `${effects[property]} upgrade started.` : `${effects[property]} upgraded to level ${level + 1}.`)}>
           Upgrade {effects[property].toLowerCase()}

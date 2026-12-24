@@ -1,5 +1,5 @@
 import { expect, type Browser, type Page } from '@playwright/test'
-import { decodeGameplayMessage } from '../../../core/src/gameplay-network/protocol.ts'
+import { decodeGameplayMessage, type GameplayResult } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import { RESOURCE_SAVE_KEY } from '../../src/resourceCatalog.ts'
@@ -14,6 +14,8 @@ export interface Player {
   /** The latest snapshot that arrived. */
   view(): OnlineView
   readonly sent: string[]
+  /** What Core answered to requests. */
+  readonly results: GameplayResult[]
   readonly sockets: { count: number }
 }
 
@@ -22,6 +24,10 @@ export const status = ({ page }: Player) => page.locator('main').getAttribute('d
 export const live = ({ page }: Player) => expect(page.locator('main')).toHaveAttribute('data-online-status', 'live')
 export const network = ({ page, name }: Player, value: object) => page.request.post('/network/' + name, { data: value })
 export const server = ({ page }: Player, online: boolean) => page.request.post('/server/core', { data: { online } })
+/** Move Core's clock forward, while it runs or while it is down. */
+export async function time({ page }: Player, value: { advanceS: number } | { skipS: number }) {
+  expect((await page.request.post('/server/core', { data: value, timeout: 60_000 })).ok()).toBe(true)
+}
 export const ownId = (player: Player) => player.view().self!.characterId
 
 /** Where the page draws a character, or nothing while it does not. */
@@ -46,17 +52,18 @@ export const agrees = (player: Player, id: string) => expect.poll(async () => {
 
 export function watch(page: Page, name: string): Player {
   let view: OnlineView | undefined
-  const sent: string[] = [], sockets = { count: 0 }
+  const sent: string[] = [], results: GameplayResult[] = [], sockets = { count: 0 }
   page.on('websocket', socket => {
     sockets.count++
     socket.on('framesent', ({ payload }) => sent.push(String(payload)))
     socket.on('framereceived', ({ payload }) => {
       const message = decodeGameplayMessage(String(payload))
+      if (message.kind === 'receipt' && message.result) results.push(message.result)
       if (message.kind !== 'snapshot') return
       try { view = readSnapshot(message) } catch { /* The stale catalog test sends these on purpose. */ }
     })
   })
-  return { name, page, sent, sockets, view: () => view! }
+  return { name, page, sent, results, sockets, view: () => view! }
 }
 
 /** Sign in like a person does and start a new character. */

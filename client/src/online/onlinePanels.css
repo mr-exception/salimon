@@ -27,3 +27,9 @@
   padding-block: 8px var(--ui-space-6);
   background: var(--ui-panel);
 }
+.expedition-ui .flight-program { display: grid; gap: 12px; justify-items: start; margin-top: 12px; }
+.expedition-ui .flight-program section { width: 100%; }
+.expedition-ui .flight-plan { display: grid; gap: 6px; margin-block: 0 12px; }
+.expedition-ui .flight-plan div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; border-bottom: 1px solid var(--ui-surface); }
+.expedition-ui .flight-plan :is(dt, dd) { margin: 0; font-size: inherit; line-height: 1.5; }
+.expedition-ui .flight-plan dt { color: var(--ui-muted); }

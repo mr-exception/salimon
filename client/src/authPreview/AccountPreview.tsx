@@ -6,10 +6,13 @@ import { Registration } from './Registration.tsx'
 import { AccountActions } from './AccountActions.tsx'
 import './accountPreview.css'
 
+/** The private page for checking accounts without the game. */
+export default function AccountPreview({ origin }: { origin: string }) {
+  return <main className="expedition-ui account-preview"><AccountPanel origin={origin} title="Account preview" /></main>
+}
+
 /** Account access. `onPlay` adds a way into the online world for an eligible account. */
-export default function AccountPreview({ origin, title = 'Account preview', onPlay }: {
-  origin: string; title?: string; onPlay?: () => void
-}) {
+export function AccountPanel({ origin, title, onPlay }: { origin: string; title: string; onPlay?: () => void }) {
   const transport = useMemo(() => openPreviewSession(origin), [origin])
   const [session, setSession] = useState<PreviewSession>()
   const [busy, setBusy] = useState(false)
@@ -54,9 +57,8 @@ export default function AccountPreview({ origin, title = 'Account preview', onPl
     setBusy(false)
   }
 
-  return <main className="expedition-ui account-preview">
-    <section className="ui-panel account-preview__panel" aria-labelledby="account-heading">
-      <h1 id="account-heading">{title}</h1>
+  return <section className="ui-panel account-preview__panel" aria-labelledby="account-heading">
+      <h2 id="account-heading">{title}</h2>
       {!session && <StatusMessage>Checking session…</StatusMessage>}
       {session?.kind === 'unavailable' && <>
         <StatusMessage>The account service is unavailable.</StatusMessage>
@@ -82,7 +84,7 @@ export default function AccountPreview({ origin, title = 'Account preview', onPl
             onClick={() => { reset(); setVerification(true) }}>Try with verification</button>}
       </form>}
       {session?.kind === 'account' && <>
-        <h2>{session.account.username}</h2>
+        <h3>{session.account.username}</h3>
         <StatusMessage>{session.account.gameplayAccess ? 'Your account is eligible for gameplay.' : 'Gameplay access is unavailable for this account.'}</StatusMessage>
         {!session.account.emailVerified && <p>Verify your email. The verification grace period ends <time dateTime={session.account.verificationDeadline}>{new Date(session.account.verificationDeadline).toLocaleString()}</time>.</p>}
         <div className="account-preview__actions">
@@ -99,5 +101,4 @@ export default function AccountPreview({ origin, title = 'Account preview', onPl
         <AccountActions key={session.kind} transport={transport} authenticated={session.kind === 'account'}
           onAnonymous={() => setSession({ kind: 'anonymous' })} />}
     </section>
-  </main>
 }

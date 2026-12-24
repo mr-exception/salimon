@@ -12,6 +12,9 @@ jobs:
   smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # The smoke check only serves the files. Nothing contacts this origin.
+      VITE_ONLINE_API_ORIGIN: https://core.example.invalid
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration

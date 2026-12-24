@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { acceptsFlightShortcut } from '../input.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
-import { onlineText } from '../ui/interfaceText.ts'
+import { menuText, onlineText } from '../ui/interfaceText.ts'
 import { Button } from '../ui/primitives.tsx'
 import { itemName } from './cargo.ts'
 import { ConnectionLost } from './connection.ts'
@@ -40,10 +40,10 @@ function describe(use: Use): readonly [name: string, action: string] {
 }
 
 /** Everything that the player does besides walking. */
-export function OnlineControls({ online, requests, frame, live, showHints, onStop, onLeave }: {
+export function OnlineControls({ online, requests, frame, live, showHints, onStop, onSettings, onLeave }: {
   online: OnlineSession; requests: ShipRequests; frame: OnlineFrame; live: boolean; showHints: boolean
   /** Stand still, so that a use is not walked away from. */
-  onStop: () => void; onLeave: () => void
+  onStop: () => void; onSettings: () => void; onLeave: () => void
 }) {
   const state = useSyncExternalStore(requests.subscribe, requests.state)
   const [open, setOpen] = useState<keyof typeof panels>()
@@ -97,6 +97,7 @@ export function OnlineControls({ online, requests, frame, live, showHints, onSto
       <OnlineVitals vitals={self?.vitals} />
       <OnlineInventory state={state} requests={requests} onEquipment={() => show('equipment')}>
         <Button variant={self?.transferRequest ? 'primary' : 'secondary'} onClick={() => show('transfer')}>{self?.transferRequest ? 'Someone offers you a pod' : 'Stasis transfer'}</Button>
+        <Button variant="secondary" onClick={onSettings}>{menuText.settings}</Button>
         <Button variant="secondary" onClick={onLeave}>{onlineText.leave}</Button>
       </OnlineInventory>
       <div className="top-down-bottom">

@@ -11,7 +11,7 @@ page. This reference has no bearing on the Scout’s in-world geometry or contro
 | Favicon | [32 px SVG](../../client/public/branding/favicon.svg) with simplified strokes for small tabs. |
 | App icon | [SVG](../../client/public/branding/app-icon.svg) and [180 px PNG](../../client/public/branding/apple-touch-icon.png). |
 | Share artwork | [Editable SVG](../sources/branding/social.svg) and [1200 × 630 PNG](../../client/public/branding/social.png). This is concept artwork. |
-| Website screenshot | [Lossless WebP](../../client/public/branding/scout-gameplay.webp) from the built client on Vesper. |
+| Website screenshot | [Lossless WebP](../../client/public/branding/scout-gameplay.webp) from the online game. |
 
 Leave at least one mark radius of clear space around the lockup. Use the
 standalone icon when the wordmark cannot be read at the available size. The

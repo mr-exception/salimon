@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { acceptsFlightShortcut, NavigationInput, panAxisForCode } from '../input.ts'
-import { usePlayerPreferences } from '../PlayerSettings.tsx'
+import { PlayerSettings, usePlayerPreferences } from '../PlayerSettings.tsx'
 import { useWorldGraphics } from '../rendering/WorldGraphicsSettings.tsx'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button, Dialog } from '../ui/primitives.tsx'
-import { onlineText } from '../ui/interfaceText.ts'
+import { menuText, onlineText } from '../ui/interfaceText.ts'
 import { ConnectionLost, OnlineConnection, type OnlineStatus, type SessionState } from './connection.ts'
 import { OnlineControls } from './OnlineControls.tsx'
 import { OnlineScene } from './OnlineScene.tsx'
@@ -35,6 +35,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
   const [shown, setShown] = useState<Shown>({ nowMs: 0 })
   const [status, setStatus] = useState<OnlineStatus>({ kind: 'connecting', returning: false })
   const [leaving, setLeaving] = useState(false)
+  const [settings, setSettings] = useState(false)
   const [refused, setRefused] = useState(false)
   const [pending, setPending] = useState(false)
   const graphics = useWorldGraphics()
@@ -49,6 +50,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
       // Held keys must be pressed again after a break, so nobody walks off on return.
       input.clear()
       setLeaving(false)
+      setSettings(false)
     })
     connection.connect()
     setClient({ online: next, requests: new ShipRequests(connection) })
@@ -121,9 +123,12 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
           }} />}
       </section>
       {client && frame && playing && <OnlineControls online={client.online} requests={client.requests} frame={frame} live={live}
-        showHints={player.preferences.showControlHints} onStop={stop} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
+        showHints={player.preferences.showControlHints} onStop={stop} onSettings={() => { stop(); setSettings(true) }} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
       {!live && online && <Notice status={status} connection={online.connection} onAccount={onAccount} />}
     </main>
+    {settings && <Dialog open title={menuText.settings} initialFocus="heading" onDismiss={() => setSettings(false)}>
+      <PlayerSettings graphics={graphics} player={player} />
+    </Dialog>}
     <Dialog open={leaving} title={onlineText.leaveTitle} initialFocus="heading" dismissLabel={onlineText.stay} onDismiss={() => setLeaving(false)}
       actions={<Button variant="danger" pending={pending} onClick={leave}>{onlineText.leave}</Button>}>
       <p>{onlineText.leaveWarning}</p>

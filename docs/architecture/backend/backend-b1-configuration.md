@@ -98,7 +98,7 @@ No real external service setup is required to begin backend coding. Public regis
 ## Private account preview
 
 The client includes an opt-in `/account-preview` entry point. Without
-`VITE_B1_PREVIEW_API_ORIGIN` it falls through to the normal local client.
+`VITE_B1_PREVIEW_API_ORIGIN` that address opens the game's sign-in like any other.
 Use an exact HTTPS Core origin and a private client origin authorized in Core.
 The preview never admits a player to the world. It displays account and
 gameplay eligibility from Core.
@@ -113,8 +113,8 @@ keys and all signing, mail and session secrets stay on Core.
 For Coolify builds using [`docker/Dockerfile.client`](../../../docker/Dockerfile.client),
 set all six `VITE_B1_*` preview variables above as client build-time variables.
 The Dockerfile declares them before the Vite build; no backend secrets belong
-in those arguments. Rebuild the client when these values change. Leaving the
-preview API origin unset preserves the normal local client.
+in those arguments. Rebuild the client when these values change. The
+Docker build also needs [Core's origin](#client-build-for-online-play).
 
 The isolated browser check builds Core and the preview, then runs
 `node client/scripts/private-preview-smoke.cjs` against the standard disposable
@@ -125,17 +125,19 @@ The script generates local TLS and signing material and replaces only provider
 responses. `PLAYWRIGHT_CHROMIUM_EXECUTABLE` and `PREVIEW_CAPTURE_PATH` are
 optional. No staged or public provider is used.
 
-## Online play switch
+## Client build for online play
 
-`/online` signs a player in and connects to the shared world ([#1217](https://github.com/mr-exception/salimon/issues/1217)).
-It works only in a client built with `VITE_ONLINE_API_ORIGIN`, the exact HTTPS
-origin of a Core with `GAMEPLAY_ENABLED=true`. The Dockerfile declares it as a
-build argument. Without it, `/online` says that online play is unavailable. It
-never opens the local game. This setting is separate from
-`VITE_B1_PREVIEW_API_ORIGIN`, so an account preview does not open the world.
-Registration on that page uses the other five `VITE_B1_*` variables above.
+The client is the online game at every address ([#1219](https://github.com/mr-exception/salimon/issues/1219)). It needs
+`VITE_ONLINE_API_ORIGIN` when it is built: the exact HTTPS origin of a Core with `GAMEPLAY_ENABLED=true`. The Docker
+build stops without it, so a deployment that lacks it leaves the running client in place. A plain `npm run build`
+without it makes a client that says it has no game server. This setting is separate from `VITE_B1_PREVIEW_API_ORIGIN`.
+Registration uses the other five `VITE_B1_*` variables above.
 
 The client's own origin must be in Core's allowed origins. The session cookies
 are `SameSite=Strict`, so the client and Core must share one site, such as
-`salimon.net` and `core.salimon.net`. The normal routes stay the local game
-until the cutover in [#1219](https://github.com/mr-exception/salimon/issues/1219).
+`salimon.net` and `core.salimon.net`.
+
+The local game is only a development and test build: `npm run dev:offline`, or `npm run build:offline` for
+`.offline-fixture/`. Never deploy it as the current client. To return players to the former local game, deploy the last
+client revision before the cutover. Their saves are still in their browsers. See the
+[rollback steps](client-migration-contract.md#rollback).

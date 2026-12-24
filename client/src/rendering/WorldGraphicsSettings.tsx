@@ -21,7 +21,7 @@ export function useWorldGraphics() {
   }
 }
 
-export function WorldGraphicsSettings({ graphics }: { graphics: ReturnType<typeof useWorldGraphics> }) {
+export function WorldGraphicsSettings({ graphics, camera = true }: { graphics: ReturnType<typeof useWorldGraphics>; camera?: boolean }) {
   const { preferences, change } = graphics
   const setCustom = (settings: Partial<WorldQuality>) =>
     change({ ...preferences, preset: 'Custom', custom: { ...preferences.custom, ...settings } })
@@ -34,7 +34,7 @@ export function WorldGraphicsSettings({ graphics }: { graphics: ReturnType<typeo
       }}>
       {presets.map(preset => <option key={preset}>{preset}</option>)}
     </select></label>
-    <label>World camera motion <select value={preferences.cameraMotion}
+    {camera && <><label>World camera motion <select value={preferences.cameraMotion}
       onChange={event => change({ ...preferences, cameraMotion: event.currentTarget.value === 'instant' ? 'instant' : 'smooth' })}>
       <option value="smooth">Smooth</option><option value="instant">Instant</option>
     </select></label>
@@ -44,7 +44,7 @@ export function WorldGraphicsSettings({ graphics }: { graphics: ReturnType<typeo
         change({ ...preferences, vibration: value === 'reduced' || value === 'full' ? value : 'off' })
       }}>
       <option value="off">Off</option><option value="reduced">Reduced</option><option value="full">Full</option>
-    </select></label>
+    </select></label></>}
     <label>Interface motion <select value={preferences.interfaceMotion}
       onChange={event => {
         const value = event.currentTarget.value

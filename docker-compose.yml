@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.client
+      args:
+        VITE_ONLINE_API_ORIGIN: ${VITE_ONLINE_API_ORIGIN:?Set it to the HTTPS origin of Core}
     ports:
       - "${SALIMON_PORT:-8080}:80"
     restart: unless-stopped

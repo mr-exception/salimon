@@ -12,7 +12,9 @@ import { OnlineEquipmentPanel } from './OnlineEquipmentPanel.tsx'
 import { OnlineFabricatorPanel } from './OnlineFabricatorPanel.tsx'
 import { OnlineGathering, OnlineInventory, OnlineVitals } from './OnlineHud.tsx'
 import { OnlineLootPanel } from './OnlineLootPanel.tsx'
+import { OnlinePodPanel } from './OnlinePodPanel.tsx'
 import { OnlineStoragePanel } from './OnlineStoragePanel.tsx'
+import { OnlineTransferPanel } from './OnlineTransferPanel.tsx'
 import type { OnlineFrame, OnlineSession } from './session.ts'
 import type { ShipRequests } from './shipRequests.ts'
 import { RetryAction } from './usePanel.tsx'
@@ -23,6 +25,7 @@ import { atEdge } from './world.ts'
 const panels = {
   storage: memo(OnlineStoragePanel), core: memo(OnlineCorePanel), fabricator: memo(OnlineFabricatorPanel),
   cockpit: memo(OnlineCockpitPanel), bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel), loot: memo(OnlineLootPanel),
+  pod: memo(OnlinePodPanel), transfer: memo(OnlineTransferPanel),
 } as const
 const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench', cockpit: 'Scout cockpit' } as const
 
@@ -30,6 +33,7 @@ function describe(use: Use): readonly [name: string, action: string] {
   switch (use.kind) {
     case 'door': return ['Aft boarding door', use.closed ? onlineText.openDoor : onlineText.closeDoor]
     case 'fixture': return [fixtureNames[use.fixture], `Open ${fixtureNames[use.fixture]}`]
+    case 'pod': return ['Stasis pod', 'Open Stasis pod']
     case 'loot': return ['Dropped belongings', 'Search dropped belongings']
     case 'outcrop': return [itemName(use.itemId), `Gather ${itemName(use.itemId)}`]
   }
@@ -55,7 +59,7 @@ export function OnlineControls({ online, requests, frame, live, showHints, onSto
   }
   const act = async (use: Use) => {
     if (use.kind === 'fixture') { show(use.fixture); return }
-    if (use.kind === 'loot') { show('loot'); return }
+    if (use.kind === 'loot' || use.kind === 'pod') { show(use.kind); return }
     if (use.kind === 'door') {
       requests.send({ kind: 'interact', action: use.closed ? 'open' : 'close', targetId: use.shipId + ':entry' }, '')
       return
@@ -92,6 +96,7 @@ export function OnlineControls({ online, requests, frame, live, showHints, onSto
     {live && <>
       <OnlineVitals vitals={self?.vitals} />
       <OnlineInventory state={state} requests={requests} onEquipment={() => show('equipment')}>
+        <Button variant={self?.transferRequest ? 'primary' : 'secondary'} onClick={() => show('transfer')}>{self?.transferRequest ? 'Someone offers you a pod' : 'Stasis transfer'}</Button>
         <Button variant="secondary" onClick={onLeave}>{onlineText.leave}</Button>
       </OnlineInventory>
       <div className="top-down-bottom">

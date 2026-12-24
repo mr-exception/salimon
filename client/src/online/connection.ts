@@ -1,8 +1,9 @@
 import {
   decodeGameplayMessage, encodeGameplayCommand, gameplayPath, gameplaySubprotocol, gameplayVersion,
-  type GameplayIntent, type GameplayMessage, type GameplayResult,
+  type GameplayIntent, type GameplayMessage,
 } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
+import type { PodBinding } from './panelServer.ts'
 import { aboardScout, readSnapshot, type OnlineView } from './world.ts'
 
 export type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
@@ -18,7 +19,10 @@ export type OnlineStatus =
   | { readonly kind: 'no-character'; readonly cause?: string }
   | { readonly kind: 'live' }
   /** Nothing reconnects by itself from here. */
-  | { readonly kind: 'ended'; readonly reason: 'anonymous' | 'ineligible' | 'replaced' | 'incompatible' | 'left' }
+  | { readonly kind: 'ended'; readonly reason: 'anonymous' | 'ineligible' | 'replaced' | 'incompatible' | 'left' | 'asleep' }
+
+/** Requests after which the character is gone from the world. */
+type ExitIntent = { readonly kind: 'leave' } | { readonly kind: 'confirm-logout'; readonly confirmationId: string }
 
 type Socket = Pick<WebSocket, 'send' | 'close' | 'onopen' | 'onmessage' | 'onclose' | 'onerror'>
 
@@ -65,6 +69,9 @@ export class OnlineConnection {
   private provisionId: string | undefined
   private lastSeen: OnlineView | undefined
   private shipId: string | undefined
+  /** An exit without an answer. It is settled before anything enters the world again. */
+  private exiting: { readonly intent: ExitIntent; readonly operationId: string; resolve(receipt: Receipt): void; reject(error: Error): void } | undefined
+  binding: PodBinding | undefined
   status: OnlineStatus = { kind: 'connecting', returning: false }
   /** The latest snapshot of the current connection. */
   view: OnlineView | undefined
@@ -92,6 +99,7 @@ export class OnlineConnection {
   /** Disconnect for good. Core sees this like any lost connection. */
   close() {
     this.drop()
+    this.abandonExit()
     this.listeners.clear()
   }
 
@@ -106,15 +114,54 @@ export class OnlineConnection {
   }
 
   /** Leave the world at once. Core treats this as an unsafe logout wherever the character stands. */
-  async leave(operationId: string) {
-    const receipt = await this.request({ kind: 'leave' }, operationId)
-    if (receipt.status === 'accepted') this.end('left')
-    return receipt
+  leave(operationId: string) { return this.request({ kind: 'leave' }, operationId) }
+
+  /** Send one operation of the live character and wait for its receipt. Repeat an unanswered one with the same ID.
+   * Leaving is the exception. Its promise outlasts a lost connection and settles once the outcome is known. */
+  request(intent: Exclude<GameplayIntent, { kind: 'enter' | 'move' | 'walk-to' | 'sync' }>, operationId: string): Promise<Receipt> {
+    if (!this.live) return Promise.reject(new ConnectionLost())
+    const exit = intent.kind === 'leave' ? { kind: intent.kind } : intent.kind === 'confirm-logout' ? intent as ExitIntent : undefined
+    if (!exit) return this.transmit(intent, operationId).then(receipt => this.learn(intent, receipt))
+    return new Promise((resolve, reject) => {
+      this.abandonExit()
+      this.exiting = { intent: exit, operationId, resolve, reject }
+      this.settleExit().catch(() => {})
+    })
   }
 
-  /** Send one operation of the live character and wait for its receipt. Repeat an unanswered one with the same ID. */
-  request(intent: Exclude<GameplayIntent, { kind: 'enter' | 'move' | 'walk-to' | 'sync' }>, operationId: string): Promise<Receipt> {
-    return this.live ? this.transmit(intent, operationId) : Promise.reject(new ConnectionLost())
+  /** Ask for an exit, or for its outcome after a lost connection. Rejects when that connection ends as well. */
+  private async settleExit() {
+    const { exiting } = this
+    if (!exiting) return
+    const { intent, operationId, resolve } = exiting
+    const receipt = await this.transmit(intent, operationId)
+    if (this.exiting !== exiting) return
+    this.exiting = undefined
+    if (receipt.status === 'accepted') {
+      const { kind, outcome } = (receipt.result ?? {}) as { kind?: unknown; outcome?: unknown }
+      if (kind === 'terminal') this.died(outcome)
+      else this.end(intent.kind === 'leave' ? 'left' : 'asleep')
+    }
+    resolve(receipt)
+  }
+
+  private abandonExit() {
+    this.exiting?.reject(new ConnectionLost())
+    this.exiting = undefined
+  }
+
+  /** Remember what only an answer tells about the character's pod. */
+  private learn(intent: GameplayIntent, receipt: Receipt) {
+    const { binding } = this, { status, result = {} } = receipt
+    if (status !== 'accepted' || !binding) return receipt
+    const { code, ...rest } = binding
+    if (intent.kind === 'issue-transfer-code') this.binding = typeof result.code === 'string'
+      ? { ...rest, code: { text: result.code, expiresAt: String(result.expiresAt) } } : rest
+    else if (intent.kind === 'revoke-transfer-code') this.binding = rest
+    else if (intent.kind === 'submit-transfer' && result.kind === 'pending') this.binding = { ...binding, offered: true }
+    else if (intent.kind === 'review-transfer' && result.kind === 'approved') this.binding = { ...binding, approvedId: intent.proposalId }
+    else if (intent.kind === 'commit-transfer') this.binding = { podId: String(result.podId) }
+    return receipt
   }
 
   /** Hold a walking direction. Returns the sequence that carries it, or nothing while it is unchanged or has to wait. */
@@ -176,7 +223,7 @@ export class OnlineConnection {
         message = decodeGameplayMessage(String(data))
         if (message.kind === 'snapshot') view = readSnapshot(message)
       } catch { this.end('incompatible'); return }
-      if (message.kind === 'connected') this.enter(attempt).catch(() => {})
+      if (message.kind === 'connected') this.resume(attempt).catch(() => {})
       else if (message.kind === 'receipt') this.answered(message)
       else if (view) this.observed(view)
       // `unavailable` is followed by a close, which starts the next attempt.
@@ -187,22 +234,40 @@ export class OnlineConnection {
     }
   }
 
+  /** Entering again would undo an exit whose answer was lost, so that comes first. */
+  private async resume(attempt: number) {
+    if (this.exiting) {
+      await this.settleExit()
+      if (attempt !== this.attempt || this.status.kind !== 'connecting') return
+    }
+    await this.enter(attempt)
+  }
+
   /** Enter on this connection. A character whose previous connection is still ending is refused for a moment. */
   private async enter(attempt: number) {
     for (let tries = 0; tries < enterAttempts; tries++) {
       const { status, result } = await this.transmit({ kind: 'enter' })
       if (status === 'accepted') {
-        const { kind, outcome, shipId } = result as GameplayResult & { outcome?: { cause?: unknown } }
+        const { kind, outcome, shipId, podId } = result!
         this.shipId = typeof shipId === 'string' ? shipId : undefined
-        if (kind !== 'no-run' && kind !== 'terminal') return
-        this.returning = false
-        this.become({ kind: 'no-character', ...(typeof outcome?.cause === 'string' && { cause: outcome.cause }) })
+        // A character that never left the world keeps what this page learned.
+        const known = kind === 'reconnected' && this.binding?.podId === podId ? this.binding : undefined
+        this.binding = known ?? { podId: typeof podId === 'string' ? podId : null }
+        if (kind === 'no-run' || kind === 'terminal') this.died(outcome)
         return
       }
       await new Promise(resolve => setTimeout(resolve, enterRetryMs))
       if (attempt !== this.attempt) return
     }
     this.lost()
+  }
+
+  /** The account has no living character. `outcome` tells how the last one died. */
+  private died(outcome: unknown) {
+    const { cause } = (outcome ?? {}) as { cause?: unknown }
+    this.returning = false
+    this.release()
+    this.become({ kind: 'no-character', ...(typeof cause === 'string' && { cause }) })
   }
 
   private observed(view: OnlineView) {
@@ -215,7 +280,7 @@ export class OnlineConnection {
       this.returning = true
       if (this.live) this.changed()
       else this.become({ kind: 'live' })
-    } else if (this.live) {
+    } else if (this.live && !this.exiting) {
       // The character left the world without this player asking. Entering again tells why.
       this.release()
       this.become({ kind: 'connecting', returning: true })
@@ -258,6 +323,7 @@ export class OnlineConnection {
 
   private end(reason: Extract<OnlineStatus, { kind: 'ended' }>['reason']) {
     this.drop()
+    this.abandonExit()
     this.become({ kind: 'ended', reason })
   }
 

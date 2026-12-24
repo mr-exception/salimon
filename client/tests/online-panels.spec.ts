@@ -277,6 +277,40 @@ test('the cockpit plans, starts and stops flights, and says why it cannot', asyn
   await expect(button('Plan landing')).toBeVisible()
 
   // A visitor sees the ship, and cannot fly it.
-  await page.evaluate(() => { window.server.scout = { owned: false, seated: false, closed: true }; window.server.publish() })
+  await page.evaluate(() => { window.server.scout = { owned: false, posture: 'standing', closed: true }; window.server.publish() })
   await expect(dialog).toContainText('Only the owner of this Scout can fly it.')
+})
+
+test('the pod warns before a logout that ends in death, and before another character dies', async ({ page }, info) => {
+  await open(page, 'pod')
+  const dialog = page.getByRole('dialog', { name: 'Stasis pod' }), button = (name: string) => dialog.getByRole('button', { name })
+  await expect(dialog.getByRole('region', { name: 'Stasis Pod condition and upgrades' })).toBeVisible()
+  await dialog.getByLabel('Transfer code').fill('AbCd1234')
+  await page.evaluate(() => {
+    window.server.told = [{ kind: 'rate-limited', retryAt: '2026-01-01T00:00:00.000Z' },
+      { kind: 'pending', request: { runId: 'guest', proposalId: 'p' }, expiresAt: '2026-01-01T00:00:00.000Z', offlineDeath: 'sleeper' }, { kind: 'confirmed' }]
+  })
+  await button('Offer my pod').click()
+  await expect(feedback(page)).toHaveText(/Too many wrong codes. Try again after/)
+  await button('Offer my pod').click()
+  await expect(dialog).toContainText('Another character sleeps in this pod')
+  await dialog.evaluate(element => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+  await page.screenshot({ path: info.outputPath('pod-offer.png') })
+  await button('Let the sleeping character die').click()
+  await expect(feedback(page)).toHaveText(/You confirmed the death/)
+  expect((await requests(page)).at(-1)).toEqual({ kind: 'confirm-transfer-death', runId: 'guest', proposalId: 'p', offlineRunId: 'sleeper' })
+
+  await page.evaluate(() => {
+    const { server } = window
+    server.scout = { ...server.scout, posture: 'in-pod' }
+    server.told = [{ kind: 'confirm-logout', confirmationId: 'c', warning: { survivedTicks: 60 * 3600 * 30, firstFailureTick: 1, cause: 'power', lowReserve: true } }]
+    server.publish()
+  })
+  await button('Prepare to log out').click()
+  await expect(dialog).toContainText('expected to fail in about 1 d 6 h, because its power runs out')
+  await page.screenshot({ path: info.outputPath('pod-logout.png') })
+  await page.evaluate(() => { window.server.told = [{ cancelled: true }] })
+  await button('Stay in the world').click()
+  await expect(button('Prepare to log out')).toBeVisible()
+  expect((await requests(page)).map(({ kind }) => kind)).not.toContain('confirm-logout')
 })

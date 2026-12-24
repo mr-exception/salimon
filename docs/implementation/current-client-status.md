@@ -15,7 +15,7 @@ For the current cross-project capability and integration summary, start with [de
 It uses the shared [message codec](../../core/src/gameplay-network/protocol.ts) and [walking step](../../core/src/movement/step.ts)
 and draws snapshots with the existing Scout and surface art. Core decides every position, door and outcome. The page predicts only its
 own walk, draws others 150 ms in the past and stops all input while the connection is down. It never reads or writes a
-local expedition. [Two built browsers](../../core/README.md#checks) check this against the compiled Core. Items, machines, flying and safe logout follow in [#1218](https://github.com/mr-exception/salimon/issues/1218).
+local expedition. [Two built browsers](../../core/README.md#checks) check this against the compiled Core. Everything else that the page offers is described under [online panels](#online-ship-and-inventory-panels).
 
 Celestial art (#906) adds deterministic triangular surface facets and distinct
 planet, moon, asteroid and stellar palettes to the existing panoramic optical
@@ -100,7 +100,6 @@ opens online versions, and the local panels and saves keep working as before unt
 - [`online/OnlineHud.tsx`](../../client/src/online/OnlineHud.tsx) shows health, hunger, fatigue and the carried items
   from the latest snapshot. Eating works anywhere. **I** opens the equipment panel.
 - Gathering takes the tool in hand by itself. Core does the work and hands over each whole item.
-
 - [`online/panelServer.ts`](../../client/src/online/panelServer.ts) is all that the panels need from the gameplay
   connection of [#1217](https://github.com/mr-exception/salimon/issues/1217).
 - [`online/shipRequests.ts`](../../client/src/online/shipRequests.ts) sends one request at a time with the revisions
@@ -118,7 +117,9 @@ opens online versions, and the local panels and saves keep working as before unt
 | [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit` |
 | [Dropped belongings](../../client/src/online/OnlineLootPanel.tsx) | `take-loot`, `take-loot-gear` |
 | [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `interact` for the pilot chair, and `repair-module` and `upgrade-module` for the thrusters |
-| World and inventory | `interact` for doors and gathering, `eat` |
+| [Stasis pod](../../client/src/online/OnlinePodPanel.tsx) | `interact` to enter, `prepare-logout`, `confirm-logout`, `cancel-logout`, `submit-transfer`, `confirm-transfer-death`, and `repair-module` and `upgrade-module` for the pod |
+| [Stasis transfer](../../client/src/online/OnlineTransferPanel.tsx) | `issue-transfer-code`, `revoke-transfer-code`, `review-transfer`, `commit-transfer` |
+| World and inventory | `interact` for doors and gathering, `eat`, `leave` |
 
 Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be
 undone. Item transfers keep theirs.
@@ -126,6 +127,12 @@ undone. Item transfers keep theirs.
 The cockpit asks Core for a plan before each takeoff or landing and shows its duration, energy, wear and touchdown
 speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Landing
 elsewhere, manual flight and jumps have no server rules yet, so the page does not offer them.
+
+A safe logout shows Core's estimate of how long the pod lasts before the player confirms it. If the answer to a logout
+is lost, the page asks for its outcome before it enters the world again, so a logout is never undone by reconnecting.
+Snapshots do not say which pod belongs to the character. The [connection](../../client/src/online/connection.ts) keeps
+that from Core's answers, together with the transfer code, which stays in memory only. An owner who offered the pod is
+not told whether the other traveler took it until the next entry, so the page warns before leaving.
 
 The [browser checks](../../client/tests/online-panels.spec.ts) run with `npm run test:browser:panels`. They use a
 [sample server](../../client/tests/online-panels/sampleServer.ts) that settles requests with Core's own rules and the

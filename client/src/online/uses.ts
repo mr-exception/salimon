@@ -1,5 +1,5 @@
 import { GATHERING_REACH_M } from '../../../core/src/crafting/resourceGathering.ts'
-import { SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
+import { SCOUT_POD_BERTH, SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import type { OnlineFrame } from './session.ts'
 import { doorInReach, GROUND, spotOf } from './world.ts'
@@ -13,6 +13,7 @@ export type Use =
   | { readonly kind: 'fixture'; readonly fixture: Fixture }
   | { readonly kind: 'outcrop'; readonly id: string; readonly itemId: string }
   | { readonly kind: 'loot' }
+  | { readonly kind: 'pod' }
 
 /** The published Scout fixtures share this reach. */
 const fixtureReachM = 1.9
@@ -23,7 +24,8 @@ export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
   const { self, scouts, objects, characters } = view
   const place = self && characters.get(self.characterId)?.place
   if (own.posture === 'seated') return [{ kind: 'fixture', fixture: 'cockpit' }]
-  if (!place || own.posture !== 'standing') return []
+  if (own.posture === 'in-pod') return [{ kind: 'pod' }]
+  if (!place) return []
   const { spot } = own
   const found: { readonly use: Use; readonly distanceM: number }[] = []
   const offer = (use: Use, at: Point2, from: Point2, reachM: number) => {
@@ -44,11 +46,13 @@ export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
       const { itemId } = deposit
       if (Object.hasOwn(GATHERING_REACH_M, itemId)) offer({ kind: 'outcrop', id, itemId }, point, spot.point, GATHERING_REACH_M[itemId as keyof typeof GATHERING_REACH_M])
     }
-  } else if (self.ship?.id === shipId) {
-    // Core lists a ship only for a character that may use it.
+  } else {
     const at = scouts.get(shipId)?.at
     const local = at && spot.space === GROUND ? minus(spot.point, at) : spot.point
-    for (const fixture of fixtures) offer({ kind: 'fixture', fixture }, SCOUT_POINTS[fixture], local, fixtureReachM)
+    // A pod can belong to a traveler who may not use the rest of the ship.
+    offer({ kind: 'pod' }, SCOUT_POD_BERTH, local, fixtureReachM)
+    // Core lists a ship only for a character that may use it.
+    if (self.ship?.id === shipId) for (const fixture of fixtures) offer({ kind: 'fixture', fixture }, SCOUT_POINTS[fixture], local, fixtureReachM)
   }
   return found.sort((a, b) => a.distanceM - b.distanceM).map(({ use }) => use)
 }

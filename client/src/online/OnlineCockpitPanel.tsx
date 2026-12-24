@@ -4,6 +4,7 @@ import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
 import { ModuleService } from './ModuleService.tsx'
 import type { PanelState } from './shipRequests.ts'
+import { duration } from './time.ts'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 import type { OnlineFlight } from './world.ts'
 import '../equipmentUi.css'
@@ -18,11 +19,6 @@ const situations = {
 /** Only what Core reports about a ship that is away from its site. */
 export function OnlineFlightStatus({ flight }: { flight: OnlineFlight }) {
   return <p className="flight-status">{situations[flight.status]} · Altitude {formatDistance(flight.altitudeM)} · Speed {formatSpeed(flight.speedMps)}</p>
-}
-
-function duration(seconds: number) {
-  const minutes = Math.max(1, Math.round(seconds / 60))
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
 }
 
 type Forecast = Readonly<Record<'seconds' | 'energyJ' | 'reserveJ' | 'thrusterWear' | 'freeJ', number>> & {
@@ -40,7 +36,7 @@ export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProp
   const state = usePanel({ requests, onCue })
   const { self, scout, blocked, closed } = state, ship = self?.ship
   if (!self || !ship || !scout) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
-  const { flight, seated } = scout, { thruster } = ship.modules
+  const { flight } = scout, seated = scout.posture === 'seated', { thruster } = ship.modules
   const chair = (action: 'sit' | 'stand', done: string) => requests.send({ kind: 'interact', action, targetId: ship.id + ':cockpit' }, done)
   const programmed = flight?.status === 'takeoff' || flight?.status === 'landing'
   return <div className="expedition-ui online-panel equipment-panel"><EquipmentDialog open title={title} eyebrow={eyebrow} onDismiss={onClose}

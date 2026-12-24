@@ -1,0 +1,83 @@
+import { useState } from 'react'
+import { Button, EquipmentDialog } from '../ui/primitives.tsx'
+import { StatusMessage } from '../ui/Feedback.tsx'
+import { ModuleService } from './ModuleService.tsx'
+import type { PanelState, ShipRequests } from './shipRequests.ts'
+import { clockTime, duration } from './time.ts'
+import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
+import '../equipmentUi.css'
+
+const title = 'Stasis pod', eyebrow = 'Safe logout and recovery'
+
+/** Rest and log out in the pod, keep it working, or give it to another traveler. */
+export function OnlinePodPanel({ requests, onClose, onCue }: OnlinePanelProps) {
+  const state = usePanel({ requests, onCue })
+  const { self, scout, binding, closed } = state
+  if (!self || !scout) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
+  const inside = scout.posture === 'in-pod', podId = binding?.podId
+  const pod = self.ship?.modules.pod
+  return <div className="expedition-ui online-panel equipment-panel"><EquipmentDialog open title={title} eyebrow={eyebrow} onDismiss={onClose}
+    feedback={<PanelFeedback state={state} />} actions={<RetryAction requests={requests} state={state} />}>
+    {inside ? <Logout state={state} requests={requests} /> : <section aria-label="Enter">
+      {podId ? <>
+        <p>You can only log out safely inside the pod that is assigned to you. Your character keeps everything and rests there.</p>
+        <Button unavailable={!!closed} disabledReason={pod?.status === 'broken' ? 'The pod is worn out. Repair it first.' : undefined}
+          onClick={() => requests.send({ kind: 'interact', action: 'enter-pod', targetId: podId }, 'You are in the pod.')}>Enter the pod</Button>
+      </> : <p>No pod is assigned to you. If you leave the world without one, your character dies for good.</p>}
+    </section>}
+    {!inside && pod && <ModuleService module="pod" view={pod} requests={requests} state={state} />}
+    {!inside && podId && scout.owned && <GiveAway podId={podId} state={state} requests={requests} />}
+  </EquipmentDialog></div>
+}
+
+interface Estimate {
+  readonly confirmationId: string
+  /** `firstFailureTick` is null when the pod outlasts the forecast. */
+  readonly warning: { readonly survivedTicks: number; readonly firstFailureTick: number | null; readonly cause: string | null; readonly lowReserve: boolean }
+}
+
+function Logout({ state: { answer, closed }, requests }: { state: PanelState; requests: ShipRequests }) {
+  const estimate = answer?.kind === 'confirm-logout' ? answer as unknown as Estimate : undefined
+  if (!estimate) return <section aria-label="Log out">
+    <p>You are in your pod. Walk to step out.</p>
+    <Button unavailable={!!closed} onClick={() => requests.send({ kind: 'prepare-logout' }, 'Check the estimate before you log out.')}>Prepare to log out</Button>
+  </section>
+  const { confirmationId, warning: { survivedTicks, firstFailureTick, cause, lowReserve } } = estimate
+  const lasts = duration(survivedTicks / 60)
+  return <section aria-label="Log out">
+    <StatusMessage priority={firstFailureTick === null ? 'status' : 'critical'}>{firstFailureTick === null
+      ? `The pod is expected to keep your character alive for at least ${lasts}.`
+      : `The pod is expected to fail in about ${lasts}, because ${cause === 'wear' ? 'it wears out' : 'its power runs out'}. Your character dies then unless you return or someone helps first.`}</StatusMessage>
+    {lowReserve && <p>The energy reserve of the Scout runs low in that time.</p>}
+    <p>This is an estimate. Everything that uses energy aboard can change it while you are away.</p>
+    <div className="gear-actions">
+      <Button variant={firstFailureTick === null ? 'primary' : 'danger'} unavailable={!!closed} onClick={() => requests.send({ kind: 'confirm-logout', confirmationId }, '')}>Log out now</Button>
+      <Button variant="secondary" unavailable={!!closed} onClick={() => requests.send({ kind: 'cancel-logout', confirmationId }, 'You stay in the world.')}>Stay in the world</Button>
+    </div>
+  </section>
+}
+
+interface Offer { readonly request: { readonly runId: string; readonly proposalId: string }; readonly expiresAt: string; readonly offlineDeath: string | null }
+
+function GiveAway({ podId, state: { answer, closed }, requests }: { podId: string; state: PanelState; requests: ShipRequests }) {
+  const [code, setCode] = useState('')
+  const offer = answer?.kind === 'pending' ? answer as unknown as Offer : undefined
+  const complete = /^[A-Za-z0-9]{8}$/.test(code)
+  return <section className="module-service" aria-label="Give the pod away">
+    <h3>Give the pod to another traveler</h3>
+    <p>The other traveler creates a transfer code and tells it to you. If they accept, this pod is no longer yours. Without a pod you cannot log out safely, and your character dies for good when it leaves the world.</p>
+    <form className="module-service-row" onSubmit={event => {
+      event.preventDefault()
+      if (complete) requests.send({ kind: 'submit-transfer', podId, code }, 'The offer was sent. The other traveler has to accept it.')
+    }}>
+      <label>Transfer code<input value={code} maxLength={8} autoComplete="off" spellCheck={false} onChange={event => setCode(event.target.value.trim())} /></label>
+      <Button type="submit" variant="danger" unavailable={!!closed} disabledReason={complete ? undefined : 'A code has 8 letters and digits.'}>Offer my pod</Button>
+    </form>
+    {offer && <p>The offer is open until {clockTime(offer.expiresAt)}.</p>}
+    {offer?.offlineDeath && <>
+      <StatusMessage priority="critical">Another character sleeps in this pod while its player is away. It dies for good if you give the pod away.</StatusMessage>
+      <Button variant="danger" unavailable={!!closed} onClick={() => requests.send({ kind: 'confirm-transfer-death', ...offer.request, offlineRunId: offer.offlineDeath! },
+        'You confirmed the death of the sleeping character. The other traveler can move in now.')}>Let the sleeping character die</Button>
+    </>}
+  </section>
+}

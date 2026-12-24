@@ -1,4 +1,6 @@
 import { isPhysicalAction, type GameplayResult } from '../../../core/src/gameplay-network/protocol.ts'
+import { clockTime } from './time.ts'
+import type { AboardScout } from './world.ts'
 import type { OwnState, PanelServer, PlayerIntent } from './panelServer.ts'
 
 export interface RequestProgress {
@@ -12,6 +14,7 @@ export interface RequestProgress {
 export interface PanelState extends RequestProgress {
   readonly self: OwnState | undefined
   readonly scout: PanelServer['scout']
+  readonly binding: PanelServer['binding']
   readonly live: boolean
   /** Why nothing can be requested now, not even by a character that is too tired to work. */
   readonly closed: string | undefined
@@ -29,7 +32,9 @@ interface Pending {
 }
 
 /** What a character can still do when it is exhausted. */
-const restful = (intent: PlayerIntent) => intent.kind === 'interact' ? !['sit', 'gather'].includes(intent.action) : intent.kind === 'eat'
+const restfulKinds: ReadonlySet<PlayerIntent['kind']> = new Set(['eat', 'prepare-logout', 'confirm-logout', 'cancel-logout', 'issue-transfer-code',
+  'revoke-transfer-code', 'submit-transfer', 'review-transfer', 'confirm-transfer-death', 'commit-transfer'])
+const restful = (intent: PlayerIntent) => intent.kind === 'interact' ? !['sit', 'gather'].includes(intent.action) : restfulKinds.has(intent.kind)
 
 /** Actions at a spot say what to check. */
 const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerIntent, { kind: 'interact' }>['action'], string>>> = {
@@ -37,6 +42,10 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   close: 'The door did not move. Step clear of the doorway and try again.',
   gather: 'You cannot gather here now. Stand still next to the outcrop, and check that you have room for one more item.',
   sit: 'You cannot take the pilot chair now. Stand close to it and check that the Scout has energy.',
+  'enter-pod': 'You cannot enter this pod. It has to be yours, in working order and empty, and you have to stand next to it.',
+  'prepare-logout': 'You can only log out safely inside your own working pod.',
+  'confirm-logout': 'You did not log out, because something changed since the estimate. Prepare again.',
+  'commit-transfer': 'You did not move. The offer may have ended, or the owner still has to confirm it.',
   'forecast-flight': 'No safe flight was found from here. Nothing has started.',
   'start-flight': 'The flight did not start. Plan it again to see what it needs.',
   'cancel-flight': 'This flight cannot stop safely now. It goes on.',
@@ -44,11 +53,25 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'switch-suit': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
 }
 
+/** Some answers to transfer requests are accepted and still say no. */
+function declined({ kind, retryAt }: GameplayResult, intent: PlayerIntent) {
+  if (kind === 'rate-limited') return `Too many wrong codes. Try again after ${clockTime(String(retryAt))}.`
+  if (kind !== 'unavailable') return undefined
+  return intent.kind === 'submit-transfer'
+    ? 'The pod was not offered. Check the code, stand next to your empty pod, and check that the other traveler is online.'
+    : 'This offer has ended or something changed. Nothing moved. Ask for a new offer.'
+}
+
 const idle: RequestProgress = { phase: 'idle', message: '' }
 
 /** Whether a snapshot already holds a committed revision. What is out of reach is not waited for. */
 const shows = (seen: { readonly revision: string } | undefined, committed: unknown) =>
   !seen || typeof committed !== 'string' || BigInt(seen.revision) >= BigInt(committed)
+
+/** Where these answers put the character. They name no revision, and older snapshots can still follow them. */
+const places: Readonly<Record<string, AboardScout['posture']>> = { seated: 'seated', 'in-pod': 'in-pod', transferred: 'in-pod' }
+const arrived = (scout: AboardScout | undefined, { kind }: GameplayResult) =>
+  typeof kind !== 'string' || !Object.hasOwn(places, kind) || scout?.posture === places[kind]
 
 function closedReason({ live, self }: PanelServer, phase: RequestProgress['phase']) {
   if (!live) return 'Connection lost. Waiting for the server.'
@@ -118,6 +141,8 @@ export class ShipRequests {
   }
 
   #accept(asked: Pending, result: GameplayResult | undefined) {
+    const refusal = declined(result ?? {}, asked.intent)
+    if (refusal) { this.#finish({ phase: 'refused', message: refusal }); return }
     this.#pending = { ...asked, answer: result ?? {} }
     this.#observe()
   }
@@ -151,13 +176,14 @@ export class ShipRequests {
         return
       }
       const { answer } = pending
-      if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision)) {
+      if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision) && arrived(this.#server.scout, answer)) {
         this.#finish({ phase: 'done', message: pending.done, answer })
         return
       }
       if (resumed && this.#progress.phase === 'unanswered') {
         // Where the character stands may have changed, and the world shows whether a door moved.
-        if (pending.intent.kind === 'interact' && isPhysicalAction(pending.intent.action)) this.#finish(idle)
+        // The connection itself finds out how an exit ended.
+        if (pending.intent.kind === 'confirm-logout' || pending.intent.kind === 'interact' && isPhysicalAction(pending.intent.action)) this.#finish(idle)
         else this.#ask()
         return
       }
@@ -171,9 +197,9 @@ export class ShipRequests {
   }
 
   #read(): PanelState {
-    const { self, scout, live } = this.#server
+    const { self, scout, binding, live } = this.#server
     const closed = closedReason(this.#server, this.#progress.phase)
-    return { ...this.#progress, self, scout, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
+    return { ...this.#progress, self, scout, binding, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
   }
 
   #publish() {

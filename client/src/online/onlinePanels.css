@@ -33,3 +33,14 @@
 .expedition-ui .flight-plan div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; border-bottom: 1px solid var(--ui-surface); }
 .expedition-ui .flight-plan :is(dt, dd) { margin: 0; font-size: inherit; line-height: 1.5; }
 .expedition-ui .flight-plan dt { color: var(--ui-muted); }
+.expedition-ui .transfer-code strong { font-size: 1.4rem; letter-spacing: .12em; user-select: all; }
+.expedition-ui .transfer-code small { display: block; color: var(--ui-muted); }
+.expedition-ui .module-service-row input {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-muted);
+  background: var(--ui-void);
+  color: inherit;
+  font: inherit;
+  letter-spacing: .08em;
+}

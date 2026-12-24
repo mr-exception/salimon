@@ -35,7 +35,7 @@ test('a ship in flight shows its height and speed, keeps its fixtures and has no
   const away = scout({ flight, position: { frameId: 'planet', cells: ['0', '0', '0'], offsets: ['0', '2841085', '0'] } })
   const flying = view([away, aboard([0, 4.6])], ship)
   assert.deepEqual(names(flying), ['storage'])
-  assert.deepEqual(aboardScout(flying, 'scout'), { closed: true, owned: true, seated: false, flight: { status: 'orbit', altitudeM: 100_000, speedMps: 5 } })
+  assert.deepEqual(aboardScout(flying, 'scout'), { closed: true, owned: true, posture: 'standing', flight: { status: 'orbit', altitudeM: 100_000, speedMps: 5 } })
   assert.equal(aboardScout(flying, 'other')!.owned, false)
   assert.throws(() => view([{ ...away, position: { ...away.position, cells: ['0', '1', '0'] } }, aboard([0, 4.6])]), /flight position/)
 })

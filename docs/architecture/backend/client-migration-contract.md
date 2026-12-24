@@ -66,35 +66,39 @@ an older client. Only the contents of a receipt's `result` are open.
 compiled Core. *Limits* is its [second part](../../../core/test/online/readiness-limits.test.cjs). Other names are tests in
 [`core/test/online`](../../../core/test/online).
 
-| Browser game today | Live server | Evidence |
-| --- | --- | --- |
-| Accounts, sign-in, sign-out | Yes | Journey, Limits |
-| New journey | Yes, a fresh character per account and run. 16 sites in all | Journey |
-| Walking, collision, aft door, click to walk | Yes, on the flat ground within 80 m of the zone centre | Journey, `walking`, `gameplay` |
-| Seeing other players | New online, within 100 m | Journey, Limits |
-| Mining and biomass | Yes, from shared outcrops | Journey, `gathering`, `cargo-crash` |
-| Ship storage | Yes | Journey, `cargo` |
-| Energy Core and fuel | Yes | `ship-machines`, `machine-crash` |
-| Fabricator | Yes | Journey, `ship-machines` |
-| Gear Bench, suits, tool upgrade | Yes | `gear` |
-| Hunger, rations, tiredness, health | Yes. A full stomach lasts three hours, in the browser 30 minutes | `vitals`, `gameplay` |
-| Module wear, repair and upgrades | Yes, for the Core, thrusters, storage and pod | `ship-machines`, `machine-crash`, `pods` |
-| Takeoff, orbit, landing | Yes, only back to the site that the ship left | Journey, `flying` |
-| Crash | Yes, kills everyone aboard and leaves a wreck | `flying` |
-| Reconnect, 60 s grace, sleep in the pod | New online | Journey, `gameplay`, `pods` |
-| Pod transfer by code | New online | `gameplay` |
-| Dropped loot | New online | Journey, `loot` |
-| Landing elsewhere, walking beyond the zone | **No** | [#1280](https://github.com/mr-exception/salimon/issues/1280) |
-| Manual flight and speed-gated landing | **No.** Replaced by flight programs. Free manoeuvres have open decisions | [#1280](https://github.com/mr-exception/salimon/issues/1280) |
-| Hazards and suit damage | **No.** The zone has no hazards | [#1280](https://github.com/mr-exception/salimon/issues/1280) |
-| Scanner and contacts | **No.** The client may still draw the published sky | [#1280](https://github.com/mr-exception/salimon/issues/1280) |
-| Wreck boarding, docking, stabilizers, loot expiry | **Not tested** and not live | [#1282](https://github.com/mr-exception/salimon/issues/1282) |
-| Field markers in the ground | **No.** The kit can be crafted, carried and stored | No issue yet |
-| Building the utility locker | **No** | No issue yet |
-| Marks, notes and visit history | **No** | No issue yet |
-| Jump Drive | **No** | No issue yet |
+The last column names the browser checks of the `/online` page. `world` and `journey` play the built page against the
+compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](../../../client/tests/online-journey.spec.ts)).
+`panels` uses a [sample server](../../../client/tests/online-panels.spec.ts) with Core's rules.
 
-The client must hide what the server does not offer. It must not run a local version of it in the online game.
+| Browser game today | Live server | Evidence | Online page |
+| --- | --- | --- | --- |
+| Accounts, sign-in, sign-out | Yes | Journey, Limits | `world` |
+| New journey | Yes, a fresh character per account and run. 16 sites in all | Journey | `world` |
+| Walking, collision, aft door, click to walk | Yes, on the flat ground within 80 m of the zone centre | Journey, `walking`, `gameplay` | `world` |
+| Seeing other players | New online, within 100 m | Journey, Limits | `world` |
+| Mining and biomass | Yes, from shared outcrops | Journey, `gathering`, `cargo-crash` | `journey` |
+| Ship storage | Yes | Journey, `cargo` | `journey`, `panels` |
+| Energy Core and fuel | Yes | `ship-machines`, `machine-crash` | `journey`, `panels` |
+| Fabricator | Yes | Journey, `ship-machines` | `journey`, `panels` |
+| Gear Bench, suits, tool upgrade | Yes | `gear` | Tool upgrade and suit change in `journey`, the rest in `panels` |
+| Hunger, rations, tiredness, health | Yes. A full stomach lasts three hours, in the browser 30 minutes | `vitals`, `gameplay` | Eating in `journey`, exhaustion in unit tests |
+| Module wear, repair and upgrades | Yes, for the Core, thrusters, storage and pod | `ship-machines`, `machine-crash`, `pods` | `panels` |
+| Takeoff, orbit, landing | Yes, only back to the site that the ship left | Journey, `flying` | `journey`, `panels` |
+| Crash | Yes, kills everyone aboard and leaves a wreck | `flying` | The death notice in unit tests only |
+| Reconnect, 60 s grace, sleep in the pod | New online | Journey, `gameplay`, `pods` | `world`, `journey` |
+| Pod transfer by code | New online | `gameplay` | `journey`, `panels` |
+| Dropped loot | New online | Journey, `loot` | `journey`, `panels` |
+| Landing elsewhere, walking beyond the zone | **No** | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
+| Manual flight and speed-gated landing | **No.** Replaced by flight programs. Free manoeuvres have open decisions | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
+| Hazards and suit damage | **No.** The zone has no hazards | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
+| Scanner and contacts | **No.** The client may still draw the published sky | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
+| Wreck boarding, docking, stabilizers, loot expiry | **Not tested** and not live | [#1282](https://github.com/mr-exception/salimon/issues/1282) | Not offered |
+| Field markers in the ground | **No.** The kit can be crafted, carried and stored | No issue yet | Not offered |
+| Building the utility locker | **No** | No issue yet | Not offered |
+| Marks, notes and visit history | **No** | No issue yet | Not offered |
+| Jump Drive | **No** | No issue yet | Not offered |
+
+The online page hides what the server does not offer. It never runs a local version of it.
 
 ## Measured limits
 

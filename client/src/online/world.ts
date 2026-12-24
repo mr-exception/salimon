@@ -39,10 +39,10 @@ export interface OnlineScout {
   readonly flight?: OnlineFlight
 }
 
-/** The Scout that the character stands or sits in, as far as its panels need it. */
+/** The Scout that the character is in, as far as its panels need it. */
 export interface AboardScout extends Pick<OnlineScout, 'closed' | 'flight'> {
   readonly owned: boolean
-  readonly seated: boolean
+  readonly posture: OnlineCharacter['posture']
 }
 
 export interface OnlineObject {
@@ -83,7 +83,7 @@ function flying({ position: { cells, offsets }, flight }: VisibleEntity): Online
 export function aboardScout({ self, characters, scouts }: OnlineView, ownedId: string | undefined): AboardScout | undefined {
   const own = self && characters.get(self.characterId)
   const scout = own && own.place.shipId !== null ? scouts.get(own.place.shipId) : undefined
-  return scout && { closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId, seated: own!.posture === 'seated' }
+  return scout && { closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId, posture: own!.posture }
 }
 
 /** Read a decoded snapshot. Throws when this build cannot represent it. */

@@ -8,6 +8,18 @@ export type OwnState = NonNullable<VisibleSnapshot['self']>
 /** Everything a player asks for with an operation ID, except creating a character and leaving the world. */
 export type PlayerIntent = Exclude<GameplayIntent, { readonly kind: 'enter' | 'move' | 'walk-to' | 'sync' | 'provision' | 'leave' }>
 
+/** What this page knows about the character's pod. Snapshots do not say it, so it comes from Core's answers. */
+export interface PodBinding {
+  /** The assigned pod, or null without one. */
+  readonly podId: string | null
+  /** The pod was offered to another traveler, who may have taken it since. */
+  readonly offered?: true
+  /** The character's own transfer code. Core tells it once, and it is never stored. */
+  readonly code?: { readonly text: string; readonly expiresAt: string }
+  /** The pod offer that the character accepted without moving yet. */
+  readonly approvedId?: string
+}
+
 /** What the ship and inventory panels need from the gameplay connection. */
 export interface PanelServer {
   /** False from the moment the connection drops until the first snapshot of the next one. */
@@ -16,6 +28,8 @@ export interface PanelServer {
   readonly self: OwnState | undefined
   /** The Scout around the character. It stays as last seen, too. */
   readonly scout: AboardScout | undefined
+  /** Known since the character entered. */
+  readonly binding: PodBinding | undefined
   subscribe(listener: () => void): () => void
   /** Resolves with the receipt, and rejects when the connection ends before one arrives. */
   request(intent: PlayerIntent, operationId: string): Promise<{ readonly status: GameplayReceipt; readonly result?: GameplayResult }>

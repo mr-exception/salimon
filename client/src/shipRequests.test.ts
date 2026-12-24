@@ -125,3 +125,19 @@ test('a door is not used again after a break, because the character may stand el
   assert.equal(server.requests.length, 1)
   assert.equal(requests.state().phase, 'idle')
 })
+
+test('a move is reported only when the character is seen where it went, and a polite no is a refusal', async () => {
+  const { server, requests } = open()
+  server.told = [{ kind: 'transferred', podId: 'pod-2' }, { kind: 'unavailable' }]
+  requests.send({ kind: 'commit-transfer', proposalId: 'p' }, 'You moved.')
+  await settle(5)
+  server.publish()
+  assert.equal(requests.state().phase, 'waiting')
+  server.scout = { ...server.scout, posture: 'in-pod' }
+  server.publish()
+  assert.deepEqual([requests.state().phase, requests.state().message], ['done', 'You moved.'])
+  requests.send({ kind: 'submit-transfer', podId: 'pod-2', code: 'AbCd1234' }, 'Offered.')
+  await settle(5)
+  assert.equal(requests.state().phase, 'refused')
+  assert.match(requests.state().message, /pod was not offered/)
+})

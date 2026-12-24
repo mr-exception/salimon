@@ -238,3 +238,57 @@ test('a chosen destination shows from the request until the route ends', async t
   online.halt()
   assert.equal(online.destination, undefined)
 })
+
+test('an exit whose answer was lost is settled before the character could enter again', async t => {
+  for (const [name, status, result, after] of [
+    ['it happened', 'accepted', { kind: 'safe-logout' }, { kind: 'ended', reason: 'asleep' }],
+    ['it did not', 'rejected', undefined, { kind: 'connecting', returning: true }],
+  ] as const) await t.test(name, async t => {
+    const { connection, latest, pass } = await play(t)
+    const intent = { kind: 'confirm-logout', confirmationId: 'c' } as const
+    const answer = connection.request(intent, 'bye')
+    latest().end(1006)
+    await pass(500)
+    latest().say({ kind: 'connected', connectionId: 'c2' })
+    await settled()
+    assert.deepEqual(latest().sent.map(({ intent, operationId }) => [intent, operationId]), [[intent, 'bye']])
+    await latest().answer(status, result)
+    assert.equal((await answer).status, status)
+    assert.deepEqual(connection.status, after)
+    assert.equal(latest().sent.at(-1)!.intent.kind, status === 'accepted' ? 'confirm-logout' : 'enter')
+  })
+})
+
+test('a character that leaves is not entered again, and dies without a pod', async t => {
+  const { connection, latest } = await play(t)
+  assert.deepEqual(connection.binding, { podId: null })
+  const leaving = connection.leave('bye')
+  latest().world(200, null)
+  assert.equal(latest().sent.at(-1)!.intent.kind, 'leave')
+  await latest().answer('accepted', { kind: 'terminal', outcome: { cause: 'unsafe-logout' } })
+  assert.equal((await leaving).status, 'accepted')
+  assert.deepEqual(connection.status, { kind: 'no-character', cause: 'unsafe-logout' })
+})
+
+test('the page remembers its transfer code, an offered pod and the pod it moved to', async t => {
+  const { connection, latest, pass } = await play(t)
+  const ask = async (intent: Parameters<typeof connection.request>[0], result: Record<string, unknown>) => {
+    const answer = connection.request(intent, 'op')
+    await latest().answer('accepted', result)
+    await answer
+    return connection.binding
+  }
+  const expiresAt = '2026-01-01T00:00:00.000Z'
+  assert.deepEqual(await ask({ kind: 'issue-transfer-code' }, { kind: 'transfer-code', code: 'AbCd1234', expiresAt }), { podId: null, code: { text: 'AbCd1234', expiresAt } })
+  // A repeated request never tells the code again, and the earlier one is void.
+  assert.deepEqual(await ask({ kind: 'issue-transfer-code' }, { kind: 'transfer-code', code: null, expiresAt }), { podId: null })
+  assert.deepEqual(await ask({ kind: 'review-transfer', proposalId: 'p', decision: 'approve' }, { kind: 'approved' }), { podId: null, approvedId: 'p' })
+  assert.deepEqual(await ask({ kind: 'commit-transfer', proposalId: 'p' }, { kind: 'transferred', podId: 'pod-2' }), { podId: 'pod-2' })
+  assert.deepEqual(await ask({ kind: 'submit-transfer', podId: 'pod-2', code: 'AbCd1234' }, { kind: 'unavailable' }), { podId: 'pod-2' })
+  assert.deepEqual(await ask({ kind: 'submit-transfer', podId: 'pod-2', code: 'AbCd1234' }, { kind: 'pending' }), { podId: 'pod-2', offered: true })
+  latest().end(1006)
+  await pass(500)
+  latest().say({ kind: 'connected', connectionId: 'c2' })
+  await latest().answer('accepted', { kind: 'reconnected', podId: null })
+  assert.deepEqual(connection.binding, { podId: null })
+})

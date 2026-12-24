@@ -15,7 +15,7 @@ import { installedPod, podView } from '../../../core/src/ship/live-pod.ts'
 import { requestMachines, stepShipMachines, type MachineGoods, type MachineRequest } from '../../../core/src/ship/machines.ts'
 import { freshScoutModules, moduleView, upgradeView } from '../../../core/src/ship/scout-modules.ts'
 import type { AboardScout } from '../../src/online/world.ts'
-import type { OwnState, PanelServer, PlayerIntent } from '../../src/online/panelServer.ts'
+import type { OwnState, PanelServer, PodBinding, PlayerIntent } from '../../src/online/panelServer.ts'
 
 type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
 type Answer = Pick<Receipt, 'status' | 'result'>
@@ -40,7 +40,10 @@ function cargoView(inventory: ResourceInventory, revision: number): CargoView {
 export class SampleServer implements PanelServer {
   live = true
   self: OwnState | undefined
-  scout: AboardScout = { owned: true, seated: false, closed: false }
+  scout: AboardScout = { owned: true, posture: 'standing', closed: false }
+  /** What Core would answer to the next requests about pods and logging out. */
+  told: Record<string, unknown>[] = []
+  binding: PodBinding = { podId: 'pod-1' }
   characterId = 'run-1'
   fatigue = 1
   inReach = true
@@ -144,6 +147,8 @@ export class SampleServer implements PanelServer {
   #settle(intent: PlayerIntent): Answer {
     const before = this.goods, tool = this.toolUpgrades
     try {
+      const told = !('carriedRevision' in intent) && this.told.shift()
+      if (told) return { status: 'accepted', result: told }
       const flown = this.#fly(intent)
       if (flown) return flown
       if (!('carriedRevision' in intent) || intent.carriedRevision !== String(this.carriedRevision) || this.fatigue === 0) return { status: 'rejected' }
@@ -165,11 +170,11 @@ export class SampleServer implements PanelServer {
   #fly(intent: PlayerIntent): Answer | undefined {
     const { scout } = this, answer = (result: Answer['result']): Answer => ({ status: 'accepted', ...(result && { result }) })
     if (intent.kind === 'interact' && (intent.action === 'sit' || intent.action === 'stand')) {
-      this.scout = { ...scout, seated: intent.action === 'sit' }
-      return answer({ kind: 'seated', shipId })
+      this.scout = { ...scout, posture: intent.action === 'sit' ? 'seated' : 'standing' }
+      return answer(intent.action === 'sit' ? { kind: 'seated', shipId } : undefined)
     }
     if (intent.kind !== 'forecast-flight' && intent.kind !== 'start-flight' && intent.kind !== 'cancel-flight') return
-    if (!scout.owned || !scout.seated || !scout.closed) return { status: 'rejected' }
+    if (!scout.owned || scout.posture !== 'seated' || !scout.closed) return { status: 'rejected' }
     if (intent.kind !== 'forecast-flight' && intent.shipRevision !== String(this.shipRevision)) return { status: 'rejected' }
     const quote = { seconds: 552, energyJ: 6e9, reserveJ: 7.5e9, thrusterWear: 30 }
     if (intent.kind === 'forecast-flight') return answer({ kind: 'flight-forecast', program: intent.program, ...quote, freeJ: Math.floor(this.goods.machines.power.freeQ / 60) })

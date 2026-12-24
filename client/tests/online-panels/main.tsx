@@ -6,7 +6,9 @@ import { OnlineCorePanel } from '../../src/online/OnlineCorePanel.tsx'
 import { OnlineEquipmentPanel } from '../../src/online/OnlineEquipmentPanel.tsx'
 import { OnlineFabricatorPanel } from '../../src/online/OnlineFabricatorPanel.tsx'
 import { OnlineLootPanel } from '../../src/online/OnlineLootPanel.tsx'
+import { OnlinePodPanel } from '../../src/online/OnlinePodPanel.tsx'
 import { OnlineStoragePanel } from '../../src/online/OnlineStoragePanel.tsx'
+import { OnlineTransferPanel } from '../../src/online/OnlineTransferPanel.tsx'
 import { ShipRequests } from '../../src/online/shipRequests.ts'
 import { SampleServer } from './sampleServer.ts'
 import '../../src/styles.css'
@@ -19,7 +21,7 @@ declare global { interface Window { server: SampleServer; cues: string[] } }
 window.server = server
 window.cues = []
 
-const panels = { storage: OnlineStoragePanel, core: OnlineCorePanel, fabricator: OnlineFabricatorPanel, bench: OnlineBenchPanel, equipment: OnlineEquipmentPanel, loot: OnlineLootPanel, cockpit: OnlineCockpitPanel } as const
+const panels = { storage: OnlineStoragePanel, core: OnlineCorePanel, fabricator: OnlineFabricatorPanel, bench: OnlineBenchPanel, equipment: OnlineEquipmentPanel, loot: OnlineLootPanel, cockpit: OnlineCockpitPanel, pod: OnlinePodPanel, transfer: OnlineTransferPanel } as const
 type Name = keyof typeof panels
 
 function Page() {

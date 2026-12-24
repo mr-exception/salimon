@@ -191,3 +191,52 @@ test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async 
   expect(player.view().scouts.get(id)!.at).toEqual(site)
   await expect(page.locator('.flight-status')).toHaveCount(0)
 })
+
+test('AC-1 AC-2 a traveler moves into the pod of another Scout and logs out there', async ({ browser }, info) => {
+  const [host, guest] = await Promise.all([join(browser, 'Host', { width: 1280, height: 800 }), join(browser, 'Guest', { width: 900, height: 700 })])
+  const transfer = dialog(guest, 'Stasis transfer'), pod = dialog(host, 'Stasis pod'), own = dialog(guest, 'Stasis pod')
+  const moved = transfer.getByLabel('Server feedback'), offered = pod.getByLabel('Server feedback')
+  await guest.page.getByRole('button', { name: 'Stasis transfer' }).click()
+  await transfer.getByRole('button', { name: 'Create a code' }).click()
+  const code = (await transfer.locator('.transfer-code strong').textContent())!
+  await travel(host, home(host)([-1.2, .5]))
+  await host.page.getByRole('button', { name: 'Open Stasis pod' }).click()
+  await pod.getByLabel('Transfer code').fill(code[0] === 'A' ? 'B' + code.slice(1) : 'A' + code.slice(1))
+  await pod.getByRole('button', { name: 'Offer my pod' }).click()
+  await expect(offered).toHaveText(/The pod was not offered/)
+  await pod.getByLabel('Transfer code').fill(code)
+  await pod.getByRole('button', { name: 'Offer my pod' }).click()
+  await expect(offered).toHaveText(/The offer was sent/)
+
+  await transfer.getByRole('button', { name: 'Read the offer' }).click()
+  await expect(transfer).toContainText(`${host.name} offers you the pod`)
+  await guest.page.screenshot({ path: info.outputPath('pod-offer-900x700.png') })
+  await transfer.getByRole('button', { name: 'Accept the offer' }).click()
+  await transfer.getByRole('button', { name: 'Move now and leave everything behind' }).click()
+  await expect(moved).toHaveText('You moved. This pod is yours now.')
+  const hostScout = self(host).ship!.id
+  expect(guest.view().characters.get(ownId(guest))).toMatchObject({ posture: 'in-pod', place: { shipId: hostScout } })
+  expect(self(guest).cargo!.gear ?? []).toEqual([])
+  await transfer.getByRole('button', { name: 'Close Stasis transfer' }).click()
+  // Neither the code nor anything else of the transfer stays in the browser.
+  expect(await guest.page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain(code)
+
+  await guest.page.getByRole('button', { name: 'Open Stasis pod' }).click()
+  await own.getByRole('button', { name: 'Prepare to log out' }).click()
+  await expect(own).toContainText('expected to keep your character alive for at least 10 d')
+  await guest.page.screenshot({ path: info.outputPath('logout-900x700.png') })
+  await own.getByRole('button', { name: 'Log out now' }).click()
+  await expect(guest.page.locator('.online-notice')).toContainText('You logged out safely')
+  await expect.poll(() => host.view().characters.has(ownId(guest))).toBe(false)
+  await guest.page.getByRole('button', { name: 'Enter again' }).click()
+  await live(guest)
+  expect(guest.view().characters.get(ownId(guest))).toMatchObject({ posture: 'in-pod', place: { shipId: hostScout } })
+
+  // The host gave its only pod away.
+  await pod.getByRole('button', { name: 'Close Stasis pod' }).click()
+  await host.page.getByRole('button', { name: 'Leave world' }).click()
+  const leave = dialog(host, 'Leave the world?')
+  await expect(leave).toContainText('If they took it, your character dies for good')
+  await leave.getByRole('button', { name: 'Leave world' }).click()
+  await expect(host.page.locator('.online-notice')).toContainText('Your character has died')
+})

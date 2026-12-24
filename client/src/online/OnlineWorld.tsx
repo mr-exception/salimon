@@ -67,6 +67,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
   }, [online, input])
 
   const live = status.kind === 'live'
+  const binding = online?.connection.binding
   const { frame } = shown
   /** A lost connection only interrupts. The last character is gone once play has ended. */
   const playing = live || (status.kind === 'connecting' || status.kind === 'offline') && status.returning
@@ -75,7 +76,8 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
     setPending(true)
     setRefused(false)
     online?.connection.leave(crypto.randomUUID())
-      .then(({ status }) => { if (status !== 'accepted') setRefused(true) }, ignoreLoss)
+      // The answer can come after a break, which closed the dialog.
+      .then(({ status }) => { if (status !== 'accepted') { setRefused(true); setLeaving(true) } }, ignoreLoss)
       .finally(() => setPending(false))
   }
 
@@ -125,6 +127,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
     <Dialog open={leaving} title={onlineText.leaveTitle} initialFocus="heading" dismissLabel={onlineText.stay} onDismiss={() => setLeaving(false)}
       actions={<Button variant="danger" pending={pending} onClick={leave}>{onlineText.leave}</Button>}>
       <p>{onlineText.leaveWarning}</p>
+      <StatusMessage priority="critical">{binding?.podId === null ? onlineText.leaveWithoutPod : binding?.offered ? onlineText.leaveAfterOffer : ''}</StatusMessage>
       <StatusMessage priority="error">{refused ? onlineText.leaveRefused : ''}</StatusMessage>
     </Dialog>
   </div>
@@ -160,7 +163,7 @@ function Notice({ status, connection, onAccount }: { status: OnlineStatus; conne
       const [title, message] = onlineText.ended[status.reason]
       const actions = {
         anonymous: account, ineligible: account, replaced: <>{again(onlineText.playHere)}{account}</>,
-        incompatible: <Button onClick={() => location.reload()}>{onlineText.reload}</Button>, left: <>{again(onlineText.enterAgain)}{account}</>,
+        incompatible: <Button onClick={() => location.reload()}>{onlineText.reload}</Button>, left: <>{again(onlineText.enterAgain)}{account}</>, asleep: <>{again(onlineText.enterAgain)}{account}</>,
       }
       return show(title, message, actions[status.reason])
     }

@@ -109,12 +109,17 @@ npm test
 npm run test:api
 bash scripts/test-compose.sh
 cd ../client && npm run test:browser:gameplay
+npm run test:browser:online
 ```
 
-The last command drives two real browsers against the compiled entry point through a
+`test:browser:gameplay` drives two real browsers against the compiled entry point through a
 loopback [ingress](test/online/browser-ingress.cjs) that delays and reorders messages.
 It needs the isolated replica set, OpenSSL, Playwright's Chromium and dependencies
 installed in both packages. The page it opens is a test harness, not the game client.
+`test:browser:online` needs the same and drives two copies of the built game client at
+[`/online`](../docs/architecture/backend/backend-b1-configuration.md#online-play-switch). Its players sign in with a
+password. The [test](../client/tests/online-world.spec.ts) compares what each page draws with the snapshots it received,
+over a slow line, an outage, a replaced session, a stale catalog and a sign-out.
 
 The API suite requires the isolated replica set. Use `CORE_TEST_MONGODB_URI`
 to select a different local port. It exercises the compiled entry point,

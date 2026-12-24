@@ -1,28 +1,36 @@
-/** Loopback HTTPS ingress for the built browser harness: compiled Core, disposable accounts and an adverse network.
- * Usage: node test/online/browser-ingress.cjs <built harness directory> <port> */
+/** Loopback HTTPS ingress for a built browser client: compiled Core, disposable accounts and an adverse network.
+ * Usage: node test/online/browser-ingress.cjs <built client directory> <port> */
 const { execFileSync } = require('node:child_process')
 const { mkdtempSync, readFileSync, rmSync } = require('node:fs')
 const { readFile } = require('node:fs/promises')
+const { request: forward } = require('node:http')
 const { createServer } = require('node:https')
 const { tmpdir } = require('node:os')
 const { extname, join, resolve, sep } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const WebSocket = require('ws')
+const { hashNewPassword } = require('../../dist/auth/password')
 const { gameplayPath, gameplaySubprotocol } = require('../../dist/gameplay-network/protocol')
 const { database, entryPoint, wholeZone } = require('./fixture.cjs')
 
 const root = resolve(process.argv[2])
 const port = Number(process.argv[3])
 const origin = 'https://127.0.0.1:' + port
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 
 let cleanup = async () => {}
 const env = database({ after: run => { cleanup = run } }, origin)
+/** The current Core process, or its start. A test can stop it and start its successor. */
+let running
+let restart
 const core = env.then(async value => {
   const entry = await entryPoint(value, { visibility: wholeZone })
-  await entry.start()
+  running = entry.start()
+  await running
+  restart = entry.start
   return entry.port
 })
+const password = 'synthetic password fixture'
 const players = new Map()
 
 function player(name) {
@@ -32,6 +40,36 @@ function player(name) {
 }
 
 const cookies = request => Object.fromEntries((request.headers.cookie ?? '').split('; ').map(entry => entry.split('=')))
+
+async function body(request) {
+  let text = ''
+  for await (const chunk of request) text += chunk
+  return JSON.parse(text)
+}
+
+/** Give an account a password, so that a browser can sign in like a person does. */
+async function openAccount(name) {
+  const { id } = await player(name).account
+  const passwordHash = await hashNewPassword(password, async () => 'A'.repeat(35) + ':0')
+  await (await env).db.collection('accounts').updateOne({ _id: id }, { $set: { passwordHash } })
+}
+
+async function setServer({ online }) {
+  const { child, exited } = await running
+  if (online) return void await (running = restart())
+  child.kill('SIGTERM')
+  await exited
+}
+
+async function toCore(request, response) {
+  const upstream = forward({ host: '127.0.0.1', port: await core, path: request.url, method: request.method,
+    headers: { ...request.headers, 'x-forwarded-proto': 'https', 'x-forwarded-for': request.socket.remoteAddress } }, reply => {
+    response.writeHead(reply.statusCode, reply.headers)
+    reply.pipe(response)
+  })
+  upstream.on('error', () => response.headersSent ? response.destroy() : response.writeHead(502).end())
+  request.pipe(upstream)
+}
 
 async function serve(request, response) {
   const [, area, name] = request.url.split('?')[0].split('/')
@@ -43,15 +81,29 @@ async function serve(request, response) {
     return void response.end()
   }
   if (area === 'network' && request.method === 'POST') {
-    let body = ''
-    for await (const chunk of request) body += chunk
-    Object.assign(player(name).network, JSON.parse(body))
+    Object.assign(player(name).network, await body(request))
     return void response.end()
   }
+  if (area === 'account' && request.method === 'POST') {
+    await openAccount(name)
+    response.writeHead(201, { 'Content-Type': 'application/json', 'Set-Cookie': `harness-player=${name}; Path=/; SameSite=Strict` })
+    return void response.end(JSON.stringify({ identifier: name, password }))
+  }
+  if (area === 'server' && request.method === 'POST') {
+    await setServer(await body(request))
+    return void response.end()
+  }
+  if (area === 'api') return toCore(request, response)
   const file = resolve(root, '.' + request.url.split('?')[0])
   if (!file.startsWith(root + sep)) return void response.writeHead(404).end()
-  const content = await readFile(file).catch(() => null)
-  response.writeHead(content ? 200 : 404, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' }).end(content)
+  let type = types[extname(file)] ?? 'application/octet-stream'
+  let content = await readFile(file).catch(() => null)
+  if (!content && !extname(file)) {
+    // A route of the single-page client, as its web server answers it.
+    type = types['.html']
+    content = await readFile(join(root, 'index.html')).catch(() => null)
+  }
+  response.writeHead(content ? 200 : 404, { 'Content-Type': type }).end(content)
 }
 
 /** Delay messages in one direction. TCP keeps their order, so only a profile breaks it:
@@ -106,12 +158,13 @@ server.on('upgrade', async (request, socket, head) => {
   upstream.on('message', keep)
   upstream.on('error', () => socket.destroy())
   upstream.on('open', () => browsers.handleUpgrade(request, socket, head, browser => {
-    const down = lane(network, 'down', data => browser.send(data.toString()))
+    const down = lane(network, 'down', data => browser.send(network.catalogRevision
+      ? data.toString().replace(/"catalogRevision":"[^"]*"/, `"catalogRevision":"${network.catalogRevision}"`) : data.toString()))
     const up = lane(network, 'up', data => { if (upstream.readyState === WebSocket.OPEN) upstream.send(data.toString()) })
     upstream.off('message', keep)
     for (const data of early) down.send(data)
     upstream.on('message', down.send)
-    upstream.on('close', code => down.schedule(() => browser.close(code === 1006 ? 1011 : code)))
+    upstream.on('close', (code, reason) => down.schedule(() => browser.close(code === 1006 ? 1011 : code, reason)))
     browser.on('message', up.send)
     browser.on('close', () => upstream.terminate())
     browser.on('error', () => browser.terminate())

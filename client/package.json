@@ -12,6 +12,7 @@
     "benchmark:renderer": "playwright test --config playwright.renderer.config.ts",
     "test:browser:negative": "node scripts/negative-navigation.mjs",
     "test:browser:gameplay": "playwright test --config playwright.gameplay-transport.config.ts",
+    "test:browser:online": "playwright test --config playwright.online-world.config.ts",
     "test:visual": "playwright test --project=navigation-captures",
     "test:visual:negative": "node scripts/negative-visual.mjs && node scripts/negative-panoramic.mjs",
     "test:visual:approval": "node --experimental-strip-types scripts/baseline-approval.ts",

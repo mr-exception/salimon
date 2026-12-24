@@ -51,6 +51,8 @@ jobs:
       - name: Start isolated MongoDB replica set
         run: docker compose --project-directory ../core -p salimon-gameplay-browsers up -d --wait --wait-timeout 90 mongo
       - run: npm run test:browser:gameplay
+      - run: npm run test:browser:online
+        if: success() || failure()
       - uses: actions/upload-artifact@v4
         if: always()
         with:

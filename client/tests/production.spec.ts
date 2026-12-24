@@ -13,6 +13,14 @@ test('built production bundle renders WebGL, scanner and labelled controls',asyn
  await testInfo.attach('backend.json',{body:JSON.stringify({gpu,errors,viewport:page.viewportSize()},null,2),contentType:'application/json'})
 })
 
+test('built production without a server refuses online play and opens no local game', async ({ page }) => {
+ await page.goto('http://127.0.0.1:4175/online')
+ await expect(page.getByRole('heading', { name: 'Play online' })).toBeVisible()
+ await expect(page.getByText('Online play is not available in this build.')).toBeVisible()
+ await expect(page.locator('.top-down-app, .expedition-menu, form')).toHaveCount(0)
+ expect(await page.evaluate(() => localStorage.length)).toBe(0)
+})
+
 test('built production serves a deterministic art manifest and decodable assets', async ({ page }, info) => {
  const origin = 'http://127.0.0.1:4175'
  const request = await page.request.get(origin + '/assets/art/manifest.json')

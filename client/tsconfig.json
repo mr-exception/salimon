@@ -25,6 +25,7 @@
     "tests",
     "playwright.config.ts",
     "playwright.gameplay-transport.config.ts",
+    "playwright.online-world.config.ts",
     "playwright.renderer.config.ts",
     "scripts"
   ]

@@ -15,7 +15,7 @@ For the current cross-project capability and integration summary, start with [de
 It uses the shared [message codec](../../core/src/gameplay-network/protocol.ts) and [walking step](../../core/src/movement/step.ts)
 and draws snapshots with the existing Scout and surface art. Core decides every position, door and outcome. The page predicts only its
 own walk, draws others 150 ms in the past and stops all input while the connection is down. It never reads or writes a
-local expedition. Items, machines, flying and safe logout follow in [#1218](https://github.com/mr-exception/salimon/issues/1218).
+local expedition. [Two built browsers](../../core/README.md#checks) check this against the compiled Core. Items, machines, flying and safe logout follow in [#1218](https://github.com/mr-exception/salimon/issues/1218).
 
 Celestial art (#906) adds deterministic triangular surface facets and distinct
 planet, moon, asteroid and stellar palettes to the existing panoramic optical

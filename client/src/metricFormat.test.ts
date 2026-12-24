@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { formatDistance, formatSpeed } from './metricFormat.ts'
+import { formatDistance, formatEnergy, formatSpeed } from './metricFormat.ts'
 
 test('adaptive metric distance and velocity examples', () => {
   for (const [input, expected] of [[850, '850 m'], [12500, '12.5 km'], [24500000, '24.5 Mm'], [149600000000, '149.6 Bm'], [4250000000000, '4.25 Tm'], [2e15, '2 Pm']] as const) {
@@ -41,4 +41,8 @@ test('each boundary promotes on magnitude and rounding carry in either direction
   }
   assert.equal(formatDistance(12.3451), '12.35 m')
   assert.equal(formatDistance(12.3), '12.3 m')
+})
+
+test('energy uses the largest unit below a thousand', () => {
+  assert.deepEqual([0, 999, 500_000_000, 45e9, 999_999_999].map(formatEnergy), ['0 J', '999 J', '500 MJ', '45 GJ', '1 GJ'])
 })

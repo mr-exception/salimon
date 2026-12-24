@@ -8,6 +8,8 @@ import './primitives.css'
 type Feedback = 'neutral' | 'pending' | 'error' | 'confirmation' | 'warning'
 type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'disabled'> & {
   disabledReason?: string
+  /** Unavailable for a reason that the surrounding panel already shows. */
+  unavailable?: boolean
   pending?: boolean
   variant?: 'primary' | 'secondary' | 'danger'
   active?: boolean
@@ -16,9 +18,9 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'disabled'> & {
 
 // aria-disabled keeps the explanation reachable by keyboard. Activation is blocked
 // here rather than relying on CSS; domain owners must still validate commands.
-export function Button({ disabledReason, pending = false, variant = 'primary', active, children, onClick, className = '', type = 'button', ...props }: ButtonProps) {
+export function Button({ disabledReason, unavailable = false, pending = false, variant = 'primary', active, children, onClick, className = '', type = 'button', ...props }: ButtonProps) {
   const reasonId = useId()
-  const blocked = Boolean(disabledReason) || pending
+  const blocked = Boolean(disabledReason) || unavailable || pending
   return <span className="ui-control">
     <button {...props} type={type} className={`ui-button ui-button--${variant} ${className}`}
       aria-disabled={blocked || undefined} aria-busy={pending || undefined} aria-pressed={active}

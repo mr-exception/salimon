@@ -98,7 +98,8 @@ working as before until the cutover.
 
 | Panel | Server requests |
 | --- | --- |
-| [Scout Storage](../../client/src/online/OnlineStoragePanel.tsx) | `move-items`, `move-gear` |
+| [Scout Storage](../../client/src/online/OnlineStoragePanel.tsx) | `move-items`, `move-gear`, and `upgrade-module` for the storage |
+| [Energy Core](../../client/src/online/OnlineCorePanel.tsx) | `load-fuel`, `take-fuel`, and `repair-module` and `upgrade-module` for the Core |
 
 The [browser checks](../../client/tests/online-panels.spec.ts) run with `npm run test:browser:panels`. They use a
 [sample server](../../client/tests/online-panels/sampleServer.ts) that settles requests with Core's own rules and the

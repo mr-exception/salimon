@@ -1,0 +1,91 @@
+import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
+import type { VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
+import { plus } from '../../../core/src/movement/step.ts'
+import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
+
+/** The world this build can draw and predict. Any other catalog needs another build. */
+export const onlineCatalog = {
+  revision: publication.revision,
+  groundFrame: 'planet:' + publication.starter.regionId,
+  /** Core stops walking one centimetre inside the authored flat ground. */
+  walkLimitM: publication.terrain.landing_cap_radius_meters - .01,
+} as const
+
+/** A spot in its own support: a Scout, or the ground around the zone centre. */
+export interface Place {
+  readonly shipId: string | null
+  readonly point: Point2
+}
+
+export interface OnlineCharacter {
+  readonly id: string
+  readonly place: Place
+  readonly posture: NonNullable<VisibleEntity['posture']>
+}
+
+export interface OnlineScout {
+  readonly id: string
+  /** Its origin on the ground, or null while it is away from its site. */
+  readonly at: Point2 | null
+  readonly closed: boolean
+}
+
+export interface OnlineObject {
+  readonly id: string
+  readonly place: Place
+  readonly deposit?: VisibleEntity['deposit']
+}
+
+/** One authoritative snapshot in the axes of the overhead view. A landed Scout's bow points up. */
+export interface OnlineView {
+  readonly tick: number
+  readonly characters: ReadonlyMap<string, OnlineCharacter>
+  readonly scouts: ReadonlyMap<string, OnlineScout>
+  readonly objects: ReadonlyMap<string, OnlineObject>
+  readonly self?: NonNullable<VisibleSnapshot['self']>
+}
+
+/** Where something is drawn. Ground and landed Scouts share one space. A Scout in flight is its own. */
+export interface Spot {
+  readonly space: string
+  readonly point: Point2
+}
+export const GROUND = 'ground'
+
+function planar({ position: { cells, offsets } }: VisibleEntity): Point2 {
+  if (cells.some(cell => cell !== '0')) throw Error('Unsupported snapshot position')
+  return [Number(offsets[0]), Number(offsets[2])]
+}
+
+/** Read a decoded snapshot. Throws when this build cannot represent it. */
+export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleSnapshot): OnlineView {
+  if (catalogRevision !== onlineCatalog.revision) throw Error('Unsupported world catalog')
+  const scouts = new Map<string, OnlineScout>()
+  const characters = new Map<string, OnlineCharacter>()
+  const objects = new Map<string, OnlineObject>()
+  for (const entity of entities) {
+    if (entity.kind !== 'ship') continue
+    if (!entity.flight && entity.position.frameId !== onlineCatalog.groundFrame) throw Error('Unsupported ship frame')
+    scouts.set(entity.id, { id: entity.id, at: entity.flight ? null : planar(entity), closed: entity.door === 'closed' })
+  }
+  const placed = (entity: VisibleEntity): Place => {
+    const { frameId } = entity.position
+    const shipId = frameId.startsWith('ship:') ? frameId.slice(5) : null
+    if (shipId === null ? frameId !== onlineCatalog.groundFrame : !scouts.has(shipId)) throw Error('Unsupported snapshot frame')
+    return { shipId, point: planar(entity) }
+  }
+  for (const entity of entities) {
+    const { id, kind, posture = 'standing', deposit } = entity
+    if (kind === 'character') characters.set(id, { id, place: placed(entity), posture })
+    else if (kind === 'object') objects.set(id, { id, place: placed(entity), ...(deposit && { deposit }) })
+  }
+  if (self && !characters.has(self.characterId)) throw Error('Snapshot does not show its own character')
+  return { tick: Number(tick), characters, scouts, objects, ...(self && { self }) }
+}
+
+/** Resolve a place for drawing, or nothing when its Scout is not in view. */
+export function spotOf({ shipId, point }: Place, scouts: OnlineView['scouts']): Spot | undefined {
+  if (shipId === null) return { space: GROUND, point }
+  const scout = scouts.get(shipId)
+  return scout && (scout.at ? { space: GROUND, point: plus(scout.at, point) } : { space: shipId, point })
+}

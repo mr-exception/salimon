@@ -59,7 +59,6 @@ export const onlineText = {
   stay: 'Stay in the world',
   openDoor: 'Open door',
   closeDoor: 'Close door',
-  doorRefused: 'The door did not move. Step clear of the doorway and try again.',
   routeFailed: 'There is no way to walk there. Choose another destination.',
   edge: 'The landing zone ends here.',
   connecting: 'Entering the world…',

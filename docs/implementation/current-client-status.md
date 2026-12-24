@@ -91,9 +91,15 @@ requirements, not playable behavior. “Decision pending” identifies missing r
 
 ## Online ship and inventory panels
 
-[#1218](https://github.com/mr-exception/salimon/issues/1218) moves the panels to the live server. The first half
-builds online versions beside the local ones. The game does not open them yet. The local panels and saves keep
-working as before until the cutover.
+[#1218](https://github.com/mr-exception/salimon/issues/1218) moves the panels to the live server. The `/online` page
+opens online versions, and the local panels and saves keep working as before until the cutover.
+
+- [`online/OnlineControls.tsx`](../../client/src/online/OnlineControls.tsx) offers what is in reach. **E** uses the
+  nearest thing, and every other one has a button. [`online/uses.ts`](../../client/src/online/uses.ts) finds them with
+  Core's published distances, and Core checks each use again.
+- [`online/OnlineHud.tsx`](../../client/src/online/OnlineHud.tsx) shows health, hunger, fatigue and the carried items
+  from the latest snapshot. Eating works anywhere. **I** opens the equipment panel.
+- Gathering takes the tool in hand by itself. Core does the work and hands over each whole item.
 
 - [`online/panelServer.ts`](../../client/src/online/panelServer.ts) is all that the panels need from the gameplay
   connection of [#1217](https://github.com/mr-exception/salimon/issues/1217).
@@ -110,14 +116,16 @@ working as before until the cutover.
 | [Fabricator](../../client/src/online/OnlineFabricatorPanel.tsx) | `start-job`, `claim-output` |
 | [Gear Crafting Bench](../../client/src/online/OnlineBenchPanel.tsx) | `start-job`, `repair-suit`, `claim-output`, `upgrade-tool` |
 | [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit` |
+| World and inventory | `interact` for doors and gathering, `eat` |
 
 Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be
-undone. Item transfers keep theirs. Repairs and upgrades of the thrusters and the pod, eating, loot, flight and
-logout belong to the second half of #1218, together with opening these panels from the game.
+undone. Item transfers keep theirs.
 
 The [browser checks](../../client/tests/online-panels.spec.ts) run with `npm run test:browser:panels`. They use a
 [sample server](../../client/tests/online-panels/sampleServer.ts) that settles requests with Core's own rules and the
-shared codec. It has no reach checks, other players or database, so it does not replace checks against the real Core.
+shared codec. It has no reach checks, other players or database. The
+[journeys](../../client/tests/online-journey.spec.ts) play the built page against the compiled Core with
+`npm run test:browser:online`.
 
 ## Legacy contracts and supersession
 

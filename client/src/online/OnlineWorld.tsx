@@ -7,9 +7,10 @@ import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button, Dialog } from '../ui/primitives.tsx'
 import { onlineText } from '../ui/interfaceText.ts'
 import { ConnectionLost, OnlineConnection, type OnlineStatus, type SessionState } from './connection.ts'
+import { OnlineControls } from './OnlineControls.tsx'
 import { OnlineScene } from './OnlineScene.tsx'
 import { OnlineSession, type OnlineFrame } from './session.ts'
-import { atEdge, doorInReach } from './world.ts'
+import { ShipRequests } from './shipRequests.ts'
 import '../topDown.css'
 import './online.css'
 
@@ -28,12 +29,13 @@ function heading({ controls }: NavigationInput): Point2 {
 
 /** The shared world of one signed-in player. Nothing here can continue without Core. */
 export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
-  const [online, setOnline] = useState<OnlineSession>()
+  const [client, setClient] = useState<{ readonly online: OnlineSession; readonly requests: ShipRequests }>()
+  const online = client?.online
   const input = useRef(new NavigationInput()).current
   const [shown, setShown] = useState<Shown>({ nowMs: 0 })
   const [status, setStatus] = useState<OnlineStatus>({ kind: 'connecting', returning: false })
-  const [feedback, setFeedback] = useState('')
   const [leaving, setLeaving] = useState(false)
+  const [refused, setRefused] = useState(false)
   const [pending, setPending] = useState(false)
   const graphics = useWorldGraphics()
   const player = usePlayerPreferences()
@@ -46,11 +48,10 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
       if (connection.live) return
       // Held keys must be pressed again after a break, so nobody walks off on return.
       input.clear()
-      setFeedback('')
       setLeaving(false)
     })
     connection.connect()
-    setOnline(next)
+    setClient({ online: next, requests: new ShipRequests(connection) })
     return () => connection.close()
   }, [origin, session, input])
 
@@ -67,24 +68,19 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
 
   const live = status.kind === 'live'
   const { frame } = shown
-  const door = live && frame?.own.posture === 'standing' ? doorInReach(frame.own.spot, frame.view.scouts) : undefined
-  const useDoor = () => {
-    if (!online || !door || pending) return
-    setPending(true)
-    setFeedback('')
-    online.connection.request({ kind: 'interact', action: door.closed ? 'open' : 'close', targetId: door.id + ':entry' }, crypto.randomUUID())
-      .then(({ status }) => { if (status !== 'accepted') setFeedback(onlineText.doorRefused) }, ignoreLoss)
-      .finally(() => setPending(false))
-  }
+  /** A lost connection only interrupts. The last character is gone once play has ended. */
+  const playing = live || (status.kind === 'connecting' || status.kind === 'offline') && status.returning
+  const stop = () => { input.clear(); online?.halt() }
   const leave = () => {
     setPending(true)
+    setRefused(false)
     online?.connection.leave(crypto.randomUUID())
-      .then(({ status }) => { if (status !== 'accepted') { setLeaving(false); setFeedback(onlineText.leaveRefused) } }, ignoreLoss)
+      .then(({ status }) => { if (status !== 'accepted') setRefused(true) }, ignoreLoss)
       .finally(() => setPending(false))
   }
 
-  const act = useRef({ useDoor, live })
-  act.current = { useDoor, live }
+  const act = useRef({ live, walk: () => {} })
+  act.current = { live, walk: () => client?.requests.clear() }
   useEffect(() => {
     const drop = () => {
       if (heading(input).some(Boolean)) online?.halt()
@@ -93,8 +89,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
     const down = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || !act.current.live || !acceptsFlightShortcut(event.target)) return
       const axis = panAxisForCode(event.code)
-      if (axis) input.press(event.code, axis)
-      else if (event.code === 'KeyE') act.current.useDoor()
+      if (axis) { act.current.walk(); input.press(event.code, axis) }
       else if (event.code === 'Escape') { input.clear(); online?.halt() }
     }
     const up = (event: KeyboardEvent) => input.release(event.code)
@@ -111,8 +106,6 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
     }
   }, [online, input])
 
-  const hint = door && (door.closed ? onlineText.openDoor : onlineText.closeDoor)
-  const situation = !live || !frame ? '' : frame.view.self?.route === 'failed' ? onlineText.routeFailed : atEdge(frame.own.spot) ? onlineText.edge : ''
   return <div className="expedition-ui" data-interface-motion={graphics.preferences.interfaceMotion} data-ui-scale={player.preferences.uiScale}>
     <main className="top-down-app" data-surface-bound={String(!frame || frame.own.spot.space === 'ground')} data-online-status={status.kind}>
       <h1 className="top-down-sr-only">Salimon online</h1>
@@ -121,26 +114,18 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
           destination={online?.destination} onGround={spot => {
             if (!online || !live || !frame || frame.own.posture === 'seated') return
             input.clear()
-            setFeedback('')
+            client?.requests.clear()
             online.walkTo(spot)
           }} />}
       </section>
-      {live && <>
-        <div className="online-menu"><Button variant="secondary" onClick={() => { input.clear(); online?.halt(); setLeaving(true) }}>{onlineText.leave}</Button></div>
-        <div className="top-down-bottom">
-          <aside className="top-down-interaction" aria-label="Nearby interaction">
-            <div><p data-prompt="" hidden={!hint}>{hint && `Aft boarding door · ${hint} [E]`}</p>
-              <StatusMessage>{feedback || situation}</StatusMessage></div>
-            {hint && <button disabled={pending} onClick={event => { useDoor(); event.currentTarget.blur() }}>{hint}</button>}
-          </aside>
-          {player.preferences.showControlHints && <footer><p>Right-click ground to walk · <strong>W A S D</strong> Walk · <strong>E</strong> Use door · <strong>Esc</strong> Stop</p></footer>}
-        </div>
-      </>}
+      {client && frame && playing && <OnlineControls online={client.online} requests={client.requests} frame={frame} live={live}
+        showHints={player.preferences.showControlHints} onStop={stop} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
       {!live && online && <Notice status={status} connection={online.connection} onAccount={onAccount} />}
     </main>
     <Dialog open={leaving} title={onlineText.leaveTitle} initialFocus="heading" dismissLabel={onlineText.stay} onDismiss={() => setLeaving(false)}
       actions={<Button variant="danger" pending={pending} onClick={leave}>{onlineText.leave}</Button>}>
       <p>{onlineText.leaveWarning}</p>
+      <StatusMessage priority="error">{refused ? onlineText.leaveRefused : ''}</StatusMessage>
     </Dialog>
   </div>
 }

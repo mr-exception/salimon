@@ -1,0 +1,109 @@
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { acceptsFlightShortcut } from '../input.ts'
+import { StatusMessage } from '../ui/Feedback.tsx'
+import { onlineText } from '../ui/interfaceText.ts'
+import { Button } from '../ui/primitives.tsx'
+import { itemName } from './cargo.ts'
+import { ConnectionLost } from './connection.ts'
+import { OnlineBenchPanel } from './OnlineBenchPanel.tsx'
+import { OnlineCorePanel } from './OnlineCorePanel.tsx'
+import { OnlineEquipmentPanel } from './OnlineEquipmentPanel.tsx'
+import { OnlineFabricatorPanel } from './OnlineFabricatorPanel.tsx'
+import { OnlineGathering, OnlineInventory, OnlineVitals } from './OnlineHud.tsx'
+import { OnlineStoragePanel } from './OnlineStoragePanel.tsx'
+import type { OnlineFrame, OnlineSession } from './session.ts'
+import type { ShipRequests } from './shipRequests.ts'
+import { RetryAction } from './usePanel.tsx'
+import { usesInReach, type Use } from './uses.ts'
+import { atEdge } from './world.ts'
+
+// The world is drawn many times a second. An open panel only follows its own state.
+const panels = {
+  storage: memo(OnlineStoragePanel), core: memo(OnlineCorePanel), fabricator: memo(OnlineFabricatorPanel),
+  bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel),
+} as const
+const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench' } as const
+
+function describe(use: Use): readonly [name: string, action: string] {
+  switch (use.kind) {
+    case 'door': return ['Aft boarding door', use.closed ? onlineText.openDoor : onlineText.closeDoor]
+    case 'fixture': return [fixtureNames[use.fixture], `Open ${fixtureNames[use.fixture]}`]
+    case 'outcrop': return [itemName(use.itemId), `Gather ${itemName(use.itemId)}`]
+  }
+}
+
+/** Everything that the player does besides walking. */
+export function OnlineControls({ online, requests, frame, live, showHints, onStop, onLeave }: {
+  online: OnlineSession; requests: ShipRequests; frame: OnlineFrame; live: boolean; showHints: boolean
+  /** Stand still, so that a use is not walked away from. */
+  onStop: () => void; onLeave: () => void
+}) {
+  const state = useSyncExternalStore(requests.subscribe, requests.state)
+  const [open, setOpen] = useState<keyof typeof panels>()
+  const close = useCallback(() => setOpen(undefined), [])
+  const { self } = frame.view
+  const working = self?.gathering?.targetId
+  const uses = live && !open ? usesInReach(frame).filter(use => use.kind !== 'outcrop' || use.id !== working) : []
+
+  const show = (panel: keyof typeof panels) => {
+    onStop()
+    requests.clear()
+    setOpen(panel)
+  }
+  const act = async (use: Use) => {
+    if (use.kind === 'fixture') { show(use.fixture); return }
+    if (use.kind === 'door') {
+      requests.send({ kind: 'interact', action: use.closed ? 'open' : 'close', targetId: use.shipId + ':entry' }, '')
+      return
+    }
+    onStop()
+    // The tool is taken in hand first. That can be repeated without effect.
+    if (!self?.gathering) {
+      try { await online.connection.request({ kind: 'interact', action: 'equip-tool', targetId: 'gathering-tool' }, crypto.randomUUID()) }
+      catch (error) { if (error instanceof ConnectionLost) return; throw error }
+    }
+    requests.send({ kind: 'interact', action: 'gather', targetId: use.id }, '')
+  }
+
+  const keys = useRef<(code: string) => void>(() => {})
+  keys.current = code => {
+    if (!live || open) return
+    if (code === 'KeyE' && uses[0]) void act(uses[0])
+    else if (code === 'KeyI') show('equipment')
+  }
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && acceptsFlightShortcut(event.target)) keys.current(event.code)
+    }
+    window.addEventListener('keydown', down)
+    return () => window.removeEventListener('keydown', down)
+  }, [])
+
+  const Panel = open && panels[open]
+  const nearest = uses[0] && describe(uses[0])
+  const situation = self?.route === 'failed' ? onlineText.routeFailed : atEdge(frame.own.spot) ? onlineText.edge : ''
+  // A quick answer needs no notice that it is awaited.
+  const answer = open || state.phase === 'waiting' ? '' : state.message
+  return <>
+    {live && <>
+      <OnlineVitals vitals={self?.vitals} />
+      <OnlineInventory state={state} requests={requests} onEquipment={() => show('equipment')}>
+        <Button variant="secondary" onClick={onLeave}>{onlineText.leave}</Button>
+      </OnlineInventory>
+      <div className="top-down-bottom">
+        <aside className="top-down-interaction" aria-label="Nearby interaction">
+          <div><p data-prompt="" hidden={!nearest}>{nearest && `${nearest[0]} · ${nearest[1]} [E]`}</p>
+            <StatusMessage priority={state.phase === 'refused' || state.phase === 'unanswered' ? 'error' : 'status'}>{answer || situation}</StatusMessage></div>
+          {uses.map(use => {
+            const [name, action] = describe(use)
+            return <button key={use.kind === 'outcrop' ? use.id : name} onClick={event => { event.currentTarget.blur(); void act(use) }}>{action}</button>
+          })}
+          {!open && <RetryAction requests={requests} state={state} />}
+        </aside>
+        <OnlineGathering gathering={self?.gathering} onStop={targetId => requests.send({ kind: 'interact', action: 'stop-gathering', targetId }, '')} />
+        {showHints && <footer><p>Right-click ground to walk · <strong>W A S D</strong> Walk · <strong>E</strong> Use · <strong>I</strong> Equipment · <strong>Esc</strong> Stop</p></footer>}
+      </div>
+    </>}
+    {Panel && <Panel requests={requests} onClose={close} />}
+  </>
+}

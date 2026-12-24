@@ -1,116 +1,11 @@
-import { expect, test, type Browser, type Page } from '@playwright/test'
-import { decodeGameplayCommand, decodeGameplayMessage } from '../../core/src/gameplay-network/protocol.ts'
+import { expect, test } from '@playwright/test'
+import { decodeGameplayCommand } from '../../core/src/gameplay-network/protocol.ts'
 import { SCOUT_POINTS, type Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { WALK_RADIUS_M } from '../../core/src/movement/surface-physics.ts'
-import { minus } from '../../core/src/movement/step.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
-import { GROUND, readSnapshot, spotOf, type OnlineView } from '../src/online/world.ts'
+import { agrees, canonical, clickGround, distance, drawn, join, live, localSave, network, ownId, server, status, travel, watch, type Player } from './online-world/players.ts'
 
 const slow = { delayMs: 120, jitterMs: 120, reorder: 'none' }
-const localSave = 'a local expedition that online play must not touch'
-
-/** One browser with what Core really told it, next to what it draws. */
-interface Player {
-  readonly name: string
-  readonly page: Page
-  /** The latest snapshot that arrived. */
-  view(): OnlineView
-  readonly sent: string[]
-  readonly sockets: { count: number }
-}
-
-const distance = (a: Point2, b: Point2) => Math.hypot(...minus(a, b))
-const status = ({ page }: Player) => page.locator('main').getAttribute('data-online-status')
-const live = ({ page }: Player) => expect(page.locator('main')).toHaveAttribute('data-online-status', 'live')
-const network = ({ page, name }: Player, value: object) => page.request.post('/network/' + name, { data: value })
-const server = ({ page }: Player, online: boolean) => page.request.post('/server/core', { data: { online } })
-const ownId = (player: Player) => player.view().self!.characterId
-
-/** Where the page draws a character, or nothing while it does not. */
-async function drawn({ page }: Player, id: string): Promise<Point2 | undefined> {
-  const position = await page.evaluate(id => document.querySelector<SVGElement>(`[data-character="${id}"]`)?.dataset.position, id)
-  return position?.split(',').map(Number) as unknown as Point2 | undefined
-}
-
-/** Where Core says that a character is. */
-function canonical(player: Player, id: string): Point2 {
-  const { characters, scouts } = player.view()
-  const spot = spotOf(characters.get(id)!.place, scouts)!
-  expect(spot.space).toBe(GROUND)
-  return spot.point
-}
-
-/** The picture comes to rest exactly where Core has the character. */
-const agrees = (player: Player, id: string) => expect.poll(async () => {
-  const shown = await drawn(player, id)
-  return shown && distance(shown, canonical(player, id))
-}).toBeLessThan(.02)
-
-function watch(page: Page, name: string): Player {
-  let view: OnlineView | undefined
-  const sent: string[] = [], sockets = { count: 0 }
-  page.on('websocket', socket => {
-    sockets.count++
-    socket.on('framesent', ({ payload }) => sent.push(String(payload)))
-    socket.on('framereceived', ({ payload }) => {
-      const message = decodeGameplayMessage(String(payload))
-      if (message.kind !== 'snapshot') return
-      try { view = readSnapshot(message) } catch { /* The stale catalog test sends these on purpose. */ }
-    })
-  })
-  return { name, page, sent, sockets, view: () => view! }
-}
-
-/** Sign in like a person does and start a new character. */
-async function join(browser: Browser, role: string, viewport: { width: number; height: number }): Promise<Player> {
-  // The world outlives one test, so every run uses new accounts.
-  const name = role.toLowerCase() + Date.now().toString(36)
-  const context = await browser.newContext({ baseURL: 'https://127.0.0.1:4492', ignoreHTTPSErrors: true, viewport })
-  await context.addInitScript(([key, save]) => {
-    if (!localStorage.getItem(key)) localStorage.setItem(key, save)
-  }, [RESOURCE_SAVE_KEY, localSave] as const)
-  const player = watch(await context.newPage(), name)
-  const { page } = player
-  const { identifier, password } = await (await page.request.post('/account/' + name)).json()
-  await page.goto('/online')
-  await page.getByLabel('Username or email').first().fill(identifier)
-  await page.getByLabel('Password', { exact: true }).first().fill(password)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await page.getByRole('button', { name: 'Enter the world' }).click()
-  await page.getByRole('button', { name: 'Create character' }).click()
-  await live(player)
-  await expect(page.locator('.top-down-scene')).toHaveAttribute('data-render-ready', 'true')
-  return player
-}
-
-/** Right-click a spot of the shared ground. */
-async function clickGround({ page }: Player, [x, y]: Point2) {
-  const [left, top] = await page.evaluate(([x, y]) => {
-    const { x: left, y: top } = new DOMPoint(x, y).matrixTransform(document.querySelector<SVGGElement>('.top-down-scene > g')!.getScreenCTM()!)
-    return [left, top] as const
-  }, [x, y] as const)
-  await page.mouse.click(left, top, { button: 'right' })
-}
-
-/** Walk any distance over the ground with routes that fit on the screen. */
-async function travel(player: Player, goal: Point2) {
-  const id = ownId(player)
-  const { scouts } = player.view()
-  for (let leg = 0; leg < 25; leg++) {
-    const from = canonical(player, id)
-    const left = distance(from, goal)
-    if (left < .1) return
-    const share = Math.min(1, 9 / left)
-    let to: Point2 = [from[0] + (goal[0] - from[0]) * share, from[1] + (goal[1] - from[1]) * share]
-    // A leg must not end on a Scout.
-    if (share < 1) for (const { at } of scouts.values()) {
-      if (at && Math.abs(to[0] - at[0]) < 5 && Math.abs(to[1] - at[1]) < 9) to = [at[0] + (to[0] < at[0] ? -5.5 : 5.5), to[1]]
-    }
-    await clickGround(player, to)
-    await expect.poll(() => distance(canonical(player, id), to), { intervals: [50] }).toBeLessThan(.1)
-  }
-  throw Error('Destination was not reached')
-}
 
 /** Record where the own character is drawn in every display frame while something happens. */
 async function traced({ page }: Player, during: () => Promise<unknown>) {

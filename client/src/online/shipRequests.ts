@@ -1,8 +1,5 @@
-import type { GameplayResult, LifecycleIntent } from '../../../core/src/gameplay-network/protocol.ts'
-import type { OwnState, PanelServer } from './panelServer.ts'
-
-/** Requests that name the load the player saw. */
-export type ShipIntent = Extract<LifecycleIntent, { readonly carriedRevision: string }>
+import { isPhysicalAction, type GameplayResult } from '../../../core/src/gameplay-network/protocol.ts'
+import type { OwnState, PanelServer, PlayerIntent } from './panelServer.ts'
 
 export interface RequestProgress {
   /** `unanswered` may or may not have happened. Repeating it with its operation ID reports the first outcome. */
@@ -13,27 +10,40 @@ export interface RequestProgress {
 export interface PanelState extends RequestProgress {
   readonly self: OwnState | undefined
   readonly live: boolean
-  /** Why nothing can be requested now. */
+  /** Why nothing can be requested now, not even by a character that is too tired to work. */
+  readonly closed: string | undefined
+  /** Why no work can be requested now. */
   readonly blocked: string | undefined
 }
 
 interface Pending {
   readonly characterId: string
-  readonly intent: ShipIntent
+  readonly intent: PlayerIntent
   readonly operationId: string
   readonly done: string
   /** The load after an accepted request. The panels wait until a snapshot shows it. */
   readonly settledRevision?: bigint
 }
 
+/** What a character can still do when it is exhausted. */
+const restful = (intent: PlayerIntent) => intent.kind === 'interact' ? !['sit', 'gather'].includes(intent.action) : intent.kind === 'eat'
+
+/** Actions at a spot say what to check. */
+const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerIntent, { kind: 'interact' }>['action'], string>>> = {
+  open: 'The door did not move. Step clear of the doorway and try again.',
+  close: 'The door did not move. Step clear of the doorway and try again.',
+  gather: 'You cannot gather here now. Stand still next to the outcrop, and check that you have room for one more item.',
+  'place-gear': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
+  'switch-suit': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
+}
+
 const idle: RequestProgress = { phase: 'idle', message: '' }
 
-function blockedReason({ live, self }: PanelServer, phase: RequestProgress['phase']) {
+function closedReason({ live, self }: PanelServer, phase: RequestProgress['phase']) {
   if (!live) return 'Connection lost. Waiting for the server.'
   if (!self) return 'Your character is not in the world.'
   if (phase === 'waiting') return 'Waiting for the server.'
   if (phase === 'unanswered') return 'The last request has no answer yet.'
-  if (self.vitals?.fatigue === 0) return 'You are too exhausted to work. Rest first.'
   return undefined
 }
 
@@ -63,9 +73,9 @@ export class ShipRequests {
   readonly state = () => this.#state
 
   /** `denial` is a refusal that the panel already knows. The server decides everything else. */
-  send(intent: ShipIntent, done: string, denial?: string) {
+  send(intent: PlayerIntent, done: string, denial?: string) {
     const { self } = this.#server
-    if (this.#state.blocked || !self) return
+    if ((restful(intent) ? this.#state.closed : this.#state.blocked) || !self) return
     if (denial) { this.#show({ phase: 'refused', message: denial }); return }
     this.#pending = { characterId: self.characterId, intent, operationId: this.#newId(), done }
     this.#ask()
@@ -104,14 +114,15 @@ export class ShipRequests {
   }
 
   /** Receipts carry no reason, so only a changed load or ship can be told apart. */
-  #refusal(intent: ShipIntent) {
+  #refusal(intent: PlayerIntent) {
     const { cargo, ship, storage } = this.#server.self ?? {}
     const store = 'containerId' in intent ? storage?.find(({ id }) => id === intent.containerId) : undefined
-    const changed = cargo && cargo.revision !== intent.carriedRevision ||
+    const changed = 'carriedRevision' in intent && cargo && cargo.revision !== intent.carriedRevision ||
       'shipRevision' in intent && ship && ship.revision !== intent.shipRevision ||
       'storedRevision' in intent && store && store.revision !== intent.storedRevision
     return changed ? 'Refused, because the contents changed first. Nothing else happened. Check them and try again.'
-      : 'The server refused this. Nothing changed. Check that you stand close enough and try again.'
+      : refusals[intent.kind === 'interact' ? intent.action : intent.kind] ??
+        'The server refused this. Nothing changed. Check that you stand close enough and try again.'
   }
 
   #finish(progress: RequestProgress) {
@@ -133,7 +144,12 @@ export class ShipRequests {
         this.#finish({ phase: 'done', message: pending.done })
         return
       }
-      if (resumed && this.#progress.phase === 'unanswered') { this.#ask(); return }
+      if (resumed && this.#progress.phase === 'unanswered') {
+        // Where the character stands may have changed, and the world shows whether a door moved.
+        if (pending.intent.kind === 'interact' && isPhysicalAction(pending.intent.action)) this.#finish(idle)
+        else this.#ask()
+        return
+      }
     }
     this.#publish()
   }
@@ -144,7 +160,9 @@ export class ShipRequests {
   }
 
   #read(): PanelState {
-    return { ...this.#progress, self: this.#server.self, live: this.#server.live, blocked: blockedReason(this.#server, this.#progress.phase) }
+    const { self, live } = this.#server
+    const closed = closedReason(this.#server, this.#progress.phase)
+    return { ...this.#progress, self, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
   }
 
   #publish() {

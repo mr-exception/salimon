@@ -8,13 +8,13 @@ import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
 import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage,
-  type CargoView, type GameplayMessage, type GearView, type LifecycleIntent, type MachineView, type ShipView } from '../../../core/src/gameplay-network/protocol.ts'
+  type CargoView, type GameplayMessage, type GearView, type MachineView, type ShipView } from '../../../core/src/gameplay-network/protocol.ts'
 import { validatePowerLedger } from '../../../core/src/power/powerLedger.ts'
 import { SCOUT_FUEL_CATALOG_VERSION, scoutFuelCatalog } from '../../../core/src/power/scoutFuelCatalog.ts'
 import { installedPod, podView } from '../../../core/src/ship/live-pod.ts'
 import { requestMachines, stepShipMachines, type MachineGoods, type MachineRequest } from '../../../core/src/ship/machines.ts'
 import { freshScoutModules, moduleView, upgradeView } from '../../../core/src/ship/scout-modules.ts'
-import type { OwnState, PanelServer } from '../../src/online/panelServer.ts'
+import type { OwnState, PanelServer, PlayerIntent } from '../../src/online/panelServer.ts'
 
 type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
 type Answer = Pick<Receipt, 'status' | 'result'>
@@ -44,7 +44,7 @@ export class SampleServer implements PanelServer {
   inReach = true
   /** What happens to the next answers: `hold` keeps them, `lose` drops the connection after settling, `drop` before it. */
   network: 'up' | 'hold' | 'lose' | 'drop' | 'busy' = 'up'
-  readonly requests: { readonly intent: LifecycleIntent; readonly operationId: string }[] = []
+  readonly requests: { readonly intent: PlayerIntent; readonly operationId: string }[] = []
   carriedRevision = 4
   shipRevision = 7
   toolUpgrades: readonly string[] = []
@@ -72,9 +72,9 @@ export class SampleServer implements PanelServer {
     return () => { this.#listeners.delete(listener) }
   }
 
-  async request(intent: LifecycleIntent, operationId: string): Promise<Answer> {
+  async request(intent: PlayerIntent, operationId: string): Promise<Answer> {
     const sequence = String(this.requests.length + 1)
-    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 1, kind: 'command', sequence, intent, operationId })).intent as LifecycleIntent
+    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 1, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
     this.requests.push({ intent: sent, operationId })
     const { network } = this
     if (network === 'busy') return { status: 'unavailable' }
@@ -138,7 +138,7 @@ export class SampleServer implements PanelServer {
       modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) } }
   }
 
-  #settle(intent: LifecycleIntent): Answer {
+  #settle(intent: PlayerIntent): Answer {
     const before = this.goods, tool = this.toolUpgrades
     try {
       if (!('carriedRevision' in intent) || intent.carriedRevision !== String(this.carriedRevision) || this.fatigue === 0) return { status: 'rejected' }
@@ -156,7 +156,7 @@ export class SampleServer implements PanelServer {
     }
   }
 
-  #change(intent: LifecycleIntent): MachineGoods {
+  #change(intent: PlayerIntent): MachineGoods {
     const { goods } = this, { inventory, stores, machines } = goods
     const machine = (request: MachineRequest) => requestMachines(goods, request, shipId)
     switch (intent.kind) {

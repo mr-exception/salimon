@@ -1,0 +1,45 @@
+import { useEffect, useSyncExternalStore } from 'react'
+import type { InterfaceCue } from '../audio/interfaceAudio.ts'
+import type { FeedbackPriority } from '../ui/feedback.ts'
+import { StatusMessage } from '../ui/Feedback.tsx'
+import { Button, EquipmentDialog } from '../ui/primitives.tsx'
+import type { PanelState, ShipRequests } from './shipRequests.ts'
+
+export interface OnlinePanelProps {
+  readonly requests: ShipRequests
+  readonly onClose: () => void
+  readonly onCue?: (cue: InterfaceCue) => void
+}
+
+/** The state that an open panel shows. Cues follow the server's answer, never the click. */
+export function usePanel({ requests, onCue }: Pick<OnlinePanelProps, 'requests' | 'onCue'>): PanelState {
+  const state = useSyncExternalStore(requests.subscribe, requests.state)
+  const { phase } = state
+  useEffect(() => {
+    if (phase === 'done') onCue?.('uiConfirm')
+    if (phase === 'refused') onCue?.('uiReject')
+    // A new callback is not a new outcome.
+  }, [phase])
+  useEffect(() => () => requests.clear(), [requests])
+  return state
+}
+
+const priorities: Readonly<Record<PanelState['phase'], FeedbackPriority>> =
+  { idle: 'status', waiting: 'pending', unanswered: 'error', done: 'confirmation', refused: 'error' }
+
+/** A lost connection matters more than the last outcome. */
+export function PanelFeedback({ state: { phase, message, blocked, live } }: { state: PanelState }) {
+  const settled = phase === 'idle' || phase === 'done' || phase === 'refused'
+  return <StatusMessage label="Server feedback" priority={settled && blocked ? 'error' : priorities[phase]}>{settled && blocked || (phase === 'unanswered' && !live ? `Connection lost. ${message}` : message)}</StatusMessage>
+}
+
+/** After a reconnect an unanswered request is asked again by itself. */
+export const RetryAction = ({ requests, state }: { requests: ShipRequests; state: PanelState }) =>
+  state.phase === 'unanswered' && state.live ? <Button onClick={() => requests.retry()}>Ask the server again</Button> : null
+
+/** Shown when the server no longer lists the equipment for this character. */
+export function UnavailablePanel({ title, eyebrow, state, onClose }: { title: string; eyebrow: string; state: PanelState; onClose: () => void }) {
+  return <div className="expedition-ui resource-container"><EquipmentDialog open title={title} eyebrow={eyebrow} onDismiss={onClose}>
+    <p>{state.blocked ?? `${title} is out of reach. Step closer to use it.`}</p>
+  </EquipmentDialog></div>
+}

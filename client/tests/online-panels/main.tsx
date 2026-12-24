@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { OnlineBenchPanel } from '../../src/online/OnlineBenchPanel.tsx'
 import { OnlineCorePanel } from '../../src/online/OnlineCorePanel.tsx'
+import { OnlineFabricatorPanel } from '../../src/online/OnlineFabricatorPanel.tsx'
 import { OnlineStoragePanel } from '../../src/online/OnlineStoragePanel.tsx'
 import { ShipRequests } from '../../src/online/shipRequests.ts'
 import { SampleServer } from './sampleServer.ts'
@@ -14,7 +16,7 @@ declare global { interface Window { server: SampleServer; cues: string[] } }
 window.server = server
 window.cues = []
 
-const panels = { storage: OnlineStoragePanel, core: OnlineCorePanel } as const
+const panels = { storage: OnlineStoragePanel, core: OnlineCorePanel, fabricator: OnlineFabricatorPanel, bench: OnlineBenchPanel } as const
 type Name = keyof typeof panels
 
 function Page() {

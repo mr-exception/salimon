@@ -123,3 +123,67 @@ test('a storage upgrade closes the storage until the ship has paid for it', asyn
   await expect(cabinet).toContainText('/ 75000 g')
   await expect(cabinet.getByRole('button', { name: 'Take 1 Banded mineral' })).toBeEnabled()
 })
+
+test('the Fabricator starts from shared stock, pauses without energy and hands over its output once', async ({ page }, info) => {
+  await open(page, 'fabricator')
+  const fabricator = page.getByRole('region', { name: 'Fabricator', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
+  await expect(fabricator).toContainText('1 needed · 12 available')
+  await fabricator.getByRole('combobox', { name: 'Recipe' }).selectOption({ label: 'Ration' })
+  await fabricator.getByRole('button', { name: 'Start fabrication' }).click()
+  await expect(feedback(page)).toHaveText('Ration started.')
+  await expect(player).toContainText('Plate biomass×1')
+  await expect(fabricator.getByRole('button', { name: 'Start fabrication' })).toHaveAttribute('aria-disabled', 'true')
+  await page.evaluate(() => {
+    const { server } = window, { machines } = server.goods
+    server.step(600)
+    server.goods = { ...server.goods, machines: { ...server.goods.machines, power: { ...machines.power, freeQ: 0 } } }
+    server.step(1)
+  })
+  await expect(fabricator).toContainText('Paused · not enough energy')
+  await expect(fabricator).toContainText('Ration: 50 / 100 %')
+  await page.screenshot({ path: info.outputPath('fabricator.png') })
+  await page.evaluate(() => {
+    const { server } = window, { machines } = server.goods
+    server.goods = { ...server.goods, machines: { ...machines, power: { ...machines.power, freeQ: 1_000_000_000 } } }
+    server.step(600)
+    server.network = 'lose'
+  })
+  await fabricator.getByRole('button', { name: 'Claim output' }).click()
+  await page.evaluate(() => window.server.reconnect())
+  await expect(feedback(page)).toHaveText('Ration moved to your inventory.')
+  await expect(player).toContainText('Ration×1')
+  await expect(fabricator.getByRole('button', { name: 'Claim output' })).toHaveCount(0)
+})
+
+test('the bench crafts gear, repairs a carried suit and upgrades the tool', async ({ page }, info) => {
+  await open(page, 'bench')
+  const bench = page.getByRole('region', { name: 'Gear Crafting Bench', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
+  await expect(bench).toContainText('This suit is not damaged.')
+  await bench.getByRole('button', { name: 'Upgrade gathering tool' }).click()
+  await expect(feedback(page)).toHaveText('Gathering tool upgraded.')
+  await expect(bench.getByRole('region', { name: 'Gathering tool' })).toHaveCount(0)
+  await page.evaluate(() => {
+    const { server } = window, { inventory } = server.goods, equipment = inventory.equipment!
+    server.goods = { ...server.goods, inventory: { ...inventory, equipment: { ...equipment,
+      instances: equipment.instances.map((gear, index) => index ? gear : { ...gear, remaining: '1999/2' }) } } }
+    server.publish()
+  })
+  await bench.getByLabel('HP to restore').fill('0.75')
+  await expect(bench).toContainText('Enter no more HP than the suit is missing.')
+  await bench.getByLabel('HP to restore').fill('')
+  await bench.getByRole('button', { name: 'Start suit repair' }).click()
+  await expect(feedback(page)).toHaveText('Suit repair started.')
+  await expect(player).not.toContainText('Basic spacesuit')
+  await page.evaluate(() => window.server.step(10))
+  await page.screenshot({ path: info.outputPath('bench.png') })
+  await bench.getByRole('button', { name: 'Claim output' }).click()
+  await expect(player).toContainText('Basic spacesuit')
+  await bench.getByLabel('Equipment recipe').selectOption({ label: 'Radiation module · Tier 1' })
+  await bench.getByRole('button', { name: 'Start gear crafting' }).click()
+  await page.evaluate(() => window.server.step(900))
+  await bench.getByRole('button', { name: 'Claim output' }).click()
+  await expect(player).toContainText('Radiation module · Tier 1')
+  const asked = await requests(page)
+  expect(asked.map(({ kind }) => kind)).toEqual(['upgrade-tool', 'repair-suit', 'claim-output', 'start-job', 'claim-output'])
+  expect(asked[1]).toMatchObject({ amount: '1/2' })
+})

@@ -173,6 +173,13 @@ test('a replaced connection, a signed-out account and an unknown world end witho
     latest().raw('{"version":2,"kind":"snapshot"}')
     assert.deepEqual(connection.status, { kind: 'ended', reason: 'incompatible' })
   })
+  await t.test('a Core with another version', async t => {
+    const { connection, latest, sockets, pass } = await open(t)
+    latest().end(1008, 'Unsupported version')
+    assert.deepEqual(connection.status, { kind: 'ended', reason: 'incompatible' })
+    await pass(60_000)
+    assert.equal(sockets.length, 1)
+  })
 })
 
 test('an unreachable account service is an outage, not a sign-out', async t => {

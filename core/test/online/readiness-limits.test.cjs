@@ -36,7 +36,12 @@ test('the compiled Core refuses forged, revoked and abusive access without harm 
   assert.equal(await refusal(world, victim.token, { 'X-Forwarded-Proto': 'http' }), 403)
   assert.equal(await refusal(world, ''), 401)
   assert.equal(await refusal(world, victim.token.slice(0, -4) + 'AAAA'), 401)
-  assert.equal(await refusal(world, victim.token, {}, 'salimon.gameplay.v0'), 400)
+  assert.equal(await refusal(world, victim.token, {}, 'other.protocol'), 400)
+  // An outdated page learns why, and does not end the connection that plays.
+  const outdated = new WebSocket(world.url, 'salimon.gameplay.v0', { headers: {
+    Origin: world.config.clientPublicUrl, Cookie: accessCookie + victim.token, 'X-Forwarded-Proto': 'https' } })
+  const [code, reason] = await once(outdated, 'close')
+  assert.deepEqual([code, String(reason)], [1008, 'Unsupported version'])
   const credentials = { identifier: 'Victim', password: 'wrong' }
   assert.equal((await world.request('POST', 'auth/login', { body: credentials, headers: { origin: elsewhere } })).status, 403)
   assert.equal((await world.request('POST', 'auth/login', { body: credentials, headers: { 'x-forwarded-proto': 'http' } })).status, 403)

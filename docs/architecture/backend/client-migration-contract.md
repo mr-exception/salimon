@@ -45,7 +45,8 @@ subprotocol `salimon.gameplay.v1`, the session cookie and the exact client origi
 | Receipt `unavailable` | Not taken. For a move, send the next one |
 | Message `unavailable`, close 1013 | Core lost its database, its clock or its pace. The last request may have settled, so ask again with the same operation ID |
 | Close 1001 | Core is restarting |
-| Close 1008 | The session ended or was replaced, or the input was invalid or too fast |
+| Close 1008 `Unsupported version` | Core serves another protocol version. The page must be reloaded |
+| Close 1008, any other reason | The session ended or was replaced, or the input was invalid or too fast |
 | Close 1009 | The message was too large |
 | Connection refused | A browser cannot see the reason. Ask `/api/v1/auth/me` and `/api/v1/health/ready` |
 
@@ -54,10 +55,10 @@ subprotocol `salimon.gameplay.v1`, the session cookie and the exact client origi
 Both sides refuse a message with an unknown field, entity kind or request. A new optional field therefore already breaks
 an older client. Only the contents of a receipt's `result` are open.
 
-- Until the cutover the client and Core are built from the same revision.
-- **Proposed for the cutover:** any change to the messages raises `gameplayVersion` and the subprotocol name together.
-  Core is deployed first and the client right after it. An open page with the old version is refused and must tell the
-  player to reload. Whether Core should serve two versions for a while is open in [#1219](https://github.com/mr-exception/salimon/issues/1219).
+- The client and Core are built from the same revision. Core serves one version.
+- Any change to the messages raises `gameplayVersion` and the subprotocol name together. Core is deployed first and the
+  client right after it. Core tells a signed-in page of another version so, and that page asks the player to reload. It
+  never takes the character from a current page. Until the matching client is deployed, a reload shows the same notice.
 - `catalogRevision` names the published world. A client with another world publication must stop, not guess.
 
 ## Feature parity
@@ -153,5 +154,5 @@ Approved: [fresh start without importing local saves, and valid accounts stay](b
 [live rations](../../specifications/spaceships/spaceship-building-and-survival.md#live-rations-approved-2026-12-23) (2026-12-23), and
 wreck boarding and docking later in [#1282](https://github.com/mr-exception/salimon/issues/1282) (2026-12-23).
 
-Open for the owner before the cutover: the version rule and the new test database proposed above, which missing features the first online release may lack,
+Open for the owner before the cutover: the new test database proposed above, which missing features the first online release may lack,
 and the production limits.

@@ -4,7 +4,7 @@ import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import { accessCookie, cookie } from '../sessions/controller'
 import {
-  decodeGameplayCommand, encodeGameplayMessage, gameplayPath, gameplaySubprotocol, gameplayVersion,
+  decodeGameplayCommand, encodeGameplayMessage, gameplayPath, gameplaySubprotocol, gameplayVersion, unsupportedVersion,
   type GameplayCommand, type GameplayMessage, type GameplayReceipt, type GameplayResult, type VisibleSnapshot,
 } from './protocol'
 
@@ -65,6 +65,8 @@ interface Peer {
   refreshSession(): Promise<void>
 }
 
+/** Any version of the browser protocol. Only the current one is served. */
+const versionedSubprotocol = /^salimon\.gameplay\.v\d{1,6}$/
 const maxTimer = 2_147_483_647
 const validLimits = (limits: GameplayTransport['limits']) =>
   [limits.connections, limits.handshakeMs, limits.revalidateMs, limits.ownerRequestMs, limits.inboundBytes,
@@ -244,7 +246,8 @@ export function attachGameplayGateway(server: Server, options: Options) {
       rejectUpgrade(socket, 403)
       return
     }
-    if (request.method !== 'GET' || request.headers['sec-websocket-protocol'] !== gameplaySubprotocol) {
+    const requested = request.headers['sec-websocket-protocol']
+    if (request.method !== 'GET' || !requested || !versionedSubprotocol.test(requested)) {
       rejectUpgrade(socket, 400)
       return
     }
@@ -266,7 +269,13 @@ export function attachGameplayGateway(server: Server, options: Options) {
       if (!session?.gameplayAccess) { rejectUpgrade(socket, 401); return }
       if (!authorityReady()) { rejectUpgrade(socket, 503); return }
       sockets.handleUpgrade(request, socket, head, client => {
-        connect(client, session, token)
+        // A browser cannot read why an upgrade was refused, so an outdated page is told by a close reason.
+        // It never becomes the account's connection, so it cannot replace a current page.
+        if (requested === gameplaySubprotocol) connect(client, session, token)
+        else {
+          client.on('error', () => client.terminate())
+          client.close(1008, unsupportedVersion)
+        }
         socket.resume()
       })
     } catch {

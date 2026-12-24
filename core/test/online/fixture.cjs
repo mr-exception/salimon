@@ -101,14 +101,18 @@ async function database(t, clientOrigin = origin) {
   return { db, config, env, mongodbUri, mongodbDatabase, auth, account, cleanups, endAbandonedTransactions }
 }
 
-/** Start the compiled entry point with a synthetic Chrony source. */
-async function entryPoint(env, overrides) {
+/** Start the compiled entry point with a synthetic Chrony source. `advancing` lets the caller move Core's clock forward. */
+async function entryPoint(env, overrides, { advancing = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'salimon-chrony-'))
   env.cleanups.push(() => rm(directory, { recursive: true, force: true }))
   const chronycPath = join(directory, 'tracking.cjs')
   const leapSecondsPath = join(directory, 'leap-seconds.list')
+  const clockFile = join(directory, 'clock-offset-ms')
+  await writeFile(clockFile, '0')
+  let offsetMs = 0
   await writeFile(chronycPath, `#!${process.execPath}
-console.log(['C0000201', '192.0.2.1', 2, (Date.now() / 1000).toFixed(3), '0.001', 0, 0, 0, 0, 0, '0.0005', '0.00025', 1, 'Normal'].join(','))
+const offsetMs = Number(require('node:fs').readFileSync(${JSON.stringify(clockFile)}, 'utf8'))
+console.log(['C0000201', '192.0.2.1', 2, ((Date.now() + offsetMs) / 1000).toFixed(3), '0.001', 0, 0, 0, 0, 0, '0.0005', '0.00025', 1, 'Normal'].join(','))
 `, { mode: 0o700 })
   await writeFile(leapSecondsPath, '#@ ' + (Math.floor(Date.now() / 1000) + 86_400 + 2_208_988_800) + '\n3692217600 37\n')
   const probe = createServer().listen(0, '127.0.0.1')
@@ -119,8 +123,9 @@ console.log(['C0000201', '192.0.2.1', 2, (Date.now() / 1000).toFixed(3), '0.001'
   const transferKey = randomBytes(32).toString('base64')
 
   async function start() {
-    const child = spawn(process.execPath, [join(__dirname, '../../dist/main.js')], { stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...env.env, GAMEPLAY_ENABLED: 'true', GAMEPLAY_TRANSFER_KEY: transferKey,
+    const child = spawn(process.execPath, [...(advancing ? ['--require', join(__dirname, 'advancing-clock.cjs')] : []),
+      join(__dirname, '../../dist/main.js')], { stdio: ['ignore', 'pipe', 'pipe', ...(advancing ? ['ipc'] : [])],
+      env: { ...env.env, ...(advancing && { TEST_CLOCK_FILE: clockFile, TEST_CLOCK_OFFSET_MS: String(offsetMs) }), GAMEPLAY_ENABLED: 'true', GAMEPLAY_TRANSFER_KEY: transferKey,
         NODE_ENV: 'test', HOST: '127.0.0.1', PORT: String(port), AWS_REGION: 'eu-central-1',
         API_PUBLIC_URL: env.config.apiPublicUrl, CLIENT_PUBLIC_URL: env.config.clientPublicUrl,
         CORS_ALLOWED_ORIGINS: env.config.clientPublicUrl, MONGODB_URI: env.mongodbUri, MONGODB_DATABASE: env.mongodbDatabase,
@@ -139,9 +144,16 @@ console.log(['C0000201', '192.0.2.1', 2, (Date.now() / 1000).toFixed(3), '0.001'
       assert.equal(child.exitCode, null, output)
       return fetch(`http://127.0.0.1:${port}/api/v1/health/ready`).then(response => response.ok, () => false)
     }, 'Core did not become ready')
-    return { child, exited }
+    return { child, exited, output: () => output,
+      /** Move Core's clock forward while it runs. */
+      async advance(seconds) {
+        child.send({ advanceMs: seconds * 1000 })
+        offsetMs = (await once(child, 'message'))[0].offsetMs
+      } }
   }
-  return { port, start }
+  /** Let time pass while Core is down. */
+  const skip = seconds => { offsetMs += seconds * 1000 }
+  return { port, start, skip }
 }
 
 async function online(t, options = {}) {

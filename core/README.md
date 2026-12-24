@@ -127,6 +127,12 @@ CORS, and restricted OpenAPI. The packaged lifecycle check runs nightly and
 can be dispatched for diagnosis. It verifies that liveness survives a database
 outage and readiness recovers after the replica set returns.
 
+The [readiness check](test/online/readiness.test.cjs) plays two signed-in players through
+the compiled entry point: walking, mining, crafting, a flight to orbit and back, a killed
+Core, a reconnect, sleep in the pod and dropped loot. It uses only the public HTTP and
+gameplay protocol. It moves Core's clock forward, and Core still simulates every tick
+while it runs.
+
 The GitHub Actions `build` gate reports the context required by main. For
 Core-only changes the Core build, unit and API job runs independently. Client
 changes still trigger the existing build, tests and browser smoke. Shared CI

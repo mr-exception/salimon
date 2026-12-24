@@ -126,6 +126,15 @@ function ticksToLanding({ motion: { positionM, velocityMps }, plan: { up, along 
   return Math.floor(angle / rate * 60)
 }
 
+/** How many ticks, up to a limit, a flight can take as one step because it uses no thrust in them. */
+export function ticksWithoutThrust(flight: ShipFlight, world: FlightWorld, most: number): number {
+  const { program, plan, motion } = flight
+  if (!program || most === 1) return most
+  if ('ticks' in program) return 1
+  // The last tick before the burn stays single, so that a long step cannot pass its start.
+  return Math.max(1, Math.min(most, ticksToLanding(flight, guide(plan, world, motion.epochS)) - 1))
+}
+
 const standing = ({ up, siteM }: FlightPlan, { frameId }: FlightWorld, massKg: number, epochS: number): FlightState =>
   ({ frameId, epochS, massKg, positionM: scale(up, siteM + standM), velocityMps: [0, 0, 0] })
 

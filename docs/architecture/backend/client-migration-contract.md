@@ -132,9 +132,9 @@ Before that client is deployed for players:
    is accepted for the first online release or delivered.
 3. The deployment sets every value of [`GAMEPLAY_SETTINGS`](../../../core/README.md#live-gameplay) from measurements on its own server.
 4. Something restarts Core when `/api/v1/health/ready` keeps reporting `simulation: unavailable`. Core never resumes a stopped
-   world by itself, and Docker only marks the container unhealthy.
+   world by itself. The Core image [does this](private-launch-hosting.md#automatic-restart) under a restart policy.
 
-Order of the first activation, on a **new test database (proposed)**:
+The [hosting guide](private-launch-hosting.md) gives the owner's steps. Order of the first activation, on a **new test database (proposed)**:
 
 1. Take a backup, then run `migrate:accounts` and `migrate:characters`. Both only add indexes and can run again.
 2. Start one Core with `GAMEPLAY_ENABLED=true`. The first start fixes the universe's `epoch` in the database.
@@ -162,4 +162,4 @@ Approved: [fresh start without importing local saves, and valid accounts stay](b
 [live rations](../../specifications/spaceships/spaceship-building-and-survival.md#live-rations-approved-2026-12-23) (2026-12-23), and
 wreck boarding and docking later in [#1282](https://github.com/mr-exception/salimon/issues/1282) (2026-12-23).
 
-Open for the owner before the deployment: the new test database proposed above and the production limits.
+Open for the owner before the deployment: the new test database proposed above and the production limits, with a [proposal](private-launch-hosting.md#proposed-limits).

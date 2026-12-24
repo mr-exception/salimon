@@ -30,6 +30,8 @@ compose=(docker compose --env-file /dev/null -f compose.staging.yml)
   const core = services.core
   assert.equal(core.image, process.env.CORE_STAGING_IMAGE)
   assert.equal(core.environment.AUTH_ENABLED, "false")
+  assert.equal(core.environment.GAMEPLAY_ENABLED, "false")
+  assert.equal(core.restart, "unless-stopped")
   assert.equal(core.environment.AWS_REGION, "eu-central-1")
   assert.deepEqual(core.expose, ["3000"])
   assert.equal(core.ports, undefined)
@@ -48,6 +50,10 @@ export AWS_REGION=us-east-1
   const { services, volumes } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
   assert.equal(volumes, undefined)
   const { core, "mail-worker": worker, "mail-sns": sns, "account-migrate": migration } = services
+  for (const [name, script] of [["character-migrate", "characters/migrate"], ["starter-world-migrate", "world/migrate-starter"]]) {
+    assert.deepEqual(services[name].command, ["node", `dist/${script}.js`])
+    assert.deepEqual(services[name].environment, migration.environment)
+  }
   assert.deepEqual(worker.command, ["node", "dist/mail/main.js", "worker"])
   assert.deepEqual(sns.command, ["node", "dist/mail/main.js", "sns"])
   assert.deepEqual(migration.command, ["node", "dist/accounts/migrate.js"])
@@ -102,6 +108,12 @@ env -u SES_SQS_QUEUE_URL "${compose[@]}" --profile mail-events config --format j
   const { services } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
   const { SES_SQS_QUEUE_URL: url, AWS_REGION: region } = services["mail-events"].environment
   require("node:assert/strict").equal(isMailQueueUrl(url, region), false)
+'
+GAMEPLAY_ENABLED=true AUTH_ENABLED=true GAMEPLAY_TRANSFER_KEY="$(printf %032d 0 | base64)" \
+  GAMEPLAY_SETTINGS="$(tr -d '\n' < gameplay-settings.example.json)" "${compose[@]}" config --format json | node --input-type=commonjs -e '
+  const { loadGameplayRuntimeConfig } = require("./dist/online/runtime-config")
+  const { services } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+  require("node:assert/strict").equal(loadGameplayRuntimeConfig(services.core.environment).settings.visibility.distanceM, 100)
 '
 for variable in CORE_STAGING_IMAGE CORE_STAGING_API_URL CORE_STAGING_CLIENT_URL CORE_STAGING_MONGODB_URI CORE_STAGING_MONGODB_DATABASE; do
   if env -u "$variable" "${compose[@]}" config --quiet >/dev/null 2>&1; then

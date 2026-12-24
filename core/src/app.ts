@@ -270,8 +270,9 @@ async function assembleApp(
       gameplayGateway = attachGameplayGateway(app.getHttpServer(), {
         limits: gameplay.limits, origins: config.corsOrigins,
         authenticate: sessionService.context,
+        // Traefik forwards an upgrade over TLS as `wss`.
         secure: request => (request.socket instanceof TLSSocket && request.socket.encrypted) ||
-          (request.headers['x-forwarded-proto'] === 'https' &&
+          (['https', 'wss'].includes(String(request.headers['x-forwarded-proto'])) &&
             runtime?.trustProxy(request.socket.remoteAddress ?? '', 0) === true),
         authority: {
           ready: () => simulation.ready() && authority.ready(),

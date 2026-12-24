@@ -127,6 +127,8 @@ optional. No staged or public provider is used.
 
 ## Client build for online play
 
+The [hosting guide](private-launch-hosting.md) lists the steps for the private launch.
+
 The client is the online game at every address ([#1219](https://github.com/mr-exception/salimon/issues/1219)). It needs
 `VITE_ONLINE_API_ORIGIN` when it is built: the exact HTTPS origin of a Core with `GAMEPLAY_ENABLED=true`. The Docker
 build stops without it, so a deployment that lacks it leaves the running client in place. A plain `npm run build`

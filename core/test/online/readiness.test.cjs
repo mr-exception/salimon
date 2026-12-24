@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { WHOLE_ITEM_CATALOG } = require('../../dist/crafting/catalog')
 const { gather, machine, move, removed, run } = require('./cargo-fixture.cjs')
-const { briefLease, settings, until } = require('./fixture.cjs')
+const { settings } = require('./fixture.cjs')
 const { act, begin, deployment, entity, place } = require('./readiness-fixture.cjs')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 
@@ -12,8 +12,8 @@ const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2])
 /** Players act only through the public HTTP and gameplay protocol of the compiled Core. Only its clock is moved. */
 test('two signed-in players share one world through mining, crafting, flight, crashes and sleep', { timeout: 170_000 }, async t => {
   // The landing alone takes about 90 minutes of downtime. Moving the clock widens its measured uncertainty.
-  const world = await deployment(t, { simulation: { ...settings.simulation, ...briefLease, tickDebt: 2 * 3600 * 60 },
-    clock: { ...settings.clock, maxUncertaintyMs: 15_000 } }, { advancing: true })
+  const world = await deployment(t, { simulation: { ...settings.simulation, tickDebt: 2 * 3600 * 60 },
+    clock: { ...settings.clock, maxSampleAgeMs: 30_000, maxUncertaintyMs: 30_000 } }, { advancing: true })
   let core = await world.start()
 
   async function walk(client, frameId, [x, y]) {
@@ -96,7 +96,10 @@ test('two signed-in players share one world through mining, crafting, flight, cr
     world.skip(downtimeS)
     if (signal === 'SIGKILL') {
       await world.endAbandonedTransactions()
-      await until(async () => (await world.db.collection('simulation_metadata').findOne({ _id: 'universe' })).expiresAt < new Date())
+      // MongoDB's clock did not move, so its lease has to age by the same downtime.
+      const { matchedCount } = await world.db.collection('simulation_metadata').updateOne(
+        { _id: 'universe', expiresAt: { $lt: new Date(Date.now() + downtimeS * 1000) } }, { $set: { expiresAt: new Date(0) } })
+      assert.equal(matchedCount, 1)
     }
     core = await world.start()
     // The browser session outlives Core.

@@ -12,6 +12,8 @@ const WORK_PER_SOUND = 12
 
 export type GatheringSound = { id: string; kind: 'mineral' | 'biological'; work: number }
 type ContactSound = { id: CueId; position: SoundPosition }
+/** A step to play, if any, and the metres walked since the last one. */
+export type Footfall = { remainder: number; cue?: ContactSound }
 
 function surfaceMaterial(world: TopDownState): CueId {
   const anchor = world.entities.find(entity => entity.id === PLAYER_ID)!.anchor
@@ -27,7 +29,7 @@ function surfaceMaterial(world: TopDownState): CueId {
   return sandFraction(geology.weights) >= .5 ? 'stepSand' : 'stepRegolith'
 }
 
-export function footfall(before: TopDownState, next: TopDownState, carriedMetres: number): { remainder: number; cue?: ContactSound } {
+export function footfall(before: TopDownState, next: TopDownState, carriedMetres: number): Footfall {
   if (next.player.mode !== 'walking') return { remainder: 0 }
   const previous = before.entities.find(entity => entity.id === PLAYER_ID)?.anchor
   const current = next.entities.find(entity => entity.id === PLAYER_ID)?.anchor
@@ -37,11 +39,13 @@ export function footfall(before: TopDownState, next: TopDownState, carriedMetres
     (previous.frame !== current.frame && next.scoutLocation.boardingDoor !== 'open')) return { remainder: 0 }
   const distance = Math.hypot(...relativeAnchor(current, previous, next.frames))
   if (distance > elapsed * PLAYER_SPEED_MPS * STEP_2D + 1e-4) return { remainder: 0 }
-  const travelled = carriedMetres + distance
-  if (travelled < STRIDE_M) return { remainder: travelled }
-  return { remainder: travelled % STRIDE_M, cue: {
-    id: surfaceMaterial(next), position: contactPosition(current.frame === 'ship:scout'),
-  } satisfies ContactSound }
+  return strideOn(carriedMetres + distance, () => surfaceMaterial(next), current.frame === 'ship:scout')
+}
+
+/** Sound a step once the walked metres fill a stride. */
+export function strideOn(travelledM: number, material: () => CueId, inside: boolean): Footfall {
+  if (travelledM < STRIDE_M) return { remainder: travelledM }
+  return { remainder: travelledM % STRIDE_M, cue: { id: material(), position: contactPosition(inside) } }
 }
 
 function contactPosition(inside: boolean): SoundPosition {

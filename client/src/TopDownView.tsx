@@ -18,7 +18,7 @@ import { BOARDING_DOOR_ID } from './scoutDoor.ts'
 import { navigationWarnings } from './contact.ts'
 import type { WarningEvent } from './audio/interfaceAudio.ts'
 import { useExpeditionAudio } from './audio/ExpeditionAudio.tsx'
-import { committedGathering } from './audio/fieldAudio.ts'
+import { committedGathering, footfall } from './audio/fieldAudio.ts'
 import { scoutAcoustics } from './audio/scoutAcoustics.ts'
 import { flightEvent, observeFlight, TOUCHDOWN_FEEDBACK_TICKS } from './flightFeedback.ts'
 import { worldVibration } from './topDownCamera.ts'
@@ -264,6 +264,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
     door: state.scoutLocation.boardingDoor,
     ...scoutAcoustics(state, resourceSession),
     world: state,
+    footfall,
     gathering: committedGathering(state, resourceSession),
     flight,
     music: {

@@ -1,5 +1,7 @@
 import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
+import motion from '../../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
 import type { FlightStatus, VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
+import type { Vec3 } from '../math.ts'
 import { minus, plus } from '../../../core/src/movement/step.ts'
 import { SCOUT_ENTRY_REACH_M, SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 
@@ -10,6 +12,9 @@ export const onlineCatalog = {
   /** Core stops walking one centimetre inside the authored flat ground. */
   walkLimitM: publication.terrain.landing_cap_radius_meters - .01,
 } as const
+
+/** The planet of the landing zone, as Core flies ships around it. */
+export const homePlanet = { radiusM: publication.physical.radius_meters, muM3PerS2: 6.67430e-11 * motion.planet_mass_kg } as const
 
 /** A spot in its own support: a Scout, or the ground around the zone centre. */
 export interface Place {
@@ -28,6 +33,9 @@ export interface OnlineFlight {
   /** Height above the planet's mean radius. */
   readonly altitudeM: number
   readonly speedMps: number
+  /** From the planet's centre, in the axes of the ground. The planet does not turn. */
+  readonly positionM: Vec3
+  readonly velocityMps: Vec3
 }
 
 export interface OnlineScout {
@@ -75,8 +83,10 @@ function planar({ position: { cells, offsets } }: VisibleEntity): Point2 {
 function flying({ position: { cells, offsets }, flight }: VisibleEntity): OnlineFlight | undefined {
   if (!flight) return
   if (cells.some(cell => cell !== '0')) throw Error('Unsupported flight position')
-  return { status: flight.status, speedMps: Math.hypot(...flight.velocity),
-    altitudeM: Math.max(0, Math.hypot(...offsets.map(Number)) - publication.physical.radius_meters) }
+  const [x, y, z] = offsets
+  const positionM: Vec3 = [Number(x), Number(y), Number(z)]
+  return { status: flight.status, speedMps: Math.hypot(...flight.velocity), positionM, velocityMps: flight.velocity,
+    altitudeM: Math.max(0, Math.hypot(...positionM) - publication.physical.radius_meters) }
 }
 
 /** The Scout around the player's own character. `ownedId` is the ship that Core assigned to it. */

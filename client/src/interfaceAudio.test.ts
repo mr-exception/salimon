@@ -43,4 +43,8 @@ test('completion requires a new committed tray identifier and consumes silent or
   assert.equal(audio.completed([undefined, 1], true), false)
   assert.equal(audio.completed([2, 1], false), false)
   assert.equal(audio.completed([2, 1], true), false)
+  // Whatever finished out of sight stays silent on return.
+  assert.equal(audio.completed(undefined, true), false)
+  assert.equal(audio.completed([3, 1], true), false)
+  assert.equal(audio.completed([3, 4], true), true)
 })

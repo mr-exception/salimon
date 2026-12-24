@@ -51,6 +51,8 @@ test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core',
   await test.step('gather whole items from shared outcrops', async () => {
     await gather(player, 'mineral', 'Banded mineral', 5)
     await gather(player, 'biomass', 'Plate biomass', 1)
+    expect(await player.heard()).toEqual(expect.arrayContaining(['step-regolith', 'mine-mineral', 'mine-biomass']))
+    expect(await player.heard()).not.toContain('scout-core')
   })
 
   await test.step('store and take, also after the server was away', async () => {
@@ -83,6 +85,8 @@ test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core',
     await expect.poll(() => carried(player, 'ration:v1')).toBe(1)
     await close('Fabricator')
     const { hunger } = self(player).vitals!
+    expect(await player.heard()).toEqual(expect.arrayContaining(['step-deck', 'scout-core', 'scout-cockpit', 'scout-ventilation', 'scout-fabricator',
+      'ui-deposit', 'ui-complete', 'ui-withdraw']))
     await page.getByRole('button', { name: 'Eat' }).click()
     await expect(page.getByText('You ate a ration.')).toBeVisible()
     expect(carried(player, 'ration:v1')).toBe(0)
@@ -156,6 +160,7 @@ test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async 
   await travel(player, aboard([0, 4.6]))
   const { id, at: site } = [...player.view().scouts.values()].find(({ id }) => id === self(player).ship?.id)!
   await page.getByRole('button', { name: 'Close door' }).click()
+  await expect.poll(player.heard).toContain('scout-door-lock')
   await travel(player, aboard([.9, -3.6]))
   await page.getByRole('button', { name: 'Open Scout cockpit' }).click()
   await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
@@ -165,6 +170,7 @@ test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async 
   await cockpit.getByRole('button', { name: 'Start takeoff' }).click()
   await expect(answer).toHaveText(/The takeoff has started/)
   await cockpit.getByRole('button', { name: 'Close Scout cockpit' }).click()
+  await expect.poll(player.heard).toEqual(expect.arrayContaining(['flight-start', 'flight-drive']))
   await time(player, { advanceS: 30 })
   await expect(page.locator('.flight-status')).toContainText('Taking off into orbit')
   await expect(page.locator('main')).toHaveAttribute('data-surface-bound', 'false')
@@ -190,6 +196,7 @@ test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async 
   await expect.poll(flight).toBe(undefined)
   expect(player.view().scouts.get(id)!.at).toEqual(site)
   await expect(page.locator('.flight-status')).toHaveCount(0)
+  await expect.poll(player.heard).toEqual(expect.arrayContaining(['flight-landing', 'flight-touchdown']))
 })
 
 test('AC-1 AC-2 a traveler moves into the pod of another Scout and logs out there', async ({ browser }, info) => {

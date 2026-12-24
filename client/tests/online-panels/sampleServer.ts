@@ -179,7 +179,7 @@ export class SampleServer implements PanelServer {
     const quote = { seconds: 552, energyJ: 6e9, reserveJ: 7.5e9, thrusterWear: 30 }
     if (intent.kind === 'forecast-flight') return answer({ kind: 'flight-forecast', program: intent.program, ...quote, freeJ: Math.floor(this.goods.machines.power.freeQ / 60) })
     this.shipRevision++
-    this.scout = { ...scout, flight: { status: intent.kind === 'cancel-flight' ? 'orbit' : intent.program, altitudeM: 1200, speedMps: 90 } }
+    this.scout = { ...scout, flight: { status: intent.kind === 'cancel-flight' ? 'orbit' : intent.program, altitudeM: 1200, speedMps: 90, positionM: [0, 2_742_285, 0], velocityMps: [90, 0, 0] } }
     return answer({ kind: intent.kind === 'cancel-flight' ? 'flight-cancelled' : 'flight-started', shipRevision: String(this.shipRevision) })
   }
 

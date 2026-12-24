@@ -9,6 +9,8 @@ export interface RequestProgress {
   readonly message: string
   /** What Core told about the accepted request. */
   readonly answer?: GameplayResult
+  /** The request that this outcome belongs to. */
+  readonly intent?: PlayerIntent
 }
 
 export interface PanelState extends RequestProgress {
@@ -177,7 +179,7 @@ export class ShipRequests {
       }
       const { answer } = pending
       if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision) && arrived(this.#server.scout, answer)) {
-        this.#finish({ phase: 'done', message: pending.done, answer })
+        this.#finish({ phase: 'done', message: pending.done, answer, intent: pending.intent })
         return
       }
       if (resumed && this.#progress.phase === 'unanswered') {

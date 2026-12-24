@@ -10,7 +10,7 @@ const rules = {
 
 export class InterfaceAudio {
   private previous: WarningEvent | undefined
-  private completionIds: readonly (number | undefined)[] = []
+  private completionIds: readonly (number | undefined)[] | undefined = []
   private lastWarningTick = -Infinity
   private nextWarningTick = 0
   private lastRank = 0
@@ -42,9 +42,10 @@ export class InterfaceAudio {
     return { event: strongest, cue: rule.cue }
   }
 
-  completed(ids: readonly (number | undefined)[], eligible: boolean) {
+  /** `undefined` means that the player cannot see the trays. What finished meanwhile stays silent. */
+  completed(ids: readonly (number | undefined)[] | undefined, eligible: boolean) {
     const before = this.completionIds
     this.completionIds = ids
-    return eligible && ids.some((id, index) => id !== undefined && id !== before[index])
+    return eligible && !!ids && !!before && ids.some((id, index) => id !== undefined && id !== before[index])
   }
 }

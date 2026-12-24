@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
+import { useExpeditionAudio } from '../audio/ExpeditionAudio.tsx'
 import { acceptsFlightShortcut, NavigationInput, panAxisForCode } from '../input.ts'
 import { PlayerSettings, usePlayerPreferences } from '../PlayerSettings.tsx'
 import { useWorldGraphics } from '../rendering/WorldGraphicsSettings.tsx'
@@ -11,6 +12,7 @@ import { OnlineControls } from './OnlineControls.tsx'
 import { OnlineScene } from './OnlineScene.tsx'
 import { OnlineSession, type OnlineFrame } from './session.ts'
 import { ShipRequests } from './shipRequests.ts'
+import { OnlineSound, silence } from './sound.ts'
 import '../topDown.css'
 import './online.css'
 
@@ -21,7 +23,7 @@ interface WorldProps {
   readonly onAccount: () => void
 }
 
-interface Shown { readonly frame?: OnlineFrame; readonly nowMs: number }
+interface Shown { readonly frame?: OnlineFrame; readonly sound?: ReturnType<OnlineSound['hear']>; readonly nowMs: number }
 
 function heading({ controls }: NavigationInput): Point2 {
   return [Number(controls.right) - Number(controls.left), Number(controls.down) - Number(controls.up)]
@@ -59,10 +61,11 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
 
   useEffect(() => {
     if (!online) return
+    const sound = new OnlineSound()
     let request = requestAnimationFrame(function draw(nowMs) {
       const frame = online.frame(nowMs, heading(input))
       // The last picture stays behind a notice. It never moves on without Core.
-      if (frame) setShown({ frame, nowMs })
+      if (frame) setShown({ frame, sound: sound.hear(frame, nowMs), nowMs })
       request = requestAnimationFrame(draw)
     })
     return () => cancelAnimationFrame(request)
@@ -73,6 +76,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
   const { frame } = shown
   /** A lost connection only interrupts. The last character is gone once play has ended. */
   const playing = live || (status.kind === 'connecting' || status.kind === 'offline') && status.returning
+  const audio = useExpeditionAudio({ ...(shown.sound ?? silence), enabled: true, active: live && !!frame, view: playing ? 'world' : 'ended' })
   const stop = () => { input.clear(); online?.halt() }
   const leave = () => {
     setPending(true)
@@ -122,12 +126,12 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
             online.walkTo(spot)
           }} />}
       </section>
-      {client && frame && playing && <OnlineControls online={client.online} requests={client.requests} frame={frame} live={live}
+      {client && frame && playing && <OnlineControls online={client.online} requests={client.requests} frame={frame} live={live} onCue={audio.playInterface}
         showHints={player.preferences.showControlHints} onStop={stop} onSettings={() => { stop(); setSettings(true) }} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
       {!live && online && <Notice status={status} connection={online.connection} onAccount={onAccount} />}
     </main>
     {settings && <Dialog open title={menuText.settings} initialFocus="heading" onDismiss={() => setSettings(false)}>
-      <PlayerSettings graphics={graphics} player={player} />
+      <PlayerSettings online audio={audio} graphics={graphics} player={player} />
     </Dialog>}
     <Dialog open={leaving} title={onlineText.leaveTitle} initialFocus="heading" dismissLabel={onlineText.stay} onDismiss={() => setLeaving(false)}
       actions={<Button variant="danger" pending={pending} onClick={leave}>{onlineText.leave}</Button>}>

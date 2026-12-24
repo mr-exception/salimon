@@ -126,6 +126,9 @@ opens the online versions. The local panels and saves exist only in the developm
 | [Stasis transfer](../../client/src/online/OnlineTransferPanel.tsx) | `issue-transfer-code`, `revoke-transfer-code`, `review-transfer`, `commit-transfer` |
 | World and inventory | `interact` for doors and gathering, `eat`, `leave` |
 
+[Sound and music](../specifications/experience/audio-and-atmosphere.md#online-sound) follow the snapshots and the
+answers of Core. Settings has the volumes, also on the start screen.
+
 Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be
 undone. Item transfers keep theirs.
 

@@ -8,11 +8,11 @@ import { posture } from './walking'
 const lootReachM = 1.9
 
 /** The entity ID of a container. The container of a dead character has that character's own ID in its record. */
-const entityId = (id: string) => 'loot:' + id
+export const lootEntityId = (id: string) => 'loot:' + id
 /** The record behind an entity ID. */
-export const lootRecordId = (lootId: string) => lootId.slice(entityId('').length)
+export const lootRecordId = (lootId: string) => lootId.slice(lootEntityId('').length)
 
-const live = ({ _id, frame, recovery, items, equipment }: LootOutcome): LiveLoot => ({ lootId: entityId(_id), revision: recovery?.revision ?? 0, frame,
+const live = ({ _id, frame, recovery, items, equipment }: LootOutcome): LiveLoot => ({ lootId: lootEntityId(_id), revision: recovery?.revision ?? 0, frame,
   contents: recovery ? exactLoot(recovery.remaining.items, recovery.remaining.equipment) : exactLoot(items, equipment) })
 
 /** Read the public loot of one region that lies on the ground or aboard a ship. Its records are canonical. */
@@ -25,7 +25,7 @@ export function openLiveLoot(db: Db, regionId: string) {
     /** Everything that is still there. */
     async all(session: ClientSession): Promise<OnlineState['loot']> {
       const rows = await records.find({ ...placed, $or: [{ recovery: { $exists: false } }, { 'recovery.status': 'public' }] }, { session }).toArray()
-      return Object.fromEntries(rows.map(row => [entityId(row._id), live(row)]))
+      return Object.fromEntries(rows.map(row => [lootEntityId(row._id), live(row)]))
     },
     /** Containers that an outcome filled or changed, also when they are empty now. */
     async read(ids: readonly (string | null | undefined)[], session: ClientSession): Promise<{ readonly loot?: readonly LiveLoot[] }> {

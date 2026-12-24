@@ -84,7 +84,7 @@ complete set of loads and other forces before the step.
 The [fixture](../../../core/test/flight-program/stabilization-fixture.mts)
 uses a synthetic bidirectional couple, versioned mount ratings and
 controlled target/approach bodies. These inputs establish an internal test
-envelope. Live world composition belongs to #1215. The product still needs
+envelope. Live world composition belongs to #1282. The product still needs
 qualified geometry, operating ratings and recipes, and implementation of the approved permissions before deployment becomes available to players.
 
 ## Internal Core delivery
@@ -97,7 +97,9 @@ session, owner fence, current reach and recipient capacity, then commits the
 remainder, recipient inventory and operation receipt together. Inspection
 reads a snapshot without committing a receipt or changing custody. Core
 requires the simulation owner's current frame and access proof. It has no
-public runtime binding or built-in geometry, fallback or retention policy.
+built-in geometry, fallback or retention policy. The live region binds it for
+loot on the ground and aboard ships, see
+[live loot](../../architecture/backend/backend-architecture.md#live-loot).
 
 The [internal retention policy](../../../core/src/loot/valuation.ts) takes
 versioned catalog values, weights, ordered grades and lifetime/pressure settings
@@ -172,7 +174,7 @@ integration uses the approved target-relative flight kernel and the existing
 Mongo-backed qualification owner. Fixture port geometry and limits qualify
 the internal transition. The live world owner still supplies installed port
 geometry, clearance and committed flight and frame custody under
-[#1215](https://github.com/mr-exception/salimon/issues/1215).
+[#1282](https://github.com/mr-exception/salimon/issues/1282).
 
 The internal [station docking adapter](../../../core/src/docking/station-adapter.ts)
 ([#1225](https://github.com/mr-exception/salimon/issues/1225)) reuses that
@@ -197,7 +199,7 @@ move rigidly. Otherwise the ship leaves with the motion the turning port gave
 it. The [fixture](../../../core/test/docking/station-adapter.test.mts) flies
 a funded approach to a drifting, rotating station. Its numbers are test
 inputs only. Real port geometry and limits still need qualification, and live
-composition belongs to [#1215](https://github.com/mr-exception/salimon/issues/1215).
+composition belongs to [#1282](https://github.com/mr-exception/salimon/issues/1282).
 
 
 The [internal D2.6 flight kernel](../navigation/flight-physics-and-power.md#internal-d26-relative-flight-qualification)

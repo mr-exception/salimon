@@ -355,9 +355,15 @@ A container is a visible object with `loot`. `self.loot` lists what is in the co
 standing character can reach. Reach is 1.9 m, like the fixtures of a Scout, on the same ground or aboard
 the same ship. A closed door therefore protects loot in a ship. It does not matter who dropped it.
 
+`take-loot` moves whole items into the character's own load, and `take-loot-gear` one suit with its modules
+or one loose module. Each names the two revisions the player saw. It settles like an item transfer through
+the [D2.1 recovery service](../../../core/src/loot/physical-recovery.ts), all or nothing with its receipt. Of two
+players who want the same thing, one gets it. What does not fit is refused, and so is a module without the
+suit it is installed in. An empty container disappears. Exhausted characters cannot take anything.
+
 Loot stays until someone takes it. The [approved lifetimes](../../specifications/characters/loot-wreck-recovery-d2.md#d22--valuation-and-retention)
-need grades, and no scoring formula or grade thresholds are approved. A crash moves the loot aboard into the
-wreck, which players cannot see or reach yet. A new Scout can be placed over loot on a free
+need grades, and no scoring formula or grade thresholds are approved ([#1282](https://github.com/mr-exception/salimon/issues/1282)). A crash moves the loot aboard into the
+wreck, which players cannot see or reach yet ([#1282](https://github.com/mr-exception/salimon/issues/1282)). A new Scout can be placed over loot on a free
 site. The loot is kept, but nobody can reach the part of the ground under a hull.
 
 ### Live gear
@@ -409,7 +415,7 @@ top of the outcome. Conversion and machine work alone never make a player's requ
 The ship record holds the machines at their last commit. Newer progress lives in the
 five-second [physical checkpoint](backend-persistence-recovery.md#machine-progress).
 Anything outside the region owner that needs current charge, fuel or jobs, such as terminal
-ship damage in [#1215](https://github.com/mr-exception/salimon/issues/1215), must commit the
+ship damage, must commit the
 live machines first. Wreck conversion already keeps bench output and a suit under repair.
 
 ### Live ship modules

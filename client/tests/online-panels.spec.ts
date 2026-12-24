@@ -11,7 +11,7 @@ async function open(page: Page, name: string) {
 
 test('storage moves items and gear only after the server commits', async ({ page }, info) => {
   await open(page, 'storage')
-  const cabinet = page.getByRole('region', { name: 'Scout Storage' }), player = page.getByRole('region', { name: 'Your Inventory' })
+  const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
   await expect(player).toContainText('7500 / 10000 g · 3 / 12 slots')
   await player.getByLabel('Banded mineral quantity').fill('2')
   await player.getByRole('button', { name: 'Store 2 Banded mineral' }).click()
@@ -37,7 +37,7 @@ test('storage moves items and gear only after the server commits', async ({ page
 
 test('storage refuses what does not fit without asking, and shows changes by others', async ({ page }) => {
   await open(page, 'storage')
-  const cabinet = page.getByRole('region', { name: 'Scout Storage' })
+  const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true })
   await cabinet.getByLabel('Banded mineral quantity').fill('9')
   await cabinet.getByRole('button', { name: 'Take 9 Banded mineral' }).click()
   await page.getByRole('button', { name: 'Confirm take' }).click()
@@ -60,7 +60,7 @@ test('storage refuses what does not fit without asking, and shows changes by oth
 test('storage recovers a lost answer once, and a busy server can be asked again', async ({ page }, info) => {
   await page.setViewportSize({ width: 420, height: 800 })
   await open(page, 'storage')
-  const cabinet = page.getByRole('region', { name: 'Scout Storage' })
+  const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true })
   await page.evaluate(() => { window.server.network = 'lose' })
   await cabinet.getByRole('button', { name: 'Take 1 Plate biomass' }).click()
   await page.getByRole('button', { name: 'Confirm take' }).click()
@@ -77,4 +77,49 @@ test('storage recovers a lost answer once, and a busy server can be asked again'
   await page.evaluate(() => { window.server.network = 'up' })
   await page.getByRole('button', { name: 'Ask the server again' }).click()
   await expect(cabinet.getByText('Plate biomass × 2')).toBeVisible()
+})
+
+test('Core fuel, repair and upgrade follow the server', async ({ page }, info) => {
+  await open(page, 'core')
+  const core = page.getByRole('region', { name: 'Energy Core', exact: true })
+  await expect(core).toContainText('Energy reserve: 45 GJ / 60 GJ')
+  await core.getByRole('button', { name: 'Load position 2' }).click()
+  await expect(feedback(page)).toHaveText('Banded mineral loaded.')
+  await core.getByRole('button', { name: 'Withdraw position 2' }).click()
+  await expect(feedback(page)).toHaveText('Banded mineral moved to your inventory.')
+  await core.getByRole('button', { name: 'Load position 1' }).click()
+  await expect(core.getByRole('button', { name: 'Withdraw position 1' })).toBeVisible()
+  await page.evaluate(() => window.server.step(60))
+  await expect(core).toContainText('Position 1 left: 96 / 100 %')
+  await expect(core.getByRole('button', { name: 'Withdraw position 1' })).toHaveCount(0)
+  // Conversion alone never makes the next request stale. The Core is slightly worn now.
+  await page.evaluate(() => {
+    const { server } = window, { inventory, machines } = server.goods
+    server.goods = { ...server.goods, inventory: { ...inventory, items: { mineral: 6, biomass: 2 }, equipment: { version: 1, generation: 0, instances: [] } },
+      machines: { ...machines, modules: { ...machines.modules, core: { ...machines.modules.core, durability: '850/1' } } } }
+    server.carriedRevision++
+    server.publish()
+  })
+  await core.getByLabel('Mineral to spend').selectOption('2')
+  await core.getByRole('button', { name: 'Restore up to 200 points' }).click()
+  await expect(core).toContainText('Condition: 1000 / 1000 points')
+  await core.getByRole('button', { name: 'Upgrade capacity' }).click()
+  await expect(feedback(page)).toHaveText('Capacity upgraded to level 1.')
+  await expect(core).toContainText('/ 90 GJ')
+  await expect(core.getByRole('button', { name: 'Upgrade generation' })).toHaveAttribute('aria-disabled', 'true')
+  await page.screenshot({ path: info.outputPath('core.png'), fullPage: true })
+  expect((await requests(page)).map(({ kind }) => kind)).toEqual(['load-fuel', 'take-fuel', 'load-fuel', 'repair-module', 'upgrade-module'])
+})
+
+test('a storage upgrade closes the storage until the ship has paid for it', async ({ page }) => {
+  await open(page, 'storage')
+  const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true })
+  await cabinet.getByRole('button', { name: 'Take 1 Banded mineral' }).click()
+  await page.getByRole('button', { name: 'Confirm take' }).click()
+  await cabinet.getByRole('button', { name: 'Upgrade capacity' }).click()
+  await expect(feedback(page)).toHaveText(/out of use until its upgrade is done/)
+  await expect(cabinet.getByRole('button', { name: 'Take 1 Banded mineral' })).toBeDisabled()
+  await page.evaluate(() => window.server.step(3600))
+  await expect(cabinet).toContainText('/ 75000 g')
+  await expect(cabinet.getByRole('button', { name: 'Take 1 Banded mineral' })).toBeEnabled()
 })

@@ -14,6 +14,11 @@ export function inventoryOf({ items, capacityGrams, capacitySlots, gear = [] }: 
     generation: Math.max(0, ...gear.map(({ id }) => Number(id.split(':')[1]))) } }
 }
 
+/** Shared rule messages that need plainer words. */
+const plain: Readonly<Record<string, string>> = {
+  'Inventory exceeds its capacity': 'This does not fit. There is too little weight or too few slots left.',
+}
+
 /** Why the shared rules would refuse a change, if they would. */
 export function denialOf(change: () => unknown): string | undefined {
   try {
@@ -21,6 +26,6 @@ export function denialOf(change: () => unknown): string | undefined {
     return undefined
   } catch (error) {
     const { message } = error as Error
-    return message === 'Inventory exceeds its capacity' ? 'This does not fit. There is too little weight or too few slots left.' : message
+    return plain[message] ?? message
   }
 }

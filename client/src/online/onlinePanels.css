@@ -1,0 +1,29 @@
+.expedition-ui :is(.online-stock, .module-upgrades) { list-style: none; padding: 0; margin-block: 4px 8px; }
+.expedition-ui :is(.online-stock, .module-upgrades) li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--ui-surface);
+}
+.expedition-ui .module-service {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-surface);
+  background: var(--ui-void);
+}
+.expedition-ui .module-service h3 { margin-block: 4px 8px; }
+.expedition-ui .module-service small { display: block; color: var(--ui-muted); }
+.expedition-ui .module-upgrades li > span:first-child { flex: 1 1 14rem; }
+.expedition-ui .module-service-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-block: 8px; }
+.expedition-ui .module-service-row label { display: grid; gap: 4px; color: var(--ui-muted); }
+/* The server's answer stays in view while a long panel scrolls. */
+.online-panel .ui-dialog-feedback {
+  position: sticky;
+  bottom: calc(-1 * var(--ui-space-6));
+  z-index: 1;
+  padding-block: 8px var(--ui-space-6);
+  background: var(--ui-panel);
+}

@@ -486,7 +486,7 @@ type SnapshotEnvelope<T> = {
 };
 ```
 
-These are proposals, not shipped API signatures. Validate at the server edge; clients cannot set mass, health, inventory totals, source remaining grams, ship owner, other player locations, or terminal state. Command IDs for once-only operations are **distinct** from volatile movement input sequence numbers.
+These are proposals, not shipped API signatures. The [client migration contract](client-migration-contract.md#messages) describes the shipped messages. Validate at the server edge; clients cannot set mass, health, inventory totals, source remaining grams, ship owner, other player locations, or terminal state. Command IDs for once-only operations are **distinct** from volatile movement input sequence numbers.
 
 ### Client prediction and reconciliation
 

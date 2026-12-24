@@ -1,0 +1,153 @@
+---
+title: "Client migration contract"
+domain: "architecture/backend"
+status: implementation-record
+---
+
+# Client migration contract
+
+What the live server offers to the online client, as tested in [#1216](https://github.com/mr-exception/salimon/issues/1216)
+on 2026-12-24, and what must hold before the shipping client uses it. The client work is
+[#1217](https://github.com/mr-exception/salimon/issues/1217), [#1218](https://github.com/mr-exception/salimon/issues/1218)
+and [#1219](https://github.com/mr-exception/salimon/issues/1219). Rules of each feature stay in
+[backend architecture](backend-architecture.md) and the specifications it links.
+
+Public online play stays off. Nothing here is evidence from a hosted server.
+
+## Who owns what
+
+| Owned by Core | Owned by the client |
+| --- | --- |
+| Account, session, one connection per account | Sign-in forms and keeping the CSRF token |
+| Position, collision, doors, seats and flight | Input, prediction of its own walk, interpolation, camera |
+| Items, gear, energy, machines, health, death | Showing them. A change counts once its receipt says `accepted` |
+| What a player may see | Drawing it. Nothing else may be inferred or loaded from local saves |
+
+## Messages
+
+The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
+does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
+subprotocol `salimon.gameplay.v1`, the session cookie and the exact client origin.
+
+1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
+2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
+3. `provision` creates a character once, and `enter` puts it into the world. A new connection always enters again.
+4. `move`, `walk-to` and `enter` belong to the connection. Every other request except `sync` carries an operation ID. Asking
+   again with the same ID and content, also from a new connection, returns the first outcome. Receipts are kept for seven
+   days, and definitive refusals for 24 hours. Doors, standing up and the gathering tool also carry an ID, but only name the wanted state
+   and keep no receipt.
+5. Requests that change contents name the revisions the player saw. A `rejected` answer to an old revision needs the
+   newer snapshot and a new operation ID.
+
+| The client sees | It means |
+| --- | --- |
+| Receipt `rejected` | Refused and nothing changed |
+| Receipt `unavailable` | Not taken. For a move, send the next one |
+| Message `unavailable`, close 1013 | Core lost its database, its clock or its pace. The last request may have settled, so ask again with the same operation ID |
+| Close 1001 | Core is restarting |
+| Close 1008 | The session ended or was replaced, or the input was invalid or too fast |
+| Close 1009 | The message was too large |
+| Connection refused | A browser cannot see the reason. Ask `/api/v1/auth/me` and `/api/v1/health/ready` |
+
+## Versions
+
+Both sides refuse a message with an unknown field, entity kind or request. A new optional field therefore already breaks
+an older client. Only the contents of a receipt's `result` are open.
+
+- Until the cutover the client and Core are built from the same revision.
+- **Proposed for the cutover:** any change to the messages raises `gameplayVersion` and the subprotocol name together.
+  Core is deployed first and the client right after it. An open page with the old version is refused and must tell the
+  player to reload. Whether Core should serve two versions for a while is open in [#1219](https://github.com/mr-exception/salimon/issues/1219).
+- `catalogRevision` names the published world. A client with another world publication must stop, not guess.
+
+## Feature parity
+
+*Journey* is the [two-player check](../../../core/test/online/readiness.test.cjs) through the public protocol of the
+compiled Core. *Limits* is its [second part](../../../core/test/online/readiness-limits.test.cjs). Other names are tests in
+[`core/test/online`](../../../core/test/online).
+
+| Browser game today | Live server | Evidence |
+| --- | --- | --- |
+| Accounts, sign-in, sign-out | Yes | Journey, Limits |
+| New journey | Yes, a fresh character per account and run. 16 sites in all | Journey |
+| Walking, collision, aft door, click to walk | Yes, on the flat ground within 80 m of the zone centre | Journey, `walking`, `gameplay` |
+| Seeing other players | New online, within 100 m | Journey, Limits |
+| Mining and biomass | Yes, from shared outcrops | Journey, `gathering`, `cargo-crash` |
+| Ship storage | Yes | Journey, `cargo` |
+| Energy Core and fuel | Yes | `ship-machines`, `machine-crash` |
+| Fabricator | Yes | Journey, `ship-machines` |
+| Gear Bench, suits, tool upgrade | Yes | `gear` |
+| Hunger, rations, tiredness, health | Yes. A full stomach lasts three hours, in the browser 30 minutes | `vitals`, `gameplay` |
+| Module wear, repair and upgrades | Yes, for the Core, thrusters, storage and pod | `ship-machines`, `machine-crash`, `pods` |
+| Takeoff, orbit, landing | Yes, only back to the site that the ship left | Journey, `flying` |
+| Crash | Yes, kills everyone aboard and leaves a wreck | `flying` |
+| Reconnect, 60 s grace, sleep in the pod | New online | Journey, `gameplay`, `pods` |
+| Pod transfer by code | New online | `gameplay` |
+| Dropped loot | New online | Journey, `loot` |
+| Landing elsewhere, walking beyond the zone | **No** | [#1280](https://github.com/mr-exception/salimon/issues/1280) |
+| Manual flight and speed-gated landing | **No.** Replaced by flight programs. Free manoeuvres have open decisions | [#1280](https://github.com/mr-exception/salimon/issues/1280) |
+| Hazards and suit damage | **No.** The zone has no hazards | [#1280](https://github.com/mr-exception/salimon/issues/1280) |
+| Scanner and contacts | **No.** The client may still draw the published sky | [#1280](https://github.com/mr-exception/salimon/issues/1280) |
+| Wreck boarding, docking, stabilizers, loot expiry | **Not tested** and not live | [#1282](https://github.com/mr-exception/salimon/issues/1282) |
+| Field markers in the ground | **No.** The kit can be crafted, carried and stored | No issue yet |
+| Building the utility locker | **No** | No issue yet |
+| Marks, notes and visit history | **No** | No issue yet |
+| Jump Drive | **No** | No issue yet |
+
+The client must hide what the server does not offer. It must not run a local version of it in the online game.
+
+## Measured limits
+
+One run on 2026-12-24 with 16 moving players, the most that the zone holds. Core, MongoDB and all 16 clients shared one cloud
+machine with 4 cores. This is no production capacity.
+
+| Measure | Result |
+| --- | --- |
+| Simulation | 60 of 60 ticks per second |
+| Snapshots | 28 per second for each player |
+| Time to acknowledge a move | 31 ms median, 50 ms for 95% |
+| Oldest checkpoint | 5.0 s. Play stops at 30 s |
+| Lost database | Players were disconnected within 3 s, without a false confirmation |
+| Restart with one ship landing after 86 minutes | Resumes the flight. About 0.2 s of work for each flying ship |
+
+Not run: hosted network and TLS, a real identity provider or CAPTCHA, a database failover, several days of play, and more than one zone.
+
+## Before the cutover
+
+1. The owner's hosted checks in [#1202](https://github.com/mr-exception/salimon/issues/1202) pass, including a restore from a backup.
+2. The client passes its journeys against this contract ([#1218](https://github.com/mr-exception/salimon/issues/1218)), and each **No** above
+   is accepted for the first online release or delivered.
+3. The deployment sets every value of [`GAMEPLAY_SETTINGS`](../../../core/README.md#live-gameplay) from measurements on its own server.
+4. Something restarts Core when `/api/v1/health/ready` keeps reporting `simulation: unavailable`. Core never resumes a stopped
+   world by itself, and Docker only marks the container unhealthy.
+
+Order of the first activation, on a **new test database (proposed)**:
+
+1. Take a backup, then run `migrate:accounts` and `migrate:characters`. Both only add indexes and can run again.
+2. Start one Core with `GAMEPLAY_ENABLED=true`. The first start fixes the universe's `epoch` in the database.
+3. Check readiness and play one journey with two accounts.
+4. Deploy the client from the same revision.
+
+A database with an older world publication also needs [`migrate:starter-world`](../../../core/README.md#live-gameplay). Only a backup undoes that.
+
+## Rollback
+
+| Step | Effect |
+| --- | --- |
+| Deploy the previous client | Players have the independent browser game again. The cutover must leave the browser's local saves untouched |
+| Set `GAMEPLAY_ENABLED=false` | Online play stops. Accounts, characters and the world stay in the database |
+| Deploy the previous Core | Safe only with the same world publication and record formats. Otherwise restore the backup from before the upgrade |
+
+The universe clock keeps running while gameplay is off. To start again after a long pause, raise `simulation.tickDebt` to cover
+it at 60 ticks per second. Ships in flight are flown through that time.
+
+## Decisions
+
+Approved: [fresh start without importing local saves, and valid accounts stay](backend-authentication.md#roadmap-and-isolation) (2026-12-21),
+[global stop at 30 s without a checkpoint](backend-persistence-recovery.md#1-explicit-decisions-and-invariants) (2026-12-21),
+100 m of sight, the [starter Scout balance](../../specifications/navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23) and
+[live rations](../../specifications/spaceships/spaceship-building-and-survival.md#live-rations-approved-2026-12-23) (2026-12-23), and
+wreck boarding and docking later in [#1282](https://github.com/mr-exception/salimon/issues/1282) (2026-12-23).
+
+Open for the owner before the cutover: the version rule and the new test database proposed above, which missing features the first online release may lack,
+and the production limits.

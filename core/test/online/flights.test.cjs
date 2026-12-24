@@ -71,7 +71,30 @@ test('an outcome that settles while the ship flies loses no spent energy, live a
     assert.ok(Math.hypot(...flown.motion.positionM.map((value, axis) => value - live.motion.positionM[axis])) < 1e-6)
     // Machines earn and spend nothing for downtime, but thrust is paid.
     assert.equal(stored(recovered), stored(onward) + 60 * 5000)
+    assert.deepEqual(recovered.machines.scout.machines.modules, onward.machines.scout.machines.modules)
   }
+})
+
+test('recovery flies a landing that still waits in orbit in long steps, and still lands it on its site', async () => {
+  const { source, flight } = await openStarterCatalog()
+  let steps = 0
+  const counted = openFlights({ ...flight, step: (...values) => { steps++; return flight.step(...values) } }, source.sampleTtOffsetS(0).bodies[0].muM3PerS2)
+  const orbit = counted.recover(launched(reserveQ), at(600 * 60))
+  const { scout } = orbit.ships, { power } = orbit.machines.scout.machines
+  const { state: reserved } = reserveFlight(power, power.revision, 'thrust', 10e9 * 60)
+  const waiting = { ...orbit, ships: { scout: { ...scout, flight: counted.prepare(scout, 'landing', 0, at(600 * 60)) } },
+    machines: { scout: { ...orbit.machines.scout, machines: { ...orbit.machines.scout.machines, power: reserved } } } }
+  steps = 0
+  const later = 1200 * 60, live = run(waiting, 600 * 60, later)
+  const recovered = counted.recover(waiting, at(later))
+  assert.equal(steps, 600)
+  const [a, b] = [recovered, live].map(({ ships }) => ships.scout.flight)
+  assert.deepEqual([a.tick, a.program, a.orbiting], [b.tick, { kind: 'landing' }, true])
+  assert.ok(Math.hypot(...a.motion.positionM.map((value, axis) => value - b.motion.positionM[axis])) < 1)
+  const { machines: { scout: { machines: after } }, ships } = counted.recover(waiting, at(6000 * 60))
+  assert.deepEqual(ships.scout, { shipId, frame, door: 'closed' })
+  assert.deepEqual(after.power.reservations, [])
+  assert.ok(after.power.freeQ > reserved.freeQ && after.power.freeQ < power.freeQ)
 })
 
 test('running out of energy ends the program, returns the rest and leaves the ship down where it fell', () => {

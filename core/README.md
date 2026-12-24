@@ -79,7 +79,18 @@ default is `false`. Supply:
 
 `epoch` is the universe's TT origin. The first activation pins it to the database.
 `simulation.tickDebt` also bounds how much downtime a restart can recover, at 60
-ticks per second. A longer outage blocks gameplay until the bound is raised.
+ticks per second. A longer outage blocks gameplay until the bound is raised, and
+the startup failure is logged as `downtime_exceeds_recovery_bound`.
+A restart flies every ship through that downtime in one transaction, which MongoDB ends
+after 60 seconds by default. A takeoff or landing took about 0.2 s per ship on a cloud
+machine with 4 cores, so a full zone of 16 ships takes several seconds.
+`simulation.ioTimeoutMs` bounds each lease write and commit, and the retries of each
+simulation transaction. Shutting down after an outage can wait that long.
+The whole zone shares one command queue. `simulation.queuedCommands` needs room for a
+command from every player at once, or Core answers some of them with `unavailable`.
+When the database is lost, Core stops the game at once and stays closed, also after the
+database returns. `/api/v1/health/ready` then reports `simulation: unavailable` until
+Core is restarted. Docker does not restart an unhealthy container by itself.
 `visibility.distanceM` is how far a player sees other characters and Scouts. The
 approved value is 100.
 
@@ -127,6 +138,14 @@ including production fail-closed behavior, unavailable and ready database states
 CORS, and restricted OpenAPI. The packaged lifecycle check runs nightly and
 can be dispatched for diagnosis. It verifies that liveness survives a database
 outage and readiness recovers after the replica set returns.
+
+The [readiness check](test/online/readiness.test.cjs) plays two signed-in players through
+the compiled entry point: walking, mining, crafting, a flight to orbit and back, a killed
+Core, a reconnect, sleep in the pod and dropped loot. It uses only the public HTTP and
+gameplay protocol. It moves Core's clock forward, and Core still simulates every tick
+while it runs. Its [second part](test/online/readiness-limits.test.cjs) covers forged and
+revoked access, abusive input, a lost database and a full zone of 16 moving players, and
+prints the pace that it measured.
 
 The GitHub Actions `build` gate reports the context required by main. For
 Core-only changes the Core build, unit and API job runs independently. Client

@@ -117,3 +117,21 @@ test('stale Mongo owner cannot advance a durable effect or publication after han
   assert.equal(await db.collection('fixture_authority').countDocuments(), 1)
   await next.release(nextFence)
 })
+
+test('a transaction left open by a lost connection holds the owner no longer than its timeout', { timeout: 30_000 }, async t => {
+  const { db, cleanups } = await fixture(t)
+  const owner = simulationOwnerFence(db, 'fixture timeline', 20_000, 500)
+  const fence = await owner.acquire()
+  const abandoned = db.client.startSession()
+  cleanups.push(() => abandoned.endSession())
+  abandoned.startTransaction()
+  assert.equal(await owner.lock(fence, abandoned), true)
+  for (const blocked of [() => owner.renew(fence), () => owner.release(fence),
+    () => owner.transact(fence, async () => assert.fail('conflicting effect executed'))]) {
+    const began = performance.now()
+    await assert.rejects(blocked(), /time/)
+    assert.ok(performance.now() - began < 5000)
+  }
+  await abandoned.abortTransaction()
+  assert.equal(await owner.renew(fence), true)
+})

@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
+const { once } = require('node:events')
+const { connect: connectTcp, createServer } = require('node:net')
 const { hashNewPassword } = require('../../dist/auth/password')
 const { gameplayPath } = require('../../dist/gameplay-network/protocol')
 const { connect, database, entryPoint, until } = require('./fixture.cjs')
@@ -9,7 +11,8 @@ const password = 'synthetic readiness password'
 /** The compiled Core behind its real HTTP sign-in, reached as the trusted ingress would reach it. */
 async function deployment(t, overrides, options) {
   const env = await database(t)
-  const entry = await entryPoint(env, overrides, options)
+  const store = options?.cuttable ? await cuttable(env, env.mongodbUri) : undefined
+  const entry = await entryPoint({ ...env, ...(store && { mongodbUri: store.uri }) }, overrides, options)
   const base = `http://127.0.0.1:${entry.port}/api/v1/`
   const url = `ws://127.0.0.1:${entry.port}${gameplayPath}`
   const origin = env.config.clientPublicUrl
@@ -37,7 +40,29 @@ async function deployment(t, overrides, options) {
   }
   /** Connect as soon as Core admits players again. */
   const join = session => until(async () => connect(url, session.token).catch(() => null), 'Core did not admit the player')
-  return { ...env, ...entry, url, request, register, signIn, join }
+  return { ...env, ...entry, store, url, request, register, signIn, join }
+}
+
+/** A path to MongoDB that can fail like a network. */
+async function cuttable(env, uri) {
+  const target = new URL(uri)
+  const links = new Set()
+  let cut = false
+  const server = createServer(socket => {
+    if (cut) return void socket.destroy()
+    const upstream = connectTcp(Number(target.port), target.hostname)
+    for (const [from, to] of [[socket, upstream], [upstream, socket]]) {
+      links.add(from)
+      from.on('error', () => {}).on('close', () => { links.delete(from); to.destroy() }).pipe(to)
+    }
+  }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const via = new URL(uri)
+  via.port = String(server.address().port)
+  const drop = () => { for (const link of links) link.destroy() }
+  // Runs after Core has stopped, because cleanups run in reverse.
+  env.cleanups.push(() => { server.close(); drop() })
+  return { uri: via.href, cut() { cut = true; drop() }, restore() { cut = false } }
 }
 
 const entity = (client, id) => client.last().entities.find(entry => entry.id === id)

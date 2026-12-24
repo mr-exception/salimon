@@ -218,3 +218,35 @@ test('gear is worn, fitted and switched only as the server allows', async ({ pag
   await expect(suit.getByRole('button').first()).toHaveAttribute('aria-disabled', 'true')
   expect((await requests(page)).map(({ kind }) => kind)).toEqual(['place-gear', 'place-gear', 'switch-suit', 'place-gear'])
 })
+
+test('dropped belongings can be taken as far as they fit, and never twice', async ({ page }, info) => {
+  await open(page, 'loot')
+  const dialog = page.getByRole('dialog', { name: 'Dropped belongings' })
+  await expect(dialog).toContainText('out of reach')
+  await page.evaluate(() => {
+    const { server } = window
+    server.loot = [{ id: 'loot:1', revision: '0', items: { mineral: 5, biomass: 1 }, grams: 9500, gear: [
+      { id: 'gear:0:theirs', definitionId: 'suit:basic', remaining: '500/1', location: { kind: 'equipped' } },
+      { id: 'gear:0:their-module', definitionId: 'module:poison:t1', remaining: '1000/1', location: { kind: 'installed', suitId: 'gear:0:theirs', slot: 0 } }] }]
+    server.publish()
+  })
+  // 7.5 of 10 kg are carried already.
+  await expect(dialog.getByLabel('Banded mineral quantity').locator('option')).toHaveCount(2)
+  await expect(dialog.getByRole('button', { name: 'Take Basic spacesuit' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(dialog).toContainText('with Poison module · Tier 1')
+  await page.screenshot({ path: info.outputPath('loot.png') })
+  await dialog.getByRole('button', { name: 'Take 2 Banded mineral' }).click()
+  await expect(feedback(page)).toHaveText('You took 2 Banded mineral.')
+  await expect(dialog).toContainText('Banded mineral × 3')
+  // Someone else takes the biomass just before this request arrives.
+  await page.evaluate(() => {
+    const { server } = window
+    server.network = 'hold'
+    document.querySelectorAll<HTMLElement>('dialog button').forEach(button => { if (button.textContent === 'Take 1 Plate biomass') button.click() })
+    server.loot = [{ ...server.loot[0]!, revision: '9', items: { mineral: 3 } }]
+    server.publish()
+    server.release()
+  })
+  await expect(feedback(page)).toHaveText(/contents changed first/)
+  expect(await page.evaluate(() => window.server.goods.inventory.items)).toEqual({ mineral: 5, biomass: 2 })
+})

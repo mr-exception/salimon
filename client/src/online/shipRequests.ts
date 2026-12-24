@@ -115,10 +115,11 @@ export class ShipRequests {
 
   /** Receipts carry no reason, so only a changed load or ship can be told apart. */
   #refusal(intent: PlayerIntent) {
-    const { cargo, ship, storage } = this.#server.self ?? {}
+    const { cargo, ship, storage, loot } = this.#server.self ?? {}
     const store = 'containerId' in intent ? storage?.find(({ id }) => id === intent.containerId) : undefined
     const changed = 'carriedRevision' in intent && cargo && cargo.revision !== intent.carriedRevision ||
       'shipRevision' in intent && ship && ship.revision !== intent.shipRevision ||
+      'lootRevision' in intent && loot?.find(({ id }) => id === intent.lootId)?.revision !== intent.lootRevision ||
       'storedRevision' in intent && store && store.revision !== intent.storedRevision
     return changed ? 'Refused, because the contents changed first. Nothing else happened. Check them and try again.'
       : refusals[intent.kind === 'interact' ? intent.action : intent.kind] ??

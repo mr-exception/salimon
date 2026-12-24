@@ -17,27 +17,29 @@ function home(player: Player) {
 /** Spots that Core's own journey uses to reach the fixtures. */
 const spots = { storage: [.7, 4.25], fabricator: [-.6, 3.9], bench: [1.2, -.1], core: [.9, 1.8] } as const satisfies Record<string, Point2>
 
+/** Work the nearest outcrop until the character carries enough. */
+async function gather(player: Player, itemId: string, name: string, count: number) {
+  const { page } = player
+  const start = canonical(player, ownId(player))
+  const [at] = [...player.view().objects.values()].filter(({ deposit }) => deposit?.itemId === itemId && deposit.remaining > count)
+    .map(({ place: { point } }) => point).sort((a, b) => distance(a, start) - distance(b, start))
+  await travel(player, [at![0], at![1] + 1.4])
+  await expect(page.locator('[data-prompt]')).toContainText('Gather ' + name)
+  await page.keyboard.press('e')
+  await expect(page.getByRole('progressbar', { name: 'Next item' })).toBeVisible()
+  await expect.poll(() => carried(player, itemId)).toBeGreaterThanOrEqual(count)
+  await page.screenshot({ path: test.info().outputPath(itemId + '-1280x800.png') })
+  await page.getByRole('button', { name: 'Stop gathering' }).click()
+  await expect(page.getByRole('progressbar', { name: 'Next item' })).toBeHidden()
+  await expect(page.locator(`[data-item="${itemId}"]`)).toContainText(`× ${carried(player, itemId)}`)
+}
+
 test.afterEach(async ({ browser }) => { for (const context of browser.contexts()) await context.close() })
 
 test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core', async ({ browser }, info) => {
   const player = await join(browser, 'Maker', { width: 1280, height: 800 })
   const { page } = player
   const aboard = home(player)
-  const start = canonical(player, ownId(player))
-
-  async function gather(itemId: string, name: string, count: number) {
-    const [at] = [...player.view().objects.values()].filter(({ deposit }) => deposit?.itemId === itemId && deposit.remaining > count)
-      .map(({ place: { point } }) => point).sort((a, b) => distance(a, start) - distance(b, start))
-    await travel(player, [at![0], at![1] + 1.4])
-    await expect(page.locator('[data-prompt]')).toContainText('Gather ' + name)
-    await page.keyboard.press('e')
-    await expect(page.getByRole('progressbar', { name: 'Next item' })).toBeVisible()
-    await page.screenshot({ path: info.outputPath(itemId + '-1280x800.png') })
-    await expect.poll(() => carried(player, itemId)).toBeGreaterThanOrEqual(count)
-    await page.getByRole('button', { name: 'Stop gathering' }).click()
-    await expect(page.getByRole('progressbar', { name: 'Next item' })).toBeHidden()
-    await expect(page.locator(`[data-item="${itemId}"]`)).toContainText(`× ${carried(player, itemId)}`)
-  }
   const use = async (name: string, spot: Point2) => {
     await travel(player, aboard(spot))
     await page.getByRole('button', { name: 'Open ' + name }).click()
@@ -47,8 +49,8 @@ test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core',
   const close = (name: string) => dialog(player, name).getByRole('button', { name: 'Close ' + name }).click()
 
   await test.step('gather whole items from shared outcrops', async () => {
-    await gather('mineral', 'Banded mineral', 5)
-    await gather('biomass', 'Plate biomass', 1)
+    await gather(player, 'mineral', 'Banded mineral', 5)
+    await gather(player, 'biomass', 'Plate biomass', 1)
   })
 
   await test.step('store and take, also after the server was away', async () => {
@@ -113,4 +115,29 @@ test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core',
   })
   // The local expedition of this browser was never touched.
   expect(await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)).toBe(localSave)
+})
+
+test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ browser }, info) => {
+  const [loser, finder] = await Promise.all([join(browser, 'Loser', { width: 1280, height: 800 }), join(browser, 'Finder', { width: 900, height: 600 })])
+  await gather(loser, 'mineral', 'Banded mineral', 2)
+  const dropped = carried(loser, 'mineral'), spot = canonical(loser, ownId(loser))
+  await loser.page.getByRole('button', { name: 'Leave world' }).click()
+  await dialog(loser, 'Leave the world?').getByRole('button', { name: 'Leave world' }).click()
+  await expect(loser.page.locator('.online-notice')).toContainText('You left the world')
+  await travel(finder, [spot[0], spot[1] + 1])
+  await finder.page.getByRole('button', { name: 'Search dropped belongings' }).click()
+  const loot = dialog(finder, 'Dropped belongings'), answer = loot.getByLabel('Server feedback')
+  await loot.getByRole('button', { name: `Take ${dropped} Banded mineral` }).click()
+  await expect(answer).toHaveText(`You took ${dropped} Banded mineral.`)
+  await finder.page.screenshot({ path: info.outputPath('loot-900x600.png') })
+  await loot.getByRole('button', { name: 'Take Basic spacesuit' }).click()
+  await expect(answer).toHaveText('You took the Basic spacesuit.')
+  await expect(loot).toContainText('Nothing is left here.')
+  expect(carried(finder, 'mineral')).toBe(dropped)
+
+  // The loser comes back in its pod with nothing.
+  await loser.page.getByRole('button', { name: 'Enter again' }).click()
+  await live(loser)
+  expect(self(loser).cargo!.items).toEqual({})
+  expect(self(loser).cargo!.gear ?? []).toEqual([])
 })

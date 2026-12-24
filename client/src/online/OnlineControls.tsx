@@ -10,6 +10,7 @@ import { OnlineCorePanel } from './OnlineCorePanel.tsx'
 import { OnlineEquipmentPanel } from './OnlineEquipmentPanel.tsx'
 import { OnlineFabricatorPanel } from './OnlineFabricatorPanel.tsx'
 import { OnlineGathering, OnlineInventory, OnlineVitals } from './OnlineHud.tsx'
+import { OnlineLootPanel } from './OnlineLootPanel.tsx'
 import { OnlineStoragePanel } from './OnlineStoragePanel.tsx'
 import type { OnlineFrame, OnlineSession } from './session.ts'
 import type { ShipRequests } from './shipRequests.ts'
@@ -20,7 +21,7 @@ import { atEdge } from './world.ts'
 // The world is drawn many times a second. An open panel only follows its own state.
 const panels = {
   storage: memo(OnlineStoragePanel), core: memo(OnlineCorePanel), fabricator: memo(OnlineFabricatorPanel),
-  bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel),
+  bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel), loot: memo(OnlineLootPanel),
 } as const
 const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench' } as const
 
@@ -28,6 +29,7 @@ function describe(use: Use): readonly [name: string, action: string] {
   switch (use.kind) {
     case 'door': return ['Aft boarding door', use.closed ? onlineText.openDoor : onlineText.closeDoor]
     case 'fixture': return [fixtureNames[use.fixture], `Open ${fixtureNames[use.fixture]}`]
+    case 'loot': return ['Dropped belongings', 'Search dropped belongings']
     case 'outcrop': return [itemName(use.itemId), `Gather ${itemName(use.itemId)}`]
   }
 }
@@ -52,6 +54,7 @@ export function OnlineControls({ online, requests, frame, live, showHints, onSto
   }
   const act = async (use: Use) => {
     if (use.kind === 'fixture') { show(use.fixture); return }
+    if (use.kind === 'loot') { show('loot'); return }
     if (use.kind === 'door') {
       requests.send({ kind: 'interact', action: use.closed ? 'open' : 'close', targetId: use.shipId + ':entry' }, '')
       return

@@ -116,6 +116,7 @@ opens online versions, and the local panels and saves keep working as before unt
 | [Fabricator](../../client/src/online/OnlineFabricatorPanel.tsx) | `start-job`, `claim-output` |
 | [Gear Crafting Bench](../../client/src/online/OnlineBenchPanel.tsx) | `start-job`, `repair-suit`, `claim-output`, `upgrade-tool` |
 | [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit` |
+| [Dropped belongings](../../client/src/online/OnlineLootPanel.tsx) | `take-loot`, `take-loot-gear` |
 | World and inventory | `interact` for doors and gathering, `eat` |
 
 Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be

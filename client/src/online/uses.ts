@@ -2,7 +2,7 @@ import { GATHERING_REACH_M } from '../../../core/src/crafting/resourceGathering.
 import { SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import type { OnlineFrame } from './session.ts'
-import { doorInReach, GROUND } from './world.ts'
+import { doorInReach, GROUND, spotOf } from './world.ts'
 
 /** Machines and storage aboard a Scout. */
 export type Fixture = 'storage' | 'core' | 'fabricator' | 'bench'
@@ -12,6 +12,7 @@ export type Use =
   | { readonly kind: 'door'; readonly shipId: string; readonly closed: boolean }
   | { readonly kind: 'fixture'; readonly fixture: Fixture }
   | { readonly kind: 'outcrop'; readonly id: string; readonly itemId: string }
+  | { readonly kind: 'loot' }
 
 /** The published Scout fixtures share this reach. */
 const fixtureReachM = 1.9
@@ -30,6 +31,11 @@ export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
   }
   const door = doorInReach(spot, scouts)
   if (door) offer({ kind: 'door', shipId: door.id, closed: door.closed }, SCOUT_POINTS.entry, minus(spot.point, door.at!), Infinity)
+  // Core lists what lies in reach. All of it is one use.
+  for (const { id } of self.loot ?? []) {
+    const lying = objects.get(id), at = lying && spotOf(lying.place, scouts)
+    if (at && !found.some(({ use }) => use.kind === 'loot')) offer({ kind: 'loot' }, at.point, spot.point, Infinity)
+  }
   const { shipId } = place
   if (shipId === null) {
     for (const { id, place: { shipId, point }, deposit } of objects.values()) {

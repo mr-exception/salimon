@@ -1,0 +1,28 @@
+import { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { OnlineStoragePanel } from '../../src/online/OnlineStoragePanel.tsx'
+import { ShipRequests } from '../../src/online/shipRequests.ts'
+import { SampleServer } from './sampleServer.ts'
+import '../../src/styles.css'
+
+const freshSuit = { id: 'gear:0:spare-suit', definitionId: 'suit:basic', remaining: '1000/1', location: { kind: 'inventory' } } as const
+const spare = [freshSuit, { id: 'gear:0:spare-module', definitionId: 'module:poison:t1', remaining: '1000/1', location: { kind: 'installed', suitId: freshSuit.id, slot: 0 } }] as const
+const server = new SampleServer({ items: { mineral: 3, biomass: 2 }, stored: { mineral: 9, biomass: 4 }, equipment: { version: 1, generation: 0, instances: [...spare] } })
+const requests = new ShipRequests(server)
+declare global { interface Window { server: SampleServer; cues: string[] } }
+window.server = server
+window.cues = []
+
+const panels = { storage: OnlineStoragePanel } as const
+type Name = keyof typeof panels
+
+function Page() {
+  const [open, setOpen] = useState<Name | null>(null)
+  const Panel = open && panels[open]
+  return <main className="expedition-ui">
+    {(Object.keys(panels) as Name[]).map(name => <button key={name} onClick={() => setOpen(name)}>Open {name}</button>)}
+    {Panel && <Panel requests={requests} onClose={() => setOpen(null)} onCue={cue => window.cues.push(cue)} />}
+  </main>
+}
+
+createRoot(document.getElementById('root')!).render(<Page />)

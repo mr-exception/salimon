@@ -89,6 +89,28 @@ requirements, not playable behavior. “Decision pending” identifies missing r
 | Universe | `sampleUniverse.ts`, `scanner.ts`, `contact.ts`: illustrative radar catalog, scanning, conservative contact; `planetarySite.ts`: original authored site; `surfaceSite.ts`: deterministic sparse planet/moon patches, tangent frames, clearance and saved local site state | [Versioned canonical surface and P02 geology](browser-planet-surface.md) are delivered (#847/#848): deterministic provinces/relief, swept slope collision, landing footprints, body-wide revision binding and bounded physical ground preview. Continuous regional walking and bounded baseline streaming are delivered by `regionStream.ts` and the chart handoff in `topDownRuntime.ts` (#849). Scientific catalogs, travel/opening narrative and full universe integration remain future browser work; native catalog claims are historical |
 | Ship damage | `contact.ts` supplies terminal whole-ship flight impacts; `TopDownView.tsx` and `topDownRuntime.ts` expose terminal status and block walking/interaction without a landed site (#844) | [Approved 2D damage](../specifications/navigation/cockpit-navigation-and-reconnect.md#current-ship-damage-scope-simplification) is **ship-wide**. Localized room/module damage is legacy/deferred, never silently restored. [D2](../specifications/characters/loot-wreck-recovery-d2.md) defines the future persistent wreck and recovery contract |
 
+## Online ship and inventory panels
+
+[#1218](https://github.com/mr-exception/salimon/issues/1218) moves the panels to the live server. The first half
+builds online versions beside the local ones. The game does not open them yet. The local panels and saves keep
+working as before until the cutover.
+
+- [`online/panelServer.ts`](../../client/src/online/panelServer.ts) is all that the panels need from the gameplay
+  connection of [#1217](https://github.com/mr-exception/salimon/issues/1217).
+- [`online/shipRequests.ts`](../../client/src/online/shipRequests.ts) sends one request at a time with the revisions
+  that the player saw. A panel shows a result only after a snapshot holds it. A request without an answer is asked
+  again with the same operation ID after a reconnect, so it settles once. Nothing is sent for another character.
+- Core's receipts give no reason for a refusal. A panel explains what it can check with the shared rules before it
+  asks, and otherwise says whether the contents changed first.
+
+| Panel | Server requests |
+| --- | --- |
+| [Scout Storage](../../client/src/online/OnlineStoragePanel.tsx) | `move-items`, `move-gear` |
+
+The [browser checks](../../client/tests/online-panels.spec.ts) run with `npm run test:browser:panels`. They use a
+[sample server](../../client/tests/online-panels/sampleServer.ts) that settles requests with Core's own rules and the
+shared codec. It has no reach checks, other players or database, so it does not replace checks against the real Core.
+
 ## Legacy contracts and supersession
 
 The native Rust source, models and tools are absent from the active checkout.

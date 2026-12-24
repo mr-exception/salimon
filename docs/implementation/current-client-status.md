@@ -129,6 +129,9 @@ opens the online versions. The local panels and saves exist only in the developm
 [Sound and music](../specifications/experience/audio-and-atmosphere.md#online-sound) follow the snapshots and the
 answers of Core. Settings has the volumes, also on the start screen.
 
+[First-use tips and the help window](../specifications/experience/player-experience.md#online-guidance) have their own
+online topics and progress.
+
 Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be
 undone. Item transfers keep theirs.
 

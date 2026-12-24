@@ -1,3 +1,14 @@
+export interface GuideEntry {
+  readonly category: 'Surface' | 'Survival' | 'Scout' | 'Flight'
+  readonly title: string
+  readonly text: string
+}
+/** Topics in the order in which they are offered, and where the browser keeps their progress. */
+export interface Guide<Topic extends string> {
+  readonly key: string
+  readonly topics: Readonly<Record<Topic, GuideEntry>>
+}
+
 export const FIRST_USE_KEY = 'salimon:first-use-guide:v1'
 
 export const GUIDE_TOPICS = {
@@ -12,16 +23,19 @@ export const GUIDE_TOPICS = {
   movement: { category: 'Surface', title: 'Movement', text: 'Walk with W A S D or right-click reachable ground. Use the wheel to zoom, middle-drag to pan, Space to resume follow and 0 to reset zoom while the scene has focus.' },
 } as const
 
-export type GuideTopic = keyof typeof GUIDE_TOPICS
-export type GuideProgress = Partial<Record<GuideTopic, 'dismissed' | 'complete'>>
-export const GUIDE_ORDER = Object.keys(GUIDE_TOPICS) as GuideTopic[]
+/** The guide of the local game. */
+export const localGuide: Guide<GuideTopic> = { key: FIRST_USE_KEY, topics: GUIDE_TOPICS }
 
-export function readGuideProgress(storage: Pick<Storage, 'getItem'>): GuideProgress | null {
+export type GuideTopic = keyof typeof GUIDE_TOPICS
+export type GuideProgress<Topic extends string = string> = Partial<Record<Topic, 'dismissed' | 'complete'>>
+export const guideOrder = <Topic extends string>({ topics }: Guide<Topic>) => Object.keys(topics) as Topic[]
+
+export function readGuideProgress<Topic extends string>(guide: Guide<Topic>, storage: Pick<Storage, 'getItem'>): GuideProgress<Topic> | null {
   try {
-    const raw = JSON.parse(storage.getItem(FIRST_USE_KEY) ?? 'null')
+    const raw = JSON.parse(storage.getItem(guide.key) ?? 'null')
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-    const progress: GuideProgress = {}
-    for (const id of GUIDE_ORDER) {
+    const progress: GuideProgress<Topic> = {}
+    for (const id of guideOrder(guide)) {
       if (raw[id] === 'dismissed' || raw[id] === 'complete') progress[id] = raw[id]
     }
     return progress
@@ -30,11 +44,11 @@ export function readGuideProgress(storage: Pick<Storage, 'getItem'>): GuideProgr
   }
 }
 
-export function recordGuideProgress(progress: GuideProgress, id: GuideTopic, result: 'dismissed' | 'complete'): GuideProgress {
+export function recordGuideProgress<Topic extends string>(progress: GuideProgress<Topic>, id: Topic, result: 'dismissed' | 'complete'): GuideProgress<Topic> {
   if (progress[id] === 'complete' || progress[id] === result) return progress
   return { ...progress, [id]: result }
 }
 
-export function nextGuideTopic(progress: GuideProgress, eligible: Partial<Record<GuideTopic, boolean>>): GuideTopic | undefined {
-  return GUIDE_ORDER.find(id => eligible[id] && !progress[id])
+export function nextGuideTopic<Topic extends string>(guide: Guide<Topic>, progress: GuideProgress<Topic>, eligible: Partial<Record<Topic, boolean>>): Topic | undefined {
+  return guideOrder(guide).find(id => eligible[id] && !progress[id])
 }

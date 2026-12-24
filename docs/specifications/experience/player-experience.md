@@ -68,6 +68,20 @@ Scout and Flight topics for the currently implemented controls and equipment.
 Reset first-use guide clears topic progress without changing the saved
 expedition or the preference to show prompts.
 
+### Online guidance
+
+The online game follows the same rules with its own topics: movement, gathering,
+the entry door, safe logout in the pod, crafting, the Energy Core and storage, the
+cockpit, flight, equipment, and hunger and tiredness. It teaches only what the
+online game offers. A tip appears where its action is possible, one at a time,
+and stays away while a window or a connection notice is open. Its progress is a
+browser preference, separate from the local game's, and Core never learns of it.
+
+Help (F1) opens the field manual, the control reference and the reset. The
+setting to show prompts is the shared General preference.
+[`guide.ts`](../../../client/src/online/guide.ts) owns the topics and their
+conditions.
+
 A successful write briefly shows “Expedition saved.” A failure pauses the
 expedition and offers a confirmed return to the last saved state. The main
 menu can download the stored bytes before a player explicitly replaces an

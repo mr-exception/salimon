@@ -31,7 +31,7 @@ export function usePlayerPreferences() {
   }
 }
 
-/** `online` leaves out what only the local game has: a moving camera, cockpit steering and guided tips. */
+/** `online` leaves out what only the local game has: a moving camera and cockpit steering. */
 export function PlayerSettings({ audio, graphics, player, online = false }: {
   online?: boolean
   audio: ReturnType<typeof useAudioPreferences>
@@ -61,8 +61,8 @@ export function PlayerSettings({ audio, graphics, player, online = false }: {
     </details>
     <details>
       <summary>{settingsText.general}</summary>
-      {!online && <label><input type="checkbox" checked={preferences.showContextualGuidance}
-        onChange={event => change({ showContextualGuidance: event.currentTarget.checked })} /> {settingsText.contextualGuidance}</label>}
+      <label><input type="checkbox" checked={preferences.showContextualGuidance}
+        onChange={event => change({ showContextualGuidance: event.currentTarget.checked })} /> {settingsText.contextualGuidance}</label>
       <label><input type="checkbox" checked={preferences.showControlHints}
         onChange={event => change({ showControlHints: event.currentTarget.checked })} /> {settingsText.controlHints}</label>
     </details>

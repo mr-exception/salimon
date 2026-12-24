@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } 
 import { acceptsFlightShortcut } from '../input.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { menuText, onlineText } from '../ui/interfaceText.ts'
-import { Button } from '../ui/primitives.tsx'
+import { Button, KeyHint } from '../ui/primitives.tsx'
+import { FirstUseTip } from '../FirstUseGuide.tsx'
 import { itemName } from './cargo.ts'
 import { cockpitDark } from './condition.ts'
 import { ConnectionLost } from './connection.ts'
@@ -12,10 +13,12 @@ import { OnlineCorePanel } from './OnlineCorePanel.tsx'
 import { OnlineEquipmentPanel } from './OnlineEquipmentPanel.tsx'
 import { OnlineFabricatorPanel } from './OnlineFabricatorPanel.tsx'
 import { OnlineGathering, OnlineInventory, OnlineVitals } from './OnlineHud.tsx'
+import { OnlineHelp, useOnlineGuide } from './OnlineHelp.tsx'
 import { OnlineLootPanel } from './OnlineLootPanel.tsx'
 import { OnlinePodPanel } from './OnlinePodPanel.tsx'
 import { OnlineStoragePanel } from './OnlineStoragePanel.tsx'
 import { OnlineTransferPanel } from './OnlineTransferPanel.tsx'
+import { onlineGuide } from './guide.ts'
 import type { OnlineFrame, OnlineSession } from './session.ts'
 import type { ShipRequests } from './shipRequests.ts'
 import { RetryAction, useOutcomeCue, type OnlinePanelProps } from './usePanel.tsx'
@@ -41,8 +44,11 @@ function describe(use: Use): readonly [name: string, action: string] {
 }
 
 /** Everything that the player does besides walking. */
-export function OnlineControls({ online, requests, frame, live, showHints, onCue, onStop, onSettings, onLeave }: {
+export function OnlineControls({ online, requests, frame, live, quiet, showTips, showHints, onCue, onStop, onSettings, onLeave }: {
   online: OnlineSession; requests: ShipRequests; frame: OnlineFrame; live: boolean; showHints: boolean
+  /** Another dialog needs the player's attention. */
+  quiet: boolean
+  showTips: boolean
   onCue: NonNullable<OnlinePanelProps['onCue']>
   /** Stand still, so that a use is not walked away from. */
   onStop: () => void; onSettings: () => void; onLeave: () => void
@@ -53,8 +59,15 @@ export function OnlineControls({ online, requests, frame, live, showHints, onCue
   useOutcomeCue(state, open ? undefined : onCue)
   const close = useCallback(() => setOpen(undefined), [])
   const { self } = frame.view
+  const [help, setHelp] = useState(false)
+  // A lost connection has its own notice.
+  useEffect(() => { if (!live) setHelp(false) }, [live])
   const working = self?.gathering?.targetId
   const uses = live && !open ? usesInReach(frame).filter(use => use.kind !== 'outcrop' || use.id !== working) : []
+
+  const guide = useOnlineGuide({ frame, state, uses, open, help, enabled: showTips })
+  const tip = live && !open && !help && !quiet ? guide.topic : undefined
+  const askHelp = () => { onStop(); setHelp(true) }
 
   const show = (panel: keyof typeof panels) => {
     onStop()
@@ -79,13 +92,16 @@ export function OnlineControls({ online, requests, frame, live, showHints, onCue
 
   const keys = useRef<(code: string) => void>(() => {})
   keys.current = code => {
-    if (!live || open) return
+    if (!live || open || help || quiet) return
     if (code === 'KeyE' && uses[0]) void act(uses[0])
     else if (code === 'KeyI') show('equipment')
+    else if (code === 'F1') askHelp()
   }
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
-      if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && acceptsFlightShortcut(event.target)) keys.current(event.code)
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || !acceptsFlightShortcut(event.target)) return
+      if (event.code === 'F1') event.preventDefault()
+      keys.current(event.code)
     }
     window.addEventListener('keydown', down)
     return () => window.removeEventListener('keydown', down)
@@ -101,10 +117,12 @@ export function OnlineControls({ online, requests, frame, live, showHints, onCue
       <OnlineVitals vitals={self?.vitals} darkCockpit={cockpitDark(self, frame.own.posture)} />
       <OnlineInventory state={state} requests={requests} onEquipment={() => show('equipment')}>
         <Button variant={self?.transferRequest ? 'primary' : 'secondary'} onClick={() => show('transfer')}>{self?.transferRequest ? 'Someone offers you a pod' : 'Stasis transfer'}</Button>
+        <Button variant="secondary" onClick={askHelp}>{onlineText.help} <KeyHint>F1</KeyHint></Button>
         <Button variant="secondary" onClick={onSettings}>{menuText.settings}</Button>
         <Button variant="secondary" onClick={onLeave}>{onlineText.leave}</Button>
       </OnlineInventory>
       <div className="top-down-bottom">
+        {tip && <FirstUseTip topic={onlineGuide.topics[tip]} onDismiss={() => guide.dismiss(tip)} />}
         <aside className="top-down-interaction" aria-label="Nearby interaction">
           <div><p data-prompt="" hidden={!nearest}>{nearest && `${nearest[0]} · ${nearest[1]} [E]`}</p>
             <StatusMessage priority={state.phase === 'refused' || state.phase === 'unanswered' ? 'error' : 'status'}>{answer || situation}</StatusMessage></div>
@@ -116,9 +134,10 @@ export function OnlineControls({ online, requests, frame, live, showHints, onCue
         </aside>
         {state.scout?.flight && <OnlineFlightStatus flight={state.scout.flight} />}
         <OnlineGathering gathering={self?.gathering} onStop={targetId => requests.send({ kind: 'interact', action: 'stop-gathering', targetId }, '')} />
-        {showHints && <footer><p>Right-click ground to walk · <strong>W A S D</strong> Walk · <strong>E</strong> Use · <strong>I</strong> Equipment · <strong>Esc</strong> Stop</p></footer>}
+        {showHints && <footer><p>Right-click ground to walk · <strong>W A S D</strong> Walk · <strong>E</strong> Use · <strong>I</strong> Equipment · <strong>F1</strong> Help · <strong>Esc</strong> Stop</p></footer>}
       </div>
     </>}
+    {help && <OnlineHelp progress={guide.progress} onReset={guide.reset} onClose={() => setHelp(false)} />}
     {Panel && <Panel requests={requests} onClose={close} onCue={onCue} />}
   </>
 }

@@ -1,5 +1,5 @@
 import { FieldManual } from './FirstUseGuide.tsx'
-import type { GuideProgress } from './firstUseGuide.ts'
+import { localGuide, type GuideProgress } from './firstUseGuide.ts'
 import { PlayerSettings, type usePlayerPreferences } from './PlayerSettings.tsx'
 import type { useExpeditionAudio } from './audio/ExpeditionAudio.tsx'
 import type { useWorldGraphics } from './rendering/WorldGraphicsSettings.tsx'
@@ -24,7 +24,7 @@ interface TopDownHelpProps {
 export function TopDownHelp({ open, gameplay, resourceSession, audio, graphics, player, guideProgress, onResetGuide, onDismiss, onNotebook, onGuidance }: TopDownHelpProps) {
   return <Dialog open={open} initialFocus="heading" title="Surface controls" onDismiss={onDismiss}>
       {resourceSession?.error && <StatusMessage priority="error">{resourceSession.error}</StatusMessage>}
-      {gameplay && <FieldManual progress={guideProgress} onReset={onResetGuide} />}
+      {gameplay && <FieldManual guide={localGuide} progress={guideProgress} onReset={onResetGuide} />}
       <details className="field-control-reference">
         <summary>Control reference</summary>
         <p>Right-click ground: move around obstacles. Right-click an object: always open its context menu; no action runs until you left-click an enabled option.</p>

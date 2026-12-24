@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { FIRST_USE_KEY, GUIDE_ORDER, GUIDE_TOPICS, nextGuideTopic, readGuideProgress, recordGuideProgress,
-  type GuideProgress, type GuideTopic } from './firstUseGuide.ts'
+import { guideOrder, nextGuideTopic, readGuideProgress, recordGuideProgress, type Guide, type GuideEntry, type GuideProgress } from './firstUseGuide.ts'
 import { Button } from './ui/primitives.tsx'
 
 const guideStorage = { getItem: (key: string) => localStorage.getItem(key) }
-type Signals = Partial<Record<GuideTopic, boolean>>
+type Signals<Topic extends string> = Partial<Record<Topic, boolean>>
 
-export function useFirstUseGuide(startedFromMenu: boolean, enabled: boolean, eligible: Signals, observed: Signals) {
-  const [progress, setProgress] = useState(() => readGuideProgress(guideStorage))
-  const previous = useRef<Signals>({})
+export function useFirstUseGuide<Topic extends string>(guide: Guide<Topic>, startedFromMenu: boolean, enabled: boolean, eligible: Signals<Topic>, observed: Signals<Topic>) {
+  const [progress, setProgress] = useState(() => readGuideProgress(guide, guideStorage))
+  const previous = useRef<Signals<Topic>>({})
   const started = startedFromMenu || progress !== null
 
   useEffect(() => {
@@ -16,26 +15,25 @@ export function useFirstUseGuide(startedFromMenu: boolean, enabled: boolean, eli
   }, [startedFromMenu])
   useEffect(() => {
     if (progress === null) return
-    try { localStorage.setItem(FIRST_USE_KEY, JSON.stringify(progress)) } catch { /* Keep progress in memory. */ }
-  }, [progress])
+    try { localStorage.setItem(guide.key, JSON.stringify(progress)) } catch { /* Keep progress in memory. */ }
+  }, [guide, progress])
   useEffect(() => {
-    const done = GUIDE_ORDER.filter(id => observed[id] && !previous.current[id])
+    const done = guideOrder(guide).filter(id => observed[id] && !previous.current[id])
     previous.current = observed
     if (!started || !done.length) return
     setProgress(current => done.reduce((next, id) => recordGuideProgress(next, id, 'complete'), current ?? {}))
   })
 
-  const topic = enabled && started ? nextGuideTopic(progress ?? {}, eligible) : undefined
+  const topic = enabled && started ? nextGuideTopic(guide, progress ?? {}, eligible) : undefined
   return {
     progress: progress ?? {},
     topic,
     reset: () => setProgress({}),
-    dismiss: (id: GuideTopic) => setProgress(current => recordGuideProgress(current ?? {}, id, 'dismissed')),
+    dismiss: (id: Topic) => setProgress(current => recordGuideProgress(current ?? {}, id, 'dismissed')),
   }
 }
 
-export function FirstUseTip({ id, onDismiss }: { id: GuideTopic; onDismiss: () => void }) {
-  const { title, text } = GUIDE_TOPICS[id]
+export function FirstUseTip({ topic: { title, text }, onDismiss }: { topic: GuideEntry; onDismiss: () => void }) {
   return <aside className="first-use-tip" aria-label="First-use guidance">
     <div role="status"><strong>{title}</strong><p>{text}</p></div>
     <Button variant="secondary" onClick={onDismiss}>Dismiss tip</Button>
@@ -44,25 +42,25 @@ export function FirstUseTip({ id, onDismiss }: { id: GuideTopic; onDismiss: () =
 
 const categories = ['Surface', 'Survival', 'Scout', 'Flight'] as const
 
-export function FieldManual({ progress, onReset }: { progress: GuideProgress; onReset: () => void }) {
+export function FieldManual<Topic extends string>({ guide, progress, open, onReset }: { guide: Guide<Topic>; progress: GuideProgress<Topic>; open?: boolean; onReset: () => void }) {
   const [query, setQuery] = useState('')
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const matches = GUIDE_ORDER.filter(id => {
-    const { category, title, text } = GUIDE_TOPICS[id]
+  const matches = guideOrder(guide).filter(id => {
+    const { category, title, text } = guide.topics[id]
     const haystack = `${category} ${title} ${text}`.toLowerCase()
     return terms.every(term => haystack.includes(term))
   })
-  return <details className="field-manual">
+  return <details className="field-manual" open={open}>
     <summary>Field manual</summary>
     <label>Search help <input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>
     {categories.map(category => {
-      const topics = matches.filter(id => GUIDE_TOPICS[id].category === category)
+      const topics = matches.filter(id => guide.topics[id].category === category)
       if (!topics.length) return null
       return <section key={category} aria-label={category}>
         <h3>{category}</h3>
         <dl>{topics.map(id => <div key={id}>
-          <dt>{GUIDE_TOPICS[id].title}{progress[id] === 'complete' && <small> · Completed</small>}</dt>
-          <dd>{GUIDE_TOPICS[id].text}</dd>
+          <dt>{guide.topics[id].title}{progress[id] === 'complete' && <small> · Completed</small>}</dt>
+          <dd>{guide.topics[id].text}</dd>
         </div>)}</dl>
       </section>
     })}

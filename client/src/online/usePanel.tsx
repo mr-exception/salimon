@@ -4,6 +4,7 @@ import type { FeedbackPriority } from '../ui/feedback.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
+import './onlinePanels.css'
 
 export interface OnlinePanelProps {
   readonly requests: ShipRequests

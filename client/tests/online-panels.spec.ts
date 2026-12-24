@@ -11,7 +11,7 @@ async function open(page: Page, name: string) {
 
 test('storage moves items and gear only after the server commits', async ({ page }, info) => {
   await open(page, 'storage')
-  const cabinet = page.getByRole('region', { name: 'Scout Storage' }), player = page.getByRole('region', { name: 'Your Inventory' })
+  const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
   await expect(player).toContainText('7500 / 10000 g · 3 / 12 slots')
   await player.getByLabel('Banded mineral quantity').fill('2')
   await player.getByRole('button', { name: 'Store 2 Banded mineral' }).click()
@@ -37,7 +37,7 @@ test('storage moves items and gear only after the server commits', async ({ page
 
 test('storage refuses what does not fit without asking, and shows changes by others', async ({ page }) => {
   await open(page, 'storage')
-  const cabinet = page.getByRole('region', { name: 'Scout Storage' })
+  const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true })
   await cabinet.getByLabel('Banded mineral quantity').fill('9')
   await cabinet.getByRole('button', { name: 'Take 9 Banded mineral' }).click()
   await page.getByRole('button', { name: 'Confirm take' }).click()
@@ -60,7 +60,7 @@ test('storage refuses what does not fit without asking, and shows changes by oth
 test('storage recovers a lost answer once, and a busy server can be asked again', async ({ page }, info) => {
   await page.setViewportSize({ width: 420, height: 800 })
   await open(page, 'storage')
-  const cabinet = page.getByRole('region', { name: 'Scout Storage' })
+  const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true })
   await page.evaluate(() => { window.server.network = 'lose' })
   await cabinet.getByRole('button', { name: 'Take 1 Plate biomass' }).click()
   await page.getByRole('button', { name: 'Confirm take' }).click()
@@ -77,4 +77,144 @@ test('storage recovers a lost answer once, and a busy server can be asked again'
   await page.evaluate(() => { window.server.network = 'up' })
   await page.getByRole('button', { name: 'Ask the server again' }).click()
   await expect(cabinet.getByText('Plate biomass × 2')).toBeVisible()
+})
+
+test('Core fuel, repair and upgrade follow the server', async ({ page }, info) => {
+  await open(page, 'core')
+  const core = page.getByRole('region', { name: 'Energy Core', exact: true })
+  await expect(core).toContainText('Energy reserve: 45 GJ / 60 GJ')
+  await core.getByRole('button', { name: 'Load position 2' }).click()
+  await expect(feedback(page)).toHaveText('Banded mineral loaded.')
+  await core.getByRole('button', { name: 'Withdraw position 2' }).click()
+  await expect(feedback(page)).toHaveText('Banded mineral moved to your inventory.')
+  await core.getByRole('button', { name: 'Load position 1' }).click()
+  await expect(core.getByRole('button', { name: 'Withdraw position 1' })).toBeVisible()
+  await page.evaluate(() => window.server.step(60))
+  await expect(core).toContainText('Position 1 left: 96 / 100 %')
+  await expect(core.getByRole('button', { name: 'Withdraw position 1' })).toHaveCount(0)
+  // Conversion alone never makes the next request stale. The Core is slightly worn now.
+  await page.evaluate(() => {
+    const { server } = window, { inventory, machines } = server.goods
+    server.goods = { ...server.goods, inventory: { ...inventory, items: { mineral: 6, biomass: 2 }, equipment: { version: 1, generation: 0, instances: [] } },
+      machines: { ...machines, modules: { ...machines.modules, core: { ...machines.modules.core, durability: '850/1' } } } }
+    server.carriedRevision++
+    server.publish()
+  })
+  await core.getByLabel('Mineral to spend').selectOption('2')
+  await core.getByRole('button', { name: 'Restore up to 200 points' }).click()
+  await expect(core).toContainText('Condition: 1000 / 1000 points')
+  await core.getByRole('button', { name: 'Upgrade capacity' }).click()
+  await expect(feedback(page)).toHaveText('Capacity upgraded to level 1.')
+  await expect(core).toContainText('/ 90 GJ')
+  await expect(core.getByRole('button', { name: 'Upgrade generation' })).toHaveAttribute('aria-disabled', 'true')
+  await page.screenshot({ path: info.outputPath('core.png'), fullPage: true })
+  expect((await requests(page)).map(({ kind }) => kind)).toEqual(['load-fuel', 'take-fuel', 'load-fuel', 'repair-module', 'upgrade-module'])
+})
+
+test('a storage upgrade closes the storage until the ship has paid for it', async ({ page }) => {
+  await open(page, 'storage')
+  const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true })
+  await cabinet.getByRole('button', { name: 'Take 1 Banded mineral' }).click()
+  await page.getByRole('button', { name: 'Confirm take' }).click()
+  await cabinet.getByRole('button', { name: 'Upgrade capacity' }).click()
+  await expect(feedback(page)).toHaveText(/out of use until its upgrade is done/)
+  await expect(cabinet.getByRole('button', { name: 'Take 1 Banded mineral' })).toBeDisabled()
+  await page.evaluate(() => window.server.step(3600))
+  await expect(cabinet).toContainText('/ 75000 g')
+  await expect(cabinet.getByRole('button', { name: 'Take 1 Banded mineral' })).toBeEnabled()
+})
+
+test('the Fabricator starts from shared stock, pauses without energy and hands over its output once', async ({ page }, info) => {
+  await open(page, 'fabricator')
+  const fabricator = page.getByRole('region', { name: 'Fabricator', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
+  await expect(fabricator).toContainText('1 needed · 12 available')
+  await fabricator.getByRole('combobox', { name: 'Recipe' }).selectOption({ label: 'Ration' })
+  await fabricator.getByRole('button', { name: 'Start fabrication' }).click()
+  await expect(feedback(page)).toHaveText('Ration started.')
+  await expect(player).toContainText('Plate biomass×1')
+  await expect(fabricator.getByRole('button', { name: 'Start fabrication' })).toHaveAttribute('aria-disabled', 'true')
+  await page.evaluate(() => {
+    const { server } = window, { machines } = server.goods
+    server.step(600)
+    server.goods = { ...server.goods, machines: { ...server.goods.machines, power: { ...machines.power, freeQ: 0 } } }
+    server.step(1)
+  })
+  await expect(fabricator).toContainText('Paused · not enough energy')
+  await expect(fabricator).toContainText('Ration: 50 / 100 %')
+  await page.screenshot({ path: info.outputPath('fabricator.png') })
+  await page.evaluate(() => {
+    const { server } = window, { machines } = server.goods
+    server.goods = { ...server.goods, machines: { ...machines, power: { ...machines.power, freeQ: 1_000_000_000 } } }
+    server.step(600)
+    server.network = 'lose'
+  })
+  await fabricator.getByRole('button', { name: 'Claim output' }).click()
+  await page.evaluate(() => window.server.reconnect())
+  await expect(feedback(page)).toHaveText('Ration moved to your inventory.')
+  await expect(player).toContainText('Ration×1')
+  await expect(fabricator.getByRole('button', { name: 'Claim output' })).toHaveCount(0)
+})
+
+test('the bench crafts gear, repairs a carried suit and upgrades the tool', async ({ page }, info) => {
+  await open(page, 'bench')
+  const bench = page.getByRole('region', { name: 'Gear Crafting Bench', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
+  await expect(bench).toContainText('This suit is not damaged.')
+  await bench.getByRole('button', { name: 'Upgrade gathering tool' }).click()
+  await expect(feedback(page)).toHaveText('Gathering tool upgraded.')
+  await expect(bench.getByRole('region', { name: 'Gathering tool' })).toHaveCount(0)
+  await page.evaluate(() => {
+    const { server } = window, { inventory } = server.goods, equipment = inventory.equipment!
+    server.goods = { ...server.goods, inventory: { ...inventory, equipment: { ...equipment,
+      instances: equipment.instances.map((gear, index) => index ? gear : { ...gear, remaining: '1999/2' }) } } }
+    server.publish()
+  })
+  await bench.getByLabel('HP to restore').fill('0.75')
+  await expect(bench).toContainText('Enter no more HP than the suit is missing.')
+  await bench.getByLabel('HP to restore').fill('')
+  await bench.getByRole('button', { name: 'Start suit repair' }).click()
+  await expect(feedback(page)).toHaveText('Suit repair started.')
+  await expect(player).not.toContainText('Basic spacesuit')
+  await page.evaluate(() => window.server.step(10))
+  await page.screenshot({ path: info.outputPath('bench.png') })
+  await bench.getByRole('button', { name: 'Claim output' }).click()
+  await expect(player).toContainText('Basic spacesuit')
+  await bench.getByLabel('Equipment recipe').selectOption({ label: 'Radiation module · Tier 1' })
+  await bench.getByRole('button', { name: 'Start gear crafting' }).click()
+  await page.evaluate(() => window.server.step(900))
+  await bench.getByRole('button', { name: 'Claim output' }).click()
+  await expect(player).toContainText('Radiation module · Tier 1')
+  const asked = await requests(page)
+  expect(asked.map(({ kind }) => kind)).toEqual(['upgrade-tool', 'repair-suit', 'claim-output', 'start-job', 'claim-output'])
+  expect(asked[1]).toMatchObject({ amount: '1/2' })
+})
+
+test('gear is worn, fitted and switched only as the server allows', async ({ page }, info) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' })
+  const suit = dialog.locator('[data-gear-id="gear:0:spare-suit"]'), module = dialog.locator('[data-gear-id="gear:0:spare-module"]')
+  await expect(dialog).toContainText('No spacesuit worn')
+  await suit.getByRole('button', { name: 'Wear suit' }).click()
+  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Slot 1: Poison module · Tier 1')
+  await module.getByRole('button', { name: 'Install in slot 2' }).click()
+  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Slot 1: Empty')
+  await page.evaluate(() => {
+    const { server } = window, { inventory } = server.goods, equipment = inventory.equipment!
+    server.goods = { ...server.goods, inventory: { ...inventory, equipment: { ...equipment, instances: [...equipment.instances,
+      { id: 'gear:0:second-suit', definitionId: 'suit:basic', remaining: '1999/2', location: { kind: 'inventory' } },
+      { id: 'gear:0:loose', definitionId: 'module:radiation:t2', remaining: '1000/1', location: { kind: 'inventory' } }] } } }
+    server.carriedRevision++
+    server.publish()
+  })
+  const loose = dialog.locator('[data-gear-id="gear:0:loose"]')
+  await expect(loose).toContainText('That slot is occupied')
+  await dialog.locator('[data-gear-id="gear:0:second-suit"]').getByRole('button', { name: 'Switch to this suit' }).click()
+  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Suit 2 · 999 / 1000 HP')
+  await loose.getByRole('button', { name: 'Install in slot 1' }).click()
+  await expect(feedback(page)).toHaveText('Radiation module · Tier 2 installed in slot 1.')
+  await dialog.evaluate(element => { element.scrollTop = 0 })
+  await page.screenshot({ path: info.outputPath('equipment.png') })
+  await page.evaluate(() => { window.server.fatigue = 0; window.server.publish() })
+  await expect(feedback(page)).toHaveText(/too exhausted/)
+  await expect(suit.getByRole('button').first()).toHaveAttribute('aria-disabled', 'true')
+  expect((await requests(page)).map(({ kind }) => kind)).toEqual(['place-gear', 'place-gear', 'switch-suit', 'place-gear'])
 })

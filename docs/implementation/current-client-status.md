@@ -98,7 +98,15 @@ working as before until the cutover.
 
 | Panel | Server requests |
 | --- | --- |
-| [Scout Storage](../../client/src/online/OnlineStoragePanel.tsx) | `move-items`, `move-gear` |
+| [Scout Storage](../../client/src/online/OnlineStoragePanel.tsx) | `move-items`, `move-gear`, and `upgrade-module` for the storage |
+| [Energy Core](../../client/src/online/OnlineCorePanel.tsx) | `load-fuel`, `take-fuel`, and `repair-module` and `upgrade-module` for the Core |
+| [Fabricator](../../client/src/online/OnlineFabricatorPanel.tsx) | `start-job`, `claim-output` |
+| [Gear Crafting Bench](../../client/src/online/OnlineBenchPanel.tsx) | `start-job`, `repair-suit`, `claim-output`, `upgrade-tool` |
+| [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit` |
+
+Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be
+undone. Item transfers keep theirs. Repairs and upgrades of the thrusters and the pod, eating, loot, flight and
+logout belong to the second half of #1218, together with opening these panels from the game.
 
 The [browser checks](../../client/tests/online-panels.spec.ts) run with `npm run test:browser:panels`. They use a
 [sample server](../../client/tests/online-panels/sampleServer.ts) that settles requests with Core's own rules and the

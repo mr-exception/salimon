@@ -14,5 +14,6 @@
 .online-inventory li { align-items: center; min-height: 24px; }
 .expedition-ui .online-inventory li .ui-button { min-height: 28px; padding: 2px 10px; }
 .expedition-ui .online-inventory .ui-control { display: flex; }
+.top-down-bottom .flight-status { margin: 0; padding: 0 10px 6px; }
 .gathering-status:has(button) { padding-top: 6px; display: flex; align-items: center; gap: 12px; }
 .gathering-status .ui-meter { flex: 1; }

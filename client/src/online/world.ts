@@ -1,5 +1,5 @@
 import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
-import type { VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
+import type { FlightStatus, VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
 import { minus, plus } from '../../../core/src/movement/step.ts'
 import { SCOUT_ENTRY_REACH_M, SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 
@@ -23,11 +23,26 @@ export interface OnlineCharacter {
   readonly posture: NonNullable<VisibleEntity['posture']>
 }
 
+export interface OnlineFlight {
+  readonly status: FlightStatus
+  /** Height above the planet's mean radius. */
+  readonly altitudeM: number
+  readonly speedMps: number
+}
+
 export interface OnlineScout {
   readonly id: string
   /** Its origin on the ground, or null while it is away from its site. */
   readonly at: Point2 | null
   readonly closed: boolean
+  /** Present while it is away from its site. */
+  readonly flight?: OnlineFlight
+}
+
+/** The Scout that the character stands or sits in, as far as its panels need it. */
+export interface AboardScout extends Pick<OnlineScout, 'closed' | 'flight'> {
+  readonly owned: boolean
+  readonly seated: boolean
 }
 
 export interface OnlineObject {
@@ -57,6 +72,20 @@ function planar({ position: { cells, offsets } }: VisibleEntity): Point2 {
   return [Number(offsets[0]), Number(offsets[2])]
 }
 
+function flying({ position: { cells, offsets }, flight }: VisibleEntity): OnlineFlight | undefined {
+  if (!flight) return
+  if (cells.some(cell => cell !== '0')) throw Error('Unsupported flight position')
+  return { status: flight.status, speedMps: Math.hypot(...flight.velocity),
+    altitudeM: Math.max(0, Math.hypot(...offsets.map(Number)) - publication.physical.radius_meters) }
+}
+
+/** The Scout around the player's own character. `ownedId` is the ship that Core assigned to it. */
+export function aboardScout({ self, characters, scouts }: OnlineView, ownedId: string | undefined): AboardScout | undefined {
+  const own = self && characters.get(self.characterId)
+  const scout = own && own.place.shipId !== null ? scouts.get(own.place.shipId) : undefined
+  return scout && { closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId, seated: own!.posture === 'seated' }
+}
+
 /** Read a decoded snapshot. Throws when this build cannot represent it. */
 export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleSnapshot): OnlineView {
   if (catalogRevision !== onlineCatalog.revision) throw Error('Unsupported world catalog')
@@ -66,7 +95,8 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
   for (const entity of entities) {
     if (entity.kind !== 'ship') continue
     if (!entity.flight && entity.position.frameId !== onlineCatalog.groundFrame) throw Error('Unsupported ship frame')
-    scouts.set(entity.id, { id: entity.id, at: entity.flight ? null : planar(entity), closed: entity.door === 'closed' })
+    const flight = flying(entity)
+    scouts.set(entity.id, { id: entity.id, at: flight ? null : planar(entity), closed: entity.door === 'closed', ...(flight && { flight }) })
   }
   const placed = (entity: VisibleEntity): Place => {
     const { frameId } = entity.position

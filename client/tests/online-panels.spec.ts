@@ -250,3 +250,33 @@ test('dropped belongings can be taken as far as they fit, and never twice', asyn
   await expect(feedback(page)).toHaveText(/contents changed first/)
   expect(await page.evaluate(() => window.server.goods.inventory.items)).toEqual({ mineral: 5, biomass: 2 })
 })
+
+test('the cockpit plans, starts and stops flights, and says why it cannot', async ({ page }, info) => {
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name })
+  await expect(dialog.getByRole('region', { name: 'Thrusters condition and upgrades' })).toBeVisible()
+  await expect(button('Plan takeoff')).toHaveCount(0)
+  await button('Take the pilot chair').click()
+  await expect(feedback(page)).toHaveText('You are in the pilot chair.')
+  await expect(dialog).toContainText('Close the entry door first.')
+  await page.evaluate(() => { window.server.scout = { ...window.server.scout, closed: true }; window.server.publish() })
+  await button('Plan takeoff').click()
+  await expect(feedback(page)).toHaveText('The takeoff is planned. Nothing has started yet.')
+  await expect(dialog.getByRole('region', { name: 'Planned takeoff' })).toContainText('7.5 GJ of 42 GJ free')
+  await dialog.evaluate(element => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+  await page.screenshot({ path: info.outputPath('cockpit.png') })
+  await page.evaluate(() => { window.server.network = 'lose' })
+  await button('Start takeoff').click()
+  await expect(feedback(page)).toHaveText(/Connection lost/)
+  await page.evaluate(() => window.server.reconnect())
+  // The repeated request reports the one flight that started.
+  await expect(feedback(page)).toHaveText('The takeoff has started. It takes about 9 min.')
+  expect(await page.evaluate(() => window.server.shipRevision)).toBe(8)
+  await expect(dialog).toContainText('Taking off into orbit · Altitude 1.2 km · Speed 90 m/s')
+  await button('Stop the flight program').click()
+  await expect(button('Plan landing')).toBeVisible()
+
+  // A visitor sees the ship, and cannot fly it.
+  await page.evaluate(() => { window.server.scout = { owned: false, seated: false, closed: true }; window.server.publish() })
+  await expect(dialog).toContainText('Only the owner of this Scout can fly it.')
+})

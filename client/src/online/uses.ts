@@ -5,7 +5,7 @@ import type { OnlineFrame } from './session.ts'
 import { doorInReach, GROUND, spotOf } from './world.ts'
 
 /** Machines and storage aboard a Scout. */
-export type Fixture = 'storage' | 'core' | 'fabricator' | 'bench'
+export type Fixture = 'storage' | 'core' | 'fabricator' | 'bench' | 'cockpit'
 
 /** Something that the character can use from where it stands. Core checks every use again. */
 export type Use =
@@ -16,12 +16,13 @@ export type Use =
 
 /** The published Scout fixtures share this reach. */
 const fixtureReachM = 1.9
-const fixtures: readonly Fixture[] = ['storage', 'core', 'fabricator', 'bench']
+const fixtures: readonly Fixture[] = ['storage', 'core', 'fabricator', 'bench', 'cockpit']
 
 /** Everything in reach, nearest first. */
 export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
   const { self, scouts, objects, characters } = view
   const place = self && characters.get(self.characterId)?.place
+  if (own.posture === 'seated') return [{ kind: 'fixture', fixture: 'cockpit' }]
   if (!place || own.posture !== 'standing') return []
   const { spot } = own
   const found: { readonly use: Use; readonly distanceM: number }[] = []

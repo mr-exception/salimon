@@ -124,7 +124,7 @@ npm run test:browser:online
 ```
 
 `test:browser:gameplay` drives two real browsers against the compiled entry point through a
-loopback [ingress](test/online/browser-ingress.cjs) that delays and reorders messages.
+loopback [ingress](test/online/browser-ingress.cjs) that delays and reorders messages, stops Core and moves its clock.
 It needs the isolated replica set, OpenSSL, Playwright's Chromium and dependencies
 installed in both packages. The page it opens is a test harness, not the game client.
 `test:browser:online` needs the same and drives two copies of the built game client at

@@ -3,7 +3,7 @@ import {
   type GameplayIntent, type GameplayMessage, type GameplayResult,
 } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
-import { readSnapshot, type OnlineView } from './world.ts'
+import { aboardScout, readSnapshot, type OnlineView } from './world.ts'
 
 export type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
 
@@ -63,7 +63,8 @@ export class OnlineConnection {
   private routed = false
   private movedAtMs = -Infinity
   private provisionId: string | undefined
-  private lastSelf: OnlineView['self']
+  private lastSeen: OnlineView | undefined
+  private shipId: string | undefined
   status: OnlineStatus = { kind: 'connecting', returning: false }
   /** The latest snapshot of the current connection. */
   view: OnlineView | undefined
@@ -73,7 +74,8 @@ export class OnlineConnection {
   /** False from the moment the connection drops until its successor shows the character again. */
   get live() { return this.status.kind === 'live' }
   /** The character's own latest state, kept as last known while not live. */
-  get self() { return this.lastSelf }
+  get self() { return this.lastSeen?.self }
+  get scout() { return this.lastSeen && aboardScout(this.lastSeen, this.shipId) }
 
   subscribe(listener: () => void) {
     this.listeners.add(listener)
@@ -190,7 +192,8 @@ export class OnlineConnection {
     for (let tries = 0; tries < enterAttempts; tries++) {
       const { status, result } = await this.transmit({ kind: 'enter' })
       if (status === 'accepted') {
-        const { kind, outcome } = result as GameplayResult & { outcome?: { cause?: unknown } }
+        const { kind, outcome, shipId } = result as GameplayResult & { outcome?: { cause?: unknown } }
+        this.shipId = typeof shipId === 'string' ? shipId : undefined
         if (kind !== 'no-run' && kind !== 'terminal') return
         this.returning = false
         this.become({ kind: 'no-character', ...(typeof outcome?.cause === 'string' && { cause: outcome.cause }) })
@@ -207,7 +210,7 @@ export class OnlineConnection {
     if (this.view && view.tick < this.view.tick) return
     this.view = view
     if (view.self) {
-      this.lastSelf = view.self
+      this.lastSeen = view
       this.failures = 0
       this.returning = true
       if (this.live) this.changed()

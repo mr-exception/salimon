@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createFlightKernel } from '../../src/flight/kernel.ts'
 import { openVesperFlightKernel } from '../../src/flight/vesper-flight-kernel.ts'
+import { openVesperMotionSource } from '../../src/world/vesper-motion-source.ts'
 
 const G = 6.67430e-11
 
@@ -35,14 +36,20 @@ function sphere(id: string, radiusM: number, gravityMps2: number): World {
 
 export const cohortWorlds = cohort.map(world => sphere(...world))
 
+const read = (name: string) => readFileSync(new URL(`../../src/world/publications/${name}`, import.meta.url), 'utf8')
+const starterDigests = {
+  worldDigest: '0f69b8fab7d66a1928a10d0411a9f87546745793dfcb4c341b9cfad8ce2e3115',
+  motionDigest: '97ba920b80e38f9c216aff5c39c75c84a27f8b1e1aff7871cfd1f2efbb82f65a',
+}
+
+/** The published terrain and motion of the live starting planet. */
+export const openStarterSource = () =>
+  openVesperMotionSource(read('starter-zone-s000007-v4.json'), read('starter-zone-s000007-motion-v4.json'), starterDigests)
+
 /** The live starting planet, with its published terrain, orbit and star. */
 export async function openStarterWorld(): Promise<World> {
-  const read = (name: string) => readFileSync(new URL(`../../src/world/publications/${name}`, import.meta.url), 'utf8')
   const motion = read('starter-zone-s000007-motion-v4.json')
-  const kernel = await openVesperFlightKernel(read('starter-zone-s000007-v4.json'), motion, {
-    worldDigest: '0f69b8fab7d66a1928a10d0411a9f87546745793dfcb4c341b9cfad8ce2e3115',
-    motionDigest: '97ba920b80e38f9c216aff5c39c75c84a27f8b1e1aff7871cfd1f2efbb82f65a',
-  })
+  const kernel = await openVesperFlightKernel(read('starter-zone-s000007-v4.json'), motion, starterDigests)
   const published = JSON.parse(motion) as { planet_mass_kg: number; planet_radius_meters: number }
   const radiusM = published.planet_radius_meters, mu = G * published.planet_mass_kg
   return { id: 'starter-s000007.p00', radiusM, gravityMps2: mu / radiusM ** 2, mu, kernel, frameId: kernel.frameId }

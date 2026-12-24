@@ -187,3 +187,34 @@ test('the bench crafts gear, repairs a carried suit and upgrades the tool', asyn
   expect(asked.map(({ kind }) => kind)).toEqual(['upgrade-tool', 'repair-suit', 'claim-output', 'start-job', 'claim-output'])
   expect(asked[1]).toMatchObject({ amount: '1/2' })
 })
+
+test('gear is worn, fitted and switched only as the server allows', async ({ page }, info) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' })
+  const suit = dialog.locator('[data-gear-id="gear:0:spare-suit"]'), module = dialog.locator('[data-gear-id="gear:0:spare-module"]')
+  await expect(dialog).toContainText('No spacesuit worn')
+  await suit.getByRole('button', { name: 'Wear suit' }).click()
+  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Slot 1: Poison module · Tier 1')
+  await module.getByRole('button', { name: 'Install in slot 2' }).click()
+  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Slot 1: Empty')
+  await page.evaluate(() => {
+    const { server } = window, { inventory } = server.goods, equipment = inventory.equipment!
+    server.goods = { ...server.goods, inventory: { ...inventory, equipment: { ...equipment, instances: [...equipment.instances,
+      { id: 'gear:0:second-suit', definitionId: 'suit:basic', remaining: '1999/2', location: { kind: 'inventory' } },
+      { id: 'gear:0:loose', definitionId: 'module:radiation:t2', remaining: '1000/1', location: { kind: 'inventory' } }] } } }
+    server.carriedRevision++
+    server.publish()
+  })
+  const loose = dialog.locator('[data-gear-id="gear:0:loose"]')
+  await expect(loose).toContainText('That slot is occupied')
+  await dialog.locator('[data-gear-id="gear:0:second-suit"]').getByRole('button', { name: 'Switch to this suit' }).click()
+  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Suit 2 · 999 / 1000 HP')
+  await loose.getByRole('button', { name: 'Install in slot 1' }).click()
+  await expect(feedback(page)).toHaveText('Radiation module · Tier 2 installed in slot 1.')
+  await dialog.evaluate(element => { element.scrollTop = 0 })
+  await page.screenshot({ path: info.outputPath('equipment.png') })
+  await page.evaluate(() => { window.server.fatigue = 0; window.server.publish() })
+  await expect(feedback(page)).toHaveText(/too exhausted/)
+  await expect(suit.getByRole('button').first()).toHaveAttribute('aria-disabled', 'true')
+  expect((await requests(page)).map(({ kind }) => kind)).toEqual(['place-gear', 'place-gear', 'switch-suit', 'place-gear'])
+})

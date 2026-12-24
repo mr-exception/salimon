@@ -23,6 +23,7 @@ export function inventoryOf({ items, capacityGrams, capacitySlots, gear = [] }: 
 /** Shared rule messages that need plainer words. */
 const plain: Readonly<Record<string, string>> = {
   'Inventory exceeds its capacity': 'This does not fit. There is too little weight or too few slots left.',
+  'Aliased equipment slot': 'That slot is occupied. Remove its module first.',
 }
 
 /** Why the shared rules would refuse a change, if they would. */

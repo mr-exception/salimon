@@ -1,8 +1,11 @@
+import { useEffect, useRef, useState } from 'react'
 import type { FlightProgramKind, FlightStatus } from '../../../core/src/gameplay-network/protocol.ts'
 import { formatDistance, formatEnergy, formatSpeed } from '../metricFormat.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
+import { cockpitText } from '../ui/interfaceText.ts'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
 import { ModuleService } from './ModuleService.tsx'
+import { loadViewport, OnlineCockpitView } from './OnlineCockpitView.tsx'
 import type { PanelState } from './shipRequests.ts'
 import { duration } from './time.ts'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
@@ -34,24 +37,58 @@ function nextProgram(flight: OnlineFlight | undefined): FlightProgramKind | unde
 
 export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
-  const { self, scout, blocked, closed } = state, ship = self?.ship
+  const { self, scout, blocked, closed, live } = state, ship = self?.ship
+  const seated = scout?.posture === 'seated', powered = !!ship && ship.chargeJ > 0
+  // Sitting down opens the view, and so does using the cockpit again. Returning power alone does not.
+  const [looking, setLooking] = useState(seated && powered)
+  const sat = useRef(seated)
+  useEffect(() => {
+    if (seated && !sat.current && powered) setLooking(true)
+    sat.current = seated
+  }, [seated, powered])
+  const viewing = looking && seated && powered
+  const [leaving, setLeaving] = useState(false)
+  useEffect(() => {
+    // The view ends with its power or its pilot. The world shows why.
+    if (looking && live && !(seated && powered)) onClose()
+  }, [looking, live, seated, powered, onClose])
+  useEffect(() => {
+    if (!leaving) return
+    // Another request has to end first. Without a connection the pilot stays in the chair.
+    if (live && closed && self) return
+    if (!closed && ship) requests.send({ kind: 'interact', action: 'stand', targetId: ship.id + ':cockpit' }, 'You left the pilot chair.')
+    onClose()
+  }, [leaving, live, closed, self, ship, requests, onClose])
+  // The view is large. It starts to load while the pilot is still on the way.
+  useEffect(() => { if (powered && scout?.owned) loadViewport().catch(() => {}) }, [powered, scout?.owned])
+
   if (!self || !ship || !scout) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
-  const { flight } = scout, seated = scout.posture === 'seated', { thruster } = ship.modules
-  const chair = (action: 'sit' | 'stand', done: string) => requests.send({ kind: 'interact', action, targetId: ship.id + ':cockpit' }, done)
+  const { flight } = scout, { thruster } = ship.modules
   const programmed = flight?.status === 'takeoff' || flight?.status === 'landing'
-  return <div className="expedition-ui online-panel equipment-panel"><EquipmentDialog open title={title} eyebrow={eyebrow} onDismiss={onClose}
-    feedback={<PanelFeedback state={state} />} actions={<RetryAction requests={requests} state={state} />}>
-    <section aria-label="Flight">
-      {flight ? <OnlineFlightStatus flight={flight} /> : <p>Landed at its site · Entry door {scout.closed ? 'closed' : 'open'}</p>}
-      <p>Energy reserve: {formatEnergy(ship.chargeJ)} / {formatEnergy(ship.capacityJ)} · Thrusters: {thruster.condition} / {thruster.maximum} points</p>
-      {!scout.owned ? <p>Only the owner of this Scout can fly it.</p>
-        : seated ? <Button variant="secondary" unavailable={!!closed} onClick={() => chair('stand', 'You left the pilot chair.')}>Leave the pilot chair</Button>
-        : <Button unavailable={!!blocked} disabledReason={ship.chargeJ > 0 ? undefined : 'The Scout has no energy.'} onClick={() => chair('sit', 'You are in the pilot chair.')}>Take the pilot chair</Button>}
-      {seated && <Programs state={state} flight={flight} requests={requests} />}
-    </section>
-    {!seated && (programmed ? <p>The thrusters are in use. They can be repaired after the flight program ends.</p>
-      : <ModuleService module="thruster" view={thruster} requests={requests} state={state} upgradeDenial={flight && 'The thrusters are needed until the Scout is back at its site.'} />)}
-  </EquipmentDialog></div>
+  const status = <>
+    {flight ? <OnlineFlightStatus flight={flight} /> : <p>Landed at its site · Entry door {scout.closed ? 'closed' : 'open'}</p>}
+    <p>Energy reserve: {formatEnergy(ship.chargeJ)} / {formatEnergy(ship.capacityJ)} · Thrusters: {thruster.condition} / {thruster.maximum} points</p>
+  </>
+  const programs = seated && <Programs state={state} flight={flight} requests={requests} />
+  const parts = { feedback: <PanelFeedback state={state} />, actions: <RetryAction requests={requests} state={state} /> }
+  return <div className="expedition-ui online-panel equipment-panel">{viewing
+    ? <OnlineCockpitView title={title} eyebrow={eyebrow} scout={scout} status={status} programs={programs} {...parts} onExit={() => setLeaving(true)} />
+    : <EquipmentDialog open title={title} eyebrow={eyebrow} onDismiss={onClose} {...parts}>
+      <section aria-label="Flight">
+        {status}
+        {!scout.owned ? <p>Only the owner of this Scout can fly it.</p>
+          : !seated ? <Button unavailable={!!blocked} disabledReason={powered ? undefined : 'The Scout has no energy.'}
+            onClick={() => requests.send({ kind: 'interact', action: 'sit', targetId: ship.id + ':cockpit' }, 'You are in the pilot chair.')}>Take the pilot chair</Button>
+          : <div className="module-service-row">
+            <Button disabledReason={powered ? undefined : 'The Scout has no energy.'} onClick={() => setLooking(true)}>{cockpitText.open}</Button>
+            <Button variant="secondary" unavailable={!!closed} onClick={() => setLeaving(true)}>{cockpitText.leave}</Button>
+          </div>}
+        {programs}
+      </section>
+      {!seated && (programmed ? <p>The thrusters are in use. They can be repaired after the flight program ends.</p>
+        : <ModuleService module="thruster" view={thruster} requests={requests} state={state} upgradeDenial={flight && 'The thrusters are needed until the Scout is back at its site.'} />)}
+    </EquipmentDialog>}
+  </div>
 }
 
 function Programs({ state: { self, scout, blocked, answer }, flight, requests }: { state: PanelState; flight: OnlineFlight | undefined } & Pick<OnlinePanelProps, 'requests'>) {

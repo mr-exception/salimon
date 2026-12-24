@@ -11,11 +11,11 @@ import type { OwnState } from './panelServer.ts'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
 
 /** Health, hunger and tiredness as Core last reported them. */
-export function OnlineVitals({ vitals }: { vitals: OwnState['vitals'] }) {
+export function OnlineVitals({ vitals, darkCockpit }: { vitals: OwnState['vitals']; darkCockpit: boolean }) {
   if (!vitals) return null
   const percent = (share: number) => Math.ceil(share * 100)
   return <aside className="survival-hud" aria-label="Survival condition">
-    <StatusMessage priority="critical">{conditionsOf(vitals).map(({ text }) => text).join(' ')}</StatusMessage>
+    <StatusMessage priority="critical">{conditionsOf(vitals, darkCockpit).map(({ text }) => text).join(' ')}</StatusMessage>
     <div className="vital-meters">
       <Meter label="Health" value={Math.ceil(vitals.health)} max={MAX_HEALTH} unit="HP" />
       <Meter label="Hunger" value={percent(vitals.hunger)} max={100} unit="" />

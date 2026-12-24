@@ -4,7 +4,7 @@ import { ORIGIN, relativeM, translate } from '../../src/coordinates.ts'
 import { currentContacts } from '../../src/perspectiveContacts.ts'
 import { CatalogIndex, Scanner, SCANNER_RADIUS_M, SCAN_TICKS } from '../../src/scanner.ts'
 import type { Body } from '../../src/sampleUniverse.ts'
-import type { VisibleWorld } from './model.ts'
+import type { VisibleWorld } from '../../src/worldView/model.ts'
 
 // Vite configuration and domain tests only. The browser module is projected JSON.
 export function visibleFixture(tick: number): VisibleWorld {

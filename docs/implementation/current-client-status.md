@@ -136,6 +136,27 @@ The cockpit asks Core for a plan before each takeoff or landing and shows its du
 speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Landing
 elsewhere, manual flight and jumps have no server rules yet, so the page does not offer them.
 
+### Online cockpit view
+
+Taking the pilot chair of a powered Scout opens the [approved world view](../specifications/navigation/navigation-design.md#approved-n1--interactive-world-view)
+instead of the local game's older panoramic view. It has its own camera, which orbits, pans, zooms and focuses, and it
+never commands the Scout. The flight programs stand beside it.
+
+- **What it shows:** the Scout at the position and heading that Core reports, and the published planet and star. Other
+  contacts wait for the online scanner ([#1280](https://github.com/mr-exception/salimon/issues/1280)). Core sends no world
+  time, so the star's place comes from the browser's clock. An hour of error would turn it by a tenth of a degree. Choosing a
+  landing site is not offered, because Core only lands a Scout at its own site.
+- **Paths:** the coasting path follows from the reported position and velocity under the planet's gravity. It is hidden
+  while a program runs, because thrust would prove it wrong. The planet's orbit is the published one.
+- **The way in and out:** one action leaves the view and the chair. Without energy the view closes, the pilot stays seated,
+  and only the player can open it again. A lost connection frees the chair in Core, so the view closes on return.
+  The cockpit still opens its panel first, because that is where the thrusters are repaired and upgraded.
+- **Loading:** the renderer is a separate download that starts when an owner opens the cockpit. If it fails, or without
+  WebGL, the flight programs and readings stay usable.
+
+[`cockpitWorld.ts`](../../client/src/online/cockpitWorld.ts) turns a snapshot into the scene.
+[`client/src/worldView`](../../client/src/worldView) draws it and is shared with the isolated previews.
+
 A safe logout shows Core's estimate of how long the pod lasts before the player confirms it. If the answer to a logout
 is lost, the page asks for its outcome before it enters the world again, so a logout is never undone by reconnecting.
 Snapshots do not say which pod belongs to the character. The [connection](../../client/src/online/connection.ts) keeps

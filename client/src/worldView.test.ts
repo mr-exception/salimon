@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { visibleFixture } from '../tests/world-view/fixture.ts'
-import { focusView, initialView, moveView, reconcileView, telemetry } from '../tests/world-view/model.ts'
+import { focusView, initialView, moveView, reconcileView, telemetry } from './worldView/model.ts'
 
-import { readForecast, selectSite, siteBody, siteDirection } from '../tests/world-view/navigation.ts'
+import { readForecast, selectSite, siteBody, siteDirection } from './worldView/navigation.ts'
 import { surfaceRegion } from './surfaceCoordinates.ts'
 import { rotateVector, length, sub } from './math.ts'
 import { createFlightKernel } from './flightPhysics/kernel.ts'

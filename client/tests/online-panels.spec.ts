@@ -258,13 +258,35 @@ test('the cockpit plans, starts and stops flights, and says why it cannot', asyn
   await expect(button('Plan takeoff')).toHaveCount(0)
   await button('Take the pilot chair').click()
   await expect(feedback(page)).toHaveText('You are in the pilot chair.')
+  const camera = dialog.getByRole('region', { name: 'World camera' }), view = async () => JSON.parse((await camera.getAttribute('data-view'))!)
+  await expect(camera).toHaveAttribute('data-world-focus', 'scout')
   await expect(dialog).toContainText('Close the entry door first.')
+  await expect(button('Coasting path')).toHaveAttribute('aria-disabled', 'true')
   await page.evaluate(() => { window.server.scout = { ...window.server.scout, closed: true }; window.server.publish() })
   await button('Plan takeoff').click()
   await expect(feedback(page)).toHaveText('The takeoff is planned. Nothing has started yet.')
   await expect(dialog.getByRole('region', { name: 'Planned takeoff' })).toContainText('7.5 GJ of 42 GJ free')
-  await dialog.evaluate(element => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+
+  // The camera looks around, and nothing of that reaches the server.
+  const asked = await page.evaluate(() => window.server.requests.length)
+  const box = (await dialog.locator('canvas').boundingBox())!, before = await view()
+  await page.mouse.move(box.x + box.width * .7, box.y + box.height * .7)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * .75, box.y + box.height * .72, { steps: 3 })
+  await page.mouse.up()
+  await expect.poll(view).not.toEqual(before)
+  await dialog.getByRole('button', { name: 'Planet', exact: true }).click()
+  await expect(dialog).toContainText('Distance to its surface')
+  await button('Focus selection').click()
+  await expect(camera).toHaveAttribute('data-world-focus', 'planet')
+  await expect(camera).toHaveAttribute('data-physical', /planet/)
+  await button("Planet's orbit").click()
+  await expect(camera).toHaveAttribute('data-trajectories', 'planet')
+  await camera.press('Home')
+  await expect(camera).toHaveAttribute('data-world-focus', 'scout')
+  expect(await page.evaluate(() => window.server.requests.length)).toBe(asked)
   await page.screenshot({ path: info.outputPath('cockpit.png') })
+
   await page.evaluate(() => { window.server.network = 'lose' })
   await button('Start takeoff').click()
   await expect(feedback(page)).toHaveText(/Connection lost/)
@@ -273,12 +295,68 @@ test('the cockpit plans, starts and stops flights, and says why it cannot', asyn
   await expect(feedback(page)).toHaveText('The takeoff has started. It takes about 9 min.')
   expect(await page.evaluate(() => window.server.shipRevision)).toBe(8)
   await expect(dialog).toContainText('Taking off into orbit · Altitude 1.2 km · Speed 90 m/s')
+  await expect(camera).toHaveAttribute('data-trajectories', 'planet')
   await button('Stop the flight program').click()
   await expect(button('Plan landing')).toBeVisible()
+  await expect(camera).toHaveAttribute('data-trajectories', 'scout,planet')
+  await expect(camera).toHaveAttribute('data-world-focus', 'scout')
+
+  // One action leaves the view and the chair.
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(await page.evaluate(() => window.server.scout.posture)).toBe('standing')
+
+  // Without energy the view closes, and the pilot stays seated. Returning energy opens nothing by itself.
+  const energy = (charged: boolean) => page.evaluate(charged => {
+    const { goods } = window.server
+    window.server.goods = { ...goods, machines: { ...goods.machines, power: { ...goods.machines.power, freeQ: charged ? 2_520_000_000_000 : 0, safetyQ: charged ? 180_000_000_000 : 0 } } }
+    window.server.publish()
+  }, charged)
+  await page.getByRole('button', { name: 'Open cockpit' }).click()
+  await button('Take the pilot chair').click()
+  await expect(camera).toBeVisible()
+  await energy(false)
+  await expect(dialog).toHaveCount(0)
+  expect(await page.evaluate(() => window.server.scout.posture)).toBe('seated')
+  await page.getByRole('button', { name: 'Open cockpit' }).click()
+  await expect(dialog).toContainText('The Scout has no energy.')
+  await energy(true)
+  await expect(camera).toHaveCount(0)
+  await button('Look outside').click()
+  await expect(camera).toBeVisible()
 
   // A visitor sees the ship, and cannot fly it.
-  await page.evaluate(() => { window.server.scout = { owned: false, posture: 'standing', closed: true }; window.server.publish() })
+  await page.evaluate(() => { window.server.scout = { at: [0, 0], owned: false, posture: 'standing', closed: true }; window.server.publish() })
+  await expect(dialog).toHaveCount(0)
+  await page.getByRole('button', { name: 'Open cockpit' }).click()
   await expect(dialog).toContainText('Only the owner of this Scout can fly it.')
+})
+
+test('the flight controls work without the picture', async ({ page }) => {
+  // The renderer cannot load at first, and this browser has no WebGL.
+  let missing = true
+  await page.route('**/WorldViewport-*.js', route => missing ? route.abort() : route.continue())
+  await page.addInitScript(() => {
+    const { getContext } = HTMLCanvasElement.prototype
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      return kind.startsWith('webgl') ? null : Reflect.apply(getContext, this, [kind, ...rest])
+    } as typeof getContext
+  })
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  await page.evaluate(() => { window.server.scout = { ...window.server.scout, closed: true }; window.server.publish() })
+  await button('Take the pilot chair').click()
+  await expect(dialog.getByRole('alert').getByText('Navigation artwork could not load.')).toBeVisible()
+  await button('Plan takeoff').click()
+  await expect(dialog.getByRole('region', { name: 'Planned takeoff' })).toBeVisible()
+  missing = false
+  await button('Retry navigation').click()
+  await expect(dialog).toContainText('3D rendering is unavailable.')
+  await button('Star').click()
+  await expect(dialog).toContainText('Distance to its surface')
+  await button('Leave the pilot chair').click()
+  await expect(dialog).toHaveCount(0)
+  expect(await page.evaluate(() => window.server.scout.posture)).toBe('standing')
 })
 
 test('the pod warns before a logout that ends in death, and before another character dies', async ({ page }, info) => {

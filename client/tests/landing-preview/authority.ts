@@ -2,7 +2,7 @@ import { createFlightKernel, type FlightState } from '../../src/flightPhysics/ke
 import { allocatePowerTick, releaseFlight, reserveFlight, type PowerLedger } from '../../src/flightPhysics/powerLedger.ts'
 import { cross, dot, length, normal, rotateVector, scale, sub, type Vec3 } from '../../src/math.ts'
 import { SURFACE_SHELL_MARGIN_M } from '../../src/surfaceCell.ts'
-import type { SiteSelection } from '../world-view/navigation.ts'
+import type { SiteSelection } from '../../src/worldView/navigation.ts'
 import { expected, north, pad, radius, source, spinRadPerS } from './publication.ts'
 
 const dt = 1 / 60

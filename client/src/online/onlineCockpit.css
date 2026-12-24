@@ -1,0 +1,35 @@
+/* The whole window belongs to the view. The interface scale zooms dialogs, so the window is measured in that scale. */
+.expedition-ui .ui-dialog.online-cockpit {
+  width: calc(100vw / var(--expedition-scale, 1));
+  max-width: none;
+  height: calc(100dvh / var(--expedition-scale, 1));
+  max-height: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+.online-cockpit[open] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); }
+.online-cockpit__picture { position: relative; min-height: 0; display: grid; }
+.online-cockpit .world-frame { height: 100%; min-height: 0; border: 0; border-radius: 0; }
+.online-cockpit .world-frame:focus-visible { outline-offset: -2px; }
+.online-cockpit__waiting { place-content: center; justify-items: center; gap: 12px; }
+.online-cockpit__camera { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.online-cockpit__side { min-height: 0; overflow: auto; padding: 16px; border-left: 1px solid var(--ui-surface); }
+.online-cockpit__side h3 { margin-block: 16px 8px; font-size: 1rem; }
+.online-cockpit__contacts, .online-cockpit__tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.online-cockpit__help { color: var(--ui-muted); font-size: var(--ui-small); }
+/* The server's answer and the way out stay in view. */
+.online-cockpit .ui-dialog-feedback { bottom: -16px; padding-block: 8px; }
+.online-cockpit .ui-dialog-feedback:not(:has(.ui-status:not(:empty))) { padding: 0; }
+.online-cockpit__entry { animation-duration: 320ms; }
+.expedition-ui[data-interface-motion="reduced"] .online-cockpit__entry { animation-duration: 250ms; }
+.expedition-ui[data-interface-motion="off"] .online-cockpit__entry { display: none; }
+@media (max-width: 760px) {
+  .online-cockpit[open] { grid-template: minmax(0, 45%) minmax(0, 1fr) / minmax(0, 1fr); }
+  .online-cockpit__camera { display: grid; grid-template-columns: repeat(3, auto); }
+  .expedition-ui .online-cockpit__camera .ui-button { padding-inline: 8px; font-size: var(--ui-small); }
+  .online-cockpit__side { border-left: 0; border-top: 1px solid var(--ui-surface); }
+}

@@ -1,11 +1,24 @@
 import * as Three from 'three'
+import { bodyPalette } from '../bodyPalette.ts'
 import { selectSite, siteBody, siteDirection, type SiteSelection, type Trajectory } from './navigation.ts'
 import { visibleObject, visibleObjects, type VisibleObject, type VisibleWorld, type ViewState } from './model.ts'
 
 const units = 1e6
-const sphere = () => new Three.SphereGeometry(1, 72, 48)
+/** Without a star in view, bodies are lit from here. */
+const defaultLight = new Three.Vector3(-.64, .49, .67).normalize()
+const sphere = () => new Three.SphereGeometry(1, 192, 128)
+const globeVertices = `
+  #include <common>
+  #include <logdepthbuf_pars_vertex>
+  varying vec3 surface;
+  void main() {
+    surface = position;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    #include <logdepthbuf_vertex>
+  }`
 const vector = (values: readonly [number, number, number]) => new Three.Vector3(...values).divideScalar(units)
 
+/** Preview bodies without published relief. */
 function globe(object: VisibleObject) {
   const moon = object.kind === 'moon'
   return new Three.ShaderMaterial({
@@ -13,16 +26,14 @@ function globe(object: VisibleObject) {
       deep: { value: new Three.Color(moon ? '#403c37' : '#123947') },
       stone: { value: new Three.Color(moon ? '#aaa18d' : '#957652') },
       light: { value: new Three.Color(moon ? '#dfcfb2' : '#b9c4af') },
+      sun: { value: defaultLight.clone() },
     },
-    vertexShader: `
-      varying vec3 surface;
-      void main() {
-        surface = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
+    vertexShader: globeVertices,
     fragmentShader: `
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
       varying vec3 surface;
-      uniform vec3 deep, stone, light;
+      uniform vec3 deep, stone, light, sun;
       float hash(vec3 p) { return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
       float noise(vec3 p) {
         vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -30,27 +41,74 @@ function globe(object: VisibleObject) {
                    mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);
       }
       void main() {
+        #include <logdepthbuf_fragment>
         vec3 n=normalize(surface);
         float terrain=.62*noise(n*4.5)+.23*noise(n*13.0)+.10*noise(n*39.0)+.05*noise(n*115.0);
         vec3 color=mix(deep,stone,smoothstep(.46,.56,terrain));
         float frost=smoothstep(.58,.77,terrain + .18*pow(abs(n.y),8.0));
         color=mix(color,light,frost*.86);
-        float daylight=max(0.0,dot(n,normalize(vec3(-.64,.49,.67))));
+        float daylight=max(0.0,dot(n,sun));
         gl_FragColor=vec4(color*(.12+1.15*daylight),1.0);
         #include <colorspace_fragment>
       }`,
   })
 }
 
+/** The published ridges in the shared surface pigments. Their slopes are exaggerated, because real ones are too gentle to see. */
+function ridgedGlobe({ frequency, phase }: NonNullable<VisibleObject['ridges']>) {
+  const { color, accent } = bodyPalette('planet')
+  return new Three.ShaderMaterial({
+    uniforms: {
+      low: { value: new Three.Vector3(...color) }, high: { value: new Three.Vector3(...accent) },
+      sun: { value: defaultLight.clone() }, frequency: { value: frequency }, phase: { value: phase },
+    },
+    vertexShader: globeVertices,
+    fragmentShader: `
+      #include <common>
+      #include <logdepthbuf_pars_fragment>
+      varying vec3 surface;
+      uniform vec3 low, high, sun;
+      uniform float frequency, phase;
+      void main() {
+        #include <logdepthbuf_fragment>
+        vec3 n=normalize(surface);
+        float ridge=fract((n.x+.5*n.z)*frequency+phase);
+        float height=1.0-abs(2.0*ridge-1.0);
+        vec3 slope=vec3(1.0,0.0,.5)*(ridge<.5?1.0:-1.0);
+        vec3 leaning=normalize(n-.1*(slope-n*dot(slope,n)));
+        float daylight=max(0.0,dot(leaning,sun))*smoothstep(-.05,.05,dot(n,sun));
+        gl_FragColor=vec4(mix(low,high,height)*(.1+1.1*daylight),1.0);
+        #include <colorspace_fragment>
+      }`,
+  })
+}
+
+/** The outline of the overhead Scout, 13 by 5.2 metres, in units of its 8 metre radius. Bow along -Z, roof along +Y. */
+function scoutHull() {
+  const outline = new Three.Shape([[-1.5, 6], [-2.6, 4.6], [-2.6, -2.6], [-1.2, -6.2], [1.2, -6.2], [2.6, -2.6], [2.6, 4.6], [1.5, 6]]
+    .map(([x, z]) => new Three.Vector2(x, -z!)))
+  const hull = new Three.ExtrudeGeometry(outline, { depth: 1.6, bevelThickness: .5, bevelSize: .4, bevelOffset: -.4, bevelSegments: 1 })
+  // The outline was drawn upright. Its bow falls to -Z and its skids stand on the ground.
+  return hull.rotateX(-Math.PI / 2).translate(0, .5, 0).scale(1 / 8, 1 / 8, 1 / 8)
+}
+
+function turned({ ahead, up }: NonNullable<VisibleObject['attitude']>) {
+  const back = new Three.Vector3(...ahead).negate(), roof = new Three.Vector3(...up)
+  return new Three.Quaternion().setFromRotationMatrix(new Three.Matrix4().makeBasis(roof.clone().cross(back), roof, back))
+}
+
 export interface Marker { id: string; label: string; left: number; top: number }
 
 export function createScene(canvas: HTMLCanvasElement) {
-  const renderer = new Three.WebGLRenderer({ canvas, antialias: true })
+  const renderer = new Three.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true })
   renderer.setClearColor('#070d16')
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
   const scene = new Three.Scene()
   const camera = new Three.PerspectiveCamera(49, 1, 0.000001, 400_000)
   const geometry = sphere()
+  const hull = scoutHull()
+  const sunlight = new Three.DirectionalLight('#fff4e0', 2.6)
+  scene.add(sunlight, new Three.AmbientLight('#8fb3c4', 1.6))
   const meshes = new Map<string, Three.Mesh<Three.BufferGeometry, Three.Material>>()
   const ray = new Three.Raycaster()
   const lines = new Three.Group()
@@ -86,6 +144,23 @@ export function createScene(canvas: HTMLCanvasElement) {
       const path = new Three.BufferGeometry().setFromPoints(trail.positionsM.map(vector))
       const material = new Three.LineBasicMaterial({ color: trail.kind === 'ship' ? '#78e9fa' : '#e8bc7e' })
       lines.add(new Three.Line(path, material))
+    }
+  }
+
+  function material(object: VisibleObject): Three.Material {
+    if (object.attitude) return new Three.MeshLambertMaterial({ color: '#cfc7b2', flatShading: true })
+    if (object.kind === 'ship') return new Three.MeshBasicMaterial({ color: '#8adcea' })
+    if (object.kind === 'star') return new Three.MeshBasicMaterial({ color: new Three.Color(...bodyPalette('star').color) })
+    return object.ridges ? ridgedGlobe(object.ridges) : globe(object)
+  }
+
+  /** Nothing is seen from inside a body. */
+  function stayOutside(objects: readonly VisibleObject[]) {
+    for (const object of objects) {
+      if (object.kind === 'ship') continue
+      const centre = vector(object.positionM), least = (object.radiusM + 3) / units
+      const outward = camera.position.clone().sub(centre)
+      if (outward.length() < least) camera.position.copy(centre).add(outward.setLength(least))
     }
   }
 
@@ -135,11 +210,13 @@ export function createScene(canvas: HTMLCanvasElement) {
         Math.sin(view.yaw) * Math.cos(view.pitch), Math.sin(view.pitch), Math.cos(view.yaw) * Math.cos(view.pitch),
       ).multiplyScalar(Math.exp(view.logDistance) / units)
       camera.position.copy(focusCenter).add(cameraOffset)
+      stayOutside(objects)
       camera.lookAt(focusCenter)
       camera.updateMatrixWorld()
       const right = new Three.Vector3().setFromMatrixColumn(camera.matrixWorld, 0)
       const up = new Three.Vector3().setFromMatrixColumn(camera.matrixWorld, 1)
       camera.position.addScaledVector(right, view.pan[0] / units).addScaledVector(up, view.pan[1] / units)
+      stayOutside(objects)
       const { clientWidth: width, clientHeight: height } = canvas
       if (!width || !height) return { markers: [], site: undefined, physicalIds: [] }
       camera.aspect = width / height
@@ -153,19 +230,23 @@ export function createScene(canvas: HTMLCanvasElement) {
           meshes.delete(id)
         }
       }
+      const sun = objects.find(({ kind }) => kind === 'star')
       for (const object of objects) {
         let mesh = meshes.get(object.id)
         if (!mesh) {
-          const material = object.kind === 'ship' ? new Three.MeshBasicMaterial({ color: '#8adcea' }) : globe(object)
-          mesh = new Three.Mesh(geometry, material)
+          mesh = new Three.Mesh(object.attitude ? hull : geometry, material(object))
           mesh.userData.id = object.id
           meshes.set(object.id, mesh)
           scene.add(mesh)
         }
         mesh.position.copy(vector(object.positionM))
         mesh.scale.setScalar(object.radiusM / units)
+        if (object.attitude) mesh.quaternion.copy(turned(object.attitude))
+        const light = sun ? vector(sun.positionM).sub(mesh.position).normalize() : defaultLight
+        if (mesh.material instanceof Three.ShaderMaterial) mesh.material.uniforms.sun!.value.copy(light)
+        if (object.id === world.ship.id) sunlight.position.copy(light)
         const distance = camera.position.distanceTo(mesh.position)
-        mesh.visible = mesh.scale.x * height / (2 * Math.tan(Three.MathUtils.degToRad(camera.fov) / 2) * distance) >= 12
+        mesh.visible = object.kind === 'star' || mesh.scale.x * height / (2 * Math.tan(Three.MathUtils.degToRad(camera.fov) / 2) * distance) >= 12
       }
       renderer.setSize(width, height, false)
       renderer.render(scene, camera)
@@ -204,10 +285,12 @@ export function createScene(canvas: HTMLCanvasElement) {
       setTrails([])
       for (const mesh of meshes.values()) mesh.material.dispose()
       geometry.dispose()
+      hull.dispose()
       starsGeometry.dispose()
       starsMaterial.dispose()
       renderer.dispose()
-      renderer.forceContextLoss()
+      // A development remount uses the same canvas again.
+      queueMicrotask(() => { if (!canvas.isConnected) renderer.forceContextLoss() })
     },
   }
 }

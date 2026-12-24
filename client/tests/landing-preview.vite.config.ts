@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { performance } from 'node:perf_hooks'
 import { defineConfig } from 'vite'
-import type { SiteSelection } from './world-view/navigation.ts'
+import type { SiteSelection } from '../src/worldView/navigation.ts'
 import { LandingAuthority } from './landing-preview/authority.ts'
 
 async function body(request: IncomingMessage) {

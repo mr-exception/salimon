@@ -6,7 +6,7 @@ import { cabinAcoustics } from '../audio/scoutAcoustics.ts'
 import { FLIGHT_STARTUP_TICKS, type FlightObservation } from '../flightFeedback.ts'
 import { add, length, scale, sub, type Vec3 } from '../math.ts'
 import { scoutEntities } from '../scoutLayout.ts'
-import { conditionsOf } from './condition.ts'
+import { cockpitDark, conditionsOf } from './condition.ts'
 import type { OnlineFrame } from './session.ts'
 import { doorInReach, homePlanet, placeAt, type OnlineFlight, type OnlineScout, type Spot } from './world.ts'
 
@@ -98,7 +98,7 @@ export class OnlineSound {
     const running = ship ? { core: powered, cockpit: powered, fabricator: ship.fabricator.job?.paused === false, bench: ship.bench.job?.paused === false } : null
     const listener = inside || !scout?.at ? point : minus(own.spot.point, scout.at)
     const targetId = self?.gathering?.targetId
-    const conditions = self?.vitals ? conditionsOf(self.vitals) : []
+    const conditions = self?.vitals ? conditionsOf(self.vitals, cockpitDark(self, own.posture)) : []
     return {
       world: { tick, nowMs, spot: own.spot, walking: own.walking, indoors: inside }, footfall: onlineFootfall,
       ...(scout ? cabinAcoustics(listener, inside, walls, running) : { inside, loops: {}, doorPosition: undefined }),

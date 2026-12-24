@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Button } from '../../src/ui/primitives.tsx'
-import { createScene } from '../world-view/scene.ts'
-import { focusView, initialView } from '../world-view/model.ts'
+import { createScene } from '../../src/worldView/scene.ts'
+import { focusView, initialView } from '../../src/worldView/model.ts'
 import { globe, pad, spinRadPerS } from './publication.ts'
 import type { Forecast, LandingAuthority } from './authority.ts'
+import '../../src/worldView/viewport.css'
 import '../world-view/view.css'
 import './surface.css'
 

@@ -4,6 +4,7 @@ import { StatusMessage } from '../ui/Feedback.tsx'
 import { menuText, onlineText } from '../ui/interfaceText.ts'
 import { Button } from '../ui/primitives.tsx'
 import { itemName } from './cargo.ts'
+import { cockpitDark } from './condition.ts'
 import { ConnectionLost } from './connection.ts'
 import { OnlineBenchPanel } from './OnlineBenchPanel.tsx'
 import { OnlineCockpitPanel, OnlineFlightStatus } from './OnlineCockpitPanel.tsx'
@@ -97,7 +98,7 @@ export function OnlineControls({ online, requests, frame, live, showHints, onCue
   const answer = open || state.phase === 'waiting' ? '' : state.message
   return <>
     {live && <>
-      <OnlineVitals vitals={self?.vitals} />
+      <OnlineVitals vitals={self?.vitals} darkCockpit={cockpitDark(self, frame.own.posture)} />
       <OnlineInventory state={state} requests={requests} onEquipment={() => show('equipment')}>
         <Button variant={self?.transferRequest ? 'primary' : 'secondary'} onClick={() => show('transfer')}>{self?.transferRequest ? 'Someone offers you a pod' : 'Stasis transfer'}</Button>
         <Button variant="secondary" onClick={onSettings}>{menuText.settings}</Button>

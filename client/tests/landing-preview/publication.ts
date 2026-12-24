@@ -1,8 +1,8 @@
 import type { Source, SourceRef } from '../../src/flightPhysics/kernel.ts'
 import { surfaceCell, surfaceCellId, SURFACE_SHELL_MARGIN_M } from '../../src/surfaceCell.ts'
 import { scale, type Vec3 } from '../../src/math.ts'
-import type { SiteSelection } from '../world-view/navigation.ts'
-import type { VisibleWorld } from '../world-view/model.ts'
+import type { SiteSelection } from '../../src/worldView/navigation.ts'
+import type { VisibleWorld } from '../../src/worldView/model.ts'
 
 const id = 'qualification-globe'
 export const radius = 100

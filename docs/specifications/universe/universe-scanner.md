@@ -72,6 +72,26 @@ not hardware/balance approval or a new upgrade acquisition mechanic. Checkpoint
 mapping/launch freshness follows in #431; generic closed-game timed integration
 remains #433 as explicitly scoped in that issue.
 
+## Approved live scanner values (2026-12-24)
+
+The owner approved these values for the live Scout. They replace the implementation defaults above and are not live yet
+([#1280](https://github.com/mr-exception/salimon/issues/1280)). The five-second pulse, the 40% share for ships, no occlusion
+and the three-hour memory are unchanged.
+
+| Value | Approved |
+| --- | --- |
+| Range for planets and stars | 5 × 10¹¹ m |
+| Range for ships and wrecks | 2 × 10¹¹ m, which is 40% |
+| Detail range | 1,000 km. Within it a contact shows whether it is a ship or a wreck, and landed or flying. Farther away it is an unknown object |
+| Power | 300 W, plus 1 kJ per pulse |
+
+- A planet or star joins the character's chart at its first successful pulse and stays there. A ship or wreck stays at its last known position until three hours after its last pulse.
+- Only the owner in the pilot seat sees contacts. The scanner keeps working while the owner is away, as long as it is funded.
+- It never shows owner names, people, cargo, loose items or outcrops.
+
+The next planet is 3.0 to 4.3 × 10¹¹ m away, so it is always in range and ships there are not. The [study](../../../core/test/ship-balance/sites.mts)
+compares other draws. At 1 kW the next planet would be out of reach at its farthest.
+
 ## Checkpoints and launch (#431)
 
 `scanner/checkpoint.rs` owns version-1 contact source (catalog revision, logical

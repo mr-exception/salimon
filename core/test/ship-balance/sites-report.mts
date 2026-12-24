@@ -1,5 +1,5 @@
 // From core/: node --experimental-strip-types test/ship-balance/sites-report.mts [landing|hazards|scanner]
-// Prints the figures behind the draft values for #1280. Without an argument it prints every section.
+// Prints the figures behind the approved values for #1280. Without an argument it prints every section.
 import { crossingDays, detailShares, directions, flyTo, fromZone, hullReachM, landsFromSlowerOrbit, outing, pad, parkedDays, scannerWatts, siteProposal,
   temperatureC, temperatureHpPerS } from './sites.mts'
 import { openStarterSource, openStarterWorld } from './worlds.mts'

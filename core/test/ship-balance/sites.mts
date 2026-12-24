@@ -9,7 +9,7 @@ import { candidate, type Candidate } from './simulation.mts'
 import { crossing, forecastJ } from './study.mts'
 import type { openStarterSource } from './worlds.mts'
 
-/** Draft values for #1280. The owner has not approved them, and no game code reads them. */
+/** Values for #1280 that the owner approved on 2026-12-24. No game code reads them yet. */
 export const siteProposal = {
   landing: {
     /** The hull with its margin and the apron behind the door fit this circle at any heading. */
@@ -150,7 +150,7 @@ function run(world: FlightWorld, start: ShipFlight, watch: (motion: ShipFlight['
   return { kind: 'flying', flight, spentJ: quanta / 60, seconds: ticks / 60, speedMps: NaN }
 }
 
-/** Draft climate. The planet circles its star in the X-Y plane without spinning, so Z runs through its poles
+/** Approved climate. The planet circles its star in the X-Y plane without spinning, so Z runs through its poles
  * and the starting zone lies on its equator. */
 export function temperatureC(direction: Vec3, coldestC: number = climate.coldestC): number {
   const z = normal(direction)[2]

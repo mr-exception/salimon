@@ -127,7 +127,7 @@ Docker's restart policy starts it again. Coolify needs no extra service for this
 
 | Event in a test | Ready again |
 | --- | --- |
-| Database back after 25 s | 19 s after its return |
+| Database back after a short outage | About 20 s after its return |
 | Core process killed | 31 s |
 | Stopped for 2.9 days, 16 characters | On the first start |
 
@@ -169,6 +169,7 @@ The values that matter most:
 
 On 2026-12-24 on one cloud machine, with Core in a container behind Traefik over HTTPS, an authenticated MongoDB with TLS and a local time server: both
 migrations, signed-in play over the public WebSocket route, a lost database, a killed Core, a killed clock daemon and an orderly stop. With the proposed limits 16 moving players
-kept 59.6 of 60 ticks per second. The client image was built and served.
+kept 59.6 of 60 ticks per second. The client image was built and served. The crash tests used the same code on another base image. The unchanged Core image passed the
+start, play and lost database checks.
 
 Not tested: Coolify itself, public time servers, real Google sign-in, Turnstile, SES, and a public network.

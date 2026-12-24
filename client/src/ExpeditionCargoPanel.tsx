@@ -1,20 +1,12 @@
 import { useState } from 'react'
-import { GEAR_DEFINITIONS, gearName, scoutStoredGear } from './equipment.ts'
-import { ItemCatalog, type Location } from './itemInventory/ledger.ts'
-import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG, type ResourceSession } from './resourceSession.ts'
+import { scoutStoredGear } from './equipment.ts'
+import type { Location } from './itemInventory/ledger.ts'
+import { shipItemCatalog } from './itemInventory/shipCatalog.ts'
+import { RESOURCE_CATALOG, type ResourceSession } from './resourceSession.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import type { ResourceContainerInteraction } from './resourceContainerInteraction.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
 import { WholeItemStorageDialog } from './ui/WholeItemStorageDialog.tsx'
-
-const catalog = new ItemCatalog([
-  ...Object.entries(WHOLE_ITEM_CATALOG).map(([id, meta]) => ({
-    id, name: meta.name, unitGrams: meta.gramsPerItem, stackLimit: meta.stackSize, unique: false,
-  })),
-  ...Object.entries(GEAR_DEFINITIONS).map(([id, meta]) => ({
-    id, name: gearName(id), unitGrams: meta.grams, stackLimit: 1, unique: true,
-  })),
-])
 
 export function ExpeditionCargoPanel({ session, interaction, onChange, onClose }: {
   session: ResourceSession
@@ -39,7 +31,7 @@ export function ExpeditionCargoPanel({ session, interaction, onChange, onClose }
   const { attachedGrams } = scoutStoredGear(inventory.equipment)
 
   return <WholeItemStorageDialog mode={interaction ? 'transfer' : 'inspect'} title={mainCabinet ? "Scout Storage" : interaction!.title} eyebrow={mainCabinet ? "Scout / Cargo cabinet" : "Scout / Cabin"}
-    catalog={catalog} player={player} cabinet={cabinet} playerUsage={carried} cabinetAttachedGrams={mainCabinet ? attachedGrams : 0}
+    catalog={shipItemCatalog} player={player} cabinet={cabinet} playerUsage={carried} cabinetAttachedGrams={mainCabinet ? attachedGrams : 0}
     confirmTransfers feedback={session.error || feedback} onDismiss={onClose}
     onTransfer={(source, destination, selection) => {
       if (source === destination || !interaction) return

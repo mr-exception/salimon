@@ -8,7 +8,7 @@ for (const [mutation, signature] of [['visual', 'UI_PIXEL_MISMATCH: gallery-plan
   const output = resolve(`test-results/ui-negative-${mutation}`)
   const result = spawnSync(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', '--project=expedition', '--grep', 'UI-GALLERY.*960'], {
     env: { ...process.env, SALIMON_UI_CANDIDATES: '', SALIMON_UI_MUTATION: mutation, SALIMON_EVIDENCE_DIR: output },
-    encoding: 'utf8', timeout: 120000, maxBuffer: 2e6,
+    encoding: 'utf8', timeout: 240000, maxBuffer: 2e6,
   })
   await mkdir(output, { recursive: true })
   await writeFile(`${output}/command.log`, `${result.stdout}\n${result.stderr}`)

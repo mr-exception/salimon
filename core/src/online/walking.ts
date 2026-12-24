@@ -1,13 +1,13 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
 import type { Machine } from '../gameplay-network/protocol'
 import { planRoute } from '../movement/routing'
-import { SCOUT_CHAIR_EXITS, SCOUT_ENTRY_DOOR, SCOUT_ENTRY_REACH_M, SCOUT_FIXTURES, SCOUT_POD_BERTH, SCOUT_POD_EXITS,
-  SCOUT_POINTS, type Point2 } from '../movement/scout-geometry'
-import { samplePhysicalSurface, WALK_RADIUS_M, type SurfaceObstacle } from '../movement/surface-physics'
+import { SCOUT_CHAIR_EXITS, SCOUT_ENTRY_REACH_M, SCOUT_POD_BERTH, SCOUT_POD_EXITS, SCOUT_POINTS, type Point2 } from '../movement/scout-geometry'
+import { CONTACT_GAP_M, minus, personObstacle, plus, scoutSolids, stepWalk, touching, type PlacedScout } from '../movement/step'
+import type { SurfaceObstacle } from '../movement/surface-physics'
 import { length, sub, type Vec3 } from '../world/vector'
-import { crossesScoutEntry, occupiesScoutEntry, slidingSweeps, WALK_SPEED_MPS, WALK_STEP_S, walkDisplacement } from '../movement/walking'
+import { occupiesScoutEntry, slidingSweeps, WALK_SPEED_MPS, WALK_STEP_S, walkDisplacement } from '../movement/walking'
 import { abilities } from './vitals'
-import { inBerth, inWorld, type ActCommand, type Avatar, type LandedShip, type OnlineState, type Walk, type World } from './region-state'
+import { inBerth, inWorld, type ActCommand, type Avatar, type OnlineState, type Walk, type World } from './region-state'
 
 export interface WalkingGround {
   readonly regionId: string
@@ -18,23 +18,8 @@ export interface WalkingGround {
   surfacePointM(tangent: Point2): LifecycleFrame['position']
 }
 
-// Farther than any point of a Scout's walls plus one step.
-const scoutNearM = 10
-// Planet-fixed positions round to about a nanometre. Contact keeps a wider gap so that
-// rounding can never leave a character inside an obstacle, where a sweep would ignore it.
-const contactGapM = 1e-6
-
-const minus = (a: Point2, b: Point2): Point2 => [a[0] - b[0], a[1] - b[1]]
-const plus = (a: Point2, b: Point2): Point2 => [a[0] + b[0], a[1] + b[1]]
 const local = ({ position: [x, , z] }: LifecycleFrame): Point2 => [x, z]
 const stands = ({ kind, position: [x, , z] }: LifecycleFrame, point: Point2) => kind === 'ship-local' && x === point[0] && z === point[1]
-const touching = ([x, y]: Point2, obstacles: readonly SurfaceObstacle[]) =>
-  samplePhysicalSurface({ x, y, radiusM: WALK_RADIUS_M }, obstacles).collision
-
-const solids = ({ door }: LandedShip, at: Point2): SurfaceObstacle[] =>
-  [...SCOUT_FIXTURES, ...(door === 'closed' ? [SCOUT_ENTRY_DOOR] : [])]
-    .map(fixture => ({ ...fixture, x: fixture.x + at[0], y: fixture.y + at[1] }))
-
 export const posture = ({ frame, seated }: Pick<Avatar, 'frame' | 'seated'>): 'standing' | 'seated' | 'in-pod' =>
   seated ? 'seated' : inBerth(frame) ? 'in-pod' : 'standing'
 
@@ -79,7 +64,7 @@ export function openWalking(ground: WalkingGround) {
     const people = Object.values(avatars).flatMap((other): SurfaceObstacle[] => {
       const at = other.runId === runId || !inWorld(other, fence) || posture(other) !== 'standing' ||
         onShip?.flight && other.frame.supportId !== onShip.shipId ? undefined : inFrame(other.frame)
-      return at ? [{ id: other.runId, x: at[0], y: at[1], halfWidth: WALK_RADIUS_M, halfHeight: WALK_RADIUS_M }] : []
+      return at ? [personObstacle(other.runId, at)] : []
     })
     return { onShip, origin, inFrame, people, start: onShip ? local(frame) : tangent(frame) }
   }
@@ -111,8 +96,9 @@ export function openWalking(ground: WalkingGround) {
       return following ? end('failed') : idle
     }
     // A ship in flight has only itself around. Its site stays closed on the ground, as if it still stood there.
-    const ships = Object.keys(world.ships).sort().map(id => world.ships[id]!).filter(ship => !onShip?.flight || ship === onShip)
-    const permitted = (point: Point2) => Boolean(onShip?.flight) || Math.hypot(...plus(origin, point)) <= limitM
+    const scouts = Object.keys(world.ships).sort().map(id => world.ships[id]!).filter(ship => !onShip?.flight || ship === onShip)
+      .map((ship): PlacedScout => ({ shipId: ship.shipId, at: inFrame(ship.frame)!, closed: ship.door === 'closed' }))
+    const walkLimitM = onShip?.flight ? Infinity : limitM
 
     let next = walk
     let sweeps: readonly Point2[]
@@ -121,14 +107,15 @@ export function openWalking(ground: WalkingGround) {
       const { shipId, point } = walk.destination!
       const support = shipId === null ? undefined : world.ships[shipId]
       const base = shipId === null ? minus([0, 0], origin) : support && inFrame(support.frame)
-      const waypoints = base && planRoute(start, plus(base, point), ships.flatMap(ship => solids(ship, inFrame(ship.frame)!)), permitted)
+      const waypoints = base && planRoute(start, plus(base, point), scouts.flatMap(scoutSolids),
+        point => Math.hypot(...plus(origin, point)) <= walkLimitM)
       if (!waypoints) return end('failed')
       // Waypoints stay valid across the aft opening because they use ground axes from the zone centre.
       next = { ...walk, route: 'moving', waypoints: waypoints.map(waypoint => plus(origin, waypoint)) }
     }
     if (following) {
       const waypoints = next.waypoints!.map(waypoint => minus(waypoint, origin))
-      while (waypoints.length && Math.hypot(...minus(waypoints[0]!, start)) < contactGapM) waypoints.shift()
+      while (waypoints.length && Math.hypot(...minus(waypoints[0]!, start)) < CONTACT_GAP_M) waypoints.shift()
       if (!waypoints.length) return end('arrived')
       next = { ...next, waypoints: waypoints.map(waypoint => plus(origin, waypoint)) }
       // A routed step sweeps the planned edge itself. Sliding could clip a corner that the edge clears.
@@ -136,30 +123,11 @@ export function openWalking(ground: WalkingGround) {
       sweeps = [Math.hypot(...remaining) < stepM ? remaining : walkDisplacement([remaining[0] / stepM, remaining[1] / stepM], movement)]
     } else sweeps = slidingSweeps(walkDisplacement(walk.direction!, movement))
 
-    const nearby = ships.flatMap(ship => {
-      const at = inFrame(ship.frame)!
-      return Math.hypot(...minus(at, start)) < scoutNearM ? [{ ship, at }] : []
-    })
-    const obstacles = [...people, ...nearby.flatMap(({ ship, at }) => solids(ship, at))]
-    let point = start
-    let stopped = false
-    for (const motion of sweeps) {
-      const length = Math.hypot(...motion)
-      if (!length) continue
-      const { moveFraction } = samplePhysicalSurface({ x: point[0], y: point[1], radiusM: WALK_RADIUS_M, motion }, obstacles)
-      const fraction = moveFraction < 1 ? Math.max(0, moveFraction - contactGapM / length) : 1
-      const target = plus(point, [motion[0] * fraction, motion[1] * fraction])
-      stopped ||= fraction < 1
-      if (permitted(target) || Math.hypot(...plus(origin, target)) < Math.hypot(...plus(origin, point))) point = target
-      else stopped = true
-    }
+    const { point, stopped, crossed } = stepWalk(start, sweeps, { scouts, people, origin, limitM: walkLimitM, ...(onShip && { aboardId: onShip.shipId }) })
     let moved = frame
-    if (point[0] !== start[0] || point[1] !== start[1]) {
-      const crossed = nearby.find(({ ship, at }) => (!onShip || ship === onShip) &&
-        crossesScoutEntry(minus(start, at), minus(point, at), Boolean(onShip)))
-      if (crossed?.ship.door === 'closed') stopped = true
-      else if (onShip) moved = crossed ? onGround(plus(origin, point)) : aboard(onShip.shipId, point)
-      else moved = crossed ? aboard(crossed.ship.shipId, minus(point, crossed.at)) : onGround(point)
+    if (point !== start) {
+      if (onShip) moved = crossed ? onGround(plus(origin, point)) : aboard(onShip.shipId, point)
+      else moved = crossed ? aboard(crossed.shipId, minus(point, crossed.at)) : onGround(point)
     }
     return following && stopped ? end('failed', moved) : { frame: moved, walk: next }
   }

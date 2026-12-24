@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { VisibleEntity, VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
+import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
+import { INTERPOLATION_TICKS, SnapshotHistory } from './online/interpolation.ts'
+import { MovementPrediction, predictStep } from './online/prediction.ts'
+import { GROUND, onlineCatalog, readSnapshot, spotOf, type OnlineView, type Place } from './online/world.ts'
+
+const step = 2.4 / 60
+type Extra = Partial<Pick<VisibleEntity, 'posture' | 'door' | 'flight'>>
+const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = onlineCatalog.groundFrame): VisibleEntity =>
+  ({ id, kind, revision: '0', position: { frameId, cells: ['0', '0', '0'], offsets: [String(x), '2741085', String(y)] }, ...extra })
+const me = (point: Point2, frameId?: string, posture: VisibleEntity['posture'] = 'standing') => entity('me', 'character', point, { posture }, frameId)
+const scout = (door: 'open' | 'closed' = 'open') => entity('scout', 'ship', [-30, 0], { door })
+const snapshot = (tick: number, entities: readonly VisibleEntity[], acknowledged = 0, self: Partial<NonNullable<VisibleSnapshot['self']>> = {}) =>
+  readSnapshot({ tick: String(tick), catalogRevision: onlineCatalog.revision, entities,
+    self: { characterId: 'me', lastProcessedInputSequence: String(acknowledged), ...self } })
+const near = (actual: Point2 | undefined, expected: Point2, tolerance = 1e-6) => {
+  assert.ok(actual && Math.hypot(actual[0] - expected[0], actual[1] - expected[1]) <= tolerance, `${actual} is not ${expected}`)
+}
+
+/** Core with the browser's own rules, behind a line with a fixed delay in ticks. */
+function play(delay: number, inputs: Readonly<Record<number, Point2>>, ticks: number, start: Point2 = [0, 40]) {
+  const prediction = new MovementPrediction()
+  const world = [scout()]
+  let place: Place = { shipId: null, point: start }
+  let direction: Point2 = [0, 0], acknowledged = 0, sequence = 0
+  const up: { at: number; sequence: number; direction: Point2 }[] = []
+  const down: { at: number; view: OnlineView }[] = []
+  const shown: Point2[] = [], core: Point2[] = []
+  for (let tick = 1; tick <= ticks; tick++) {
+    if (inputs[tick]) {
+      prediction.sent(++sequence, inputs[tick])
+      up.push({ at: tick + delay, sequence, direction: inputs[tick] })
+    }
+    for (const message of up.filter(({ at }) => at === tick)) ({ sequence: acknowledged, direction } = message)
+    const view = () => snapshot(tick, [...world, me(place.point, place.shipId === null ? undefined : 'ship:' + place.shipId)], acknowledged)
+    place = predictStep(view(), place, direction)
+    core.push(spotOf(place, view().scouts)!.point)
+    if (tick % 3 === 0) down.push({ at: tick + delay, view: view() })
+    for (const { view } of down.filter(({ at }) => at === tick)) prediction.confirm(view)
+    prediction.advance()
+    prediction.settle(1 / 60)
+    if (prediction.spot) shown.push(prediction.spot.point)
+  }
+  return { prediction, place, shown, core }
+}
+
+test('held input moves the character at once and Core confirms the same path', () => {
+  const { prediction, place, shown } = play(9, { 30: [0, -1], 90: [0, 0] }, 180)
+  assert.deepEqual(prediction.predicted, place)
+  near(place.point, [0, 40 - 60 * step])
+  // The first step shows on the very next display step, long before Core can answer.
+  const first = shown.findIndex(([, y]) => y < 40)
+  assert.ok(first >= 0 && shown.length - first > 180 - 32)
+  // It never turns back and never moves faster than a small correction allows.
+  shown.slice(1).forEach(([, y], index) => {
+    assert.ok(y <= shown[index]![1] + step, 'moved back at ' + index)
+    assert.ok(shown[index]![1] - y < step * 2, 'jumped at ' + index)
+  })
+})
+
+test('quick turns converge on the position that Core reports', () => {
+  const { prediction, place } = play(12, { 20: [1, 0], 26: [1, 1], 31: [0, 1], 33: [-1, 0], 60: [0, 0] }, 150)
+  assert.deepEqual(prediction.predicted, place)
+  near(prediction.spot?.point, place.point, 1e-3)
+})
+
+test('boarding through the aft door changes the frame without a jump', () => {
+  const { prediction, place, shown } = play(9, { 5: [0, -1] }, 260, [-30, 14])
+  assert.equal(place.shipId, 'scout')
+  assert.equal(prediction.predicted?.shipId, 'scout')
+  shown.slice(1).forEach((point, index) => assert.ok(Math.hypot(point[0] - shown[index]![0], point[1] - shown[index]![1]) < step * 2))
+})
+
+test('a closed door, another character and the edge of the ground stop a predicted step', () => {
+  const walk = (view: OnlineView, place: Place, direction: Point2, steps = 400) => {
+    for (let count = 0; count < steps; count++) place = predictStep(view, place, direction)
+    return place
+  }
+  const outside: Point2 = [-30, 14]
+  const closed = walk(snapshot(1, [scout('closed'), me(outside)]), { shipId: null, point: outside }, [0, -1])
+  assert.equal(closed.shipId, null)
+  near(closed.point, [-30, 5.5 + .15 + .46], 1e-5)
+  const blocked = walk(snapshot(1, [entity('other', 'character', [0, 30], { posture: 'standing' }), me([0, 40])]), { shipId: null, point: [0, 40] }, [0, -1])
+  near(blocked.point, [0, 30.92], 1e-5)
+  const edge = walk(snapshot(1, [me([0, 70])]), { shipId: null, point: [0, 70] }, [0, 1])
+  assert.ok(edge.point[1] <= onlineCatalog.walkLimitM && edge.point[1] > 79.9)
+})
+
+test('tiredness slows prediction as it slows Core', () => {
+  const place = { shipId: null, point: [0, 40] as Point2 }
+  const tired = snapshot(1, [me(place.point)], 0, { vitals: { health: 200, hunger: 1, fatigue: .4 } })
+  near(predictStep(tired, place, [0, -1]).point, [0, 40 - step * .85])
+})
+
+test('a seat cancels held input and a new connection forgets the old one', () => {
+  const prediction = new MovementPrediction()
+  prediction.confirm(snapshot(1, [scout(), me([0, 0], 'ship:scout')]))
+  prediction.sent(1, [0, 1])
+  for (let count = 0; count < 5; count++) prediction.advance()
+  assert.equal(prediction.confirm(snapshot(4, [scout(), me([0, -3.95], 'ship:scout', 'seated')], 1)), true)
+  for (let count = 0; count < 5; count++) prediction.advance()
+  assert.deepEqual(prediction.predicted, { shipId: 'scout', point: [0, -3.95] })
+  prediction.reset()
+  assert.ok(!prediction.predicted)
+  prediction.advance()
+  prediction.confirm(snapshot(2, [me([5, 5])]))
+  near(prediction.spot?.point, [5, 5])
+})
+
+test('prediction stops when Core stays silent', () => {
+  const prediction = new MovementPrediction()
+  prediction.confirm(snapshot(1, [me([0, 40])]))
+  prediction.sent(1, [0, -1])
+  for (let count = 0; count < 600; count++) prediction.advance()
+  near(prediction.predicted?.point, [0, 40 - 60 * step], 1e-6)
+})
+
+test('a snapshot from another catalog, frame or without its own character is refused', () => {
+  const base = { tick: '1', catalogRevision: onlineCatalog.revision, entities: [me([0, 0])] }
+  assert.throws(() => readSnapshot({ ...base, catalogRevision: 'starter-zone-s000007-v3' }), /catalog/)
+  assert.throws(() => readSnapshot({ ...base, entities: [me([0, 0], 'ship:gone')] }), /frame/)
+  assert.throws(() => readSnapshot({ ...base, self: { characterId: 'you', lastProcessedInputSequence: '0' } }), /own character/)
+})
+
+test('others move smoothly through uneven arrivals, and an older snapshot changes nothing', () => {
+  const history = new SnapshotHistory()
+  const other = (tick: number) => snapshot(tick, [me([0, 0]), entity('other', 'character', [20, 40 - tick * step], { posture: 'standing' })])
+  const late = [0, 35, 10, 50, 0, 20]
+  const arrivals = Array.from({ length: 60 }, (_, index) => {
+    const tick = (index + 1) * 3
+    return { view: other(tick), at: tick * 1000 / 60 + late[index % late.length]! }
+  })
+  let previous: Point2 | undefined
+  let moved = 0
+  for (let now = 0; now < 2900; now += 1000 / 60) {
+    while (arrivals[0] && arrivals[0].at <= now) { const { view, at } = arrivals.shift()!; history.add(view, at) }
+    const at = history.sample(now).get('other')
+    if (previous && at && now > 600) {
+      const change = previous[1] - at.point[1]
+      assert.ok(change >= 0 && change < step * 2, `moved ${change} at ${now}`)
+      moved += change
+    }
+    previous = at?.point ?? previous
+  }
+  assert.ok(moved > 4.5)
+  const { latest } = history
+  assert.equal(history.add(other(3), 3000), false)
+  assert.equal(history.latest, latest)
+})
+
+test('a relocation is shown at once and never as a glide', () => {
+  const history = new SnapshotHistory()
+  history.add(snapshot(1, [me([0, 0])]), 0)
+  history.add(snapshot(31, [me([30, 0])]), 500)
+  for (let now = 500; now < 1500; now += 10) {
+    const { space, point } = history.sample(now).get('me')!
+    assert.equal(space, GROUND)
+    assert.ok(point[0] === 0 || point[0] === 30)
+  }
+  assert.ok(INTERPOLATION_TICKS > 3)
+  near(history.sample(1500).get('me')?.point, [30, 0])
+})

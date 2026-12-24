@@ -1,7 +1,7 @@
 import { cp, symlink } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 
-const generated = new Set(['.git', 'node_modules', 'test-results', 'playwright-report', '.hazard-fixture', '.renderer-fixture'])
+const generated = new Set(['.git', 'node_modules', 'test-results', 'playwright-report', '.hazard-fixture', '.offline-fixture', '.renderer-fixture'])
 const copy = { recursive: true, filter: path => !generated.has(basename(path)) }
 
 // Keep sibling source and authoring paths intact for Vite, TypeScript and the

@@ -10,7 +10,8 @@ export default defineConfig({
     command: 'npx vite build --config tests/inventory-preview.vite.config.ts && npx vite preview --config tests/inventory-preview.vite.config.ts --host 127.0.0.1 --port 4481 --strictPort',
     url: 'http://127.0.0.1:4481/tests/inventory-preview.html',
   }, {
-    command: 'npm run preview -- --host 127.0.0.1 --port 4482 --strictPort',
+    command: 'npm run build:offline && npm run preview:offline -- --host 127.0.0.1 --port 4482 --strictPort',
     url: 'http://127.0.0.1:4482/',
+    timeout: 180_000,
   }],
 })

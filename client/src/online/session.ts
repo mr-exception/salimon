@@ -4,11 +4,15 @@ import type { OnlineConnection } from './connection.ts'
 import { SnapshotHistory } from './interpolation.ts'
 import { correction, MovementPrediction, settle } from './prediction.ts'
 import { plus } from '../../../core/src/movement/step.ts'
-import { onlineCatalog, spotOf, type OnlineCharacter, type OnlineView, type Place, type Spot } from './world.ts'
+import { Gait } from './gait.ts'
+import { onlineCatalog, placeAt, spotOf, type OnlineCharacter, type OnlineView, type Spot } from './world.ts'
 
 export interface ShownCharacter extends Pick<OnlineCharacter, 'id' | 'posture'> {
   readonly spot: Spot
   readonly own: boolean
+  /** Radians clockwise from up. */
+  readonly facing: number
+  readonly walking: boolean
 }
 
 /** What to draw for one display frame. */
@@ -25,12 +29,14 @@ export class OnlineSession {
   readonly connection: OnlineConnection
   private readonly prediction = new MovementPrediction()
   private readonly history = new SnapshotHistory()
+  private readonly gait = new Gait()
   private seen: OnlineView | undefined
   private lastMs: number | undefined
   private remainder = 0
   private drawn: { readonly spot: Spot; readonly routed: boolean } | undefined
   /** Hides the step between Core's route, drawn in the past, and prediction, drawn ahead of it. */
   private offset: Point2 = [0, 0]
+  private target: { readonly spot: Spot; readonly sequence: number } | undefined
   private readonly onRelocated: () => void
 
   /** `onRelocated` reports that Core dropped held input, so keys must be pressed again. */
@@ -47,6 +53,7 @@ export class OnlineSession {
       this.history.reset()
       this.seen = undefined
       this.drawn = undefined
+      this.target = undefined
       this.offset = [0, 0]
       return
     }
@@ -64,14 +71,31 @@ export class OnlineSession {
     return route === 'planning' || route === 'moving'
   }
 
-  walkTo({ shipId, point }: Place) {
+  /** Where the character is walking to, from the request until the route ends. */
+  get destination() {
+    const { target, seen } = this
+    if (!target || !seen?.self) return
+    const answered = Number(seen.self.lastProcessedInputSequence) >= target.sequence
+    return !answered || this.routing ? target.spot : undefined
+  }
+
+  walkTo(spot: Spot) {
+    if (!this.seen) return
+    const { shipId, point } = placeAt(spot, this.seen.scouts)
     const sequence = this.connection.walkTo(shipId === null ? onlineCatalog.groundFrame : 'ship:' + shipId, point)
-    if (sequence !== undefined) this.prediction.sent(sequence)
+    if (sequence === undefined) return
+    this.prediction.sent(sequence)
+    this.target = { spot, sequence }
   }
 
   halt() {
     const sequence = this.connection.halt()
-    if (sequence !== undefined) this.prediction.sent(sequence)
+    if (sequence !== undefined) this.steered(sequence)
+  }
+
+  private steered(sequence: number, direction?: Point2) {
+    this.target = undefined
+    this.prediction.sent(sequence, direction)
   }
 
   /** Advance to a display frame. Nothing is drawn while no live character is confirmed. */
@@ -79,7 +103,7 @@ export class OnlineSession {
     const seconds = Math.max(0, nowMs - (this.lastMs ?? nowMs)) / 1000
     this.lastMs = nowMs
     const sequence = this.connection.steer(direction, nowMs)
-    if (sequence !== undefined) this.prediction.sent(sequence, direction)
+    if (sequence !== undefined) this.steered(sequence, direction)
     this.remainder = Math.min(this.remainder + seconds, maxStepsPerFrame * WALK_STEP_S)
     while (this.remainder >= WALK_STEP_S) {
       this.remainder -= WALK_STEP_S
@@ -93,7 +117,7 @@ export class OnlineSession {
     const characters = [...view.characters.values()].flatMap(({ id, place, posture }): ShownCharacter[] => {
       if (id === ownId) return []
       const spot = spots.get(id) ?? spotOf(place, view.scouts)
-      return spot ? [{ id, own: false, spot, posture }] : []
+      return spot ? [{ id, own: false, spot, posture, ...this.gait.follow(id, spot, posture, nowMs) }] : []
     })
     const { place, posture } = view.characters.get(ownId)!
     const { predicted, spot: ahead } = this.prediction
@@ -105,7 +129,9 @@ export class OnlineSession {
     const shown = { space: spot.space, point: plus(spot.point, this.offset) }
     this.drawn = { spot: shown, routed }
     const left = posture === 'in-pod' && predicted?.point !== place.point
-    const own: ShownCharacter = { id: ownId, own: true, spot: shown, posture: left ? 'standing' : posture }
+    const shownPosture = left ? 'standing' : posture
+    const own: ShownCharacter = { id: ownId, own: true, spot: shown, posture: shownPosture, ...this.gait.follow(ownId, shown, shownPosture, nowMs) }
+    this.gait.keep(view.characters)
     return { view, own, characters: [...characters, own] }
   }
 }

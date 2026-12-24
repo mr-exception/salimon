@@ -1,0 +1,12 @@
+.online-menu { position: absolute; top: 12px; right: 12px; z-index: 2; }
+.online-notice {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  z-index: 12;
+  width: min(26rem, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  transform: translate(-50%, -50%);
+}
+.online-notice__actions { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-top: var(--ui-space-3); }
+.expedition-ui :is(.online-menu, .online-notice) { zoom: var(--expedition-scale, 1); }

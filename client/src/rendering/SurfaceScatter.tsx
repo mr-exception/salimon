@@ -31,10 +31,16 @@ export function SurfaceScatter({ state, width, height, detail }: {
       if (Math.abs(px) > width / 2 + radius || Math.abs(py) > height / 2 + radius) return null
       return <g key={stone.id} data-decorative-stone={stone.id}
         transform={`translate(${px} ${py}) rotate(${stone.angle}) scale(${radius})`}>
-        <path d="M-1 .16 -.54 -.61 .3 -.78 .92 -.12 .62 .48 -.38 .64Z"
-          fill={stone.dark ? '#5d5c56' : '#716a5e'} opacity=".7" />
-        <path d="M-1 .16 -.54 -.61 .3 -.78 .02 -.19Z" fill="#b0a592" opacity=".76" />
+        <ScatterStone dark={stone.dark} />
       </g>
     })}
   </g>
+}
+
+export function ScatterStone({ dark }: { dark: boolean }) {
+  return <>
+    <path d="M-1 .16 -.54 -.61 .3 -.78 .92 -.12 .62 .48 -.38 .64Z"
+      fill={dark ? '#5d5c56' : '#716a5e'} opacity=".7" />
+    <path d="M-1 .16 -.54 -.61 .3 -.78 .02 -.19Z" fill="#b0a592" opacity=".76" />
+  </>
 }

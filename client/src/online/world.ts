@@ -1,7 +1,7 @@
 import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
 import type { VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
-import { plus } from '../../../core/src/movement/step.ts'
-import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
+import { minus, plus } from '../../../core/src/movement/step.ts'
+import { SCOUT_ENTRY_REACH_M, SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 
 /** The world this build can draw and predict. Any other catalog needs another build. */
 export const onlineCatalog = {
@@ -89,3 +89,27 @@ export function spotOf({ shipId, point }: Place, scouts: OnlineView['scouts']): 
   const scout = scouts.get(shipId)
   return scout && (scout.at ? { space: GROUND, point: plus(scout.at, point) } : { space: shipId, point })
 }
+
+/** The visible Scout floor. Its aft end is the entry door. */
+const deck = { halfWidthM: 2.6, bowM: -6.49 } as const
+
+/** The place under a drawn spot, for walking there. */
+export function placeAt({ space, point }: Spot, scouts: OnlineView['scouts']): Place {
+  if (space !== GROUND) return { shipId: space, point }
+  for (const { id, at } of scouts.values()) {
+    if (!at) continue
+    const [x, y] = minus(point, at)
+    if (Math.abs(x) <= deck.halfWidthM && y >= deck.bowM && y < SCOUT_POINTS.entry[1]) return { shipId: id, point: [x, y] }
+  }
+  return { shipId: null, point }
+}
+
+/** The landed Scout whose aft door is in reach. Core checks again before the door moves. */
+export function doorInReach({ space, point }: Spot, scouts: OnlineView['scouts']): OnlineScout | undefined {
+  if (space !== GROUND) return
+  return [...scouts.values()].find(({ at }) =>
+    at && Math.hypot(...minus(point, plus(at, SCOUT_POINTS.entry))) <= SCOUT_ENTRY_REACH_M)
+}
+
+/** Whether a spot lies at the end of the ground where Core lets a character walk. */
+export const atEdge = ({ space, point }: Spot) => space === GROUND && Math.hypot(...point) > onlineCatalog.walkLimitM - .3

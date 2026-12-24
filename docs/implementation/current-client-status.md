@@ -10,6 +10,13 @@ For the current cross-project capability and integration summary, start with [de
 
 > **Navigation redesign (2026-12-08):** This guide records the existing browser implementation or retained integration contract. The future 3D celestial world view and physically funded takeoff-to-orbit, orbital insertion, landing and programmed maneuver target are in [navigation design](../specifications/navigation/navigation-design.md). Current scripted assists, manual controls and infinite-energy flight are predecessor behavior, not approved future flight mechanics. No implementation status is changed by the redesign.
 
+**Online client (#1217):** `/online` is an opt-in page for the shared world, off unless the build
+[sets a server](../architecture/backend/backend-b1-configuration.md#online-play-switch). `client/src/online` owns it.
+It uses the shared [message codec](../../core/src/gameplay-network/protocol.ts) and [walking step](../../core/src/movement/step.ts)
+and draws snapshots with the existing Scout and surface art. Core decides every position, door and outcome. The page predicts only its
+own walk, draws others 150 ms in the past and stops all input while the connection is down. It never reads or writes a
+local expedition. Items, machines, flying and safe logout follow in [#1218](https://github.com/mr-exception/salimon/issues/1218).
+
 Celestial art (#906) adds deterministic triangular surface facets and distinct
 planet, moon, asteroid and stellar palettes to the existing panoramic optical
 sky. `bodyPalette.ts` shares the illustrated terrain pigments. Physical spherical

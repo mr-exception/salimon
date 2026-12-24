@@ -85,7 +85,7 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
       let reconstructed = false
       try {
         if (clock && BigInt(activation.tick) - BigInt(physical.tick) > BigInt(clock.maxTicks)) {
-          throw Error('Offline advancement exceeds the configured recovery bound')
+          throw Object.assign(Error('Offline advancement exceeds the configured recovery bound'), { code: 'RECOVERY_BOUND' })
         }
         const reconciled = await store.recover(activation, async session => {
           reconstructed = false

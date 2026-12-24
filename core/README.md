@@ -79,7 +79,11 @@ default is `false`. Supply:
 
 `epoch` is the universe's TT origin. The first activation pins it to the database.
 `simulation.tickDebt` also bounds how much downtime a restart can recover, at 60
-ticks per second. A longer outage blocks gameplay until the bound is raised.
+ticks per second. A longer outage blocks gameplay until the bound is raised, and
+the startup failure is logged as `downtime_exceeds_recovery_bound`.
+`simulation.ioTimeoutMs` must leave time to fly every ship through that downtime in one
+transaction. A takeoff or landing took about 0.2 s per ship on a cloud machine with 4
+cores, so allow several seconds for the 16 ships of a full zone.
 `visibility.distanceM` is how far a player sees other characters and Scouts. The
 approved value is 100.
 

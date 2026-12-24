@@ -1,0 +1,202 @@
+import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../../core/src/crafting/catalog.ts'
+import { freshEquipment, type EquipmentState } from '../../../core/src/crafting/equipment.ts'
+import { freshGearBench, gearJobTicks } from '../../../core/src/crafting/gear-bench.ts'
+import { applyGearCommand } from '../../../core/src/crafting/gear-command.ts'
+import { depositGear, withdrawGear } from '../../../core/src/crafting/gear-custody.ts'
+import { nextToolUpgrade } from '../../../core/src/crafting/gear-recipes.ts'
+import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
+import { removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
+import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
+import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage,
+  type CargoView, type GameplayMessage, type GearView, type LifecycleIntent, type MachineView, type ShipView } from '../../../core/src/gameplay-network/protocol.ts'
+import { validatePowerLedger } from '../../../core/src/power/powerLedger.ts'
+import { SCOUT_FUEL_CATALOG_VERSION, scoutFuelCatalog } from '../../../core/src/power/scoutFuelCatalog.ts'
+import { installedPod, podView } from '../../../core/src/ship/live-pod.ts'
+import { requestMachines, stepShipMachines, type MachineGoods, type MachineRequest } from '../../../core/src/ship/machines.ts'
+import { freshScoutModules, moduleView, upgradeView } from '../../../core/src/ship/scout-modules.ts'
+import type { OwnState, PanelServer } from '../../src/online/panelServer.ts'
+
+type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
+type Answer = Pick<Receipt, 'status' | 'result'>
+
+const shipId = 'scout-1', storeId = 'cargo:' + shipId
+
+export interface SampleStart {
+  readonly items?: Readonly<Record<string, number>>
+  readonly stored?: Readonly<Record<string, number>>
+  readonly equipment?: EquipmentState
+}
+
+function cargoView(inventory: ResourceInventory, revision: number): CargoView {
+  const { items, capacityGrams, capacitySlots, equipment } = inventory
+  const gear = equipment?.instances as readonly GearView[] | undefined
+  return { revision: String(revision), items, ...resourceInventoryUsage(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG),
+    capacityGrams, capacitySlots, ...(gear?.length && { gear }) }
+}
+
+/** A stand-in for Core until the game connects to it. It settles requests with Core's own rules, and every message
+ * passes through the shared codec. It has no reach, no other players and no database. */
+export class SampleServer implements PanelServer {
+  live = true
+  self: OwnState | undefined
+  characterId = 'run-1'
+  fatigue = 1
+  inReach = true
+  /** What happens to the next answers: `hold` keeps them, `lose` drops the connection after settling, `drop` before it. */
+  network: 'up' | 'hold' | 'lose' | 'drop' | 'busy' = 'up'
+  readonly requests: { readonly intent: LifecycleIntent; readonly operationId: string }[] = []
+  carriedRevision = 4
+  shipRevision = 7
+  toolUpgrades: readonly string[] = []
+  goods: MachineGoods
+  #held: (() => void)[] = []
+  readonly #answers = new Map<string, Answer>()
+  readonly #listeners = new Set<() => void>()
+
+  constructor({ items = {}, stored = {}, equipment = freshEquipment() }: SampleStart = {}) {
+    this.goods = {
+      inventory: { ...startingResourceInventory(), items, equipment },
+      stores: { [storeId]: { id: storeId, shipId, capacityGrams: 50_000, capacitySlots: 12, items: stored, quantities: {} } },
+      machines: {
+        power: { version: 1, revision: 0, capacityQ: 3_600_000_000_000, freeQ: 2_520_000_000_000, safetyTargetQ: 180_000_000_000, safetyQ: 180_000_000_000, reservations: [] },
+        fuel: { catalogVersion: SCOUT_FUEL_CATALOG_VERSION, maxWatts: 20_000_000, queue: [null, null, null, null, null], converted: {} },
+        systemsWatts: 5000, fabricator: freshFabricator(), bench: freshGearBench(), modules: freshScoutModules(),
+        pod: installedPod({ power: { version: 1, podId: 'pod-1', durability: 311_040_001, operational: true, rating: { watts: 2, wearPerTick: 1, maximumDurability: 311_040_001, priority: 1 } } }),
+      },
+    }
+    this.publish()
+  }
+
+  subscribe(listener: () => void) {
+    this.#listeners.add(listener)
+    return () => { this.#listeners.delete(listener) }
+  }
+
+  async request(intent: LifecycleIntent, operationId: string): Promise<Answer> {
+    const sequence = String(this.requests.length + 1)
+    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 1, kind: 'command', sequence, intent, operationId })).intent as LifecycleIntent
+    this.requests.push({ intent: sent, operationId })
+    const { network } = this
+    if (network === 'busy') return { status: 'unavailable' }
+    if (network === 'drop') { this.disconnect(); throw Error('Connection lost') }
+    if (network === 'hold') await new Promise<void>(resolve => { this.#held.push(resolve) })
+    // A repeated operation reports its first outcome.
+    const answer = this.#answers.get(operationId) ?? this.#settle(sent)
+    this.#answers.set(operationId, answer)
+    if (network === 'lose') { this.disconnect(); throw Error('Connection lost') }
+    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 1, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
+    // Core sends the receipt first and the new snapshot right after it.
+    setTimeout(() => this.publish())
+    return { status, ...(result && { result }) }
+  }
+
+  release() {
+    this.network = 'up'
+    for (const resolve of this.#held.splice(0)) resolve()
+  }
+
+  disconnect() {
+    this.live = false
+    this.#notify()
+  }
+
+  reconnect() {
+    this.network = 'up'
+    this.live = true
+    this.publish()
+  }
+
+  step(ticks: number) {
+    let { machines } = this.goods
+    for (let tick = 0; tick < ticks; tick++) machines = stepShipMachines(machines, shipId)
+    this.goods = { ...this.goods, machines }
+    this.publish()
+  }
+
+  publish() {
+    if (!this.live) return
+    const { inventory, stores } = this.goods, { items = {}, equipment, capacityGrams, capacitySlots = 0 } = stores[storeId]!
+    const self: OwnState = { characterId: this.characterId, lastProcessedInputSequence: '0', cargo: cargoView(inventory, this.carriedRevision),
+      ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ship: this.#ship(),
+      ...(this.inReach && { storage: [{ id: storeId, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) }] }) }
+    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 1, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
+    this.self = message.kind === 'snapshot' ? message.self : undefined
+    this.#notify()
+  }
+
+  #notify() { for (const listener of this.#listeners) listener() }
+
+  #ship(): ShipView {
+    const { machines: { power, fuel, fabricator, bench, modules, pod }, stores } = this.goods
+    const machine = (job: { id: number; recipeId: string; remainingTicks: number; powerPaused: boolean } | null, ticks: number, output: MachineView['output'] | null): MachineView => ({
+      ...(job && { job: { id: job.id, recipeId: job.recipeId, progress: 1 - job.remainingTicks / ticks, paused: job.powerPaused } }), ...(output && { output }) })
+    return { id: shipId, revision: String(this.shipRevision), stock: stores[storeId]!.items!, chargeJ: Math.floor(validatePowerLedger(power) / 60), capacityJ: power.capacityQ / 60,
+      fuel: fuel.queue.map(slot => slot && { itemId: slot.itemId,
+        remaining: 1 - Number(slot.generatedJ60) / (60 * scoutFuelCatalog(fuel.catalogVersion).get(slot.itemId).yieldJoules) }),
+      fabricator: machine(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
+      bench: machine(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray && { jobId: bench.tray.jobId, recipeId: bench.tray.recipeId }),
+      modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) } }
+  }
+
+  #settle(intent: LifecycleIntent): Answer {
+    const before = this.goods, tool = this.toolUpgrades
+    try {
+      if (!('carriedRevision' in intent) || intent.carriedRevision !== String(this.carriedRevision) || this.fatigue === 0) return { status: 'rejected' }
+      const shipSide = 'shipRevision' in intent ? intent.shipRevision : 'storedRevision' in intent ? intent.storedRevision : undefined
+      if (shipSide !== undefined && shipSide !== String(this.shipRevision)) return { status: 'rejected' }
+      this.goods = this.#change(intent)
+      resourceInventoryUsage(this.goods.inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+      this.carriedRevision++
+      if (shipSide !== undefined) this.shipRevision++
+      return { status: 'accepted', result: { kind: intent.kind, carriedRevision: String(this.carriedRevision) } }
+    } catch {
+      this.goods = before
+      this.toolUpgrades = tool
+      return { status: 'rejected' }
+    }
+  }
+
+  #change(intent: LifecycleIntent): MachineGoods {
+    const { goods } = this, { inventory, stores, machines } = goods
+    const machine = (request: MachineRequest) => requestMachines(goods, request, shipId)
+    switch (intent.kind) {
+      case 'move-items':
+      case 'move-gear': {
+        if (!this.inReach || machines.modules.storage.commissioning) throw Error('Storage is out of use')
+        const store = stores[storeId]!
+        const stored: ResourceInventory = { items: store.items!, quantities: {}, capacityGrams: store.capacityGrams, capacitySlots: store.capacitySlots!, equipment: store.equipment }
+        const [from, to] = intent.direction === 'store' ? [inventory, stored] : [stored, inventory]
+        let moved: { from: ResourceInventory; to: ResourceInventory }
+        if (intent.kind === 'move-gear') {
+          const { gear, inventory: rest } = withdrawGear(from, intent.gearId)
+          moved = { from: rest, to: depositGear(to, gear) }
+          resourceInventoryUsage(moved.to, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+        } else moved = moveItems(from, to, intent.itemId, intent.count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+        const [carried, kept] = intent.direction === 'store' ? [moved.from, moved.to] : [moved.to, moved.from]
+        return { ...goods, inventory: carried, stores: { [storeId]: { ...store, items: kept.items, ...(kept.equipment && { equipment: kept.equipment }) } } }
+      }
+      case 'place-gear':
+      case 'switch-suit': {
+        const equipment = inventory.equipment!, from = equipment.instances.find(({ id }) => id === intent.gearId)!.location
+        return { ...goods, inventory: { ...inventory, equipment: applyGearCommand(equipment, intent.kind === 'place-gear'
+          ? { kind: 'move', id: intent.gearId, from, to: intent.to }
+          : { kind: 'switch', id: intent.gearId, from, equippedId: intent.wornId, unequipTo: { kind: 'inventory' } }) } }
+      }
+      case 'upgrade-tool': {
+        const recipe = nextToolUpgrade(this.toolUpgrades)
+        if (recipe?.id !== intent.recipeId) throw Error('Tool upgrade is unavailable')
+        this.toolUpgrades = [...this.toolUpgrades, recipe.id]
+        return { ...goods, inventory: Object.entries(recipe.ingredients).reduce((load, [id, count]) =>
+          removeCountItem(load, id, count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG), inventory) }
+      }
+      case 'load-fuel': return machine({ kind: 'load', slot: intent.slot, itemId: intent.itemId })
+      case 'take-fuel': return machine({ kind: 'take', slot: intent.slot })
+      case 'start-job': return machine({ kind: 'start', machine: intent.machine, recipeId: intent.recipeId })
+      case 'claim-output': return machine({ kind: 'claim', machine: intent.machine, jobId: intent.jobId })
+      case 'repair-suit': return machine({ kind: 'repair', gearId: intent.gearId, amount: intent.amount })
+      case 'repair-module': return machine({ kind: 'repair-module', module: intent.module, minerals: intent.minerals })
+      case 'upgrade-module': return machine({ kind: 'upgrade-module', module: intent.module, property: intent.property, level: intent.level })
+      default: throw Error('Not a panel request')
+    }
+  }
+}

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout as settle } from 'node:timers/promises'
 import { SampleServer } from '../tests/online-panels/sampleServer.ts'
-import { ShipRequests, type ShipIntent } from './online/shipRequests.ts'
+import type { PlayerIntent } from './online/panelServer.ts'
+import { ShipRequests } from './online/shipRequests.ts'
 
-const store = (server: SampleServer, count = 1): ShipIntent => ({ kind: 'move-items', containerId: 'cargo:scout-1', direction: 'store', itemId: 'mineral', count,
+const store = (server: SampleServer, count = 1): PlayerIntent => ({ kind: 'move-items', containerId: 'cargo:scout-1', direction: 'store', itemId: 'mineral', count,
   carriedRevision: server.self!.cargo!.revision, storedRevision: server.self!.storage![0]!.revision })
 function open() {
   const server = new SampleServer({ items: { mineral: 3 } })
@@ -95,4 +96,32 @@ test('a request never carries over to another character', async () => {
   server.fatigue = 0
   server.publish()
   assert.match(requests.state().blocked!, /exhausted/)
+})
+
+test('an exhausted character can still eat and use doors, but not work', async () => {
+  const { server, requests } = open()
+  server.fatigue = 0
+  server.publish()
+  const { blocked, closed } = requests.state()
+  assert.match(blocked!, /exhausted/)
+  assert.equal(closed, undefined)
+  requests.send(store(server), 'Never sent.')
+  requests.send({ kind: 'interact', action: 'gather', targetId: 'outcrop' }, '')
+  assert.equal(server.requests.length, 0)
+  requests.send({ kind: 'interact', action: 'open', targetId: 'scout-1:entry' }, '')
+  await settle(5)
+  assert.equal(server.requests.length, 1)
+  assert.match(requests.state().message, /door did not move/)
+})
+
+test('a door is not used again after a break, because the character may stand elsewhere', async () => {
+  const { server, requests } = open()
+  server.network = 'drop'
+  requests.send({ kind: 'interact', action: 'close', targetId: 'scout-1:entry' }, '')
+  await settle(5)
+  assert.equal(requests.state().phase, 'unanswered')
+  server.reconnect()
+  await settle(5)
+  assert.equal(server.requests.length, 1)
+  assert.equal(requests.state().phase, 'idle')
 })

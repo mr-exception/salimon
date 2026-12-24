@@ -1,7 +1,10 @@
 export type { Machine } from '../../../core/src/gameplay-network/protocol.ts'
-import type { GameplayReceipt, GameplayResult, LifecycleIntent, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
+import type { GameplayIntent, GameplayReceipt, GameplayResult, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
 
 export type OwnState = NonNullable<VisibleSnapshot['self']>
+
+/** Everything a player asks for with an operation ID, except creating a character and leaving the world. */
+export type PlayerIntent = Exclude<GameplayIntent, { readonly kind: 'enter' | 'move' | 'walk-to' | 'sync' | 'provision' | 'leave' }>
 
 /** What the ship and inventory panels need from the gameplay connection. */
 export interface PanelServer {
@@ -11,5 +14,5 @@ export interface PanelServer {
   readonly self: OwnState | undefined
   subscribe(listener: () => void): () => void
   /** Resolves with the receipt, and rejects when the connection ends before one arrives. */
-  request(intent: LifecycleIntent, operationId: string): Promise<{ readonly status: GameplayReceipt; readonly result?: GameplayResult }>
+  request(intent: PlayerIntent, operationId: string): Promise<{ readonly status: GameplayReceipt; readonly result?: GameplayResult }>
 }

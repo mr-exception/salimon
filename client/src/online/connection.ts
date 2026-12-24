@@ -1,5 +1,5 @@
 import {
-  decodeGameplayMessage, encodeGameplayCommand, gameplayPath, gameplaySubprotocol, gameplayVersion,
+  decodeGameplayMessage, encodeGameplayCommand, gameplayPath, gameplaySubprotocol, gameplayVersion, unsupportedVersion,
   type GameplayIntent, type GameplayMessage,
 } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
@@ -230,6 +230,7 @@ export class OnlineConnection {
     }
     socket.onclose = ({ code, reason }) => {
       if (code === 1008 && reason === 'Session replaced') this.end('replaced')
+      else if (code === 1008 && reason === unsupportedVersion) this.end('incompatible')
       else this.lost()
     }
   }

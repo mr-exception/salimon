@@ -193,6 +193,19 @@ test('AC-2 an outage, a replaced session, a stale catalog and a sign-out block p
     await live(player)
   })
 
+  await test.step('a Core with another protocol version', async () => {
+    await network(player, { subprotocol: 'salimon.gameplay.v2' })
+    await server(player, false)
+    await expect(notice).toContainText('Connection lost')
+    await server(player, true)
+    await expect(notice).toContainText('A new version is needed')
+    await frozen()
+    await network(player, { subprotocol: null })
+    await notice.getByRole('button', { name: 'Reload' }).click()
+    await page.getByRole('button', { name: 'Enter the world' }).click()
+    await live(player)
+  })
+
   await test.step('signed out in another tab', async () => {
     const other = await page.context().newPage()
     await other.goto('/online')

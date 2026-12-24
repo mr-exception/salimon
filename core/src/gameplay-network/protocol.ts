@@ -3,6 +3,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
 export const gameplayVersion = 1
 export const gameplaySubprotocol = 'salimon.gameplay.v1'
+/** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
+export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
 
 /** Durable character requests. The server resolves the character and physical facts. */

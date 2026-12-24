@@ -160,7 +160,7 @@ const browsers = new WebSocket.Server({ noServer: true, handleProtocols: () => g
 server.on('upgrade', async (request, socket, head) => {
   socket.on('error', () => socket.destroy())
   const { network } = player(cookies(request)['harness-player'])
-  const upstream = new WebSocket(`ws://127.0.0.1:${await core}${request.url}`, request.headers['sec-websocket-protocol'], {
+  const upstream = new WebSocket(`ws://127.0.0.1:${await core}${request.url}`, network.subprotocol ?? request.headers['sec-websocket-protocol'], {
     headers: { Origin: request.headers.origin, Cookie: request.headers.cookie, 'X-Forwarded-Proto': 'https' } })
   const early = []
   const keep = data => early.push(data)

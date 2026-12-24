@@ -106,7 +106,7 @@ test('loopback gameplay snapshots preserve exact coordinates and apply interest 
   await reject(url, 'invalid', {}, 401)
   await reject(url, 'session:one', { origin: null }, 403)
   await reject(url, 'session:one', { origin: origin + '.other.test' }, 403)
-  await reject(url, 'session:one', { protocol: 'salimon.gameplay.v2' }, 400)
+  await reject(url, 'session:one', { protocol: 'other.protocol' }, 400)
 
   const current = open(url)
   await until(() => current.messages.length === 2)
@@ -172,6 +172,21 @@ test('reconnect replaces pending work, revocation closes idle sockets and outage
   assert.equal(await last.closed, 1013)
   assert.equal(last.messages.at(-1).kind, 'unavailable')
   await reject(fixture.url, 'session:five', {}, 503)
+})
+
+test('a page of another version is told so without replacing the current one', { timeout: 10_000 }, async t => {
+  const { url, inputs } = await localGateway(t)
+  await reject(url, 'invalid', { protocol: 'salimon.gameplay.v2' }, 401)
+  const current = open(url)
+  await until(() => current.messages.some(message => message.kind === 'snapshot'))
+  const outdated = open(url, 'session:one', { protocol: 'salimon.gameplay.v2' })
+  outdated.ws.on('open', () => outdated.ws.send(command('1')))
+  const [code, reason] = await once(outdated.ws, 'close')
+  assert.deepEqual([code, reason.toString()], [1008, 'Unsupported version'])
+  assert.equal(outdated.messages.length, 0)
+  assert.equal(inputs.length, 0)
+  current.ws.send(command('1'))
+  await until(() => inputs.length === 1)
 })
 
 test('queue, rate and outbound budgets close incompatible or slow consumers', async t => {

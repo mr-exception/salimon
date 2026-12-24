@@ -5,10 +5,10 @@ import { applyGearCommand } from '../../../core/src/crafting/gear-command.ts'
 import { depositGear, withdrawGear } from '../../../core/src/crafting/gear-custody.ts'
 import { nextToolUpgrade } from '../../../core/src/crafting/gear-recipes.ts'
 import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
-import { removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
+import { addCountItem, removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
 import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage,
-  type CargoView, type GameplayMessage, type GearView, type MachineView, type ShipView } from '../../../core/src/gameplay-network/protocol.ts'
+  type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type ShipView } from '../../../core/src/gameplay-network/protocol.ts'
 import { validatePowerLedger } from '../../../core/src/power/powerLedger.ts'
 import { SCOUT_FUEL_CATALOG_VERSION, scoutFuelCatalog } from '../../../core/src/power/scoutFuelCatalog.ts'
 import { installedPod, podView } from '../../../core/src/ship/live-pod.ts'
@@ -48,6 +48,7 @@ export class SampleServer implements PanelServer {
   carriedRevision = 4
   shipRevision = 7
   toolUpgrades: readonly string[] = []
+  loot: readonly LootView[] = []
   goods: MachineGoods
   #held: (() => void)[] = []
   readonly #answers = new Map<string, Answer>()
@@ -117,7 +118,7 @@ export class SampleServer implements PanelServer {
     if (!this.live) return
     const { inventory, stores } = this.goods, { items = {}, equipment, capacityGrams, capacitySlots = 0 } = stores[storeId]!
     const self: OwnState = { characterId: this.characterId, lastProcessedInputSequence: '0', cargo: cargoView(inventory, this.carriedRevision),
-      ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ship: this.#ship(),
+      ...(this.loot.length && { loot: this.loot }), ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ship: this.#ship(),
       ...(this.inReach && { storage: [{ id: storeId, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) }] }) }
     const message = decodeGameplayMessage(encodeGameplayMessage({ version: 1, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
@@ -188,6 +189,15 @@ export class SampleServer implements PanelServer {
         this.toolUpgrades = [...this.toolUpgrades, recipe.id]
         return { ...goods, inventory: Object.entries(recipe.ingredients).reduce((load, [id, count]) =>
           removeCountItem(load, id, count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG), inventory) }
+      }
+      case 'take-loot': {
+        const found = this.loot.find(({ id }) => id === intent.lootId), left = (found?.items[intent.itemId] ?? 0) - intent.count
+        if (found?.revision !== intent.lootRevision || left < 0) throw Error('Loot changed')
+        const { [intent.itemId]: _, ...rest } = found.items, items = left ? { ...rest, [intent.itemId]: left } : rest
+        const taken = addCountItem(inventory, intent.itemId, intent.count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+        this.loot = this.loot.flatMap(entry => entry !== found ? [entry] : Object.keys(items).length || entry.gear
+          ? [{ ...entry, items, revision: String(Number(entry.revision) + 1), grams: entry.grams - intent.count * WHOLE_ITEM_CATALOG[intent.itemId]!.gramsPerItem }] : [])
+        return { ...goods, inventory: taken }
       }
       case 'load-fuel': return machine({ kind: 'load', slot: intent.slot, itemId: intent.itemId })
       case 'take-fuel': return machine({ kind: 'take', slot: intent.slot })

@@ -118,7 +118,8 @@ test('a lost database stops the game without a false confirmation, and a restart
   assert.equal(await health('ready'), 503)
   assert.equal(await refusal(world, session.token), 503)
   core.child.kill('SIGTERM')
-  await core.exited
+  // The outage left a transaction open in MongoDB, and Core still shuts down cleanly.
+  assert.deepEqual(await core.exited, [null, 'SIGTERM'])
   await world.endAbandonedTransactions()
   await until(async () => {
     const { owner, expiresAt } = await world.db.collection('simulation_metadata').findOne({ _id: 'universe' })

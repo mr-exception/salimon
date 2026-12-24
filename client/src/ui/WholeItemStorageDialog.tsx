@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { usage, type ItemCatalog, type Location, type Selection } from '../itemInventory/ledger.ts'
 import { EquipmentTransferDialog, useEquipmentTransferNarrow } from './EquipmentTransferDialog.tsx'
 import { Dialog } from './primitives.tsx'
@@ -14,7 +14,10 @@ interface Props {
   playerUsage?: { grams: number; slots: number }
   cabinetAttachedGrams?: number
   confirmTransfers?: boolean
-  feedback: string
+  /** Why nothing can move now. The contents stay readable. */
+  blockedReason?: string
+  feedback: ReactNode
+  actions?: ReactNode
   onDismiss(): void
   onTransfer(source: string, destination: string, selection: Selection): void
 }
@@ -23,11 +26,12 @@ const dragType = 'application/x-salimon-whole-stock'
 type StockDrag = { source: string; itemId: string; nonce: string }
 type Draft = { source: string; destination: string; selection: Selection; observed: string }
 
-function WholeItemStock({ catalog, side, other, verb, shownUsage, attachedGrams = 0, onDragStock, onEndDrag, onTransfer }: {
+function WholeItemStock({ catalog, side, other, verb, blocked, shownUsage, attachedGrams = 0, onDragStock, onEndDrag, onTransfer }: {
   catalog: ItemCatalog
   side: Location
   other?: Location
   verb?: 'Store' | 'Take'
+  blocked?: boolean
   shownUsage?: Props['playerUsage']
   attachedGrams?: number
   onDragStock?(event: DragEvent, id: string): void
@@ -51,7 +55,7 @@ function WholeItemStock({ catalog, side, other, verb, shownUsage, attachedGrams 
           {other && <>
             <label>{label} quantity <input type="text" inputMode="numeric" value={amount}
               onChange={event => setAmounts({ ...amounts, [item.itemId]: event.target.value })} /></label>
-            <button className="ui-button" disabled={!valid} onClick={() => move({ itemId: item.itemId, count })}>
+            <button className="ui-button" disabled={!valid || blocked} onClick={() => move({ itemId: item.itemId, count })}>
               {verb} {valid ? count : ''} {label}
             </button>
           </>}
@@ -59,15 +63,16 @@ function WholeItemStock({ catalog, side, other, verb, shownUsage, attachedGrams 
       })}
       {side.instances.map(item => <li key={item.id}>
         <span>{catalog.get(item.itemId).name ?? item.itemId} · condition {item.condition}</span>
-        {other && <button className="ui-button" onClick={() => move({ instanceId: item.id })}>{verb} {catalog.get(item.itemId).name ?? item.itemId}</button>}
+        {other && <button className="ui-button" disabled={blocked} onClick={() => move({ instanceId: item.id })}>{verb} {catalog.get(item.itemId).name ?? item.itemId}</button>}
       </li>)}
     </ul>
   </>
 }
 
 export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, cabinet, playerUsage, cabinetAttachedGrams = 0,
-  confirmTransfers, feedback, onDismiss, onTransfer }: Props) {
+  confirmTransfers, blockedReason, feedback, actions, onDismiss, onTransfer }: Props) {
   const narrow = useEquipmentTransferNarrow()
+  const blocked = blockedReason !== undefined
   const [draft, setDraft] = useState<Draft | null>(null)
   const [drag, setDrag] = useState<StockDrag | null>(null)
   const gesture = useRef<StockDrag | null>(null)
@@ -86,7 +91,7 @@ export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, 
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setDraft({ source, destination, selection, observed })
   }
-  const activeDrag = !narrow && mode === 'transfer' && !draft ? drag : null
+  const activeDrag = !narrow && !blocked && mode === 'transfer' && !draft ? drag : null
   const source = activeDrag?.source === player.id ? player : cabinet
   const target = source === player ? cabinet : player
   const sourceStack = activeDrag ? source.counts.find(entry => entry.itemId === activeDrag.itemId) : undefined
@@ -106,7 +111,7 @@ export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, 
     massAfter -= BigInt(Math.max(0, offered)) * unit
   }
   const start = (side: Location) => (event: DragEvent, itemId: string) => {
-    if (narrow || draft || mode !== 'transfer') { event.preventDefault(); return }
+    if (narrow || blocked || draft || mode !== 'transfer') { event.preventDefault(); return }
     const current = { source: side.id, itemId, nonce: crypto.randomUUID() }
     event.dataTransfer.setData(dragType, current.nonce)
     event.dataTransfer.effectAllowed = 'move'
@@ -146,12 +151,12 @@ export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, 
       <WholeItemStock catalog={catalog} side={cabinet} attachedGrams={cabinetAttachedGrams} />
     </Dialog>
     <EquipmentTransferDialog open={mode === 'transfer'} title={title} eyebrow={eyebrow}
-      onDismiss={close} feedback={<span role="status">{message || feedback}</span>}
+      onDismiss={close} actions={actions} feedback={message || typeof feedback === 'string' ? <span role="status">{message || feedback}</span> : feedback}
       moduleDropTarget={drop(cabinet)} inventoryDropTarget={drop(player)}
-      moduleContent={<WholeItemStock catalog={catalog} side={cabinet} attachedGrams={cabinetAttachedGrams} other={player} verb="Take" onTransfer={review}
-        onDragStock={confirmTransfers && !narrow && !draft ? start(cabinet) : undefined} onEndDrag={clearDrag} />}
-      inventoryContent={<WholeItemStock catalog={catalog} side={player} shownUsage={playerUsage} other={cabinet} verb="Store" onTransfer={review}
-        onDragStock={confirmTransfers && !narrow && !draft ? start(player) : undefined} onEndDrag={clearDrag} />}>
+      moduleContent={<WholeItemStock catalog={catalog} side={cabinet} attachedGrams={cabinetAttachedGrams} other={player} verb="Take" blocked={blocked} onTransfer={review}
+        onDragStock={confirmTransfers && !narrow && !blocked && !draft ? start(cabinet) : undefined} onEndDrag={clearDrag} />}
+      inventoryContent={<WholeItemStock catalog={catalog} side={player} shownUsage={playerUsage} other={cabinet} verb="Store" blocked={blocked} onTransfer={review}
+        onDragStock={confirmTransfers && !narrow && !blocked && !draft ? start(player) : undefined} onEndDrag={clearDrag} />}>
       {activeDrag && sourceStack && <p className="storage-drag-preview">
         <strong>{label(source.id)} → {label(target.id)}</strong>
         <span>{sourceStack.count} × {catalog.get(sourceStack.itemId).name ?? sourceStack.itemId}</span>
@@ -160,7 +165,7 @@ export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, 
       {draft && <div className="container-confirm">
         <p><strong>{label(draft.source)} → {label(draft.destination)}</strong></p>
         <p>{'count' in draft.selection ? draft.selection.count : 1} × {draftName}. Confirm to move this amount.</p>
-        <button className="ui-button" ref={confirm} onClick={() => {
+        <button className="ui-button" ref={confirm} disabled={blocked} onClick={() => {
           cancelDraft()
           if (draft.observed !== observed) { setMessage('Cargo changed. Review a new transfer.'); return }
           onTransfer(draft.source, draft.destination, draft.selection)

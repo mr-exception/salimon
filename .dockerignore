@@ -1,15 +1,10 @@
-# Keep the production build context limited to the client, shared crafting code, art and server config.
+# Keep the production build context limited to the client, the Core sources it shares, art and server config.
 **
 !client/
 !client/**
 !core/
 !core/src/
-!core/src/crafting/
-!core/src/crafting/**
-!core/src/power/
-!core/src/power/**
-!core/src/world/
-!core/src/world/**
+!core/src/**
 !art/
 !art/sources/
 !art/sources/**

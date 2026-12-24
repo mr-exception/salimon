@@ -4,6 +4,14 @@ domain: "implementation"
 status: implementation-record
 ---
 
+Online client (#1217): `client/src/online/connection.ts` owns the socket, entry,
+reconnect and requests. `world.ts` reads snapshots, `prediction.ts` and
+`interpolation.ts` place characters between them, and `session.ts` joins these for
+each display frame. `OnlineWorld.tsx` owns input and notices, `OnlineScene.tsx` the
+picture, `OnlinePlay.tsx` the build switch and sign-in. Coverage:
+`onlineConnection.test.ts`, `onlinePrediction.test.ts` and built
+`tests/online-world.spec.ts`.
+
 Equipment/storage and hazard presentation (#920): `EquipmentPanel.tsx` reuses the
 shared industrial dialog; `equipmentUi.ts` owns confirmation drafts and read-only
 admission explanations. `equipmentHud.ts` derives stable committed readouts and

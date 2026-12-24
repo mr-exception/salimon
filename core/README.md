@@ -81,9 +81,11 @@ default is `false`. Supply:
 `simulation.tickDebt` also bounds how much downtime a restart can recover, at 60
 ticks per second. A longer outage blocks gameplay until the bound is raised, and
 the startup failure is logged as `downtime_exceeds_recovery_bound`.
-`simulation.ioTimeoutMs` must leave time to fly every ship through that downtime in one
-transaction. A takeoff or landing took about 0.2 s per ship on a cloud machine with 4
-cores, so allow several seconds for the 16 ships of a full zone.
+A restart flies every ship through that downtime in one transaction, which MongoDB ends
+after 60 seconds by default. A takeoff or landing took about 0.2 s per ship on a cloud
+machine with 4 cores, so a full zone of 16 ships takes several seconds.
+`simulation.ioTimeoutMs` bounds each lease write and commit, and the retries of each
+simulation transaction. Shutting down after an outage can wait that long.
 The whole zone shares one command queue. `simulation.queuedCommands` needs room for a
 command from every player at once, or Core answers some of them with `unavailable`.
 When the database is lost, Core stops the game at once and stays closed, also after the

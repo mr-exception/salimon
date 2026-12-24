@@ -137,6 +137,29 @@ The study uses a point ship. Hull shape, ground slope,
 atmosphere, turning energy, thruster wear, capture from an approach, and planet
 rotation remain unqualified. The crossing estimate ignores the star's gravity.
 
+### Approved landing on other sites (2026-12-24)
+
+The owner approved these values for [#1280](https://github.com/mr-exception/salimon/issues/1280). Live flight does not use
+them yet and still lands only on the site that the ship left.
+
+| Value | Approved |
+| --- | --- |
+| Landing shape | Hull 8.4 × 15 m, with a 3 m wide apron reaching 8.5 m aft of the centre |
+| Landing pad | Clear circle of 9 m radius, for any heading. It is reserved once the landing starts |
+| Slope | At most 8°, measured on the plane that fits the pad best |
+| Bumps and dips | At most 0.5 m from that plane |
+| Distance to another ship or wreck | At least 32 m between centres |
+| Closed area | 600 m around the starting zone's centre, except for the ship's own site |
+| Walking | Slopes up to 32° |
+
+The [study](../../../core/test/ship-balance/sites.mts) checks the ground all over the live starting planet and flies there with the live
+flight program. Outside the closed area the published terrain is never steeper than about 0.5°. A trip takes up to about
+1.5 GJ and 2 hours. The study uses a point ship, so tipping, sliding and turning energy remain unqualified.
+
+The current landing program crashes from an orbit that is 1 m/s slower than the one takeoff leaves. Landing elsewhere turns
+the orbit first, so it must trim the orbit or tolerate more, and refuse a forecast that does not end safely. Run
+`node --experimental-strip-types test/ship-balance/sites-report.mts` in `core/` for the full tables.
+
 ### Internal D2.6 relative-flight qualification
 
 The [relative flight kernel](../../../core/src/flight/relative-flight.ts)

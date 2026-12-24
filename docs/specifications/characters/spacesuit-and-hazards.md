@@ -84,6 +84,22 @@ walking chart or region cache. It is **24°C, 0 radiation, 0 toxicity**; beyond 
 use generated values. Scout interior is always the same safe sample, regardless
 of door or Core power. No weather, day/night, pressure or oxygen simulation.
 
+### Approved conditions on the live starting planet (2026-12-24)
+
+The owner approved these conditions for `salimon-fiction:awakening.s000007.p00`. They need a new environmental publication and
+are not live yet ([#1280](https://github.com/mr-exception/salimon/issues/1280)). On this planet they replace the hashed
+regional temperature and body-wide rates above. The browser's bodies keep version 1.
+
+| Condition | Approved |
+| --- | --- |
+| Starting zone and Scout interior | 24°C, no radiation or poison, as before |
+| Temperature elsewhere | 24 − 100 z² °C, rounded to a whole degree. z is the body-fixed Z part of the unit direction from the planet's centre, so the equator has 24°C and the poles −76°C |
+| Radiation outside the starting zone | 1 HP/s everywhere |
+| Poison | None. The planet has no air |
+
+The starting zone lies on this equator. A temperature module of tier 1, 2 or 3 fully protects on 45%, 71% or 100% of the
+planet. The [study](../../../core/test/ship-balance/sites.mts) runs outings through the shared hazard rules.
+
 ## Exposure, absorption and health
 
 Player maximum health remains **200 HP**. Temperature directly damages at

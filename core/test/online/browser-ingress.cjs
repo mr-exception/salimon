@@ -103,7 +103,8 @@ async function serve(request, response) {
     return void response.end()
   }
   if (area === 'api') return toCore(request, response)
-  const file = resolve(root, '.' + request.url.split('?')[0])
+  const path = request.url.split('?')[0]
+  const file = resolve(root, '.' + (path === '/' ? '/index.html' : path))
   if (!file.startsWith(root + sep)) return void response.writeHead(404).end()
   let type = types[extname(file)] ?? 'application/octet-stream'
   let content = await readFile(file).catch(() => null)

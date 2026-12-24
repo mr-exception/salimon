@@ -1,18 +1,20 @@
-import { useCallback, useMemo, useState } from 'react'
-import AccountPreview from '../authPreview/AccountPreview.tsx'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { AccountPanel } from '../authPreview/AccountPreview.tsx'
 import { openPreviewSession } from '../authPreview/session.ts'
+import { MenuScreen } from '../MenuScreen.tsx'
+import { PlayerSettings, usePlayerPreferences } from '../PlayerSettings.tsx'
+import { useWorldGraphics } from '../rendering/WorldGraphicsSettings.tsx'
 import { onlineText } from '../ui/interfaceText.ts'
-import '../ui/primitives.tsx'
 import { OnlineWorld } from './OnlineWorld.tsx'
 
-/** Online play behind an explicit build setting. Without a server it says so and never opens a local game. */
+/** The game. Every player signs in, and Core admits them to the world. A build without a server only says so. */
 export default function OnlinePlay({ origin }: { origin: string | undefined }) {
-  return origin ? <SignedIn origin={origin} /> : <main className="expedition-ui account-preview">
+  return origin ? <SignedIn origin={origin} /> : <StartScreen>
     <section className="ui-panel account-preview__panel" aria-labelledby="online-heading">
-      <h1 id="online-heading">{onlineText.title}</h1>
+      <h2 id="online-heading">{onlineText.title}</h2>
       <p>{onlineText.notConfigured}</p>
     </section>
-  </main>
+  </StartScreen>
 }
 
 function SignedIn({ origin }: { origin: string }) {
@@ -24,5 +26,11 @@ function SignedIn({ origin }: { origin: string }) {
     return result.account.gameplayAccess ? 'eligible' as const : 'ineligible' as const
   }, [transport])
   return playing ? <OnlineWorld origin={origin} session={session} onAccount={() => setPlaying(false)} />
-    : <AccountPreview origin={origin} title={onlineText.title} onPlay={() => setPlaying(true)} />
+    : <StartScreen><AccountPanel origin={origin} title={onlineText.title} onPlay={() => setPlaying(true)} /></StartScreen>
+}
+
+function StartScreen({ children }: { children: ReactNode }) {
+  const graphics = useWorldGraphics()
+  const player = usePlayerPreferences()
+  return <MenuScreen graphics={graphics} player={player} settings={<PlayerSettings graphics={graphics} player={player} />}>{children}</MenuScreen>
 }

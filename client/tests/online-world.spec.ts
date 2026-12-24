@@ -147,7 +147,7 @@ test('AC-2 an outage, a replaced session, a stale catalog and a sign-out block p
     await frozen()
     await notice.getByRole('button', { name: 'Try now' }).click()
     await expect(notice).toContainText('Connection lost')
-    expect(new URL(page.url()).pathname).toBe('/online')
+    expect(new URL(page.url()).pathname).toBe('/')
     await page.keyboard.down('w')
     await server(player, true)
     await live(player)
@@ -164,7 +164,7 @@ test('AC-2 an outage, a replaced session, a stale catalog and a sign-out block p
 
   await test.step('session replaced from another tab', async () => {
     const other = watch(await page.context().newPage(), player.name)
-    await other.page.goto('/online')
+    await other.page.goto('/')
     await other.page.getByRole('button', { name: 'Enter the world' }).click()
     await live(other)
     await expect(notice).toContainText('Playing somewhere else')
@@ -208,7 +208,7 @@ test('AC-2 an outage, a replaced session, a stale catalog and a sign-out block p
 
   await test.step('signed out in another tab', async () => {
     const other = await page.context().newPage()
-    await other.goto('/online')
+    await other.goto('/')
     await other.getByRole('button', { name: 'Sign out', exact: true }).click()
     await expect(other.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
     await expect(notice).toContainText('Signed out')

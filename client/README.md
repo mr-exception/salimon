@@ -2,13 +2,16 @@
 
 > This guide describes the existing browser prototype. The approved future [navigation design](../docs/navigation-design.md) replaces manual steering and scripted assists with an interactive 3D world view and physically funded orbital programs; it is not implemented by this documentation change.
 
-## Backend rollout boundary
+## Online game and local test build
 
-The browser game remains standalone through backend phases B1–B7. Running or
-building the client does not require the `core/` service, MongoDB, or external
-authentication credentials. Client integration begins in B8. See the
-[B1 authentication plan](../docs/backend-authentication.md) and
-[configuration handover](../docs/backend-b1-configuration.md).
+The shipped client is the online game. It requires a sign-in and a running
+[Core](../core/README.md), set with `VITE_ONLINE_API_ORIGIN` when the client is
+[built](../docs/architecture/backend/backend-b1-configuration.md#client-build-for-online-play).
+
+The local game with saves in the browser is a development and test build. It
+needs no server: `npm run dev:offline`. The sections below describe that build
+wherever they speak of the default route, production, the normal game or
+`npm run dev`, unless they name the online game.
 
 See the [active browser launch/landing contract](../docs/browser-launch-landing.md) for the delivered
 production loop, supported sample sites, safety/save boundaries and QA coverage.
@@ -31,10 +34,14 @@ contract routing](../docs/current-client-status.md) and the
 cd client
 npm ci
 npm test
-npm run dev
+npm run dev:offline   # the local game
+VITE_ONLINE_API_ORIGIN=https://<core origin> npm run dev   # the online game
 ```
 
-Open the URL Vite prints. `npm run build` produces `dist/`.
+Open the URL Vite prints. `npm run build` produces `dist/`, and
+`npm run build:offline` produces the local game in `.offline-fixture/`. A browser
+only keeps Core's session on an HTTPS client origin that Core allows, so use
+`npm run test:browser:online` to try the online game on one machine.
 
 ## Cockpit gameplay (#766)
 
@@ -310,7 +317,7 @@ npm run test:browser
 ```
 
 For an installed system Chromium use `CHROMIUM_PATH=/usr/bin/chromium npm run test:browser`.
-Playwright starts isolated dev (:5175) and built-preview (:4175) servers. Desktop
+Playwright starts isolated dev (:5175) and built (:4175) servers of the local game, and serves the shipped `dist/` on :4176. Desktop
 routes cover camera/ship independence, every-frame pan/body/pixel continuity, actual camera/frustum behavior, contact
 fixtures, dense groups, help, focus/release cleanup and production WebGL.
 TypeScript checks test/configuration files. CI uses Node 22, an npm lockfile

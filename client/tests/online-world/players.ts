@@ -77,7 +77,7 @@ export async function join(browser: Browser, role: string, viewport: { width: nu
   const player = watch(await context.newPage(), name)
   const { page } = player
   const { identifier, password } = await (await page.request.post('/account/' + name)).json()
-  await page.goto('/online')
+  await page.goto('/')
   await page.getByLabel('Username or email').first().fill(identifier)
   await page.getByLabel('Password', { exact: true }).first().fill(password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()

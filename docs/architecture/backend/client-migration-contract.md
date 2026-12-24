@@ -67,11 +67,11 @@ an older client. Only the contents of a receipt's `result` are open.
 compiled Core. *Limits* is its [second part](../../../core/test/online/readiness-limits.test.cjs). Other names are tests in
 [`core/test/online`](../../../core/test/online).
 
-The last column names the browser checks of the `/online` page. `world` and `journey` play the built page against the
+The last column names the browser checks of the online game. `world` and `journey` play the built page against the
 compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](../../../client/tests/online-journey.spec.ts)).
 `panels` uses a [sample server](../../../client/tests/online-panels.spec.ts) with Core's rules.
 
-| Browser game today | Live server | Evidence | Online page |
+| Former browser game | Live server | Evidence | Online page |
 | --- | --- | --- | --- |
 | Accounts, sign-in, sign-out | Yes | Journey, Limits | `world` |
 | New journey | Yes, a fresh character per account and run. 16 sites in all | Journey | `world` |
@@ -94,10 +94,11 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Hazards and suit damage | **No.** The zone has no hazards | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
 | Scanner and contacts | **No.** The client may still draw the published sky | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
 | Wreck boarding, docking, stabilizers, loot expiry | **Not tested** and not live | [#1282](https://github.com/mr-exception/salimon/issues/1282) | Not offered |
-| Field markers in the ground | **No.** The kit can be crafted, carried and stored | No issue yet | Not offered |
-| Building the utility locker | **No** | No issue yet | Not offered |
-| Marks, notes and visit history | **No** | No issue yet | Not offered |
-| Jump Drive | **No** | No issue yet | Not offered |
+| Field markers in the ground | **No.** The kit can be crafted, carried and stored | [#1300](https://github.com/mr-exception/salimon/issues/1300), [#1302](https://github.com/mr-exception/salimon/issues/1302) | Not offered |
+| Building the utility locker | **No** | [#1308](https://github.com/mr-exception/salimon/issues/1308) | Not offered |
+| Marks, notes and visit history | **No** | [#1299](https://github.com/mr-exception/salimon/issues/1299), [#1302](https://github.com/mr-exception/salimon/issues/1302) | Not offered |
+| Jump Drive | **No** | [#1308](https://github.com/mr-exception/salimon/issues/1308) | Not offered |
+| Sound, 3D cockpit view, first-use tips and help | Client only | [#1308](https://github.com/mr-exception/salimon/issues/1308) | Not offered |
 
 The online page hides what the server does not offer. It never runs a local version of it.
 
@@ -117,7 +118,14 @@ machine with 4 cores. This is no production capacity.
 
 Not run: hosted network and TLS, a real identity provider or CAPTCHA, a database failover, several days of play, and more than one zone.
 
-## Before the cutover
+## Cutover
+
+The shipped client opens the online game at every address since [#1219](https://github.com/mr-exception/salimon/issues/1219).
+Playing needs a sign-in and Core's admission. The build fails if the local game gets into it, and the Docker build fails
+without Core's origin. The local game remains a [development and test build](backend-b1-configuration.md#client-build-for-online-play).
+The first online release goes without field markers, the utility locker, notes and the Jump Drive (owner, 2026-12-24).
+
+Before that client is deployed for players:
 
 1. The owner's hosted checks in [#1202](https://github.com/mr-exception/salimon/issues/1202) pass, including a restore from a backup.
 2. The client passes its journeys against this contract ([#1218](https://github.com/mr-exception/salimon/issues/1218)), and each **No** above
@@ -139,7 +147,7 @@ A database with an older world publication also needs [`migrate:starter-world`](
 
 | Step | Effect |
 | --- | --- |
-| Deploy the previous client | Players have the independent browser game again. The cutover must leave the browser's local saves untouched |
+| Deploy the previous client | Players have the independent browser game again. The online client never reads or changes the browser's local saves, so they continue where they were |
 | Set `GAMEPLAY_ENABLED=false` | Online play stops. Accounts, characters and the world stay in the database |
 | Deploy the previous Core | Safe only with the same world publication and record formats. Otherwise restore the backup from before the upgrade |
 
@@ -154,5 +162,4 @@ Approved: [fresh start without importing local saves, and valid accounts stay](b
 [live rations](../../specifications/spaceships/spaceship-building-and-survival.md#live-rations-approved-2026-12-23) (2026-12-23), and
 wreck boarding and docking later in [#1282](https://github.com/mr-exception/salimon/issues/1282) (2026-12-23).
 
-Open for the owner before the cutover: the new test database proposed above, which missing features the first online release may lack,
-and the production limits.
+Open for the owner before the deployment: the new test database proposed above and the production limits.

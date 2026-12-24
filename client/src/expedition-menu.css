@@ -46,6 +46,7 @@
 .menu-content h1 img { display: block; inline-size: min(100%, 440px); block-size: auto; }
 .menu-content nav { display: grid; gap: .75rem; width: min(100%, 16rem); grid-template-columns: minmax(0, 1fr); }
 .menu-content nav button { text-align: left; }
+.menu-content .account-preview__panel { margin-bottom: 1.5rem; }
 .expedition-menu a { color: var(--ui-active); }
 .pause-menu-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 6px; }
 @media (max-width: 650px) {

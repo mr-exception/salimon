@@ -23,6 +23,7 @@ export const settingsText = {
   controls: 'Controls',
   surfaceControls: 'W A S D to move, E to interact, I for inventory and P to pause. Right-click ground to move or an object to open its actions.',
   cockpitControls: 'In the cockpit, drag or use W A S D to look. Arrow keys steer the ship during flight. Space zeros the throttle.',
+  onlineControls: 'W A S D or right-click ground to walk, E to use the nearest thing, I for equipment and Esc to stop.',
   accessibility: 'Accessibility',
   interfaceScale: 'Interface scale',
   reducedMotion: 'Reduce motion',
@@ -49,8 +50,8 @@ export const artworkText = {
 }
 
 export const onlineText = {
-  title: 'Play online',
-  notConfigured: 'Online play is not available in this build.',
+  title: 'Play Salimon',
+  notConfigured: 'This build has no game server, so nobody can play here.',
   account: 'Account',
   leave: 'Leave world',
   leaveTitle: 'Leave the world?',

@@ -158,7 +158,7 @@ continues to require the durable gameplay transaction.
 The caller supplies connection, queue, payload, request timeout, revalidation,
 input rate and outbound buffer limits. The gateway closes overloaded sockets
 and signals temporary unavailability on authority or storage failure. Production
-network budgets still require qualification. Browser cutover remains B8 work.
+network budgets still require qualification. The shipped browser client plays only through this connection.
 
 ### Live character admission
 

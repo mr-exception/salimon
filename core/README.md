@@ -1,6 +1,6 @@
 # Salimon Core
 
-Core is independent of the normal browser client. It contains deployable authentication and account operations, MongoDB persistence, internal gameplay domains, canonical world readers, an internal authoritative scheduler and fenced physical checkpoint recovery. The compiled entry point uses `createRuntimeApp`; `AUTH_ENABLED=false` (default when absent) keeps auth disabled. Private staging activation requires validated credentials and the [B1 runbook](B1-validation.md). The [opt-in gameplay WebSocket](../docs/architecture/backend/backend-architecture.md#internal-gameplay-websocket) requires explicit B1 and simulation composition. [Live gameplay](#live-gameplay) is off by default and client cutover remains separate; see [delivery status](../docs/STATUS.md#backend). The local `createApp` examples below describe synthetic fixtures, not the production activation path.
+Core is the game server of the browser client. It contains deployable authentication and account operations, MongoDB persistence, internal gameplay domains, canonical world readers, an internal authoritative scheduler and fenced physical checkpoint recovery. The compiled entry point uses `createRuntimeApp`; `AUTH_ENABLED=false` (default when absent) keeps auth disabled. Private staging activation requires validated credentials and the [B1 runbook](B1-validation.md). The [opt-in gameplay WebSocket](../docs/architecture/backend/backend-architecture.md#internal-gameplay-websocket) requires explicit B1 and simulation composition. [Live gameplay](#live-gameplay) is off by default. The shipped client needs it; see [delivery status](../docs/STATUS.md#backend). The local `createApp` examples below describe synthetic fixtures, not the production activation path.
 
 ## Development
 
@@ -128,7 +128,7 @@ loopback [ingress](test/online/browser-ingress.cjs) that delays and reorders mes
 It needs the isolated replica set, OpenSSL, Playwright's Chromium and dependencies
 installed in both packages. The page it opens is a test harness, not the game client.
 `test:browser:online` needs the same and drives two copies of the built game client at
-[`/online`](../docs/architecture/backend/backend-b1-configuration.md#online-play-switch). Its players sign in with a
+its [start screen](../docs/architecture/backend/backend-b1-configuration.md#client-build-for-online-play). Its players sign in with a
 password. The [test](../client/tests/online-world.spec.ts) compares what each page draws with the snapshots it received,
 over a slow line, an outage, a replaced session, a stale catalog and a sign-out.
 

@@ -31,19 +31,19 @@ export function usePlayerPreferences() {
   }
 }
 
+/** Without `audio` it offers what the online game uses. That has no sound, moving camera or guided tips yet. */
 export function PlayerSettings({ audio, graphics, player }: {
-  audio: ReturnType<typeof useAudioPreferences>
+  audio?: ReturnType<typeof useAudioPreferences>
   graphics: ReturnType<typeof useWorldGraphics>
   player: ReturnType<typeof usePlayerPreferences>
 }) {
   const { preferences, change } = player
   return <div className="player-settings">
-    <WorldGraphicsSettings graphics={graphics} />
-    <ExpeditionAudioSettings audio={audio} />
+    <WorldGraphicsSettings graphics={graphics} camera={!!audio} />
+    {audio && <ExpeditionAudioSettings audio={audio} />}
     <details>
       <summary>{settingsText.controls}</summary>
-      <p>{settingsText.surfaceControls}</p>
-      <p>{settingsText.cockpitControls}</p>
+      {audio ? <><p>{settingsText.surfaceControls}</p><p>{settingsText.cockpitControls}</p></> : <p>{settingsText.onlineControls}</p>}
     </details>
     <details>
       <summary>{settingsText.accessibility}</summary>
@@ -55,13 +55,13 @@ export function PlayerSettings({ audio, graphics, player }: {
       </select></label>
       <label><input type="checkbox" checked={preferences.reducedMotion}
         onChange={event => change({ reducedMotion: event.currentTarget.checked })} /> {settingsText.reducedMotion}</label>
-      <label><input type="checkbox" checked={preferences.flightPulse}
-        onChange={event => change({ flightPulse: event.currentTarget.checked })} /> {settingsText.cockpitPulses}</label>
+      {audio && <label><input type="checkbox" checked={preferences.flightPulse}
+        onChange={event => change({ flightPulse: event.currentTarget.checked })} /> {settingsText.cockpitPulses}</label>}
     </details>
     <details>
       <summary>{settingsText.general}</summary>
-      <label><input type="checkbox" checked={preferences.showContextualGuidance}
-        onChange={event => change({ showContextualGuidance: event.currentTarget.checked })} /> {settingsText.contextualGuidance}</label>
+      {audio && <label><input type="checkbox" checked={preferences.showContextualGuidance}
+        onChange={event => change({ showContextualGuidance: event.currentTarget.checked })} /> {settingsText.contextualGuidance}</label>}
       <label><input type="checkbox" checked={preferences.showControlHints}
         onChange={event => change({ showControlHints: event.currentTarget.checked })} /> {settingsText.controlHints}</label>
     </details>

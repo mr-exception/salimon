@@ -11,15 +11,17 @@ COPY client/ ./
 # The client compiles rules that it shares with Core.
 COPY core/src/ /app/core/src/
 COPY art/sources/ /app/art/sources/
-# Optional public Vite configuration for the private account preview.
+# Public Vite configuration for registration and the private account preview.
 ARG VITE_B1_PREVIEW_API_ORIGIN
 ARG VITE_B1_TURNSTILE_SITE_KEY
 ARG VITE_B1_TERMS_VERSION
 ARG VITE_B1_PRIVACY_VERSION
 ARG VITE_B1_TERMS_URL
 ARG VITE_B1_PRIVACY_URL
-# Core's HTTPS origin turns on /online. Without it, that page says that online play is unavailable.
+# Core's exact HTTPS origin. The game cannot be played without it, so a deployment that lacks it must fail
+# here and leave the running client in place.
 ARG VITE_ONLINE_API_ORIGIN
+RUN printf %s "$VITE_ONLINE_API_ORIGIN" | grep -Eqx 'https://[^/]+/?' || { echo 'Set VITE_ONLINE_API_ORIGIN to the HTTPS origin of Core' >&2; exit 1; }
 RUN npm run build
 
 # Only the compiled site is copied into the final image.

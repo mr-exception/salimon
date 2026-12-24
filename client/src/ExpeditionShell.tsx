@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAudioPreferences } from './audio/ExpeditionAudio.tsx'
+import { MenuScreen } from './MenuScreen.tsx'
 import { PlayerSettings, usePlayerPreferences } from './PlayerSettings.tsx'
 import { useWorldGraphics } from './rendering/WorldGraphicsSettings.tsx'
 import { RESOURCE_SAVE_KEY, ResourceSession } from './resourceSession.ts'
 import { TopDownView } from './TopDownView.tsx'
 import { Button, Dialog } from './ui/primitives.tsx'
 import { menuText } from './ui/interfaceText.ts'
-import './expedition-menu.css'
 
 type Launch = { kind: 'continue' } | { kind: 'new'; expectedSave: string | null }
 type SavedJourney = { available: true; raw: string | null } | { available: false }
@@ -92,7 +92,6 @@ function ExpeditionMenu({ launch, retry, save, error, begin, focusMenu }: {
   begin: (request: Launch) => void
   focusMenu: boolean
 }) {
-  const [dialog, setDialog] = useState<'new' | 'settings' | 'credits'>()
   const [replacement, setReplacement] = useState<string>()
   const exportSave = () => {
     const current = readSavedJourney()
@@ -112,45 +111,31 @@ function ExpeditionMenu({ launch, retry, save, error, begin, focusMenu }: {
     if (focusMenu && !launch) mainHeading.current?.focus()
   }, [focusMenu, launch])
   const openJourney = (request: Launch) => {
-    setDialog(undefined)
+    setReplacement(undefined)
     begin(request)
   }
 
-  return <main className="expedition-menu expedition-ui"
-      data-ui-scale={player.preferences.uiScale} data-interface-motion={player.reducedMotion ? 'off' : graphics.preferences.interfaceMotion}>
-      <div className="menu-celestial" aria-hidden="true"><div className="menu-planet" /></div>
-      <div className="menu-content">
-        <h1 ref={mainHeading} tabIndex={-1}><img src="/branding/wordmark.svg" alt="Salimon" width={510} height={120} /></h1>
-        {launch ? <p role="status">{menuText.opening}</p> : <>
-          <nav aria-label={menuText.title}>
-            <Button disabledReason={!save.available ? menuText.storageUnavailable : save.raw === null ? menuText.noSave : undefined}
-              onClick={() => openJourney({ kind: 'continue' })}>{menuText.continue}</Button>
-            <Button variant="secondary" disabledReason={!save.available ? menuText.storageUnavailable : undefined} onClick={() => {
-              if (!save.available) return
-              if (save.raw === null) openJourney({ kind: 'new', expectedSave: null })
-              else { setReplacement(save.raw); setDialog('new') }
-            }}>{menuText.newJourney}</Button>
-            <Button variant="secondary" onClick={() => setDialog('settings')}>{menuText.settings}</Button>
-            <Button variant="secondary" onClick={() => setDialog('credits')}>{menuText.credits}</Button>
-            <a href="./about.html">{menuText.about}</a>
-          </nav>
-          {error && <p role="alert">{error}</p>}
-          {save.available && save.raw !== null && <Button variant="secondary" onClick={exportSave}>{menuText.exportSave}</Button>}
-          {retry && <Button variant="secondary" onClick={() => openJourney(retry)}>{menuText.retry}</Button>}
-        </>}
-      </div>
-      {dialog === 'settings' && <Dialog open title={menuText.settings} initialFocus="heading" onDismiss={() => setDialog(undefined)}>
-        <PlayerSettings audio={audio} graphics={graphics} player={player} />
-      </Dialog>}
-      {dialog === 'credits' && <Dialog open title={menuText.credits} initialFocus="heading" onDismiss={() => setDialog(undefined)}>
-        <p>Salimon is developed by the Salimon project contributors.</p>
-        <p><a href="https://github.com/mr-exception/salimon">Source code and contributors</a></p>
-      </Dialog>}
-      {dialog === 'new' && <Dialog open title={menuText.confirmTitle} initialFocus="heading" dismissLabel={menuText.keepSave}
-        onDismiss={() => setDialog(undefined)} actions={<Button variant="danger" onClick={() => {
-          if (replacement !== undefined) openJourney({ kind: 'new', expectedSave: replacement })
-        }}>{menuText.replaceSave}</Button>}>
-        <p>{menuText.replaceWarning}</p>
-      </Dialog>}
-    </main>
+  return <MenuScreen graphics={graphics} player={player} headingRef={mainHeading} busy={!!launch}
+    settings={<PlayerSettings audio={audio} graphics={graphics} player={player} />}
+    entries={<>
+      <Button disabledReason={!save.available ? menuText.storageUnavailable : save.raw === null ? menuText.noSave : undefined}
+        onClick={() => openJourney({ kind: 'continue' })}>{menuText.continue}</Button>
+      <Button variant="secondary" disabledReason={!save.available ? menuText.storageUnavailable : undefined} onClick={() => {
+        if (!save.available) return
+        if (save.raw === null) openJourney({ kind: 'new', expectedSave: null })
+        else setReplacement(save.raw)
+      }}>{menuText.newJourney}</Button>
+    </>}
+    after={<>
+      {error && <p role="alert">{error}</p>}
+      {save.available && save.raw !== null && <Button variant="secondary" onClick={exportSave}>{menuText.exportSave}</Button>}
+      {retry && <Button variant="secondary" onClick={() => openJourney(retry)}>{menuText.retry}</Button>}
+    </>}
+    dialogs={replacement !== undefined && <Dialog open title={menuText.confirmTitle} initialFocus="heading" dismissLabel={menuText.keepSave}
+      onDismiss={() => setReplacement(undefined)} actions={<Button variant="danger" onClick={() =>
+        openJourney({ kind: 'new', expectedSave: replacement })}>{menuText.replaceSave}</Button>}>
+      <p>{menuText.replaceWarning}</p>
+    </Dialog>}>
+    {launch && <p role="status">{menuText.opening}</p>}
+  </MenuScreen>
 }

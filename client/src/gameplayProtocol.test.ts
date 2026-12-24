@@ -39,6 +39,10 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { kind: 'object', deposit: { itemId: 'mineral', remaining: 1.5 } }, { kind: 'object', deposit: { itemId: 'mineral', remaining: 1, work: 2 } }]) {
     assert.throws(() => decodeGameplayMessage(seen(value)), /Invalid/)
   }
+  assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'object', loot: true })))
+  for (const value of [{ kind: 'ship', loot: true }, { kind: 'object', loot: false }, { kind: 'object', loot: true, deposit: { itemId: 'mineral', remaining: 0 } }]) {
+    assert.throws(() => decodeGameplayMessage(seen(value)), /Invalid/)
+  }
   const cargo = { revision: '4', items: { mineral: 2 }, grams: 2000, slots: 1, capacityGrams: 10_000, capacitySlots: 12 }
   const own = (value: object) => JSON.stringify({ ...entered, self: { ...entered.self, ...value } })
   const stored = { ...cargo, id: 'cargo:1' }
@@ -52,6 +56,11 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const done = { output: { jobId: 1, recipeId: 'field-marker-kit:v1' } }
   for (const value of [{ cargo }, { cargo, storage: [stored] }, { cargo: { ...cargo, gear: [suit, fitted] }, toolUpgrades: ['tool-v1'] }, { ship }, { ship: { ...ship, fabricator: done } }, { gathering: {} }, { gathering: { targetId: 'ore', progress: .5 } }, { cargo, gathering: { stopped: 'full' } }]) {
     assert.doesNotThrow(() => decodeGameplayMessage(own(value)))
+  }
+  const pile = { id: 'loot:run-1', revision: '0', items: { mineral: 2 }, grams: 5000, gear: [suit, fitted] }
+  assert.doesNotThrow(() => decodeGameplayMessage(own({ loot: [pile] })))
+  for (const value of [pile, [{ ...pile, grams: -1 }], [{ ...pile, runId: 'run-1' }], [{ ...pile, items: { mineral: 0 } }]]) {
+    assert.throws(() => decodeGameplayMessage(own({ loot: value })), /Invalid/)
   }
   for (const value of [{ toolUpgrades: 'tool-v1' }, ...[{ ...suit, remaining: '.5' }, { ...suit, location: { kind: 'bench' } }, { ...suit, owner: 'x' },
     { ...fitted, location: { ...fitted.location, slot: 2 } }].map(gear => ({ cargo: { ...cargo, gear: [gear] } }))]) {

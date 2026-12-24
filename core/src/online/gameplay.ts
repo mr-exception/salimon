@@ -6,7 +6,7 @@ import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { gearJobTicks } from '../crafting/gear-bench'
 import { resourceInventoryUsage } from '../crafting/resourceInventory'
 import { FABRICATOR_TICKS } from '../crafting/scoutFabricator'
-import { isPhysicalAction, type CargoView, type GameplayResult, type GearView, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
+import { isPhysicalAction, type CargoView, type GameplayResult, type GearView, type LootView, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
 import { validatePowerLedger } from '../power/powerLedger'
 import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
@@ -20,7 +20,7 @@ import { starterWorldPublication } from '../world/catalog'
 import { flightStatus } from './flights'
 import { openOnlineRegion } from './region'
 import { posture } from './walking'
-import { inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type World } from './region-state'
+import { inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OnlineCommand, type OnlineState, type World } from './region-state'
 
 type Simulation = Awaited<ReturnType<typeof openCheckpointedSimulation>>
 type Region = CheckpointedRegion<OnlineState, OnlineCommand, LifecycleEffect>
@@ -42,6 +42,9 @@ const frameId = (frame: Frame) => (frame.kind === 'ship-local' ? 'ship:' : 'plan
 /** The ship a frame belongs to, null for this region's ground, or undefined for any other frame. */
 const supportOf = (id: string, regionId: string) =>
   id.startsWith('ship:') ? id.slice(5) : id === 'planet:' + regionId ? null : undefined
+
+const lootView = ({ lootId, revision, contents: { items, equipment, grams } }: LiveLoot): LootView =>
+  ({ id: lootId, revision: String(revision), items, grams, ...(equipment.length && { gear: equipment as readonly GearView[] }) })
 
 function contents({ revision, inventory }: Cargo): CargoView {
   const { items, capacityGrams, capacitySlots, equipment } = inventory
@@ -174,7 +177,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
       // Each position stays in its own support frame. The snapshot holds every ship that a frame names.
       const { gathering } = region
-      const { avatars, ships, fixed: deposits } = region.nearby(world, fence, own, distanceM, gathering.deposits)
+      const { avatars, ships, fixed } = region.nearby(world, fence, own, distanceM, [...gathering.deposits, ...Object.values(world.loot)])
       const held = world.walks[own.runId]
       const walk = held?.connectionId === connectionId ? held : undefined
       const entities = [
@@ -183,7 +186,8 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         ...ships.map(({ shipId, frame, door = 'open' as const, flight }) => ({
           ...visible('ship', shipId, 0, flight ? { ...frame, position: flight.motion.positionM } : frame), door,
           ...(flight && { flight: { status: flightStatus(flight), velocity: flight.motion.velocityMps, heading: flight.heading } }) })),
-        ...deposits.map(deposit => {
+        ...fixed.map(deposit => {
+          if ('lootId' in deposit) return { ...visible('object', deposit.lootId, deposit.revision, deposit.frame), loot: true as const }
           const remaining = gathering.remaining(world, deposit)
           return { ...visible('object', deposit.id, depositItems(deposit) - remaining, deposit.frame), deposit: { itemId: deposit.itemId, remaining } }
         }),
@@ -191,11 +195,12 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const cargo = world.cargo[own.runId]
       const storage = region.storageInReach(world, own)
       const ship = region.shipInUse(world, own)
+      const loot = region.lootInReach(world, own)
       const tool = gathering.progress(world, own.runId)
       return { snapshot: { ...snapshot, entities, self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
-          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines) }), ...(tool && { gathering: tool }),
+          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines) }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
         ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
       interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }

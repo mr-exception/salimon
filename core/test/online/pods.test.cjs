@@ -72,6 +72,7 @@ test('a sleeper wears its pod only while Core runs, dies once when the pod break
   assert.deepEqual(outcomes.map(({ _id, cause }) => [_id, cause]), [[runId, 'wear']])
   const [loot] = await world.collection('character_loot_outcomes').find().toArray()
   assert.deepEqual([loot.reason, loot.frame.supportId, loot.items], ['death', shipId, { mineral: 1 }])
+  await watching.see(({ self }) => self.loot?.[0].id === 'loot:' + runId)
   const broken = await podOf(world, podId)
   assert.deepEqual([broken.status, broken.power.durability, broken.power.failure.runId], ['disabled', 0, runId])
 

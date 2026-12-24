@@ -225,4 +225,7 @@ test('characters see each other within the set distance, inside or outside a hul
   assert.deepEqual(seen(far, 100), ['inside', 'close', 'far', 'scout'])
   // The Scout's centre is 10 m away, but it carries someone who is only 9 m away.
   assert.deepEqual(seen(close, 9.5), ['inside', 'close', 'scout'])
+  // Something that lies aboard names the ship as well.
+  const alone = walking.nearby(world([close]), fence, close, 9.5, [{ frame: aboard([0, 1]) }])
+  assert.deepEqual([alone.fixed.length, alone.ships.map(({ shipId }) => shipId)], [1, ['scout']])
 })

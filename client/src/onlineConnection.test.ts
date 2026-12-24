@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { decodeGameplayCommand, encodeGameplayMessage, type GameplayMessage, type VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
 import { ConnectionLost, OnlineConnection, type SessionState } from './online/connection.ts'
 import { OnlineSession } from './online/session.ts'
-import { onlineCatalog } from './online/world.ts'
+import { GROUND, onlineCatalog } from './online/world.ts'
 
 const settled = async () => { for (let turn = 0; turn < 20; turn++) await Promise.resolve() }
 type Body<Message> = Message extends unknown ? Omit<Message, 'version'> : never
@@ -219,4 +219,22 @@ test('a snapshot older than the newest one is dropped', async t => {
   const { view } = connection
   latest().world(99)
   assert.equal(connection.view, view)
+})
+
+test('a chosen destination shows from the request until the route ends', async t => {
+  const { online, latest } = await play(t)
+  const spot = { space: GROUND, point: [3, 40] } as const
+  online.walkTo(spot)
+  const { sequence, intent } = latest().sent.at(-1)!
+  assert.deepEqual(intent, { kind: 'walk-to', frameId: onlineCatalog.groundFrame, x: 3, y: 40 })
+  latest().world(103)
+  assert.deepEqual(online.destination, spot)
+  latest().world(106, { lastProcessedInputSequence: sequence, route: 'moving' })
+  assert.deepEqual(online.destination, spot)
+  latest().world(109, { lastProcessedInputSequence: sequence, route: 'arrived' })
+  assert.equal(online.destination, undefined)
+
+  online.walkTo(spot)
+  online.halt()
+  assert.equal(online.destination, undefined)
 })

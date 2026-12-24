@@ -6,7 +6,10 @@ import { Registration } from './Registration.tsx'
 import { AccountActions } from './AccountActions.tsx'
 import './accountPreview.css'
 
-export default function AccountPreview({ origin }: { origin: string }) {
+/** Account access. `onPlay` adds a way into the online world for an eligible account. */
+export default function AccountPreview({ origin, title = 'Account preview', onPlay }: {
+  origin: string; title?: string; onPlay?: () => void
+}) {
   const transport = useMemo(() => openPreviewSession(origin), [origin])
   const [session, setSession] = useState<PreviewSession>()
   const [busy, setBusy] = useState(false)
@@ -53,7 +56,7 @@ export default function AccountPreview({ origin }: { origin: string }) {
 
   return <main className="expedition-ui account-preview">
     <section className="ui-panel account-preview__panel" aria-labelledby="account-heading">
-      <h1 id="account-heading">Account preview</h1>
+      <h1 id="account-heading">{title}</h1>
       {!session && <StatusMessage>Checking session…</StatusMessage>}
       {session?.kind === 'unavailable' && <>
         <StatusMessage>The account service is unavailable.</StatusMessage>
@@ -83,6 +86,8 @@ export default function AccountPreview({ origin }: { origin: string }) {
         <StatusMessage>{session.account.gameplayAccess ? 'Your account is eligible for gameplay.' : 'Gameplay access is unavailable for this account.'}</StatusMessage>
         {!session.account.emailVerified && <p>Verify your email. The verification grace period ends <time dateTime={session.account.verificationDeadline}>{new Date(session.account.verificationDeadline).toLocaleString()}</time>.</p>}
         <div className="account-preview__actions">
+          {onPlay && session.account.gameplayAccess &&
+            <button className="ui-button" disabled={busy} onClick={onPlay}>Enter the world</button>}
           <button className="ui-button ui-button--secondary" disabled={busy} onClick={() => { void checkSession() }}>Check session</button>
           <button className="ui-button" disabled={busy} onClick={() => { void signOut() }}>Sign out</button>
         </div>

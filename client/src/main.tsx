@@ -11,7 +11,8 @@ const scene = params.get('scene')
 const developerFixture = import.meta.env.DEV && ['flightFixture', 'powerFixture', 'view'].some(key => params.has(key))
 const previewOrigin = previewApiOrigin(import.meta.env.VITE_B1_PREVIEW_API_ORIGIN)
 const AccountPreview = React.lazy(() => import('./authPreview/AccountPreview.tsx'))
-const root = location.pathname === '/account-preview' && previewOrigin ? <AccountPreview origin={previewOrigin} /> : scene === 'radar' ? <App /> : import.meta.env.DEV && scene === 'top-down'
+const OnlinePlay = React.lazy(() => import('./online/OnlinePlay.tsx'))
+const root = location.pathname === '/online' ? <OnlinePlay origin={previewApiOrigin(import.meta.env.VITE_ONLINE_API_ORIGIN)} /> : location.pathname === '/account-preview' && previewOrigin ? <AccountPreview origin={previewOrigin} /> : scene === 'radar' ? <App /> : import.meta.env.DEV && scene === 'top-down'
   ? <TopDownView />
   : <ExpeditionShell direct={scene === 'expedition' || developerFixture} />
 

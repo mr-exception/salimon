@@ -124,3 +124,18 @@ Core Mongo replica. Set the preview API origin and policy links to
 The script generates local TLS and signing material and replaces only provider
 responses. `PLAYWRIGHT_CHROMIUM_EXECUTABLE` and `PREVIEW_CAPTURE_PATH` are
 optional. No staged or public provider is used.
+
+## Online play switch
+
+`/online` signs a player in and connects to the shared world ([#1217](https://github.com/mr-exception/salimon/issues/1217)).
+It works only in a client built with `VITE_ONLINE_API_ORIGIN`, the exact HTTPS
+origin of a Core with `GAMEPLAY_ENABLED=true`. The Dockerfile declares it as a
+build argument. Without it, `/online` says that online play is unavailable. It
+never opens the local game. This setting is separate from
+`VITE_B1_PREVIEW_API_ORIGIN`, so an account preview does not open the world.
+Registration on that page uses the other five `VITE_B1_*` variables above.
+
+The client's own origin must be in Core's allowed origins. The session cookies
+are `SameSite=Strict`, so the client and Core must share one site, such as
+`salimon.net` and `core.salimon.net`. The normal routes stay the local game
+until the cutover in [#1219](https://github.com/mr-exception/salimon/issues/1219).

@@ -18,6 +18,8 @@ ARG VITE_B1_TERMS_VERSION
 ARG VITE_B1_PRIVACY_VERSION
 ARG VITE_B1_TERMS_URL
 ARG VITE_B1_PRIVACY_URL
+# Core's HTTPS origin turns on /online. Without it, that page says that online play is unavailable.
+ARG VITE_ONLINE_API_ORIGIN
 RUN npm run build
 
 # Only the compiled site is copied into the final image.

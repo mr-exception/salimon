@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { VisibleEntity, VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
+import { Gait } from './online/gait.ts'
 import { INTERPOLATION_TICKS, SnapshotHistory } from './online/interpolation.ts'
 import { MovementPrediction, predictStep } from './online/prediction.ts'
-import { GROUND, onlineCatalog, readSnapshot, spotOf, type OnlineView, type Place } from './online/world.ts'
+import { doorInReach, GROUND, onlineCatalog, placeAt, readSnapshot, spotOf, type OnlineView, type Place } from './online/world.ts'
 
 const step = 2.4 / 60
 type Extra = Partial<Pick<VisibleEntity, 'posture' | 'door' | 'flight'>>
@@ -161,4 +162,24 @@ test('a relocation is shown at once and never as a glide', () => {
   }
   assert.ok(INTERPOLATION_TICKS > 3)
   near(history.sample(1500).get('me')?.point, [30, 0])
+})
+
+test('a drawn spot leads to the Scout floor under it, and a door answers only in reach', () => {
+  const { scouts } = snapshot(1, [me([0, 40]), scout('closed')])
+  assert.deepEqual(placeAt({ space: GROUND, point: [-30, 2] }, scouts), { shipId: 'scout', point: [0, 2] })
+  assert.deepEqual(placeAt({ space: GROUND, point: [-30, 6] }, scouts), { shipId: null, point: [-30, 6] })
+  assert.deepEqual(placeAt({ space: 'scout', point: [0, 2] }, scouts), { shipId: 'scout', point: [0, 2] })
+  assert.equal(doorInReach({ space: GROUND, point: [-30, 6.7] }, scouts)?.closed, true)
+  assert.equal(doorInReach({ space: GROUND, point: [-30, 7] }, scouts), undefined)
+  assert.equal(doorInReach({ space: 'scout', point: [0, 5] }, scouts), undefined)
+})
+
+test('a character faces where it walks, keeps walking through a late snapshot, and faces the bow at rest', () => {
+  const gait = new Gait()
+  const at = (x: number, y: number) => ({ space: GROUND, point: [x, y] as const })
+  assert.deepEqual(gait.follow('a', at(0, 0), 'standing', 0), { facing: 0, walking: false })
+  assert.deepEqual(gait.follow('a', at(.04, 0), 'standing', 16), { facing: Math.PI / 2, walking: true })
+  assert.deepEqual(gait.follow('a', at(.04, 0), 'standing', 100), { facing: Math.PI / 2, walking: true })
+  assert.deepEqual(gait.follow('a', at(.041, 0), 'standing', 200), { facing: Math.PI / 2, walking: false })
+  assert.deepEqual(gait.follow('a', at(.041, 0), 'seated', 216), { facing: 0, walking: false })
 })

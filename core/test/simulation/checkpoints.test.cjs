@@ -10,6 +10,7 @@ const { BSON, MongoClient } = require('mongodb')
 const { physicalCheckpointStore } = require('../../dist/simulation/checkpoints')
 const { criticalOperations, migrateCriticalOperations } = require('../../dist/simulation/critical-operations')
 const { simulationOwnerFence } = require('../../dist/simulation/owner-fence')
+const { errorCategory } = require('../../dist/diagnostics')
 const { qualifyRestartClock } = require('../../dist/simulation/restart-clock')
 const { openChronyClock } = require('../../dist/simulation/chrony-clock')
 const { openChronyCheckpointedSimulation, openClockedCheckpointedSimulation } = require('../../dist/simulation/runtime')
@@ -167,6 +168,7 @@ test('clocked Core blocks out-of-budget restart and drops admission on a UTC jum
   time = 35_000_000n
   await assert.rejects(open(), error => {
     assert.match(error.cause.message, /configured recovery bound/)
+    assert.equal(errorCategory(error), 'downtime_exceeds_recovery_bound')
     return true
   })
   assert.deepEqual(await headOf(db), head)

@@ -28,6 +28,7 @@ const codes = new Map<unknown, string>([
   ['ERR_OSSL_PEM_NO_START_LINE', 'tls_material_invalid'],
   ['ERR_OSSL_PEM_BAD_BASE64_DECODE', 'tls_material_invalid'],
   ['ERR_OSSL_ASN1_WRONG_TAG', 'tls_material_invalid'],
+  ['RECOVERY_BOUND', 'downtime_exceeds_recovery_bound'],
 ])
 
 type Detail = {

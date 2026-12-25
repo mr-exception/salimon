@@ -31,10 +31,13 @@ export function reachesMount(origin: LandedShip, hull: LandedShip, mount: string
   return !!origin.flight && !!hull.flight && length(sub(mountAt(hull.flight.motion.positionM, hullOf(hull), mount), origin.flight.motion.positionM)) <= STABILIZER.rangeM
 }
 
-/** The ships that an outcome of one ship has to be recovered with: energy that a unit used here turned a hull there. */
+/** The ships that an outcome of one ship has to be recovered with: energy that a unit used here turned a hull there.
+ * That stays so after the work ended, because the newest checkpoint can still be from before. */
 export function linkedShips(ships: Ships, shipId: string): readonly LandedShip[] {
-  const own = ships[shipId]?.stabilizing?.hullId
-  return Object.values(ships).filter(other => other.shipId === own || other.stabilizing?.hullId === shipId)
+  const turns = (originId: string, hull: LandedShip) => ships[originId]?.stabilizing?.hullId === hull.shipId ||
+    besideShip(ships, originId) === hull && !!hull.units?.some(unit => unit.originId === originId)
+  const own = ships[shipId]
+  return own ? Object.values(ships).filter(other => other !== own && (turns(shipId, other) || turns(other.shipId, own))) : []
 }
 
 /** Turn ships with the stabilizers on their hulls. Units only work while Core runs and while no outcome is pending, so that

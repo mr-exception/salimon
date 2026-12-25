@@ -389,7 +389,8 @@ A stabilizer is gear that the bench makes. It only works on the hull of another 
 - A program ends when consent is withdrawn, when either ship leaves, or without energy, reach or a working unit. The hull keeps the turn that it has then.
 - Units work only while Core runs. During downtime the hull turns freely, and the program goes on after it. While a durable outcome is being settled the units rest for some ticks,
   so that the outcome holds the exact energy, wear and turn.
-- After a crash, energy, wear and turn go back to the same checkpoint together. Where each unit is comes from the ship records.
+- After a crash, energy, wear and turn go back to the same moment together: the newest checkpoint, or a later durable outcome of either ship, which
+  holds both ships as long as units of one are on the other. Where each unit is comes from the ship records.
 - A Scout with units on its hull can only undock or stop its own turn. Wrecks on the ground, landed and docked Scouts and the station refuse units. No wreck in orbit exists yet.
 
 `self.ship.stabilizers` shows the pilot the consent, the units in storage and on the own hull, and those on the ship beside.

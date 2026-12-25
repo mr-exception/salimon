@@ -3,11 +3,13 @@ import type { SafeLogoutPorts } from '../characters/safe-logout'
 import type { GameplayContext } from '../characters/presence'
 import type { openLiveDeath } from '../characters/unsafe-logout'
 import { SCOUT_FLIGHT } from '../flight/scout-flight'
+import { SCOUT_STRUCTURE } from '../loot/scout-policy'
 import { SCOUT_POINTS } from '../movement/scout-geometry'
 import type { openMachineCustody } from '../ship/machine-custody'
 import { cross, dot, type Vec3 } from '../world/vector'
 import { openTerminalWrecks, wreckStockIds, type TerminalWreckPorts } from '../wrecks/terminal-conversion'
 import type { openLiveLoot } from './loot'
+import type { openLiveWrecks } from './scanner'
 import type { LandedShip, LifecycleEffect, WorldChange } from './region-state'
 
 type Manifest = NonNullable<Awaited<ReturnType<TerminalWreckPorts['resolveDamage']>>>
@@ -32,8 +34,9 @@ export function openCrashes(db: Db, ports: Pick<SafeLogoutPorts, 'transaction' |
   readonly die: ReturnType<typeof openLiveDeath>
   readonly machinery: ReturnType<typeof openMachineCustody>
   readonly loot: ReturnType<typeof openLiveLoot>
+  readonly wrecks: ReturnType<typeof openLiveWrecks>
 }, gravityModelId: string) {
-  const { lockPresence, die, machinery, loot } = lifecycle
+  const { lockPresence, die, machinery, loot, wrecks } = lifecycle
 
   function manifest(ship: LandedShip, stock: readonly string[], facts: Pick<Manifest, 'eventId' | 'tick' | 'shipRevision'>): Manifest {
     const { shipId, frame, flight } = ship
@@ -41,7 +44,7 @@ export function openCrashes(db: Db, ports: Pick<SafeLogoutPorts, 'transaction' |
     return { ...facts, kind: 'terminal-ship-damage', sourceHistoryRef: facts.eventId,
       pose: { ...frame, position: positionM, velocity: velocityMps, angularVelocity: [0, 0, 0], orientation: attitude(heading), gravityModelId } as Manifest['pose'],
       // No parts list of the Scout is approved yet, so its dry mass stays one undivided part without a salvage yield.
-      parts: [{ id: partId, definitionId: 'scout:v1', kind: 'structure', materials: { 'scout:undivided': SCOUT_FLIGHT.dryMassKg * 1000 },
+      parts: [{ id: partId, definitionId: SCOUT_STRUCTURE, kind: 'structure', materials: { 'scout:undivided': SCOUT_FLIGHT.dryMassKg * 1000 },
         conditionPermille: 1000, upgradeRank: 0 }],
       outcomes: [{ id: partId, status: 'destroyed-salvageable', conditionPermille: 0 }],
       coreModuleId: partId, fabricatorModuleId: partId, benchModuleId: partId,
@@ -69,7 +72,7 @@ export function openCrashes(db: Db, ports: Pick<SafeLogoutPorts, 'transaction' |
     }
     // The wreck holds what the ship held at this tick, not at its last request.
     const shipRevision = await machinery.record(regionId, live, tick, session)
-    const wrecks = openTerminalWrecks(db, { ...ports,
+    const conversion = openTerminalWrecks(db, { ...ports,
       async mayInspect() { return false },
       async resolveDamage(row, eventId, tick) { return manifest(ship, wreckStockIds(row), { eventId, tick, shipRevision: row.revision }) },
       pods: { ...ports, lockPresence,
@@ -79,9 +82,9 @@ export function openCrashes(db: Db, ports: Pick<SafeLogoutPorts, 'transaction' |
       },
     })
     const { sessionId, ...command } = context
-    const { wreckId, podOutcomes } = await wrecks.convert({ ...command, operationId: operationId + ':wreck' }, { shipId, eventId: operationId, shipRevision })
+    const { wreckId, podOutcomes } = await conversion.convert({ ...command, operationId: operationId + ':wreck' }, { shipId, eventId: operationId, shipRevision })
     const change: WorldChange = { removed: dead, destroyed: [shipId], ...await loot.inWreck(wreckId, session),
-      wreck: { wreckId, shipId, frame: { ...ship.frame, position: ship.flight.motion.positionM } } }
+      wreck: (await wrecks(session, wreckId))[wreckId]! }
     return { result: { kind: 'ship-destroyed', shipId, wreckId, speedMps: ship.flight.down.speedMps, dead, podOutcomes }, change }
   }
 }

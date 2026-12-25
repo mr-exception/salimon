@@ -31,7 +31,31 @@ Grade the contents from trusted base value, rarity, upgrades, condition, quantit
 | Legendary | 365 days |
 | Exceptional | Indefinite |
 
-The initial lifetimes are approved. Derive and qualify the scoring formula, weights and grade thresholds through reproducible simulations; storage-pressure cleanup policy remains open and cannot silently override the approved lifetimes, including indefinite exceptional retention.
+The initial lifetimes are approved. Storage-pressure cleanup policy remains open and cannot silently override the approved lifetimes, including indefinite exceptional retention.
+
+### Live grades (proposed 2026-12-25)
+
+| Content | Points |
+| --- | --- |
+| One gathered item, ration or marker kit | 10 |
+| Suit or suit module | 10 for each item in its recipe, times 2 for a suit or tier 1, times 5 for tier 2, times 20 for tier 3 |
+| Worn gear | Loses up to half of its points with its condition |
+| Hull of a wreck | 100 |
+
+| Grade | From points | Example |
+| --- | --- | --- |
+| Common | 0 | 5 minerals (50) |
+| Uncommon | 100 | Starting suit with its module (120), or an empty wreck (100) |
+| Rare | 500 | Wreck with 40 gathered items (500) |
+| Epic | 2,500 | Three tier 3 modules (3,000) |
+| Legendary | 50,000 | No such item exists yet |
+
+- Taking something out lowers the grade. The age still counts from the start.
+- A wreck and everything in it share one grade and one lifetime, which counts from the crash.
+- Loot and wrecks wait to disappear while anyone is within 100 m.
+- A crowded world removes nothing early. No points lead to the exceptional grade. Only mission-critical items will have it, and none exist yet.
+
+The [policy](../../../core/src/loot/scout-policy.ts) has a version, and every record names the one that graded it. An item without a value never disappears.
 
 ## D2.3 — Wreck rendezvous and boarding
 
@@ -103,7 +127,7 @@ loot on the ground and aboard ships, see
 
 The [internal retention policy](../../../core/src/loot/valuation.ts) takes
 versioned catalog values, weights, ordered grades and lifetime/pressure settings
-from its owner. No production config is installed. Inspections evaluate current
+from its owner. The live world uses the [live grades](#live-grades-proposed-2026-12-25). Inspections evaluate current
 contents, and each committed recovery records the revised score and policy
 digest. The [maintenance service](../../../core/src/loot/retention.ts) expires
 eligible custody only at or after the configured boundary on the verified
@@ -126,7 +150,7 @@ survival and retain that pod binding.
 A physically admitted inspector can see remaining parts, public storage
 handles and their current D2 valuation. The wreck's original creation tick
 continues to govern its age. Wreck-contained stock uses normal recovery
-transactions, and whole-wreck expiration, structural disassembly and recovery
+transactions. The maintenance service ends a wreck together with all its contents. Structural disassembly and recovery
 of machine-internal material require further policy and implementation.
 
 The internal [boarding service](../../../core/src/wrecks/boarding.ts) requires

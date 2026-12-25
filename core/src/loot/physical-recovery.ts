@@ -180,7 +180,8 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
           await records.verifyFrame(cache.actor)
           if (cache.revision !== wanted.lootRevision || !nonnegative(cache.revision + 1)) throw Error('Loot revision changed')
           const { inventory, remaining, movedGrams } = select(run.carried.inventory, cache.available, wanted.item)
-          const valuation = ports.retention?.evaluate(lootSubjects(remaining), cache.row.tick.tick)
+          // Things in a wreck share the grade and age of the whole wreck.
+          const valuation = cache.row.frame.kind === 'wreck-local' ? undefined : ports.retention?.evaluate(lootSubjects(remaining), cache.row.tick.tick)
           const recovery = { revision: cache.revision + 1, remaining, status: remaining.grams ? 'public' : 'empty',
             ...(valuation && { valuation }) } as const
           const changed = await lootRecords.updateOne({ _id: cache.row._id, version: 1, ...(cache.row.recovery ?

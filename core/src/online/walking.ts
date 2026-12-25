@@ -179,6 +179,20 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
         wrecks: Object.values(world.wrecks).filter(({ wreckId, frame }) => carriers.has(wreckId) || near(frame.position)) }
     },
 
+    /** Whether anyone in the world is within a distance of a place. */
+    watched(world: World, fence: number, frame: LifecycleFrame, distanceM: number) {
+      const centre = place(world, frame)
+      return centre !== undefined && Object.values(world.avatars).some(avatar => {
+        const at = inWorld(avatar, fence) ? place(world, avatar.frame) : undefined
+        return at !== undefined && length(sub(at, centre)) <= distanceM
+      })
+    },
+
+    /** The same place on the ground, for someone whose wreck is gone. */
+    outdoors(world: World, frame: LifecycleFrame): LifecycleFrame {
+      return { version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: place(world, frame)! }
+    },
+
     /** The nearest of many things that do not move, up to a number. */
     nearest<Fixed extends { readonly frame: LifecycleFrame }>(world: World, viewer: Avatar, distanceM: number, fixed: readonly Fixed[], most: number) {
       const centre = place(world, viewer.frame)

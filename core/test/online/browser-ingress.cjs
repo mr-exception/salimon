@@ -18,14 +18,20 @@ const port = Number(process.argv[3])
 const origin = 'https://127.0.0.1:' + port
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 
-let cleanup = async () => {}
-const env = database({ after: run => { cleanup = run } }, origin)
+let cleanup, env, core
 /** The current Core process, or its start. A test can stop it and start its successor. */
 let running
 let restart
 /** Lets time pass while Core is down. */
 let skip
-const core = env.then(async value => {
+const players = new Map()
+
+/** An empty world with its own accounts. */
+async function openWorld() {
+  await cleanup?.()
+  players.clear()
+  env = database({ after: run => { cleanup = run } }, origin)
+  const value = await env
   // Long flights pass in downtime, and moving the clock widens its measured uncertainty.
   const entry = await entryPoint(value, { visibility: wholeZone, simulation: { ...settings.simulation, tickDebt: 2 * 3600 * 60 },
     clock: { ...settings.clock, maxSampleAgeMs: 30_000, maxUncertaintyMs: 30_000 } }, { advancing: true })
@@ -34,9 +40,9 @@ const core = env.then(async value => {
   restart = entry.start
   skip = entry.skip
   return entry.port
-})
+}
+core = openWorld()
 const password = 'synthetic password fixture'
-const players = new Map()
 
 function player(name) {
   if (!players.has(name)) players.set(name, { account: env.then(value => value.account(name)),
@@ -69,8 +75,9 @@ async function drop(shipId) {
   }) })
 }
 
-/** Stop or start Core, or move its clock: `advanceS` while it runs, `skipS` while it is down. */
-async function setServer({ online, advanceS, skipS, dropShip }) {
+/** Stop or start Core, or move its clock: `advanceS` while it runs, `skipS` while it is down. `fresh` starts over. */
+async function setServer({ online, advanceS, skipS, dropShip, fresh }) {
+  if (fresh) return void await (core = openWorld())
   if (dropShip) return drop(dropShip)
   if (skipS) skip(skipS)
   if (advanceS) return void await (await running).advance(advanceS)
@@ -196,10 +203,10 @@ process.once('SIGTERM', async () => {
   server.closeAllConnections()
   server.close()
   for (const browser of browsers.clients) browser.terminate()
-  try { await cleanup() } finally { process.exit() }
+  try { await cleanup?.() } finally { process.exit() }
 })
 core.then(() => server.listen(port, '127.0.0.1'), async error => {
   console.error(error)
-  await cleanup()
+  await cleanup?.()
   process.exit(1)
 })

@@ -3,7 +3,7 @@ import { decodeGameplayCommand } from '../../core/src/gameplay-network/protocol.
 import { SCOUT_POINTS, type Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { WALK_RADIUS_M } from '../../core/src/movement/surface-physics.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
-import { agrees, canonical, clickGround, distance, drawn, join, live, localSave, network, ownId, server, status, travel, watch, type Player } from './online-world/players.ts'
+import { agrees, canonical, clickGround, distance, drawn, freshWorld, join, live, localSave, network, ownId, server, status, travel, watch, type Player } from './online-world/players.ts'
 
 const slow = { delayMs: 120, jitterMs: 120, reorder: 'none' }
 
@@ -34,6 +34,7 @@ const held = async ({ page }: Player, key: string, ms: number) => {
   await page.keyboard.up(key)
 }
 
+test.beforeEach(freshWorld)
 test.afterEach(async ({ browser }) => { for (const context of browser.contexts()) await context.close() })
 
 test('AC-1 AC-3 two built clients walk one world, meet at a door and collide', async ({ browser }, info) => {

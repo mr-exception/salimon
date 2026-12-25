@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { decodeGameplayMessage, type GameplayResult } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
@@ -69,9 +69,11 @@ export function watch(page: Page, name: string): Player {
   return { name, page, sent, results, sockets, view: () => view!, heard: async () => [] }
 }
 
+/** Start an empty world. The starting zone only has room for 16 Scouts. */
+export const freshWorld = ({ request }: { request: APIRequestContext }) => request.post('/server/core', { data: { fresh: true } })
+
 /** Sign in like a person does and start a new character. */
 export async function join(browser: Browser, role: string, viewport: { width: number; height: number }): Promise<Player> {
-  // The world outlives one test, so every run uses new accounts.
   const name = role.toLowerCase() + Date.now().toString(36)
   const context = await browser.newContext({ baseURL: 'https://127.0.0.1:4492', ignoreHTTPSErrors: true, viewport })
   await context.addInitScript(([key, save]) => {

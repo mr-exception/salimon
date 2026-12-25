@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { onlineGuide } from '../src/online/guide.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
-import { agrees, canonical, distance, free, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
+import { agrees, canonical, distance, free, freshWorld, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
 const self = (player: Player) => player.view().self!
 const carried = (player: Player, itemId: string) => self(player).cargo!.items[itemId] ?? 0
@@ -35,6 +35,7 @@ async function gather(player: Player, itemId: string, name: string, count: numbe
   await expect(page.locator(`[data-item="${itemId}"]`)).toContainText(`× ${carried(player, itemId)}`)
 }
 
+test.beforeEach(freshWorld)
 test.afterEach(async ({ browser }) => { for (const context of browser.contexts()) await context.close() })
 
 test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core', async ({ browser }, info) => {

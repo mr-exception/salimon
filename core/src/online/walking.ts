@@ -8,7 +8,7 @@ import type { Ground, GroundChart } from '../world/ground'
 import { length, sub, type Vec3 } from '../world/vector'
 import { occupiesScoutEntry, slidingSweeps, WALK_SPEED_MPS, WALK_STEP_S, walkDisplacement } from '../movement/walking'
 import { abilities } from './vitals'
-import { inBerth, inWorld, type ActCommand, type Avatar, type OnlineState, type Walk, type World } from './region-state'
+import { inBerth, inWorld, type ActCommand, type Avatar, type LandedShip, type OnlineState, type Walk, type World } from './region-state'
 
 export interface WalkingGround {
   readonly regionId: string
@@ -26,38 +26,46 @@ export const siteFrame = (frame: LifecycleFrame, position: Vec3): LifecycleFrame
 export const posture = ({ frame, seated }: Pick<Avatar, 'frame' | 'seated'>): 'standing' | 'seated' | 'in-pod' =>
   seated ? 'seated' : inBerth(frame) ? 'in-pod' : 'standing'
 
+/** The Scout or wreck with an ID. The hull of a wreck is a Scout's hull whose aft door is gone, and it never moves. */
+function hullById({ ships, wrecks }: Pick<World, 'ships' | 'wrecks'>, id: string): LandedShip | undefined {
+  if (Object.hasOwn(ships, id)) return ships[id]
+  return Object.hasOwn(wrecks, id) ? { shipId: id, frame: wrecks[id]!.frame } : undefined
+}
+/** The hull that a frame lies in. */
+export const hullOf = (world: Pick<World, 'ships' | 'wrecks'>, { kind, supportId }: Pick<LifecycleFrame, 'kind' | 'supportId'>) =>
+  kind === 'ship-local' || kind === 'wreck-local' ? hullById(world, supportId) : undefined
+
 /** Advance walking characters by one fixed step over the published ground.
  * Ship-local axes are parallel to the ground chart around a landed Scout. */
 export function openWalking({ regionId, planetId, ground, groundM }: WalkingGround) {
   const surfaceOf = (chart: GroundChart, point: Point2) => groundM(ground.directionOf(chart, point))
   const onGround = (chart: GroundChart, point: Point2): LifecycleFrame =>
     ({ version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: surfaceOf(chart, point) })
-  const aboard = (shipId: string, [x, z]: Point2): LifecycleFrame =>
-    ({ version: 1, kind: 'ship-local', regionId, supportId: shipId, position: [x, 0, z] })
+  const aboard = (supportId: string, [x, z]: Point2, kind: 'ship-local' | 'wreck-local' = 'ship-local'): LifecycleFrame =>
+    ({ version: 1, kind, regionId, supportId, position: [x, 0, z] })
 
   /** Where a frame is on a chart, unless it is too far away for that chart. */
-  function groundPoint({ ships }: World, frame: LifecycleFrame, chart: GroundChart): Point2 | undefined {
+  function groundPoint(world: World, frame: LifecycleFrame, chart: GroundChart): Point2 | undefined {
     if (frame.kind === 'planet-fixed') return ground.pointOn(chart, frame.position)
-    const ship = frame.kind === 'ship-local' ? ships[frame.supportId] : undefined
+    const hull = hullOf(world, frame)
     // Aboard a ship in flight, nobody is on this ground.
-    const at = ship && !ship.flight ? ground.pointOn(chart, ship.frame.position) : undefined
+    const at = hull && !hull.flight ? ground.pointOn(chart, hull.frame.position) : undefined
     return at && plus(at, local(frame))
   }
 
   /** Where a frame is around the planet's centre. */
   function place(world: World, frame: LifecycleFrame): Vec3 | undefined {
-    const flight = frame.kind === 'ship-local' ? world.ships[frame.supportId]?.flight : undefined
-    if (flight) return flight.motion.positionM
     if (frame.kind === 'planet-fixed') return frame.position
-    const ship = world.ships[frame.supportId]
-    if (!ship) return
-    const chart = ground.chartAt(ship.frame.position)
+    const hull = hullOf(world, frame)
+    if (!hull) return
+    if (hull.flight) return hull.flight.motion.positionM
+    const chart = ground.chartAt(hull.frame.position)
     return surfaceOf(chart, groundPoint(world, frame, chart)!)
   }
 
   /** Everything around one character, in that character's own support frame. A planned walk keeps the chart it started on. */
-  function surroundings({ avatars, ships }: World, { runId, frame, fence }: Avatar, planned?: string) {
-    const onShip = frame.kind === 'ship-local' ? ships[frame.supportId] : undefined
+  function surroundings(world: World, { runId, frame, fence }: Avatar, planned?: string) {
+    const onShip = hullOf(world, frame)
     if (!onShip && frame.kind !== 'planet-fixed') return null
     const at = (onShip?.frame ?? frame).position
     const chart = (planned === undefined ? undefined : ground.chartOf(planned)) ?? ground.chartAt(at)
@@ -65,12 +73,12 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
     if (!here) return null
     const origin: Point2 = onShip ? here : [0, 0]
     const inFrame = (other: LifecycleFrame): Point2 | undefined => {
-      if (onShip && other.kind === 'ship-local' && other.supportId === onShip.shipId) return local(other)
-      const point = groundPoint({ avatars, ships }, other, chart)
+      if (onShip && other.kind === frame.kind && other.supportId === onShip.shipId) return local(other)
+      const point = groundPoint(world, other, chart)
       return point && minus(point, origin)
     }
     // A character in a pod or chair is within that fixture's own footprint.
-    const people = Object.values(avatars).flatMap((other): SurfaceObstacle[] => {
+    const people = Object.values(world.avatars).flatMap((other): SurfaceObstacle[] => {
       const at = other.runId === runId || !inWorld(other, fence) || posture(other) !== 'standing' ||
         onShip?.flight && other.frame.supportId !== onShip.shipId ? undefined : inFrame(other.frame)
       return at ? [personObstacle(other.runId, at)] : []
@@ -113,6 +121,10 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
           const at = inFrame(frame)
           return at ? [{ shipId, at, closed }] : []
         }))
+    if (!onShip?.flight) for (const { wreckId, frame } of Object.values(world.wrecks)) {
+      const at = inFrame(frame)
+      if (at) scouts.push({ shipId: wreckId, at, closed: false })
+    }
     const beyondGround = ground.beyondWalking(chart, plus(origin, start))
     const beyond = onShip?.flight ? () => 0 : (point: Point2) => beyondGround(plus(origin, point))
 
@@ -121,7 +133,7 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
     if (walk.route === 'planning') {
       if (!mayPlan()) return idle
       const { shipId, chart: id = '', point } = walk.destination!
-      const support = shipId === null ? undefined : world.ships[shipId], base = support && inFrame(support.frame)
+      const support = shipId === null ? undefined : hullById(world, shipId), base = support && inFrame(support.frame)
       const chosen = shipId === null ? ground.chartOf(id) : undefined, spot = chosen && ground.pointOn(chart, ground.directionOf(chosen, point))
       const goal = spot ? minus(spot, origin) : base && plus(base, point)
       const waypoints = goal && planRoute(start, goal, scouts.flatMap(scoutSolids), point => beyond(point) <= 0)
@@ -142,8 +154,9 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
     const { point, stopped, crossed } = stepWalk(start, sweeps, { scouts, people, beyond, ...(onShip && { aboardId: onShip.shipId }) })
     let moved = frame
     if (point !== start) {
-      if (onShip) moved = crossed ? onGround(chart, plus(origin, point)) : aboard(onShip.shipId, point)
-      else moved = crossed ? aboard(crossed.shipId, minus(point, crossed.at)) : onGround(chart, point)
+      const inside = (id: string, point: Point2) => aboard(id, point, Object.hasOwn(world.wrecks, id) ? 'wreck-local' : 'ship-local')
+      if (onShip) moved = crossed ? onGround(chart, plus(origin, point)) : inside(onShip.shipId, point)
+      else moved = crossed ? inside(crossed.shipId, minus(point, crossed.at)) : onGround(chart, point)
     }
     return following && stopped ? end('failed', moved) : { frame: moved, walk: next }
   }
@@ -151,8 +164,8 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
   return {
     rise,
 
-    /** Characters and landed Scouts within a distance of one character, inside or outside any hull.
-     * A Scout carrying a listed character or thing is always listed, so every ship frame can be resolved. */
+    /** Characters, Scouts and wrecks within a distance of one character, inside or outside any hull.
+     * Whatever holds a listed character or thing is always listed, so every frame can be resolved. */
     nearby<Fixed extends { readonly frame: LifecycleFrame }>(world: World, fence: number, viewer: Avatar, distanceM: number,
       fixed: readonly Fixed[] = []) {
       const centre = place(world, viewer.frame)
@@ -160,8 +173,10 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
       const avatars = Object.values(world.avatars).filter(avatar =>
         inWorld(avatar, fence) && (avatar.runId === viewer.runId || near(place(world, avatar.frame))))
       const things = fixed.filter(({ frame }) => near(place(world, frame)))
-      const carriers = new Set([...avatars, ...things].map(({ frame }) => frame.kind === 'ship-local' ? frame.supportId : undefined))
-      return { avatars, fixed: things, ships: Object.values(world.ships).filter(ship => carriers.has(ship.shipId) || near(ship.flight?.motion.positionM ?? place(world, ship.frame))) }
+      const carriers = new Set([...avatars, ...things].map(({ frame }) => frame.supportId))
+      return { avatars, fixed: things,
+        ships: Object.values(world.ships).filter(ship => carriers.has(ship.shipId) || near(ship.flight?.motion.positionM ?? place(world, ship.frame))),
+        wrecks: Object.values(world.wrecks).filter(({ wreckId, frame }) => carriers.has(wreckId) || near(frame.position)) }
     },
 
     /** The nearest of many things that do not move, up to a number. */
@@ -185,7 +200,7 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
         const avatar = avatars[runId]
         const walk = walks[runId]!
         if (!inWorld(avatar, fence) || avatar.grace || avatar.connectionId !== walk.connectionId) continue
-        const next = stepAvatar({ avatars, ships: state.ships }, avatar, walk, () => runId === planner)
+        const next = stepAvatar({ avatars, ships: state.ships, wrecks: state.wrecks }, avatar, walk, () => runId === planner)
         if (next.frame !== avatar.frame) avatars = { ...avatars, [runId]: { ...avatar, frame: next.frame } }
         if (next.walk !== walk) walks = { ...walks, [runId]: next.walk }
       }

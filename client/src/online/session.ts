@@ -94,8 +94,8 @@ export class OnlineSession {
 
   walkTo(spot: Spot) {
     if (!this.seen) return
-    const { shipId, point } = placeAt(spot, this.seen.scouts)
-    const sequence = this.connection.walkTo(shipId === null ? groundFrameOf(this.seen.chart) : 'ship:' + shipId, point)
+    const { chart, scouts } = this.seen, { shipId, point } = placeAt(spot, scouts)
+    const sequence = this.connection.walkTo(shipId === null ? groundFrameOf(chart) : (scouts.get(shipId)?.wreck ? 'wreck:' : 'ship:') + shipId, point)
     if (sequence === undefined) return
     this.prediction.sent(sequence)
     this.target = { spot, sequence }

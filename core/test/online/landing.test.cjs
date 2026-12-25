@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { act, newCharacter, prepare } = require('./cargo-fixture.cjs')
-const { online, rewriteCheckpoint } = require('./fixture.cjs')
+const { online, rewriteCheckpoint, wholeZone } = require('./fixture.cjs')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 const { openGround } = require('../../dist/world/ground')
 
@@ -16,7 +16,7 @@ const closeDoors = chunks => chunks.map(chunk => {
 })
 
 test('a Scout lands on a chosen site, its pilot walks there, and it returns to its place in the starting zone', { timeout: 120_000 }, async t => {
-  const world = await online(t), { source: { terrain } } = await openStarterCatalog()
+  const world = await online(t, { visibility: wholeZone }), { source: { terrain } } = await openStarterCatalog()
   const ground = openGround({ radiusM: terrain.radiusM, zoneLimitM: 79.99, outerLimitM: 600 })
   let core = await world.start()
   const settler = await newCharacter(core, await world.account('Settler')), neighbour = await newCharacter(core, await world.account('Neighbour'))

@@ -75,7 +75,7 @@ export interface Walk {
   readonly connectionId: string
   readonly sequence: string
   readonly direction?: Point2
-  /** A chosen spot, in the axes of a ship or of a ground chart. */
+  /** A chosen spot, in the axes of a ship or wreck, which `shipId` names, or of a ground chart. */
   readonly destination?: { readonly shipId: string | null; readonly chart?: string; readonly point: Point2 }
   readonly route?: 'planning' | 'moving' | 'arrived' | 'failed'
   /** The planned way, in the axes of the ground chart that it was planned on. */
@@ -184,6 +184,8 @@ export interface LifecycleEffect {
 export interface World {
   readonly avatars: Readonly<Record<string, Avatar>>
   readonly ships: Readonly<Record<string, LandedShip>>
+  /** Wrecks on the ground. They are never checkpointed, because their records are canonical. */
+  readonly wrecks: Readonly<Record<string, LiveWreck>>
 }
 
 export type Machines = Readonly<Record<string, LiveMachines>>
@@ -199,12 +201,10 @@ export interface OnlineState extends World {
   readonly walks: Readonly<Record<string, Walk>>
   readonly tools: Readonly<Record<string, Gathering>>
   readonly deposits: Readonly<Record<string, DepositState>>
-  /** Public loot on the ground and aboard ships. It is never checkpointed, because its records are canonical. */
+  /** Public loot on the ground, aboard ships and in wrecks. It is never checkpointed, because its records are canonical. */
   readonly loot: Readonly<Record<string, LiveLoot>>
   /** Physical markers in the ground. Like loot, they are never checkpointed. */
   readonly markers: Readonly<Record<string, FieldMarker>>
-  /** Wrecks on the ground. Like loot, they are never checkpointed. */
-  readonly wrecks: Readonly<Record<string, LiveWreck>>
   readonly scans: Readonly<Record<string, Scan>>
   /** Every ship and wreck at the ticks of pulses that a scanner still remembers. */
   readonly sightings: Readonly<Record<string, readonly Sighting[]>>
@@ -280,7 +280,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
     if (avatar) walks[avatar.runId] = walk
   }
   if (blocked.has(lifecycleScope)) return { state: { ...state, queue, walks, tools }, effects: [] }
-  const { ships } = state
+  const { ships, wrecks } = state
   let { avatars } = state
   let request: LifecycleEffect['request'] | undefined
   // Nobody aboard can act before the crash is settled.
@@ -309,7 +309,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   // No outcome is pending, so what thrust used is already part of these machines.
   next = { ...next, thrust: {} }
   return { state: next,
-    effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships }, machines: state.machines, loot: state.loot } }] : [] }
+    effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships, wrecks }, machines: state.machines, loot: state.loot } }] : [] }
 }
 
 export const inBerth = ({ kind, position: [x, , z] }: LifecycleFrame) => kind === 'ship-local' && x === SCOUT_POD_BERTH[0] && z === SCOUT_POD_BERTH[1]

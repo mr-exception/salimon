@@ -7,6 +7,7 @@ import { SCOUT_POINTS } from '../movement/scout-geometry'
 import type { openMachineCustody } from '../ship/machine-custody'
 import { cross, dot, type Vec3 } from '../world/vector'
 import { openTerminalWrecks, wreckStockIds, type TerminalWreckPorts } from '../wrecks/terminal-conversion'
+import type { openLiveLoot } from './loot'
 import type { LandedShip, LifecycleEffect, WorldChange } from './region-state'
 
 type Manifest = NonNullable<Awaited<ReturnType<TerminalWreckPorts['resolveDamage']>>>
@@ -30,8 +31,9 @@ export function openCrashes(db: Db, ports: Pick<SafeLogoutPorts, 'transaction' |
   readonly lockPresence: TerminalWreckPorts['pods']['lockPresence']
   readonly die: ReturnType<typeof openLiveDeath>
   readonly machinery: ReturnType<typeof openMachineCustody>
+  readonly loot: ReturnType<typeof openLiveLoot>
 }, gravityModelId: string) {
-  const { lockPresence, die, machinery } = lifecycle
+  const { lockPresence, die, machinery, loot } = lifecycle
 
   function manifest(ship: LandedShip, stock: readonly string[], facts: Pick<Manifest, 'eventId' | 'tick' | 'shipRevision'>): Manifest {
     const { shipId, frame, flight } = ship
@@ -78,7 +80,7 @@ export function openCrashes(db: Db, ports: Pick<SafeLogoutPorts, 'transaction' |
     })
     const { sessionId, ...command } = context
     const { wreckId, podOutcomes } = await wrecks.convert({ ...command, operationId: operationId + ':wreck' }, { shipId, eventId: operationId, shipRevision })
-    const change: WorldChange = { removed: dead, destroyed: [shipId],
+    const change: WorldChange = { removed: dead, destroyed: [shipId], ...await loot.inWreck(wreckId, session),
       wreck: { wreckId, shipId, frame: { ...ship.frame, position: ship.flight.motion.positionM } } }
     return { result: { kind: 'ship-destroyed', shipId, wreckId, speedMps: ship.flight.down.speedMps, dead, podOutcomes }, change }
   }

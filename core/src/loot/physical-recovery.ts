@@ -117,8 +117,6 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
     const row = await lootRecords.findOne({ _id: request.lootId, version: 1 }, { session })
     if (!row || (row.recovery && row.recovery.status !== 'public') || row.frame.regionId !== context.regionId) throw Error('Public loot unavailable')
     assertLifecycleFrame(row.frame)
-    if (row.frame.kind === 'wreck-local' && (run.frame.kind !== 'wreck-local' ||
-        run.frame.supportId !== row.frame.supportId)) throw Error('Recipient must be aboard the wreck')
     const resolved = await ports.resolveReach(run, row, context, session, mode)
     if (!resolved || resolved.tick.tick !== context.tick.tick || resolved.tick.fence !== context.tick.fence) {
       throw Error('No current physical access to loot')
@@ -126,13 +124,17 @@ export function openLootRecovery(db: Db, ports: LootRecoveryPorts, clock: Clock 
     assertLifecycleFrame(resolved.frame)
     if (resolved.frame.kind !== row.frame.kind || resolved.frame.supportId !== row.frame.supportId ||
         resolved.frame.regionId !== row.frame.regionId) throw Error('Loot support changed')
+    const actor = resolved.actor ?? run.frame
+    if (row.frame.kind === 'wreck-local' && (actor.kind !== 'wreck-local' || actor.supportId !== row.frame.supportId)) {
+      throw Error('Recipient must be aboard the wreck')
+    }
     const source = row.recovery?.remaining ?? row
     const available = exactLoot(source.items, source.equipment)
     if (source.grams !== available.grams || !available.grams ||
         (row.recovery && (!nonnegative(row.recovery.revision) || row.recovery.revision < 1 ||
           !ports.retention && !!row.recovery.valuation))) throw Error('Invalid public loot record')
     if (ports.retention) checkPolicyVersion(ports.retention, row.recovery?.valuation)
-    return { row, available, frame: resolved.frame, actor: resolved.actor ?? run.frame, revision: row.recovery?.revision ?? 0 }
+    return { row, available, frame: resolved.frame, actor, revision: row.recovery?.revision ?? 0 }
   }
 
   return {

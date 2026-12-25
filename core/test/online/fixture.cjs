@@ -230,6 +230,14 @@ async function rewriteCheckpoint(world, { publication = starterWorldPublication,
   return { epoch, tick: manifest.tick, watermark }
 }
 
+/** An edit for `rewriteCheckpoint` of the entries that one kind of chunk holds. */
+const editEntries = (kind, edit) => chunks => chunks.map(chunk => {
+  if (chunk.kind !== kind) return chunk
+  const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+  edit(entries)
+  return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+})
+
 async function connect(url, token, protocol = 'https') {
   const ws = new WebSocket(url, gameplaySubprotocol, { handshakeTimeout: 2500,
     headers: { Origin: origin, Cookie: '__Host-salimon-access=' + token, 'X-Forwarded-Proto': protocol } })
@@ -245,7 +253,7 @@ async function connect(url, token, protocol = 'https') {
     /** Send one intent and wait for its durable receipt. */
     async ask(intent, operationId = ['enter', 'move', 'walk-to', 'read-notebook', 'follow-marker'].includes(intent.kind) ? undefined : randomUUID()) {
       const id = String(++sequence)
-      ws.send(JSON.stringify({ version: 4, kind: 'command', sequence: id, intent, ...(operationId && { operationId }) }))
+      ws.send(JSON.stringify({ version: 6, kind: 'command', sequence: id, intent, ...(operationId && { operationId }) }))
       return until(() => messages.find(message => message.kind === 'receipt' && message.sequence === id),
         intent.kind + ' was not acknowledged')
     },
@@ -253,4 +261,4 @@ async function connect(url, token, protocol = 'https') {
   }
 }
 
-module.exports = { briefLease, connect, database, entryPoint, online, rewriteCheckpoint, settings, wholeZone, until, transport }
+module.exports = { briefLease, connect, database, editEntries, entryPoint, online, rewriteCheckpoint, settings, wholeZone, until, transport }

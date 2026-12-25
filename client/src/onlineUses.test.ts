@@ -48,5 +48,19 @@ test('scanner contacts keep the place and time of the pulse that found them, and
   const [found] = aboardScout(seen, 'scout')!.scanner!.contacts
   assert.deepEqual([found!.as, found!.positionM[0], found!.ageS], ['unknown', 500_000, (seen.tick - 300) / 60])
   assert.equal(aboardScout(seen, 'scout')!.scanner!.powered, false)
-  assert.deepEqual([...seen.objects.values()].map(({ id, wreck, place }) => [id, wreck, place.point[0]]), [['wreck:1', true, 8]])
+  assert.deepEqual([...seen.scouts.values()].map(({ id, wreck, at }) => [id, wreck, at![0]]), [['scout', undefined, -30], ['wreck:1', true, 8]])
+})
+
+test('a wreck has no door and no machines, only the things that lie in it', () => {
+  const wreck = entity('wreck:1', 'object', [8, 40], { wreck: true })
+  const inside = (id: string, kind: VisibleEntity['kind'], point: Point2, extra: Extra) => entity(id, kind, point, extra, 'wreck:wreck:1')
+  const bag = inside('bag', 'object', [1.85, 4.25], { loot: true })
+  const me = (point: Point2) => inside('me', 'character', point, { posture: 'standing' })
+  assert.deepEqual(names(view([wreck, me([.5, 4.6]), bag])), [])
+  assert.deepEqual(names(view([wreck, me([.5, 4.6]), bag], { loot: [{ id: 'bag' }] })), ['loot'])
+  const berth = view([wreck, me([-1.2, .5])], ship)
+  assert.deepEqual(names(berth), [])
+  assert.equal(aboardScout(berth, 'wreck:1'), undefined)
+  assert.deepEqual(spotOf(berth.characters.get('me')!.place, berth.scouts), { space: 'ground', point: [6.8, 40.5] })
+  assert.throws(() => view([me([0, 0])]), /snapshot frame/)
 })

@@ -25,8 +25,9 @@ const chartServesM = 2_500
 /** The planet of the landing zone, as Core flies ships around it. */
 export const homePlanet = { radiusM: publication.physical.radius_meters, muM3PerS2: 6.67430e-11 * motion.planet_mass_kg } as const
 
-/** A spot in its own support: a Scout, or the ground in the axes of the view's chart. */
+/** A spot in its own support: a Scout or a wreck, or the ground in the axes of the view's chart. */
 export interface Place {
+  /** The Scout or wreck. */
   readonly shipId: string | null
   readonly point: Point2
 }
@@ -60,6 +61,8 @@ export interface OnlineScout {
   readonly closed: boolean
   /** Present while it is away from its site. */
   readonly flight?: OnlineFlight
+  /** What is left of a crashed Scout. Its walls stand, its aft door is gone and nothing in it works. */
+  readonly wreck?: true
 }
 
 /** A ship or wreck as the scanner last found it. */
@@ -87,8 +90,6 @@ export interface OnlineObject {
   readonly id: string
   readonly place: Place
   readonly deposit?: VisibleEntity['deposit']
-  /** What is left of a crashed Scout. */
-  readonly wreck?: true
   /** A field marker. Nothing public tells whose it is. */
   readonly marker?: true
 }
@@ -99,6 +100,7 @@ export interface OnlineView {
   /** The axes of the ground in this view. */
   readonly chart: GroundChart
   readonly characters: ReadonlyMap<string, OnlineCharacter>
+  /** Wrecks are among them, because people walk around and into them in the same way. */
   readonly scouts: ReadonlyMap<string, OnlineScout>
   readonly objects: ReadonlyMap<string, OnlineObject>
   readonly contacts: readonly OnlineContact[]
@@ -129,19 +131,19 @@ function chartFor(positionM: Vec3, earlier: GroundChart | undefined): GroundChar
   return point && Math.hypot(...point) < chartServesM && dot(earlier.right, here.right) > .99 ? earlier : here
 }
 
-/** The Scout around the player's own character. `ownedId` is the ship that Core assigned to it. */
+/** The working Scout around the player's own character. `ownedId` is the ship that Core assigned to it. */
 export function aboardScout({ self, characters, scouts, contacts }: OnlineView, ownedId: string | undefined): AboardScout | undefined {
   const own = self && characters.get(self.characterId)
   const scout = own && own.place.shipId !== null ? scouts.get(own.place.shipId) : undefined
-  return scout && { positionM: scout.positionM, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId,
+  return scout?.wreck ? undefined : scout && { positionM: scout.positionM, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId,
     ...(self?.scanner && { scanner: { ...self.scanner, contacts } }), posture: own!.posture }
 }
 
 /** Read a decoded snapshot. Throws when this build cannot represent it. `earlier` is the chart of the view before it. */
 export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleSnapshot, earlier?: GroundChart): OnlineView {
   if (catalogRevision !== onlineCatalog.revision) throw Error('Unsupported world catalog')
-  const ships = new Map(entities.filter(({ kind }) => kind === 'ship').map(entity => [entity.id, entity]))
-  const shipOf = ({ position: { frameId } }: VisibleEntity) => frameId.startsWith('ship:') ? frameId.slice(5) : null
+  const ships = new Map(entities.filter(({ kind, wreck }) => kind === 'ship' || wreck).map(entity => [entity.id, entity]))
+  const shipOf = ({ position: { frameId } }: VisibleEntity) => /^(ship|wreck):/.test(frameId) ? frameId.slice(frameId.indexOf(':') + 1) : null
   const own = self && entities.find(({ id, kind }) => kind === 'character' && id === self.characterId)
   if (self && !own) throw Error('Snapshot does not show its own character')
   const around = own && (ships.get(shipOf(own) ?? '') ?? own)
@@ -156,7 +158,7 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
     if (!entity.flight && entity.position.frameId !== onlineCatalog.groundFrame) throw Error('Unsupported ship frame')
     const positionM = offsetsOf(entity), flight = flying(entity, positionM), at = flight ? null : ground.pointOn(chart, positionM)
     // What stands beyond the chart is far out of sight.
-    if (at !== undefined) scouts.set(entity.id, { id: entity.id, at, positionM, closed: entity.door === 'closed', ...(flight && { flight }) })
+    if (at !== undefined) scouts.set(entity.id, { id: entity.id, at, positionM, closed: entity.door === 'closed', ...(flight && { flight }), ...(entity.wreck && { wreck: true }) })
   }
   const placed = (entity: VisibleEntity): Place | undefined => {
     const shipId = shipOf(entity), offsets = offsetsOf(entity)
@@ -167,10 +169,10 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
   for (const entity of entities) {
     const { id, kind, posture = 'standing', deposit, marker, wreck, contact, revision } = entity
     if (contact) contacts.push({ ...contact, id, positionM: offsetsOf(entity), ageS: (Number(tick) - Number(revision)) / 60 })
-    const place = kind === 'character' || kind === 'object' ? placed(entity) : undefined
+    const place = kind === 'character' || kind === 'object' && !wreck ? placed(entity) : undefined
     if (!place) continue
     if (kind === 'character') characters.set(id, { id, place, posture, ...(place.shipId === null && { positionM: offsetsOf(entity) }) })
-    else objects.set(id, { id, place, ...(deposit && { deposit }), ...(marker && { marker }), ...(wreck && { wreck }) })
+    else objects.set(id, { id, place, ...(deposit && { deposit }), ...(marker && { marker }) })
   }
   return { tick: Number(tick), chart, characters, scouts, objects, contacts, ...(self && { self }) }
 }
@@ -199,8 +201,8 @@ export function placeAt({ space, point }: Spot, scouts: OnlineView['scouts']): P
 /** The landed Scout whose aft door is in reach. Core checks again before the door moves. */
 export function doorInReach({ space, point }: Spot, scouts: OnlineView['scouts']): OnlineScout | undefined {
   if (space !== GROUND) return
-  return [...scouts.values()].find(({ at }) =>
-    at && Math.hypot(...minus(point, plus(at, SCOUT_POINTS.entry))) <= SCOUT_ENTRY_REACH_M)
+  return [...scouts.values()].find(({ at, wreck }) =>
+    at && !wreck && Math.hypot(...minus(point, plus(at, SCOUT_POINTS.entry))) <= SCOUT_ENTRY_REACH_M)
 }
 
 /** Whether a spot lies at the end of the ground where Core lets a character walk. */

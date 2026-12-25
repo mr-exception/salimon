@@ -11,7 +11,7 @@ const { setTimeout: delay } = require('node:timers/promises')
 const WebSocket = require('ws')
 const { hashNewPassword } = require('../../dist/auth/password')
 const { gameplayPath, gameplaySubprotocol } = require('../../dist/gameplay-network/protocol')
-const { database, entryPoint, settings, wholeZone } = require('./fixture.cjs')
+const { database, editEntries, entryPoint, rewriteCheckpoint, settings, wholeZone } = require('./fixture.cjs')
 
 const root = resolve(process.argv[2])
 const port = Number(process.argv[3])
@@ -59,8 +59,19 @@ async function openAccount(name) {
   await (await env).db.collection('accounts').updateOne({ _id: id }, { $set: { passwordHash } })
 }
 
+/** While Core is down, let a Scout that is away fall from 500 m above its own site. */
+async function drop(shipId) {
+  const { db } = await env
+  await rewriteCheckpoint({ db, collection: name => db.collection(name) }, { edit: editEntries('ships', ships => {
+    const { flight, frame } = ships.find(ship => ship.shipId === shipId), radiusM = Math.hypot(...frame.position)
+    delete flight.program
+    Object.assign(flight.motion, { positionM: frame.position.map(value => value * (1 + 500 / radiusM)), velocityMps: [0, 0, 0] })
+  }) })
+}
+
 /** Stop or start Core, or move its clock: `advanceS` while it runs, `skipS` while it is down. */
-async function setServer({ online, advanceS, skipS }) {
+async function setServer({ online, advanceS, skipS, dropShip }) {
+  if (dropShip) return drop(dropShip)
   if (skipS) skip(skipS)
   if (advanceS) return void await (await running).advance(advanceS)
   if (online === undefined) return

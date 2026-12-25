@@ -14,7 +14,7 @@ const topics = {
   crafting: { category: 'Scout', title: 'Fabricator and Gear Crafting Bench', text: 'Choose a recipe and start it. It uses what you carry and what lies in Scout Storage. The job goes on without you while the Scout has energy. Take the output before you start the next one.' },
   core: { category: 'Scout', title: 'Energy Core and storage', text: 'Load minerals or biomass into the Energy Core to make energy. Leave things in Scout Storage to carry less.' },
   cockpit: { category: 'Flight', title: 'Cockpit', text: 'Only the owner can take the pilot chair. It shows the Scout, its planet and its star. Drag to look around, and use the wheel to zoom. The camera never moves the Scout.' },
-  flight: { category: 'Flight', title: 'Takeoff and landing', text: 'Close the entry door, take the pilot chair and plan the takeoff to see what it needs. Then start it. The Scout flies by itself, also while you are away, and lands at its own site again.' },
+  flight: { category: 'Flight', title: 'Takeoff and landing', text: 'Close the entry door, take the pilot chair and plan the takeoff to see what it needs. Then start it. The Scout flies by itself, also while you are away. To return, plan the landing in the chair. It leads back to the Scout\'s own site.' },
   inventory: { category: 'Survival', title: 'Inventory and equipment', text: 'Your weight and slots are limited. Press I to see your suit and gear. You can change them inside a Scout.' },
 } as const satisfies Guide<string>['topics']
 

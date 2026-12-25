@@ -127,6 +127,7 @@ test('a new player gets tips, completes them by playing and finds them again in 
   const { page } = player
   const tip = page.getByRole('complementary', { name: 'First-use guidance' }), help = dialog(player, 'Help')
   const progress = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), onlineGuide.key)
+  const openHelp = () => page.keyboard.press('F1')
   await expect(tip).toContainText('Movement')
   for (const viewport of [{ width: 900, height: 600 }, { width: 390, height: 780 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(viewport)
@@ -138,6 +139,22 @@ test('a new player gets tips, completes them by playing and finds them again in 
     }
     await page.screenshot({ path: info.outputPath(`tip-${viewport.width}x${viewport.height}.png`) })
   }
+  // The ground under the tip stays in reach.
+  const start = canonical(player, ownId(player)), covered = (await tip.boundingBox())!
+  await page.mouse.click(covered.x + covered.width - 20, covered.y + covered.height - 12, { button: 'right' })
+  await expect.poll(() => distance(canonical(player, ownId(player)), start)).toBeGreaterThan(1)
+  await page.keyboard.press('Escape')
+  // Only a new walk completes the topic again below.
+  await expect(async () => {
+    const at = canonical(player, ownId(player))
+    await page.waitForTimeout(400)
+    expect(distance(canonical(player, ownId(player)), at)).toBe(0)
+  }).toPass()
+  await expect.poll(progress).toEqual({ movement: 'complete' })
+  await expect(tip).toHaveCount(0)
+  await openHelp()
+  await help.getByRole('button', { name: 'Reset first-use guide' }).click()
+  await page.keyboard.press('Escape')
   await tip.getByRole('button', { name: 'Dismiss tip' }).click()
   await expect(tip).toHaveCount(0)
   await expect.poll(progress).toEqual({ movement: 'dismissed' })
@@ -152,7 +169,7 @@ test('a new player gets tips, completes them by playing and finds them again in 
   await dialog(player, 'Equipment').getByRole('button', { name: 'Close Equipment' }).click()
   await expect.poll(progress).toMatchObject({ inventory: 'complete' })
 
-  await page.keyboard.press('F1')
+  await openHelp()
   await expect(help.getByRole('heading', { name: 'Help', exact: true })).toBeFocused()
   await expect(help.getByText('Gathering · Completed')).toBeVisible()
   await help.getByRole('searchbox', { name: 'Search help' }).fill('log out')

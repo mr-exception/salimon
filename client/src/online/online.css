@@ -22,3 +22,6 @@
 @media (max-width: 900px) {
   .top-down-bottom .first-use-tip { position: static; width: auto; max-width: 340px; transform: none; border-width: 0 0 1px; border-radius: 0; }
 }
+/* It floats over the ground, so a click beside its button still walks there. */
+.top-down-bottom .first-use-tip { pointer-events: none; }
+.top-down-bottom .first-use-tip .ui-button { pointer-events: auto; }

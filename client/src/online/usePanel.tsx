@@ -3,11 +3,13 @@ import type { InterfaceCue } from '../audio/interfaceAudio.ts'
 import type { FeedbackPriority } from '../ui/feedback.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
+import type { Notebook } from './notebook.ts'
 import type { PanelState, RequestProgress, ShipRequests } from './shipRequests.ts'
 import './onlinePanels.css'
 
 export interface OnlinePanelProps {
   readonly requests: ShipRequests
+  readonly notebook: Notebook
   readonly onClose: () => void
   readonly onCue?: (cue: InterfaceCue) => void
 }

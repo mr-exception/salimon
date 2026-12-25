@@ -1,8 +1,9 @@
+import { FieldMarkCue, MarkerFlag } from './FieldGlyphs.tsx'
 import { markerGuidance } from './fieldMarker.ts'
 import { useMemo, useState } from 'react'
-import { localLandmarks, scoutGuidance, surfaceAnchor, type FieldMark } from './exploration.ts'
+import { localLandmarks, scoutGuidance, surfaceAnchor } from './exploration.ts'
 import { SAMPLE_BODIES } from './sampleUniverse.ts'
-import { interfaceLocale } from './ui/interfaceText.ts'
+import { interfaceLocale, provenance } from './ui/interfaceText.ts'
 import { StatusMessage } from './ui/Feedback.tsx'
 import { planetDefinition } from './planetDefinition.ts'
 import { relativeAnchor, worldToView } from './topDownFrames.ts'
@@ -20,9 +21,8 @@ export function FieldMarkCues({state,session}: {state:TopDownState;session?:Reso
         const [x,y] = worldToView(relativeAnchor(surfaceAnchor(mark.location,state),state.camera.anchor,state.frames),state.frames)
         if (Math.hypot(x,y) > 40) return null
         return <g key={`${session?.snapshot.deployedMarkers.includes(mark) ? 'kit' : 'note'}:${mark.id}`} data-field-mark={mark.id} data-deployed-marker={session?.snapshot.deployedMarkers.includes(mark) ? mark.id : undefined} transform={`translate(${x*state.camera.pixelsPerM} ${y*state.camera.pixelsPerM})`}>
-          {session?.snapshot.deployedMarkers.includes(mark) && <g strokeLinejoin="round"><path d="M-5 4H5L3 -1H-3Z M0 -1V-24L13 -21V-15L0 -17" fill="#e9b76c" stroke="#242c29" strokeWidth="2" /><path d="M4 -21V-17 M8 -20V-16" stroke="#68522e" strokeWidth="1.4" /></g>}
-          <path d="M0 -13 L10 0 L0 13 L-10 0 Z M-4 0 L4 0 M0 -4 L0 4" stroke="#242c29" strokeWidth="5" />
-          <path d="M0 -13 L10 0 L0 13 L-10 0 Z M-4 0 L4 0 M0 -4 L0 4" />
+          {session?.snapshot.deployedMarkers.includes(mark) && <MarkerFlag />}
+          <FieldMarkCue />
           <title>{mark.name} · {mark.provenance}</title>
         </g>
       } catch { return null }
@@ -30,12 +30,6 @@ export function FieldMarkCues({state,session}: {state:TopDownState;session?:Reso
   </g>
 }
 const bodyName = (id: string) => SAMPLE_BODIES.find(body => body.id === id)?.name ?? 'Recorded location'
-const provenance: Record<FieldMark['provenance'], string> = {
-  'known-physical-source': 'known physical source',
-  'personally-observed-estimate': 'personal estimate',
-  'user-note': 'pilot note',
-}
-
 export function ExplorationHud({state,session,blocked,onChange,open,guiding,onDismiss,onGuidanceChange}: {state:TopDownState;session:ResourceSession;blocked:boolean;onChange:()=>void;open:boolean;guiding:boolean;onDismiss:()=>void;onGuidanceChange:()=>void}) {
   const [name,setName] = useState(''), [note,setNote] = useState('')
   const [query, setQuery] = useState('')

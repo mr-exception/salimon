@@ -17,6 +17,7 @@ export interface RequestProgress {
 export interface PanelState extends RequestProgress {
   readonly self: OwnState | undefined
   readonly scout: PanelServer['scout']
+  readonly ground: PanelServer['ground']
   readonly binding: PanelServer['binding']
   readonly live: boolean
   /** Why nothing can be requested now, not even by a character that is too tired to work. */
@@ -36,7 +37,7 @@ interface Pending {
 
 /** What a character can still do when it is exhausted. */
 const restfulKinds: ReadonlySet<PlayerIntent['kind']> = new Set(['eat', 'prepare-logout', 'confirm-logout', 'cancel-logout', 'issue-transfer-code',
-  'revoke-transfer-code', 'submit-transfer', 'review-transfer', 'confirm-transfer-death', 'commit-transfer'])
+  'revoke-transfer-code', 'submit-transfer', 'review-transfer', 'confirm-transfer-death', 'commit-transfer', 'record-mark', 'rename-marker'])
 const restful = (intent: PlayerIntent) => intent.kind === 'interact' ? !['sit', 'gather'].includes(intent.action) : restfulKinds.has(intent.kind)
 
 /** Actions at a spot say what to check. */
@@ -52,6 +53,9 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'forecast-flight': 'No safe flight was found from here. Nothing has started.',
   'start-flight': 'The flight did not start. Plan it again to see what it needs.',
   'cancel-flight': 'This flight cannot stop safely now. It goes on.',
+  'record-mark': 'Nothing was recorded. Stand outdoors, and within 12 m of a feature to inspect it.',
+  'deploy-marker': 'Nothing was deployed and you keep the kit. You may have moved, or a marker already stands here.',
+  'rename-marker': 'The marker keeps its name, because it changed meanwhile. Try again.',
   'place-gear': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
   'switch-suit': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
 }
@@ -71,6 +75,10 @@ const idle: RequestProgress = { phase: 'idle', message: '' }
 /** Whether a snapshot already holds a committed revision. What is out of reach is not waited for. */
 const shows = (seen: { readonly revision: string } | undefined, committed: unknown) =>
   !seen || typeof committed !== 'string' || BigInt(seen.revision) >= BigInt(committed)
+
+/** A new mark has its own revision. A new or renamed marker shows with the load or by itself. */
+const noted = ({ notebook }: OwnState, { kind, revision }: GameplayResult) =>
+  kind !== 'marked' || !notebook || typeof revision !== 'string' || BigInt(notebook.marks) >= BigInt(revision)
 
 /** Where these answers put the character. They name no revision, and older snapshots can still follow them. */
 const places: Readonly<Record<string, AboardScout['posture']>> = { seated: 'seated', 'in-pod': 'in-pod', transferred: 'in-pod' }
@@ -180,7 +188,7 @@ export class ShipRequests {
         return
       }
       const { answer } = pending
-      if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision) && arrived(this.#server.scout, answer)) {
+      if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision) && noted(self, answer) && arrived(this.#server.scout, answer)) {
         this.#finish({ phase: 'done', message: pending.done, answer, intent: pending.intent })
         return
       }
@@ -201,9 +209,9 @@ export class ShipRequests {
   }
 
   #read(): PanelState {
-    const { self, scout, binding, live } = this.#server
+    const { self, scout, ground, binding, live } = this.#server
     const closed = closedReason(this.#server, this.#progress.phase)
-    return { ...this.#progress, self, scout, binding, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
+    return { ...this.#progress, self, scout, ground, binding, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
   }
 
   #publish() {

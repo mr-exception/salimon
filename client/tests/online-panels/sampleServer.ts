@@ -8,14 +8,18 @@ import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { addCountItem, removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
 import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage,
-  type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type ShipView, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+  NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type ShipView, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+import { describeMark, recordMark } from '../../../core/src/exploration/field-marks.ts'
+import { LANDMARK_LABELS, type FieldMark, type RegionVisit } from '../../../core/src/exploration/surface-field.ts'
+import { MARKER_KIT_ID } from '../../../core/src/crafting/scoutFabricator.ts'
 import { validatePowerLedger } from '../../../core/src/power/powerLedger.ts'
 import { SCOUT_FUEL_CATALOG_VERSION, scoutFuelCatalog } from '../../../core/src/power/scoutFuelCatalog.ts'
 import { installedPod, podView } from '../../../core/src/ship/live-pod.ts'
 import { requestMachines, stepShipMachines, type MachineGoods, type MachineRequest } from '../../../core/src/ship/machines.ts'
 import { freshScoutModules, moduleView, upgradeView } from '../../../core/src/ship/scout-modules.ts'
 import type { AboardScout } from '../../src/online/world.ts'
-import type { OwnState, PanelServer, PodBinding, PlayerIntent } from '../../src/online/panelServer.ts'
+import { placeIdOf, type Ground, type NotebookServer } from '../../src/online/notebook.ts'
+import type { OwnState, PanelServer, QuickIntent, PodBinding, PlayerIntent } from '../../src/online/panelServer.ts'
 
 type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
 type Answer = Pick<Receipt, 'status' | 'result'>
@@ -37,10 +41,16 @@ function cargoView(inventory: ResourceInventory, revision: number): CargoView {
 
 /** A stand-in for Core until the game connects to it. It settles requests with Core's own rules, and every message
  * passes through the shared codec. It has no reach, no other players and no database. */
-export class SampleServer implements PanelServer {
+export class SampleServer implements PanelServer, NotebookServer {
   live = true
   self: OwnState | undefined
   scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: false }
+  ground: Ground | undefined = { positionM: [31, 2_741_085, 18], landmarks: [{ id: 'west:mineral', label: LANDMARK_LABELS.mineral! }] }
+  marks: { revision: number; entries: readonly FieldMark[] } = { revision: 0, entries: [] }
+  visits: { revision: number; entries: readonly RegionVisit[] } = { revision: 1, entries: [{ regionId: 'site:surface:v1:planet:1:1:0:0', position: [31, 2_741_085, 18] }] }
+  markers: { revision: number; entries: readonly OwnMarker[] } = { revision: 0, entries: [] }
+  followed: string | null = null
+  readonly asked: QuickIntent[] = []
   /** What Core would answer to the next requests about pods and logging out. */
   told: Record<string, unknown>[] = []
   binding: PodBinding = { podId: 'pod-1' }
@@ -100,6 +110,18 @@ export class SampleServer implements PanelServer {
     return { status, ...(result && { result }) }
   }
 
+  async ask(intent: QuickIntent): Promise<Answer> {
+    this.asked.push(intent)
+    if (this.network !== 'up') throw Error('Connection lost')
+    if (intent.kind === 'follow-marker') {
+      this.followed = intent.markerId
+      setTimeout(() => this.publish())
+      return { status: 'accepted' }
+    }
+    const { section, from } = intent, { revision, entries } = this[section]
+    return { status: 'accepted', result: { kind: 'notebook', section, revision: String(revision), from, total: entries.length, entries: entries.slice(from, from + NOTEBOOK_PAGE) } }
+  }
+
   release() {
     this.network = 'up'
     for (const resolve of this.#held.splice(0)) resolve()
@@ -127,7 +149,9 @@ export class SampleServer implements PanelServer {
     if (!this.live) return
     const { inventory, stores } = this.goods, { items = {}, equipment, capacityGrams, capacitySlots = 0 } = stores[storeId]!
     const self: OwnState = { characterId: this.characterId, lastProcessedInputSequence: '0', cargo: cargoView(inventory, this.carriedRevision),
-      ...(this.loot.length && { loot: this.loot }), ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ...this.surroundings, ship: this.#ship(),
+      ...(this.loot.length && { loot: this.loot }), ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ...this.surroundings,
+      notebook: { marks: String(this.marks.revision), visits: String(this.visits.revision), markers: String(this.markers.revision) },
+      ...(this.followed && { guidance: { markerId: this.followed, distanceM: 0, direction: [0, 0] } }), ship: this.#ship(),
       ...(this.inReach && { storage: [{ id: storeId, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) }] }) }
     const message = decodeGameplayMessage(encodeGameplayMessage({ version: 4, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
@@ -153,8 +177,8 @@ export class SampleServer implements PanelServer {
     try {
       const told = !('carriedRevision' in intent) && this.told.shift()
       if (told) return { status: 'accepted', result: told }
-      const flown = this.#fly(intent)
-      if (flown) return flown
+      const answer = this.#fly(intent) ?? this.#write(intent)
+      if (answer) return answer
       if (!('carriedRevision' in intent) || intent.carriedRevision !== String(this.carriedRevision) || this.fatigue === 0) return { status: 'rejected' }
       const shipSide = 'shipRevision' in intent ? intent.shipRevision : 'storedRevision' in intent ? intent.storedRevision : undefined
       if (shipSide !== undefined && shipSide !== String(this.shipRevision)) return { status: 'rejected' }
@@ -190,6 +214,22 @@ export class SampleServer implements PanelServer {
     return answer({ kind: intent.kind === 'cancel-flight' ? 'flight-cancelled' : 'flight-started', shipRevision: String(this.shipRevision) })
   }
 
+  #write(intent: PlayerIntent): Answer | undefined {
+    if (intent.kind === 'record-mark') {
+      if (!this.ground) return { status: 'rejected' }
+      const landmark = this.ground.landmarks.find(({ id }) => id === intent.landmarkId)
+      const mark = { ...describeMark(placeIdOf(this.ground.positionM), landmark, intent.name, intent.note), position: this.ground.positionM }
+      this.marks = { revision: this.marks.revision + 1, entries: recordMark(this.marks.entries, mark) }
+      return { status: 'accepted', result: { kind: 'marked', mark, revision: String(this.marks.revision) } }
+    }
+    if (intent.kind !== 'rename-marker') return undefined
+    const { entries, revision } = this.markers
+    if (!entries.some(({ id, revision }) => id === intent.markerId && revision === intent.markerRevision)) return { status: 'rejected' }
+    this.markers = { revision: revision + 1, entries: entries.map(marker => marker.id === intent.markerId
+      ? { ...marker, name: intent.name.trim(), revision: String(Number(marker.revision) + 1) } : marker) }
+    return { status: 'accepted', result: { kind: 'marker-renamed' } }
+  }
+
   #change(intent: PlayerIntent): MachineGoods {
     const { goods } = this, { inventory, stores, machines } = goods
     const machine = (request: MachineRequest) => requestMachines(goods, request, shipId)
@@ -215,6 +255,13 @@ export class SampleServer implements PanelServer {
         return { ...goods, inventory: { ...inventory, equipment: applyGearCommand(equipment, intent.kind === 'place-gear'
           ? { kind: 'move', id: intent.gearId, from, to: intent.to }
           : { kind: 'switch', id: intent.gearId, from, equippedId: intent.wornId, unequipTo: { kind: 'inventory' } }) } }
+      }
+      case 'deploy-marker': {
+        const { ground, markers } = this, id = 'marker:' + intent.placeId
+        if (!ground || placeIdOf(ground.positionM) !== intent.placeId || markers.entries.some(marker => marker.id === id)) throw Error('Not here')
+        const load = removeCountItem(inventory, MARKER_KIT_ID, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+        this.markers = { revision: markers.revision + 1, entries: [...markers.entries, { id, revision: '0', name: intent.name, position: ground.positionM }] }
+        return { ...goods, inventory: load }
       }
       case 'upgrade-tool': {
         const recipe = nextToolUpgrade(this.toolUpgrades)

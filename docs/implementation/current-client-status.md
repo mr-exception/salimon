@@ -124,6 +124,7 @@ opens the online versions. The local panels and saves exist only in the developm
 | [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `interact` for the pilot chair, and `repair-module` and `upgrade-module` for the thrusters |
 | [Stasis pod](../../client/src/online/OnlinePodPanel.tsx) | `interact` to enter, `prepare-logout`, `confirm-logout`, `cancel-logout`, `submit-transfer`, `confirm-transfer-death`, and `repair-module` and `upgrade-module` for the pod |
 | [Stasis transfer](../../client/src/online/OnlineTransferPanel.tsx) | `issue-transfer-code`, `revoke-transfer-code`, `review-transfer`, `commit-transfer` |
+| [Field notebook](../../client/src/online/OnlineNotebookPanel.tsx) | `record-mark`, `deploy-marker`, `rename-marker`, `read-notebook`, `follow-marker` |
 | World and inventory | `interact` for doors and gathering, `eat`, `leave` |
 
 [Sound and music](../specifications/experience/audio-and-atmosphere.md#online-sound) follow the snapshots and the
@@ -131,6 +132,12 @@ answers of Core. Settings has the volumes, also on the start screen.
 
 [First-use tips and the help window](../specifications/experience/player-experience.md#online-guidance) have their own
 online topics and progress.
+
+The Field notebook (**M**) holds the character's notes, visited regions and field markers.
+[`online/notebook.ts`](../../client/src/online/notebook.ts) reads each part again when a snapshot names a newer revision, and
+asks for marker guidance again after a reconnect. Deploying a marker needs a confirmation. A step, a changed load, **Esc** and
+a lost connection end that review without a request. Everyone nearby sees a deployed marker as "Field marker". Its name, the
+notes and the guidance are only for its owner.
 
 Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be
 undone. Item transfers keep theirs.

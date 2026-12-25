@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { FieldMarkCue, MarkerFlag } from '../FieldGlyphs.tsx'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import { BOARDING_DOOR_HALF_DEPTH_M, BOARDING_DOOR_ID } from '../scoutDoor.ts'
@@ -17,8 +18,9 @@ import { surfaceObjectArt } from '../rendering/surfaceObjects.ts'
 import { ScatterStone } from '../rendering/SurfaceScatter.tsx'
 import { ExteriorShadows, InteriorContactShadow, ScoutLighting } from '../rendering/WorldLighting.tsx'
 import { groundStones, stoneCells } from './groundArt.ts'
+import type { Notebook } from './notebook.ts'
 import type { OnlineFrame, ShownCharacter } from './session.ts'
-import { GROUND, spotOf, type OnlineObject, type OnlineScout, type Spot } from './world.ts'
+import { GROUND, ground, spotOf, type OnlineObject, type OnlineScout, type Spot } from './world.ts'
 
 type SpriteRequest = Parameters<typeof useWorldSprites>[0][number]
 type Artwork = ReturnType<typeof useWorldSprites>
@@ -96,10 +98,11 @@ function characterRequest({ posture }: ShownCharacter, dynamicShadow: boolean): 
 }
 
 /** The shared world around the player's character. Core owns everything shown here. */
-export function OnlineScene({ frame: { view, characters, own }, quality, reducedMotion, nowMs, destination, onGround }: {
-  frame: OnlineFrame; quality: WorldQuality; reducedMotion: boolean; nowMs: number
+export function OnlineScene({ frame: { view, characters, own }, quality, reducedMotion, nowMs, destination, notebook, onGround }: {
+  frame: OnlineFrame; notebook: Notebook; quality: WorldQuality; reducedMotion: boolean; nowMs: number
   destination: Spot | undefined; onGround(spot: Spot): void
 }) {
+  const notes = useSyncExternalStore(notebook.subscribe, notebook.state)
   const viewport = useRef<SVGSVGElement>(null)
   const world = useRef<SVGGElement>(null)
   const [size, setSize] = useState({ width: 1200, height: 640 })
@@ -132,6 +135,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
   const scouts = [...view.scouts.values()].flatMap((scout): (OnlineScout & { origin: Point2 })[] =>
     grounded ? scout.at && near(scout.at, 8) ? [{ ...scout, origin: scout.at }] : [] : scout.id === space ? [{ ...scout, origin: [0, 0] }] : [])
   const objects = [...view.objects.values()].flatMap(object => {
+    if (object.marker) return []
     const spot = spotOf(object.place, view.scouts)
     if (spot?.space !== space || !near(spot.point, 3)) return []
     const drawn = objectEntity(object)
@@ -139,6 +143,11 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
       surface: surfaceObjectArt(drawn, object.deposit?.remaining) }
     return [{ item: placed(drawn, spot.point), request, deposit: object.deposit }]
   })
+  const markers = grounded ? [...view.objects.values()].filter(({ marker, place }) => marker && near(place.point, 2)) : []
+  const marks = grounded ? notes.marks.flatMap(({ id, name, position }) => {
+    const point = ground.pointOn(view.chart, position)
+    return point && near(point, 2) ? [{ id, name, point }] : []
+  }) : []
   const people = characters.filter(({ spot }) => spot.space === space && near(spot.point, 2))
 
   const visible = usePresentationVisibility()
@@ -199,6 +208,14 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
         {scouts.map(({ id, origin, closed }) => <g key={id} data-scout={id} transform={at(origin)}><ScoutFloor closed={closed} /></g>)}
         {objects.map(({ item, request, deposit }) => !deposit && <g key={item.entity.id} data-object={item.entity.id}
           transform={at(item.positionM)}><WorldSprite request={request} outcome={artwork.get(request)} /></g>)}
+        <g data-layer="field" pointerEvents="none">
+          {markers.map(({ id, place }) => <g key={id} data-field-marker={id} transform={`${at(place.point)} scale(${1 / scale})`}>
+            <title>{notes.markers.find(marker => marker.id === id)?.name ?? 'Field marker'}</title><MarkerFlag />
+          </g>)}
+          {marks.map(({ id, name, point }) => <g key={id} data-field-mark={id} transform={`${at(point)} scale(${1 / scale})`}>
+            <title>{name}</title><FieldMarkCue />
+          </g>)}
+        </g>
         {drawPeople(standing)}
         {scouts.map(scout => <g key={scout.id} transform={at(scout.origin)}>
           <ScoutFittings artwork={steadyArtwork} faded={fadedIn(scout)} occupied={occupied(scout)} lighting={quality.lighting} />

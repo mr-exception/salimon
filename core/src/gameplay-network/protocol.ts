@@ -40,8 +40,8 @@ export type LifecycleIntent =
   /** Improve the character's own gathering tool at a bench, with carried materials only. */
   | { readonly kind: 'upgrade-tool'; readonly recipeId: string; readonly carriedRevision: string }
   /** Fly the character's own Scout from its pilot chair. A forecast changes nothing. Starting sets aside the forecast energy and a margin. */
-  | { readonly kind: 'forecast-flight'; readonly program: FlightProgramKind }
-  | { readonly kind: 'start-flight'; readonly program: FlightProgramKind; readonly shipRevision: string }
+  | { readonly kind: 'forecast-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite }
+  | { readonly kind: 'start-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite; readonly shipRevision: string }
   | { readonly kind: 'cancel-flight'; readonly shipRevision: string }
   /** Eat one carried ration. What does not fit in the stomach is wasted. */
   | { readonly kind: 'eat'; readonly itemId: string; readonly carriedRevision: string }
@@ -55,8 +55,14 @@ export type LifecycleIntent =
   | MachineRevisions & { readonly kind: 'claim-output'; readonly machine: Machine; readonly jobId: number }
 
 const flightPrograms = ['takeoff', 'landing'] as const
-/** `takeoff` ends in the default orbit, and `landing` returns from there to the site that the ship left. */
+/** `takeoff` ends in the default orbit, and `landing` returns from there to a site. */
 export type FlightProgramKind = typeof flightPrograms[number]
+/** The direction of a site from the planet's centre, or `home` for the ship's own place in the starting zone.
+ * A landing without one returns to the site that the ship left. */
+export type LandingSite = 'home' | Direction
+/** Why a forecast refuses a site: it is in the closed starting area, too close to a ship or wreck, taken by people or
+ * things, too steep, too uneven, or on a line where the axes of the ground change. */
+export type SiteRefusal = 'closed' | 'ship' | 'wreck' | 'occupied' | 'slope' | 'rough' | 'seam'
 
 export type GearPlace = { readonly kind: 'inventory' | 'equipped' } |
   { readonly kind: 'installed'; readonly suitId: string; readonly slot: 0 | 1 }
@@ -297,8 +303,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['take-loot-gear', { gearId: id, ...lootRevisions }],
   ['place-gear', { gearId: id, to: gearPlace, carriedRevision: counter }],
   ['switch-suit', { gearId: id, wornId: id, carriedRevision: counter }],
-  ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind) }],
-  ['start-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), shipRevision: counter }],
+  ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite }],
+  ['start-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite, shipRevision: counter }],
   ['cancel-flight', { shipRevision: counter }],
   ['eat', { itemId: id, carriedRevision: counter }],
   ['upgrade-tool', { recipeId: id, carriedRevision: counter }],
@@ -312,13 +318,16 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['claim-output', { machine: value => machines.includes(value as Machine), jobId: amount, ...machineRevisions }],
 ])
 
+/** Parameters that a request can leave out. */
+const optional = new Set(['site'])
+
 export const isLifecycleIntent = (intent: GameplayIntent): intent is LifecycleIntent => lifecycle.has(intent.kind)
 
 function readIntention(value: unknown): GameplayIntent {
   const intent = fields(value)
   const parameters = lifecycle.get(intent?.kind)
   if (intent && parameters) {
-    const names = Object.keys(parameters)
+    const names = Object.keys(parameters).filter(name => !optional.has(name) || Object.hasOwn(intent, name))
     if (exact(intent, ['kind', ...names]) && names.every(name => parameters[name]!(intent[name]))) {
       return intent as unknown as GameplayIntent
     }
@@ -360,6 +369,11 @@ export function encodeGameplayCommand(command: GameplayCommand) {
 
 const triple = (value: unknown, validate: (part: unknown) => boolean) =>
   Array.isArray(value) && value.length === 3 && value.every(validate)
+
+/** Close to a unit vector, or the ship's own place in the starting zone. */
+function landingSite(value: unknown) {
+  return value === 'home' || triple(value, axis) && Math.hypot(...value as Direction) > .9
+}
 
 function validDeposit(value: unknown) {
   const deposit = fields(value)

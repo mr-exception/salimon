@@ -5,7 +5,7 @@ import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { Gait } from './online/gait.ts'
 import { INTERPOLATION_TICKS, SnapshotHistory } from './online/interpolation.ts'
 import { MovementPrediction, predictStep } from './online/prediction.ts'
-import { doorInReach, GROUND, onlineCatalog, placeAt, readSnapshot, spotOf, type OnlineView, type Place } from './online/world.ts'
+import { atEdge, doorInReach, ground, GROUND, groundFrameOf, homePlanet, onlineCatalog, placeAt, readSnapshot, spotOf, type OnlineView, type Place } from './online/world.ts'
 
 const step = 2.4 / 60
 type Extra = Partial<Pick<VisibleEntity, 'posture' | 'door' | 'flight'>>
@@ -182,4 +182,31 @@ test('a character faces where it walks, keeps walking through a late snapshot, a
   assert.deepEqual(gait.follow('a', at(.04, 0), 'standing', 100), { facing: Math.PI / 2, walking: true })
   assert.deepEqual(gait.follow('a', at(.041, 0), 'standing', 200), { facing: Math.PI / 2, walking: false })
   assert.deepEqual(gait.follow('a', at(.041, 0), 'seated', 216), { facing: 0, walking: false })
+})
+
+test('the ground is flat around the character wherever it is, and its axes stay while it walks', () => {
+  const direction = [.6, .64, -.48] as const, start = ground.chartAt([.6, .64, -.48].map(value => value * homePlanet.radiusM) as [number, number, number])
+  // Hills lift the ground there, and the view does not care.
+  const placed = (entity: VisibleEntity, point: Point2): VisibleEntity => {
+    const to = ground.directionOf(start, point), share = (homePlanet.radiusM + 700) / Math.hypot(...to)
+    return { ...entity, position: { ...entity.position, offsets: to.map(value => String(value * share)) as unknown as VisibleEntity['position']['offsets'] } }
+  }
+  const [x, y] = ground.pointOn(start, direction.map(value => value * homePlanet.radiusM) as unknown as [number, number, number])!
+  const look = (point: Point2, earlier?: OnlineView) => readSnapshot({ tick: '1', catalogRevision: onlineCatalog.revision,
+    entities: [placed(scout(), [x, y]), placed(me([0, 0]), point), entity('zone', 'ship', [-30, 0], { door: 'open' })], self: { characterId: 'me', lastProcessedInputSequence: '0' } }, earlier?.chart)
+  const view = look([x, y + 14])
+  assert.equal(groundFrameOf(view.chart), `${onlineCatalog.groundFrame}:${start.id}`)
+  near(view.scouts.get('scout')!.at!, [x, y], 1e-6)
+  assert.equal(view.scouts.has('zone'), false, 'the starting zone is far out of sight')
+  assert.equal(atEdge(spotOf(view.characters.get('me')!.place, view.scouts)!, view.chart), false)
+
+  // Straight up the screen is the way through the open door.
+  let place = view.characters.get('me')!.place
+  for (let count = 0; count < 300; count++) place = predictStep(view, place, [0, -1])
+  assert.equal(place.shipId, 'scout')
+  // The next cell of the ground begins, and nothing jumps until it is far behind.
+  const next = look([x + 1500, y], view)
+  assert.notEqual(look([x + 1500, y]).chart.id, view.chart.id)
+  assert.equal(next.chart, view.chart)
+  assert.notEqual(look([x + 3500, y], view).chart.id, view.chart.id)
 })

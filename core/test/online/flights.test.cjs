@@ -10,6 +10,7 @@ const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
 const { releaseFlight, reserveFlight } = require('../../dist/power/powerLedger')
 const { SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
 const { openStarterCatalog } = require('../../dist/world/catalog')
+const { openGround } = require('../../dist/world/ground')
 const { worldEpochAfterTicks } = require('../../dist/world/epoch')
 
 const fence = 3, shipId = 'scout', capacityQ = 60e9 * 60
@@ -21,14 +22,15 @@ before(async () => {
   reference = flight.referenceEpoch
   frame = { version: 1, kind: 'planet-fixed', regionId, supportId: source.arrival.bodyId, position: source.terrain.surfacePointM([x, z]) }
   flights = openFlights(flight, source.sampleTtOffsetS(0).bodies[0].muM3PerS2)
-  walking = openWalking({ regionId, planetId: source.arrival.bodyId, radiusM: source.terrain.radiusM, limitM: 79, surfacePointM: source.terrain.surfacePointM })
+  walking = openWalking({ regionId, planetId: source.arrival.bodyId, groundM: source.terrain.groundM,
+    ground: openGround({ radiusM: source.terrain.radiusM, zoneLimitM: 79, outerLimitM: 600 }) })
 })
 const at = tick => ({ regionId: frame.regionId, tick: String(tick), fence, epoch: worldEpochAfterTicks(reference, String(tick)) })
 const machines = (freeQ = 45e9 * 60) => ({ power: { version: 1, revision: 0, capacityQ, safetyTargetQ: 0, freeQ, safetyQ: 0, reservations: [] },
   fuel: { catalogVersion: SCOUT_FUEL_CATALOG_VERSION, maxWatts: 20e6, converted: {}, queue: [...emptyCoreFuelQueue()] },
   systemsWatts: 5000, fabricator: freshFabricator(), bench: freshGearBench(), modules: freshScoutModules() })
-function launched(reserveQ, tick = 0) {
-  const ship = { shipId, frame, door: 'closed' }, ready = machines()
+function launched(reserveQ, tick = 0, position = frame.position) {
+  const ship = { shipId, frame: { ...frame, position }, door: 'closed' }, ready = machines()
   const { state: power } = reserveFlight(ready.power, 0, 'thrust', reserveQ)
   return { ...emptyWorld, machineTick: String(tick), ships: { scout: { ...ship, flight: flights.prepare(ship, 'takeoff', 0, at(tick)) } },
     machines: { scout: { shipId, since: null, machines: { ...ready, power } } } }
@@ -184,4 +186,61 @@ test('thrust wears the thrusters by exactly its energy, and worn-out thrusters e
   const { program, ...free } = coasting.ships.scout.flight
   const drifting = { ...coasting, ships: { scout: { ...coasting.ships.scout, flight: free } } }
   assert.equal(wear(run(drifting, 601, 700)).thruster, wear(drifting).thruster)
+})
+
+test('a landing on another site turns the orbit, holds the site and leaves the ship standing there', async () => {
+  const { source: { terrain } } = await openStarterCatalog()
+  const orbit = flights.recover(launched(reserveQ), at(600 * 60)), { scout } = orbit.ships
+  const begin = site => {
+    const { state: power } = reserveFlight(orbit.machines.scout.machines.power, orbit.machines.scout.machines.power.revision, 'thrust', 10e9 * 60)
+    return { ...orbit, ships: { scout: { ...scout, flight: flights.prepare(scout, 'landing', 0, at(600 * 60), site) } },
+      machines: { scout: { ...orbit.machines.scout, machines: { ...orbit.machines.scout.machines, power } } } }
+  }
+  // The poles of this orbit, places along it, and ground close to the zone.
+  for (const direction of [[0, 0, 1], [0, 0, -1], [-1, 0, 0], [.01, .01, 1], [-.2, -.7, .7], [0, 1, .0003]]) {
+    const site = terrain.groundM(direction), started = begin(site)
+    const { flight } = started.ships.scout, forecast = await flights.forecast(flight)
+    assert.ok(forecast.touchdownMps < 1.1 && forecast.thrustQ < 1.5e9 * 60, `${direction}`)
+    const end = Math.ceil(forecast.seconds * 60)
+    const waiting = flights.recover(started, at(600 * 60 + 60))
+    assert.deepEqual(waiting.ships.scout.flight.site, site)
+    const landed = flights.recover(started, at(600 * 60 + end + 1200))
+    assert.deepEqual(landed.ships.scout, { shipId, door: 'closed', frame: { ...frame, position: site } })
+    const usedQ = stored(started) - stored(landed)
+    assert.ok(Math.abs(usedQ / forecast.thrustQ - 1) < .02, `${direction}: ${usedQ / forecast.thrustQ}`)
+    assert.ok(flights.prepare(landed.ships.scout, 'takeoff', 0, at(0)))
+  }
+
+  // A burn of single ticks is the same live, in recovery and through a checkpoint.
+  const site = terrain.groundM([.6, .6, .5]), started = begin(site)
+  let burning = started, tick = 600 * 60
+  while (burning.ships.scout.flight.program.turning !== 'burn') burning = flights.recover(burning, at(tick += 60))
+  assert.equal(flights.cancel(burning.ships.scout.flight)?.site, undefined)
+  const live = run({ ...burning, machineTick: String(tick) }, tick, tick + 60)
+  const resumed = flights.recover(restoreOnline(captureOnline(burning)), at(tick + 60))
+  const [a, b] = [live, resumed].map(({ ships }) => ships.scout.flight)
+  assert.deepEqual([a.program, a.site], [b.program, b.site])
+  assert.ok(Math.hypot(...a.motion.velocityMps.map((value, axis) => value - b.motion.velocityMps[axis])) < 1e-6)
+  // Called off while it still waits, the ship is free to go anywhere.
+  const free = flights.cancel(started.ships.scout.flight)
+  assert.deepEqual([free.site, free.program, free.orbiting], [undefined, undefined, true])
+})
+
+test('a landing stays steady on its way from any site to any other', async () => {
+  const { source: { terrain } } = await openStarterCatalog()
+  const land = async ({ ships: { scout } }, site, tick) => {
+    const flight = flights.prepare(scout, 'landing', 0, at(tick), site), forecast = await flights.forecast(flight)
+    assert.ok(forecast?.touchdownMps < 1.1, `${scout.frame.position} to ${site}`)
+    return { flight, forecast }
+  }
+  const tick = 600 * 60
+  // The hull once started to swing on these ways, because the first gentle braking changed its direction with every error.
+  for (const direction of [[.7, .7, .1], [.01, .02, 1], [.6, .64, -.48], [-.53, -.21, -.82], [.83, .56, .09]]) {
+    await land(flights.recover(launched(reserveQ, 0, terrain.groundM(direction)), at(tick)), frame.position, tick)
+  }
+  // Abreast of a site the ship's velocity already suits the plane over that site, but its orbit still has to turn.
+  const orbit = flights.recover(launched(reserveQ), at(tick)), { positionM: p, velocityMps: v } = orbit.ships.scout.flight.motion
+  const beside = [p[1] * v[2] - p[2] * v[1], p[2] * v[0] - p[0] * v[2], p[0] * v[1] - p[1] * v[0]]
+  const site = terrain.groundM(p.map((value, axis) => value / Math.hypot(...p) + .15 * beside[axis] / Math.hypot(...beside)))
+  assert.equal((await land(orbit, site, tick)).flight.program.turning, 'wait')
 })

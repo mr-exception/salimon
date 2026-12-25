@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { onlineGuide } from '../src/online/guide.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
-import { canonical, distance, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
+import { agrees, canonical, distance, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
 const self = (player: Player) => player.view().self!
 const carried = (player: Player, itemId: string) => self(player).cargo!.items[itemId] ?? 0
@@ -229,18 +229,29 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   expect(self(loser).cargo!.gear ?? []).toEqual([])
 })
 
+/** The Scout of this player, for walks to its fixtures on any ground. */
+const ownScout = (player: Player) => player.view().scouts.get(self(player).ship!.id)!
+/** Time passes while Core is down. */
+async function outage(player: Player, seconds: number) {
+  await server(player, false)
+  await time(player, { skipS: seconds })
+  await server(player, true)
+  await live(player)
+}
+/** The Scout lands within a few minutes, after everything else passed while Core was down. */
+async function touchDown(player: Player) {
+  const { seconds } = player.results.filter(({ kind }) => kind === 'flight-started').at(-1)!
+  await outage(player, Math.floor(seconds as number) - 30)
+  for (let waited = 0; ownScout(player).flight && waited < 300; waited += 10) await time(player, { advanceS: 10 })
+  await expect.poll(() => ownScout(player).flight).toBe(undefined)
+}
+
 test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async ({ browser }, info) => {
   const player = await join(browser, 'Pilot', { width: 1280, height: 800 })
   const { page } = player, aboard = home(player)
   const cockpit = dialog(player, 'Scout cockpit'), answer = cockpit.getByLabel('Server feedback')
   const camera = cockpit.getByRole('region', { name: 'World camera' })
   const flight = () => player.view().scouts.get(id)!.flight?.status
-  const closed = async (seconds: number) => {
-    await server(player, false)
-    await time(player, { skipS: seconds })
-    await server(player, true)
-    await live(player)
-  }
   await travel(player, aboard([0, 4.6]))
   const { id, at: site } = [...player.view().scouts.values()].find(({ id }) => id === self(player).ship?.id)!
   await page.getByRole('button', { name: 'Close door' }).click()
@@ -271,7 +282,7 @@ test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async 
   await page.keyboard.press('e')
   await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
   await expect(camera).toBeVisible()
-  await closed(900)
+  await outage(player, 900)
   await expect(page.locator('.flight-status').first()).toContainText('In orbit')
   await expect.poll(posture).toBe('standing')
   await expect(cockpit).toHaveCount(0)
@@ -288,13 +299,72 @@ test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async 
   await cockpit.getByRole('button', { name: 'Plan landing' }).click()
   await cockpit.getByRole('button', { name: 'Start landing' }).click()
   await expect(answer).toHaveText(/The landing has started/)
-  // The receipt names the exact duration. All but the last half minute passes while Core is down.
-  await closed(Math.floor(player.results.filter(({ kind }) => kind === 'flight-started').at(-1)!.seconds as number) - 30)
-  for (let waited = 0; flight() && waited < 300; waited += 10) await time(player, { advanceS: 10 })
-  await expect.poll(flight).toBe(undefined)
+  await touchDown(player)
   expect(player.view().scouts.get(id)!.at).toEqual(site)
   await expect(page.locator('.flight-status')).toHaveCount(0)
   await expect.poll(player.heard).toEqual(expect.arrayContaining(['flight-landing', 'flight-touchdown']))
+})
+
+test('AC-1 AC-2 a pilot lands on another site and walks there', async ({ browser }, info) => {
+  const player = await join(browser, 'Settler', { width: 1280, height: 800 })
+  const { page } = player, cockpit = dialog(player, 'Scout cockpit'), answer = cockpit.getByLabel('Server feedback')
+  const inside = (point: Point2): Point2 => { const [x, y] = ownScout(player).at!; return [x + point[0], y + point[1]] }
+  const board = async () => {
+    await travel(player, inside([0, 4.6]))
+    await page.getByRole('button', { name: 'Close door' }).click()
+    await travel(player, inside([.9, -3.6]))
+    await page.getByRole('button', { name: 'Open Scout cockpit' }).click()
+    await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+  }
+  await expect.poll(() => self(player).ship).toBeUndefined()
+  const scoutId = [...player.view().scouts.values()].map(({ id, at }) => ({ id, away: distance(at!, home(player)([0, 0])) })).sort((a, b) => a.away - b.away)[0]!.id
+  const start = player.view().scouts.get(scoutId)!.at!
+  await travel(player, [start[0], start[1] + 4.6])
+  await board()
+  await cockpit.getByRole('button', { name: 'Plan takeoff' }).click()
+  await cockpit.getByRole('button', { name: 'Start takeoff' }).click()
+  await expect(answer).toHaveText(/The takeoff has started/)
+  await outage(player, 900)
+  await expect.poll(() => ownScout(player).flight?.status).toBe('orbit')
+  await page.keyboard.press('e')
+  await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+
+  // 220 m from the starting area is too close. The refusal costs nothing.
+  await cockpit.getByRole('button', { name: 'Another place' }).click()
+  await cockpit.getByLabel('Latitude °').fill('0.0046')
+  await cockpit.getByLabel('Longitude °').fill('0')
+  await cockpit.getByRole('button', { name: 'Plan landing' }).click()
+  await expect(answer).toHaveText(/within 600 m of the starting area/)
+  await cockpit.getByLabel('Latitude °').fill('30')
+  await cockpit.getByLabel('Longitude °').fill('60')
+  await cockpit.getByRole('button', { name: 'Plan landing' }).click()
+  await expect(cockpit.getByRole('region', { name: 'Planned landing' })).toContainText('Touchdown speed')
+  await expect(cockpit.getByRole('img', { name: 'Selected site marker' }).or(cockpit.locator('canvas')).first()).toBeVisible()
+  await page.screenshot({ path: info.outputPath('landing-plan-1280x800.png') })
+  await cockpit.getByRole('button', { name: 'Start landing' }).click()
+  await expect(answer).toHaveText(/The landing has started/)
+  await touchDown(player)
+
+  // The Scout stands on the chosen place, and the ground there is as good for walking as at home.
+  const { positionM } = ownScout(player), { chart } = player.view(), length = Math.hypot(...positionM)
+  expect(Math.asin(positionM[2] / length) * 180 / Math.PI).toBeCloseTo(30, 3)
+  expect(Math.atan2(positionM[0], positionM[1]) * 180 / Math.PI).toBeCloseTo(60, 3)
+  expect(chart.id).not.toBe('')
+  await page.keyboard.press('Escape')
+  await travel(player, inside([0, 4.6]))
+  await page.getByRole('button', { name: 'Open door' }).click()
+  await travel(player, inside([0, 14]))
+  await agrees(player, ownId(player))
+  await expect(page.getByText('Outside: -1°C · Radiation 1 HP/s')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('other-site-1280x800.png') })
+  // Held keys go where the picture shows, too.
+  const before = canonical(player, ownId(player))
+  await page.locator('.top-down-scene').focus()
+  await page.keyboard.down('d')
+  await expect.poll(() => canonical(player, ownId(player))[0] - before[0]).toBeGreaterThan(2)
+  await page.keyboard.up('d')
+  await agrees(player, ownId(player))
+  expect(Math.abs(canonical(player, ownId(player))[1] - before[1])).toBeLessThan(.05)
 })
 
 test('AC-1 AC-2 a traveler moves into the pod of another Scout and logs out there', async ({ browser }, info) => {

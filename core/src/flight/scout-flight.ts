@@ -21,6 +21,13 @@ const standM = 0.01
 export const STARTER_ARC_S = 500
 const orbitTolerance = 0.05
 const siteToleranceM = 0.5
+/** An orbit this close to the wanted one needs no burn, and a burn ends when this much is missing. */
+const trimMps = 0.2, trimmedMps = 0.02
+/** While a landing wants less than this, the hull mostly keeps facing its braking burn. The direction of so small a
+ * thrust jumps with every small error, and a hull that chases it starts to swing. */
+const steadyMps2 = 3
+/** A burn closes a small rest in this time, so that strong engines do not overshoot. */
+const trimS = 0.5
 const forecastStepTicks = 15, coastStepTicks = 60
 
 export interface FlightWorld {
@@ -40,6 +47,8 @@ export interface FlightPlan {
 
 export type FlightProgram =
   | { readonly kind: 'takeoff'; readonly ticks: number }
+  /** Turns its orbit over the site first: it waits for the place to burn, and then burns. */
+  | { readonly kind: 'landing'; readonly turning: 'wait' | 'burn' }
   /** Waits for its place in the orbit. */
   | { readonly kind: 'landing' }
   | { readonly kind: 'landing'; readonly ticks: number; readonly errorM: Vec3; readonly errorMps: Vec3 }
@@ -117,6 +126,50 @@ function inOrbit(motion: FlightState, world: FlightWorld, plan: FlightPlan) {
   return range !== null && range.lowestM > wanted * (1 - orbitTolerance) && range.highestM < wanted * (1 + orbitTolerance)
 }
 
+/** The orbit's plane of a plan, as the direction around which the ship circles. */
+const planeOf = ({ up, along }: FlightPlan) => cross(up, along)
+const orbitPlane = ({ positionM, velocityMps }: FlightState) => normal(cross(positionM, velocityMps))
+/** What the ship lacks to circle in its plan's plane at its present height. */
+function missingMps({ motion: { positionM, velocityMps }, plan }: ShipFlight, { muM3PerS2 }: FlightWorld): Vec3 {
+  return sub(scale(normal(cross(planeOf(plan), positionM)), Math.sqrt(muM3PerS2 / length(positionM))), velocityMps)
+}
+
+/** Where the plane of the orbit turns into the plane of the plan: the ticks until the burn, and its direction.
+ * Null when the planes already agree. Both places where they cross serve, so the next one is taken. */
+function crossing({ motion, plan }: ShipFlight): { readonly ticks: number; readonly direction: Vec3 } | null {
+  const plane = orbitPlane(motion), wanted = planeOf(plan), speed = length(motion.velocityMps)
+  const changeMps = speed * length(sub(wanted, plane))
+  if (changeMps < trimMps) return null
+  const node = normal(cross(plane, wanted)), at = normal(motion.positionM)
+  const half = Math.PI, angle = Math.atan2(dot(cross(at, node), plane), dot(at, node))
+  // The burn lies evenly around the crossing.
+  const early = changeMps * motion.massKg / SCOUT_FLIGHT.aheadW / 2 * speed / length(motion.positionM)
+  const left = ((angle - early) % half + half) % half
+  const reached = add(scale(at, Math.cos(left + early)), scale(cross(plane, at), Math.sin(left + early)))
+  return { ticks: Math.floor(left * length(motion.positionM) / speed * 60), direction: normal(cross(sub(wanted, plane), reached)) }
+}
+
+/** The landing from an orbit onto any site, over which the orbit first turns by the smallest angle. */
+export function readyForLanding({ motion, heading, orbiting }: ShipFlight, site: Vec3, world: FlightWorld): ShipFlight {
+  const up = normal(site), plane = orbitPlane(motion), rest = sub(plane, scale(up, dot(plane, up)))
+  // Above the pole of the orbit every plane is equally far away.
+  const wanted = normal(length(rest) > 1e-6 ? rest : cross(up, motion.positionM))
+  const flight: ShipFlight = { motion, heading, ...(orbiting && { orbiting }),
+    plan: { up, along: cross(wanted, up), siteM: length(site), arcS: STARTER_ARC_S } }
+  // Halfway between the crossings the velocity suits both planes, so the planes count too.
+  const ready = !crossing(flight) && length(missingMps(flight, world)) < trimMps
+  return { ...flight, program: ready ? { kind: 'landing' } : { kind: 'landing', turning: 'wait' } }
+}
+
+/** Whole ticks that a program still coasts before it burns, 0 when it burns within one tick, or null when it
+ * does not wait. Infinity means that the ship never gets there. */
+function ticksToBurn(flight: ShipFlight, world: FlightWorld): number | null {
+  const { program } = flight
+  if (!program || 'ticks' in program) return null
+  if (!('turning' in program)) return ticksToLanding(flight, guide(flight.plan, world, flight.motion.epochS))
+  return program.turning === 'burn' ? null : crossing(flight)?.ticks ?? 0
+}
+
 /** Whole ticks until the ship is where its landing starts, or 0 when that is less than one tick away. */
 function ticksToLanding({ motion: { positionM, velocityMps }, plan: { up, along } }: ShipFlight, { startAngle }: Guide) {
   const x = dot(positionM, along), y = dot(positionM, up)
@@ -128,11 +181,10 @@ function ticksToLanding({ motion: { positionM, velocityMps }, plan: { up, along 
 
 /** How many ticks, up to a limit, a flight can take as one step because it uses no thrust in them. */
 export function ticksWithoutThrust(flight: ShipFlight, world: FlightWorld, most: number): number {
-  const { program, plan, motion } = flight
-  if (!program || most === 1) return most
-  if ('ticks' in program) return 1
+  if (!flight.program || most === 1) return most
+  const left = ticksToBurn(flight, world)
   // The last tick before the burn stays single, so that a long step cannot pass its start.
-  return Math.max(1, Math.min(most, ticksToLanding(flight, guide(plan, world, motion.epochS)) - 1))
+  return left === null ? 1 : Math.max(1, Math.min(most, left - 1))
 }
 
 const standing = ({ up, siteM }: FlightPlan, { frameId }: FlightWorld, massKg: number, epochS: number): FlightState =>
@@ -152,7 +204,26 @@ export function stepFlight(flight: ShipFlight, world: FlightWorld, ticks: number
   const { plan, motion } = flight, { positionM, velocityMps, massKg, epochS } = motion
   const path = program && guide(plan, world, epochS)
   let thrust: { readonly direction: Vec3; readonly watts: number } | undefined
-  if (program?.kind === 'landing' && !('ticks' in program)) {
+  if (program && 'turning' in program) {
+    if (program.turning === 'wait') {
+      const { ticks: left, direction } = crossing(flight) ?? { ticks: 0, direction: normal(missingMps(flight, world)) }
+      // Without time to turn the hull, the next crossing serves.
+      if (left === 0 && angleBetween(heading, direction) < 0.01) program = { kind: 'landing', turning: 'burn' }
+      else heading = turn(heading, direction, seconds)
+    }
+    if (program.turning === 'burn') {
+      const missing = missingMps(flight, world), rest = length(missing)
+      // A rest behind the hull is left to the landing. Chasing it would turn the ship back and forth.
+      if (rest < trimmedMps || rest < 20 && dot(heading, missing) < 0.5 * rest) program = { kind: 'landing' }
+      else {
+        heading = turn(heading, normal(missing), seconds)
+        const watts = Math.round(Math.min(SCOUT_FLIGHT.aheadW, rest / Math.max(trimS, seconds) * massKg) * Math.max(0, dot(heading, normal(missing))))
+        if (watts && !fund(watts * ticks)) program = undefined
+        else if (watts) thrust = { direction: heading, watts }
+      }
+    }
+  }
+  if (program?.kind === 'landing' && !('ticks' in program) && !('turning' in program)) {
     // Face the braking burn while waiting, and wait one more orbit if there is no time to turn.
     const goal = normal(velocityMps)
     if (ticksToLanding(flight, path!) === 0 && angleBetween(heading, goal) < 0.01) {
@@ -176,7 +247,9 @@ export function stepFlight(flight: ShipFlight, world: FlightWorld, ticks: number
     kernel.gravity(positionM, epochS))
     // Takeoff pushes Ahead and landing brakes with Reverse. Thrust follows the hull, which turns at a limited rate.
     const mode = down ? -1 : 1
-    heading = turn(heading, scale(normal(wanted), mode), seconds)
+    const steady = down ? Math.max(0, steadyMps2 - length(wanted)) : 0
+    const goal = steady ? sub(wanted, scale(normal(velocityMps), steady)) : wanted
+    heading = turn(heading, scale(normal(goal), mode), seconds)
     const direction = scale(heading, mode)
     const watts = Math.round(Math.min(down ? SCOUT_FLIGHT.reverseW : SCOUT_FLIGHT.aheadW, Math.max(0, dot(wanted, direction)) * massKg))
     if (watts && !fund(watts * ticks)) program = undefined
@@ -237,14 +310,11 @@ export async function forecastFlight(start: ShipFlight, world: FlightWorld, paus
     ({ seconds: ticks / 60, thrustQ, reserveQ: Math.ceil(thrustQ * SCOUT_FLIGHT.budget), ...(touchdownMps !== undefined && { touchdownMps }) })
   // Two orbits and a landing take less than five hours around any planet these values suit.
   for (let steps = 1; ticks < 5 * 3600 * 60; steps++) {
-    const { program } = flight
-    if (!program) return flight.orbiting ? done() : null
+    if (!flight.program) return flight.orbiting ? done() : null
     let step = forecastStepTicks
-    if (!('ticks' in program)) {
-      const left = ticksToLanding(flight, guide(flight.plan, world, flight.motion.epochS))
-      if (left === Infinity) return null
-      step = Math.max(1, Math.min(coastStepTicks, left))
-    }
+    const left = ticksToBurn(flight, world)
+    if (left === Infinity) return null
+    if (left !== null) step = Math.max(1, Math.min(coastStepTicks, left))
     const next = stepFlight(flight, world, step, fund)
     ticks += step
     if (next.kind === 'landed') return next.speedMps <= SCOUT_FLIGHT.maxTouchdownMps ? done(next.speedMps) : null

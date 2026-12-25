@@ -4,17 +4,19 @@ import { readyForTakeoff, SCOUT_FLIGHT, SCOUT_TURN_RAD_PER_S, STARTER_ARC_S, ste
   type FlightWorld, type ShipFlight } from '../../src/flight/scout-flight.ts'
 import { freshHazards, hazardRates, stepHazards, type HazardType } from '../../src/survival/hazards.ts'
 import { advanceSurvival, freshSurvival, METER } from '../../src/survival/survival.ts'
+import { LANDING_SITE, landingPad } from '../../src/world/landing-pad.ts'
 import { add, cross, dot, length, normal, rotateVector, scale, sub, type Vec3 } from '../../src/world/vector.ts'
 import { candidate, type Candidate } from './simulation.mts'
 import { crossing, forecastJ } from './study.mts'
 import type { openStarterSource } from './worlds.mts'
 
-/** Values for #1280 that the owner approved on 2026-12-24. No game code reads them yet. */
+/** Values for #1280 that the owner approved on 2026-12-24. The game reads the landing values. The climate is published with the world. */
 export const siteProposal = {
   landing: {
     /** The hull with its margin and the apron behind the door fit this circle at any heading. */
-    padRadiusM: 9, hull: { halfWidthM: 4.2, halfLengthM: 7.5 }, apron: { halfWidthM: 1.5, aftM: 8.5 },
-    maxSlopeDeg: 8, maxBumpM: 0.5, shipSpacingM: 32, starterZoneRadiusM: 600, walkMaxSlopeDeg: 32,
+    padRadiusM: LANDING_SITE.padRadiusM, hull: { halfWidthM: 4.2, halfLengthM: 7.5 }, apron: { halfWidthM: 1.5, aftM: 8.5 },
+    maxSlopeDeg: LANDING_SITE.maxSlopeDeg, maxBumpM: LANDING_SITE.maxBumpM, shipSpacingM: LANDING_SITE.shipSpacingM,
+    starterZoneRadiusM: LANDING_SITE.closedRadiusM, walkMaxSlopeDeg: 32,
   },
   climate: { warmestC: 24, coldestC: -76, radiationHpPerS: 1, toxicityHpPerS: 0 },
   scanner: { rangeM: 5e11, shipShare: 0.4, detailM: 1e6, pulseS: 5, keepS: 3 * 3600, watts: 300, pulseJ: 1_000 },
@@ -38,21 +40,10 @@ export function fromZone(terrain: Terrain, metres: number, bearing: number): Vec
   return [Math.sin(angle) * Math.cos(bearing), Math.cos(angle), Math.sin(angle) * Math.sin(bearing)]
 }
 
-/** The ground under a landing pad: the tilt of its best-fitting plane, and the largest bump or dip from that plane. */
+/** The ground under a landing pad, and whether it is approved for landing. */
 export function pad(terrain: Terrain, direction: Vec3, radiusM: number = landing.padRadiusM, gridM = 1.5) {
-  const up = normal(direction), east = normal(cross(Math.abs(up[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], up)), north = cross(up, east)
-  const points: [number, number, number][] = [], n = Math.floor(radiusM / gridM)
-  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
-    const x = i * gridM, y = j * gridM
-    if (Math.hypot(x, y) <= radiusM) points.push([x, y, terrain.elevationM(add(scale(up, terrain.radiusM), add(scale(east, x), scale(north, y))))])
-  }
-  // The grid is symmetric, so each axis fits on its own.
-  const mean = points.reduce((sum, [, , h]) => sum + h, 0) / points.length
-  const square = points.reduce((sum, [x]) => sum + x * x, 0)
-  const a = points.reduce((sum, [x, , h]) => sum + x * h, 0) / square, b = points.reduce((sum, [, y, h]) => sum + y * h, 0) / square
-  const bumpM = Math.max(...points.map(([x, y, h]) => Math.abs(h - mean - a * x - b * y)))
-  const slopeDeg = Math.atan(Math.hypot(a, b)) * degrees
-  return { slopeDeg, bumpM, fits: slopeDeg <= landing.maxSlopeDeg && bumpM <= landing.maxBumpM }
+  const ground = landingPad(terrain, direction, radiusM, gridM)
+  return { ...ground, fits: ground.slopeDeg <= landing.maxSlopeDeg && ground.bumpM <= landing.maxBumpM }
 }
 
 /** Farthest hull or apron corner from the ship's centre. */
@@ -128,7 +119,7 @@ export function flyTo(world: FlightWorld, terrain: Terrain, direction: Vec3, del
     thrustJ: takeoff.spentJ + spentJ + down.spentJ, totalS: takeoff.seconds + seconds + down.seconds }
 }
 
-/** Whether today's landing program still lands when its orbit is this much slower than the one takeoff leaves. */
+/** Whether the landing program still lands when its orbit is this much slower than the one takeoff leaves. */
 export function landsFromSlowerOrbit(world: FlightWorld, terrain: Terrain, slowerMps: number) {
   const { flight } = run(world, readyForTakeoff(terrain.surfacePointM([0, 0]), world, SCOUT_FLIGHT.dryMassKg, 0))
   const { motion } = flight

@@ -41,9 +41,12 @@ interface OnlineGameplayOptions {
 const frameId = (frame: Frame) => (frame.kind === 'ship-local' ? 'ship:' : 'planet:') +
   (frame.kind === 'ship-local' ? frame.supportId : frame.regionId)
 
-/** The ship a frame belongs to, null for this region's ground, or undefined for any other frame. */
-const supportOf = (id: string, regionId: string) =>
-  id.startsWith('ship:') ? id.slice(5) : id === 'planet:' + regionId ? null : undefined
+/** The ship or the ground chart that a walk names, or nothing for any other frame. */
+function supportOf(id: string, regionId: string): { readonly shipId: string | null; readonly chart?: string } | undefined {
+  if (id.startsWith('ship:')) return { shipId: id.slice(5) }
+  const zone = 'planet:' + regionId
+  return id === zone ? { shipId: null } : id.startsWith(zone + ':') ? { shipId: null, chart: id.slice(zone.length + 1) } : undefined
+}
 
 const lootView = ({ lootId, revision, contents: { items, equipment, grams } }: LiveLoot): LootView =>
   ({ id: lootId, revision: String(revision), items, grams, ...(equipment.length && { gear: equipment as readonly GearView[] }) })
@@ -140,13 +143,13 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       if (!connection.current()) return 'rejected'
       const { accountId, sessionId, connectionId } = connection
       if (intent.kind === 'move' || intent.kind === 'walk-to') {
-        const support = intent.kind === 'walk-to' ? supportOf(intent.frameId, region.id) : null
+        const support = intent.kind === 'walk-to' ? supportOf(intent.frameId, region.id) : { shipId: null }
         if (!playing.has(connectionId) || support === undefined) return 'rejected'
         const point = [intent.x, intent.y] as const
         // Walking never waits for a lifecycle request to settle.
         try {
           simulation.admit(region.id, { kind: 'move', connectionId, sequence,
-            ...(intent.kind === 'move' ? { direction: point } : { destination: { shipId: support, point }, route: 'planning' }) }, ['walk:' + connectionId])
+            ...(intent.kind === 'move' ? { direction: point } : { destination: { ...support, point }, route: 'planning' }) }, ['walk:' + connectionId])
         } catch { return 'unavailable' }
         return 'accepted'
       }

@@ -334,10 +334,76 @@ test('the cockpit plans, starts and stops flights, and says why it cannot', asyn
   expect(await page.evaluate(() => window.server.scout.posture)).toBe('seated')
 
   // A visitor sees the ship, and cannot fly it.
-  await page.evaluate(() => { window.server.scout = { at: [0, 0], owned: false, posture: 'standing', closed: true }; window.server.publish() })
+  await page.evaluate(() => { window.server.scout = { positionM: [0, 2_741_085, 0], owned: false, posture: 'standing', closed: true }; window.server.publish() })
   await expect(dialog).toHaveCount(0)
   await page.getByRole('button', { name: 'Open cockpit' }).click()
   await expect(dialog).toContainText('Only the owner of this Scout can fly it.')
+})
+
+test('the pilot chooses where to land on the globe or by coordinates, and learns why a site is refused', async ({ page }, info) => {
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  const camera = dialog.getByRole('region', { name: 'World camera' }), planned = dialog.getByRole('region', { name: 'Planned landing' })
+  const last = async () => (await requests(page)).at(-1) as { kind: string; site?: unknown }
+  await page.evaluate(() => {
+    const { server } = window, positionM = [0, 2_841_085, 0] as const
+    server.scout = { ...server.scout, closed: true, positionM,
+      flight: { status: 'orbit', altitudeM: 100_000, speedMps: 3500, positionM, velocityMps: [3500, 0, 0], heading: [1, 0, 0] } }
+    server.publish()
+  })
+  await button('Take the pilot chair').click()
+  await expect(camera).toHaveAttribute('data-world-focus', 'scout')
+
+  // Without a choice the Scout returns to where it came from.
+  await expect(button('The site it left')).toHaveAttribute('aria-pressed', 'true')
+  await button('Plan landing').click()
+  await expect(planned).toBeVisible()
+  expect(await last()).not.toHaveProperty('site')
+  await button('Its home site').click()
+  await expect(planned).toHaveCount(0)
+  await button('Plan landing').click()
+  await expect(planned).toBeVisible()
+  expect(await last()).toMatchObject({ kind: 'forecast-flight', site: 'home' })
+
+  // The globe comes into view, and a click on it names a place.
+  await button('Another place').click()
+  await expect(camera).toHaveAttribute('data-world-focus', 'planet')
+  await expect(dialog).toContainText('Choose a place on the planet, or type its coordinates.')
+  const box = (await dialog.locator('canvas').boundingBox())!, mark = dialog.getByRole('img', { name: 'Selected site marker' })
+  const [x, y] = [box.x + box.width * .42, box.y + box.height * .55]
+  await page.mouse.click(x, y)
+  await expect(mark).toBeVisible()
+  const marked = (await mark.boundingBox())!
+  expect(Math.hypot(marked.x + marked.width / 2 - x, marked.y + marked.height / 2 - y)).toBeLessThan(6)
+  await expect(dialog.getByLabel('Latitude °')).not.toHaveValue('')
+  await expect(dialog).toContainText('1 HP/s')
+  await page.screenshot({ path: info.outputPath('landing-site.png') })
+  await camera.press('s')
+  await expect(mark).toBeVisible()
+
+  // Coordinates do the same without a pointer.
+  await dialog.getByLabel('Latitude °').fill('91')
+  await expect(button('Plan landing')).toHaveAttribute('aria-disabled', 'true')
+  await dialog.getByLabel('Latitude °').fill('30')
+  await dialog.getByLabel('Longitude °').fill('-90')
+  await expect(dialog).toContainText('-1 °C')
+  await page.evaluate(() => { window.server.siteRefusal = 'ship' })
+  await button('Plan landing').click()
+  await expect(feedback(page)).toHaveText(/Another ship is there/)
+  await expect(planned).toHaveCount(0)
+  await page.evaluate(() => { window.server.siteRefusal = undefined })
+  await button('Plan landing').click()
+  await expect(planned).toBeVisible()
+  // A plan belongs to its place.
+  await dialog.getByLabel('Longitude °').fill('-90.5')
+  await expect(planned).toHaveCount(0)
+  await expect(feedback(page)).toHaveCount(0)
+  await dialog.getByLabel('Longitude °').fill('-90')
+  await button('Plan landing').click()
+  await button('Start landing').click()
+  await expect(dialog).toContainText('On its way to a landing')
+  expect(await last()).toMatchObject({ kind: 'start-flight', program: 'landing', site: [-.866025404, 0, .5] })
+  await expect(dialog.getByRole('group', { name: 'Landing site' })).toHaveCount(0)
 })
 
 test('the flight controls work without the picture', async ({ page }) => {

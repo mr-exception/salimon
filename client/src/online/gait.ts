@@ -3,6 +3,8 @@ import type { OnlineCharacter, Spot } from './world.ts'
 
 /** Slower drift is a correction, not a step. */
 const minimumSpeedMps = WALK_SPEED_MPS / 5
+/** Nobody walks this fast. The spot moved to other axes or to another place. */
+const relocationMps = WALK_SPEED_MPS * 20
 /** A late snapshot holds a character still for a moment. Its walk continues through that. */
 const pauseMs = 150
 
@@ -28,7 +30,7 @@ export class Gait {
     } else if (last?.spot.space === spot.space && nowMs > last.atMs) {
       const [x, y] = [spot.point[0] - last.spot.point[0], spot.point[1] - last.spot.point[1]]
       const speedMps = Math.hypot(x, y) / (nowMs - last.atMs) * 1000
-      if (speedMps >= minimumSpeedMps) {
+      if (speedMps >= minimumSpeedMps && speedMps < relocationMps) {
         movedAtMs = nowMs
         facing = Math.atan2(x, -y)
       }

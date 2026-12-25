@@ -139,8 +139,8 @@ rotation remain unqualified. The crossing estimate ignores the star's gravity.
 
 ### Approved landing on other sites (2026-12-24)
 
-The owner approved these values for [#1280](https://github.com/mr-exception/salimon/issues/1280). Live flight does not use
-them yet and still lands only on the site that the ship left.
+The owner approved these values for [#1280](https://github.com/mr-exception/salimon/issues/1280).
+[Live flight](../../architecture/backend/backend-architecture.md#live-flight) uses them.
 
 | Value | Approved |
 | --- | --- |
@@ -156,8 +156,9 @@ The [study](../../../core/test/ship-balance/sites.mts) checks the ground all ove
 flight program. Outside the closed area the published terrain is never steeper than about 0.5°. A trip takes up to about
 1.5 GJ and 2 hours. The study uses a point ship, so tipping, sliding and turning energy remain unqualified.
 
-The current landing program crashes from an orbit that is 1 m/s slower than the one takeoff leaves. Landing elsewhere turns
-the orbit first, so it must trim the orbit or tolerate more, and refuse a forecast that does not end safely. Run
+The landing program first turns the orbit over the site and trims it to 0.2 m/s. It also lands from an orbit that is
+1 m/s slower than the one takeoff leaves. While it wants little thrust it keeps the hull facing the braking burn, because
+a hull that follows every small error starts to swing. A forecast that does not end safely is refused. Run
 `node --experimental-strip-types test/ship-balance/sites-report.mts` in `core/` for the full tables.
 
 ### Internal D2.6 relative-flight qualification

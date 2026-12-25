@@ -54,6 +54,7 @@ export const cockpitText = {
   open: 'Look outside',
   inView: 'In view',
   noShipPath: 'Shown while the Scout coasts without a program.',
+  pick: 'Click the planet to choose a place, or press S for the place in the middle.',
   camera: 'Drag or use the arrow keys to orbit. Drag with the middle button or hold Shift to pan. Use the wheel, a pinch, + or − to zoom. Double-click something to focus it, and press Home to return to your Scout.',
 }
 

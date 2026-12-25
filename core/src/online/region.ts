@@ -34,12 +34,16 @@ import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
 import type { SimulationTick } from '../simulation/scheduler'
 import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
+import { openGround } from '../world/ground'
+import { LANDING_SITE } from '../world/landing-pad'
 import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
+import type { Vec3 } from '../world/vector'
 import { openCrashes } from './crashes'
 import { hazardous, wornInventory } from './exposure'
 import { openFieldwork } from './fieldwork'
 import { openFlights } from './flights'
 import { openGathering, type PlacedDeposit } from './gathering'
+import { openLandingSites } from './landing-sites'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
   type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
@@ -90,10 +94,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     resources: { outcrops: readonly { id: string }[] } }
   const planetId = source.arrival.bodyId
   const hullM = source.arrival.shipClearanceRadiusM
-  const { radiusM, surfacePointM } = source.terrain
-  const walking = openWalking({ regionId, planetId, radiusM, surfacePointM, 
-    // Beyond the authored cap there is no qualified walking ground.
-    limitM: source.arrival.authoredCapRadiusM - surfaceToleranceM })
+  const { radiusM, groundM } = source.terrain
+  // The slopes around the authored cap are too steep to walk on.
+  const ground = openGround({ radiusM, zoneLimitM: source.arrival.authoredCapRadiusM - surfaceToleranceM, outerLimitM: LANDING_SITE.closedRadiusM })
+  const walking = openWalking({ regionId, planetId, ground, groundM })
   const gathering = openGathering(resources.outcrops.map(({ id }): PlacedDeposit => {
     const { material, initialGrams, positionM } = source.arrivalOutcrop(id)!
     if (!Object.hasOwn(GATHERING_REACH_M, material) || !Object.hasOwn(WHOLE_ITEM_CATALOG, material)) {
@@ -102,6 +106,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return { id, itemId: material as PlacedDeposit['itemId'], initialGrams,
       frame: { version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: positionM } }
   }))
+  const sites = openLandingSites({ ground, terrain: source.terrain, fixed: gathering.deposits })
   const flights = openFlights(kernel, source.sampleTtOffsetS(0).bodies.find(({ id }) => id === planetId)!.muM3PerS2)
   const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
   const machinery = openMachineCustody(db)
@@ -265,9 +270,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     async verifyClearance(allocation: StarterAllocation) {
       const commit = current()
       const { avatars, ships } = commit.effect.world
-      const clear = Object.values(ships).every(ship =>
-        distance(ship.frame.position, allocation.landedScout.position) > 2 * hullM &&
-        distance(ship.frame.position, allocation.exteriorAvatar.position) > hullM + avatarRadiusM) &&
+      const clear = Object.values(ships).flatMap(({ frame, flight }) => [frame.position, ...flight?.site ? [flight.site] : []]).every(position =>
+        distance(position, allocation.landedScout.position) > 2 * hullM &&
+        distance(position, allocation.exteriorAvatar.position) > hullM + avatarRadiusM) &&
         Object.values(avatars).every(({ frame }) => frame.kind !== 'planet-fixed' ||
           distance(frame.position, allocation.landedScout.position) > hullM + avatarRadiusM &&
           distance(frame.position, allocation.exteriorAvatar.position) > 2 * avatarRadiusM) &&
@@ -607,12 +612,25 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const { program } = intent
     const committed = await ships.findOne({ _id: shipKey(regionId, shipId) }, { session })
     if (!committed) throw Error('Ship is unavailable')
-    const flight = flights.prepare(ship, program, aboardGrams({ stores: committed.state.stores, machines: live.machines }) / 1000, { ...tick, epoch })
+    let site: Vec3 | undefined
+    if (intent.site && program !== 'landing') throw Error('Only a landing has a site')
+    if (intent.site) {
+      const home = committed.state.starter.landed.position, chosen = intent.site === 'home' ? home : source.terrain.groundM(intent.site)
+      // The site that the ship left still belongs to it.
+      if (distance(chosen, ship.frame.position) > 0) {
+        const wrecks = await db.collection<{ pose: LifecycleFrame }>('wreck_custody').find({ regionId, 'pose.kind': 'planet-fixed' }, { session, projection: { pose: 1 } }).toArray()
+        const reason = sites.refuse(effect.world, effect.loot, tick.fence, shipId, chosen, wrecks.map(({ pose }) => pose.position), intent.site === 'home')
+        if (reason && intent.kind === 'forecast-flight') return { result: { kind: 'site-refused', reason, site: intent.site } }
+        if (reason) throw Error('This site is not suitable for landing')
+        site = chosen
+      }
+    }
+    const flight = flights.prepare(ship, program, aboardGrams({ stores: committed.state.stores, machines: live.machines }) / 1000, { ...tick, epoch }, site)
     if (!flight) throw Error(program === 'takeoff' ? 'Ship is already away' : 'Landing starts from a verified orbit')
     const forecast = await flights.forecast(flight)
     if (!forecast) throw Error('No safe flight was found')
     const { seconds, thrustQ, reserveQ, touchdownMps } = forecast
-    const quoted = { program, seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60),
+    const quoted = { program, ...(intent.site && { site: intent.site }), seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60),
       thrusterWear: thrustQ / 60 / SCOUT_MODULE_BALANCE.thrusterLifeJ * SCOUT_MODULE_BALANCE.points, ...(touchdownMps !== undefined && { touchdownMps }) }
     if (intent.kind === 'forecast-flight') return { result: { kind: 'flight-forecast', ...quoted, freeJ: Math.floor(live.machines.power.freeQ / 60) } }
     if (energyLeft(live.machines.modules, 'thruster') < reserveQ) throw Error('The thrusters are too worn for this flight')

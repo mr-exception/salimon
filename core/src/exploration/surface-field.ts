@@ -1,5 +1,6 @@
 import { surfaceCell, surfaceCellId, SURFACE_SHELL_MARGIN_M } from '../world/surface-cell.ts'
-import { length, scale, sub, type Vec3 } from '../world/vector.ts'
+import { openCharts } from '../world/ground.ts'
+import { dot, length, scale, sub, type Vec3 } from '../world/vector.ts'
 import { coordinateIdentity, describeMark, INSPECTION_RANGE_M, MARKER_GUIDANCE_RANGE_M, type MarkProvenance } from './field-marks.ts'
 
 /** Where someone stands, as the region owner keeps it. */
@@ -47,6 +48,7 @@ export const LANDMARK_LABELS: Readonly<Record<string, string>> = { mineral: 'Min
 /** Exploration rules on the ground of one published zone. Every position comes from the region owner, never from a client. */
 export function openSurfaceField({ regionId, bodyId, radiusM, geography, landmarks }: FieldWorld) {
   const features = new Map(landmarks.map(landmark => [landmark.id, landmark]))
+  const charts = openCharts(radiusM)
   const shellM = radiusM + SURFACE_SHELL_MARGIN_M
 
   /** The position of someone who stands outdoors on this ground. */
@@ -89,9 +91,9 @@ export function openSurfaceField({ regionId, bodyId, radiusM, geography, landmar
     /** Distance and direction in ground axes to a marker on this ground, or null when none can be given. */
     guidance(frame: Frame, marker: Frame): { readonly distanceM: number; readonly direction: readonly [number, number] } | null {
       if (frame.kind !== 'planet-fixed') return null
-      const [x, y, z] = sub(outdoors(marker), outdoors(frame))
-      const distanceM = Math.hypot(x, y, z)
+      const here = outdoors(frame), way = sub(outdoors(marker), here), distanceM = length(way)
       if (distanceM > MARKER_GUIDANCE_RANGE_M) return null
+      const { right, down } = charts.chartAt(here), x = dot(way, right), z = dot(way, down)
       const flat = Math.hypot(x, z)
       return { distanceM, direction: flat ? [x / flat, z / flat] : [0, 0] }
     },

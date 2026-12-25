@@ -2,8 +2,8 @@ import publication from '../../../core/src/world/publications/starter-zone-s0000
 import motion from '../../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
 import { add, cross, dot, length, normal, scale, sub, type Vec3 } from '../math.ts'
 import type { VisibleObject, VisibleWorld } from '../worldView/model.ts'
-import type { Trajectory } from '../worldView/navigation.ts'
-import { homePlanet, type AboardScout, type OnlineFlight } from './world.ts'
+import { selectSite, type Trajectory } from '../worldView/navigation.ts'
+import { ground, homePlanet, onlineCatalog, type AboardScout, type OnlineFlight } from './world.ts'
 
 export const SHIP_ID = 'scout', PLANET_ID = 'planet', STAR_ID = 'star'
 
@@ -23,21 +23,28 @@ function square(vector: Vec3, ahead: Vec3): Vec3 | undefined {
   return length(rest) > 1e-3 ? normal(rest) : undefined
 }
 
-function shipOf({ at, flight }: Pick<AboardScout, 'at' | 'flight'>): VisibleObject {
-  const parked = { positionM: [at?.[0] ?? 0, radiusM, at?.[1] ?? 0] as Vec3, velocityMps: [0, 0, 0] as Vec3, attitude: { ahead: [0, 0, -1] as Vec3, up: [0, 1, 0] as Vec3 } }
-  const flying = flight && { positionM: flight.positionM, velocityMps: flight.velocityMps,
+function shipOf({ positionM, flight }: Pick<AboardScout, 'positionM' | 'flight'>): VisibleObject {
+  const { up, down } = ground.chartAt(positionM)
+  const parked = { velocityMps: [0, 0, 0] as Vec3, attitude: { ahead: scale(down, -1), up } }
+  const flying = flight && { velocityMps: flight.velocityMps,
     // The roof looks away from the planet. A climbing Scout has raised its bow, so its roof looks where its tail was.
-    attitude: { ahead: flight.heading, up: square(normal(flight.positionM), flight.heading) ?? square([0, 0, 1], flight.heading) ?? [1, 0, 0] as Vec3 } }
-  return { id: SHIP_ID, label: 'Your Scout', kind: 'ship', radiusM: 8, ...flying ?? parked }
+    attitude: { ahead: flight.heading, up: square(normal(positionM), flight.heading) ?? square(down, flight.heading) ?? [1, 0, 0] as Vec3 } }
+  return { id: SHIP_ID, label: 'Your Scout', kind: 'ship', radiusM: 8, positionM, ...flying ?? parked }
 }
 
+/** The planet does not turn, so a place on it keeps its direction. */
+const surface = { reference: { bodyId: PLANET_ID, version: 1, digest: onlineCatalog.revision }, spinRad: 0 }
+
+/** The mark of a place on the globe. */
+export const siteMark = ({ contacts }: VisibleWorld, direction: Vec3) => selectSite(contacts.find(({ id }) => id === PLANET_ID)!, direction)
+
 /** What the cockpit shows: the Scout as Core reports it, with the published planet and star. Core reports no other contacts yet. */
-export function cockpitWorld(scout: Pick<AboardScout, 'at' | 'flight'>, nowMs: number): VisibleWorld {
+export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight'>, nowMs: number): VisibleWorld {
   const epochS = nowMs / 1000 - motion.reference_unix_seconds, phase = phaseAt(epochS), speed = 2 * Math.PI * orbitM / periodS
   return {
     epochS, ship: shipOf(scout),
     contacts: [
-      { id: PLANET_ID, label: 'Planet', kind: 'planet', radiusM, positionM: [0, 0, 0], velocityMps: [0, 0, 0], ridges },
+      { id: PLANET_ID, label: 'Planet', kind: 'planet', radiusM, positionM: [0, 0, 0], velocityMps: [0, 0, 0], ridges, surface },
       { id: STAR_ID, label: 'Star', kind: 'star', radiusM: motion.star_radius_meters, positionM: scale(planetAt(phase), -1),
         velocityMps: sub(scale(axisX, speed * Math.sin(phase)), scale(axisZ, speed * Math.cos(phase))) },
     ],

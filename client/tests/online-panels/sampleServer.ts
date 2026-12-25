@@ -8,7 +8,7 @@ import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { addCountItem, removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
 import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage,
-  type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type ShipView } from '../../../core/src/gameplay-network/protocol.ts'
+  type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type ShipView, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
 import { validatePowerLedger } from '../../../core/src/power/powerLedger.ts'
 import { SCOUT_FUEL_CATALOG_VERSION, scoutFuelCatalog } from '../../../core/src/power/scoutFuelCatalog.ts'
 import { installedPod, podView } from '../../../core/src/ship/live-pod.ts'
@@ -40,7 +40,7 @@ function cargoView(inventory: ResourceInventory, revision: number): CargoView {
 export class SampleServer implements PanelServer {
   live = true
   self: OwnState | undefined
-  scout: AboardScout = { at: [0, 0], owned: true, posture: 'standing', closed: false }
+  scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: false }
   /** What Core would answer to the next requests about pods and logging out. */
   told: Record<string, unknown>[] = []
   binding: PodBinding = { podId: 'pod-1' }
@@ -49,6 +49,8 @@ export class SampleServer implements PanelServer {
   /** Where the character stands, and what that does to it. */
   surroundings: Pick<OwnState, 'climate' | 'exposure'> = {}
   inReach = true
+  /** What Core would say about the next chosen landing site. */
+  siteRefusal: SiteRefusal | undefined
   /** What happens to the next answers: `hold` keeps them, `lose` drops the connection after settling, `drop` before it. */
   network: 'up' | 'hold' | 'lose' | 'drop' | 'busy' = 'up'
   readonly requests: { readonly intent: PlayerIntent; readonly operationId: string }[] = []
@@ -179,9 +181,12 @@ export class SampleServer implements PanelServer {
     if (!scout.owned || scout.posture !== 'seated' || !scout.closed) return { status: 'rejected' }
     if (intent.kind !== 'forecast-flight' && intent.shipRevision !== String(this.shipRevision)) return { status: 'rejected' }
     const quote = { seconds: 552, energyJ: 6e9, reserveJ: 7.5e9, thrusterWear: 30 }
-    if (intent.kind === 'forecast-flight') return answer({ kind: 'flight-forecast', program: intent.program, ...quote, freeJ: Math.floor(this.goods.machines.power.freeQ / 60) })
+    const site = intent.kind === 'cancel-flight' ? undefined : intent.site
+    if (intent.kind === 'forecast-flight' && this.siteRefusal && site) return answer({ kind: 'site-refused', reason: this.siteRefusal, site })
+    if (intent.kind === 'forecast-flight') return answer({ kind: 'flight-forecast', program: intent.program, ...(site && { site }), ...quote, freeJ: Math.floor(this.goods.machines.power.freeQ / 60) })
     this.shipRevision++
-    this.scout = { ...scout, at: null, flight: { status: intent.kind === 'cancel-flight' ? 'orbit' : intent.program, altitudeM: 1200, speedMps: 90, positionM: [0, 2_742_285, 0], velocityMps: [90, 0, 0], heading: [0, 1, 0] } }
+    const positionM = [0, 2_742_285, 0] as const
+    this.scout = { ...scout, positionM, flight: { status: intent.kind === 'cancel-flight' ? 'orbit' : intent.program, altitudeM: 1200, speedMps: 90, positionM, velocityMps: [90, 0, 0], heading: [0, 1, 0] } }
     return answer({ kind: intent.kind === 'cancel-flight' ? 'flight-cancelled' : 'flight-started', shipRevision: String(this.shipRevision) })
   }
 

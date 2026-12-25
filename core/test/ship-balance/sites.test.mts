@@ -29,8 +29,8 @@ test('a Scout reaches the ground anywhere, also a quarter turn from its orbit an
     assert(trip.missM < 0.5 && trip.touchdownMps < 1.5 && trip.clearanceM > 1000)
     assert(trip.thrustJ < pole.thrustJ * SCOUT_FLIGHT.budget && trip.thrustJ < 1.6e9)
   }
-  // The build of #1280 must trim the orbit first or make the landing program more tolerant.
-  assert(landsFromSlowerOrbit(world, terrain, 0) && !landsFromSlowerOrbit(world, terrain, 1))
+  // The program trims its orbit first, and it also stands an orbit that is not trimmed.
+  for (const slowerMps of [0, 1]) assert(landsFromSlowerOrbit(world, terrain, slowerMps))
 })
 
 test('the starting suit and one radiation module last long enough outside, and the poles need tier 3', () => {

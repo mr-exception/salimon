@@ -1,11 +1,12 @@
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { WALK_STEP_S } from '../../../core/src/movement/walking.ts'
+import type { GroundChart } from '../../../core/src/world/ground.ts'
 import type { OnlineConnection } from './connection.ts'
 import { SnapshotHistory } from './interpolation.ts'
 import { correction, MovementPrediction, settle } from './prediction.ts'
 import { plus } from '../../../core/src/movement/step.ts'
 import { Gait } from './gait.ts'
-import { onlineCatalog, placeAt, spotOf, type OnlineCharacter, type OnlineView, type Spot } from './world.ts'
+import { ground, GROUND, groundFrameOf, placeAt, spotOf, type OnlineCharacter, type OnlineView, type Spot } from './world.ts'
 
 export interface ShownCharacter extends Pick<OnlineCharacter, 'id' | 'posture'> {
   readonly spot: Spot
@@ -58,11 +59,23 @@ export class OnlineSession {
       return
     }
     if (view === this.seen) return
+    if (this.seen && this.seen.chart !== view.chart) this.rechart(this.seen.chart, view.chart)
     this.seen = view
     this.history.add(view, nowMs)
     if (!this.prediction.confirm(view)) return
     this.connection.release()
     this.onRelocated()
+  }
+
+  /** Spots drawn on another chart do not compare with new ones. */
+  private rechart(from: GroundChart, to: GroundChart) {
+    this.history.reset()
+    this.drawn = undefined
+    this.offset = [0, 0]
+    const { target } = this
+    if (target?.spot.space !== GROUND) return
+    const point = ground.pointOn(to, ground.directionOf(from, target.spot.point))
+    this.target = point && { ...target, spot: { space: GROUND, point } }
   }
 
   /** Whether Core is walking the character to a chosen spot. */
@@ -82,7 +95,7 @@ export class OnlineSession {
   walkTo(spot: Spot) {
     if (!this.seen) return
     const { shipId, point } = placeAt(spot, this.seen.scouts)
-    const sequence = this.connection.walkTo(shipId === null ? onlineCatalog.groundFrame : 'ship:' + shipId, point)
+    const sequence = this.connection.walkTo(shipId === null ? groundFrameOf(this.seen.chart) : 'ship:' + shipId, point)
     if (sequence === undefined) return
     this.prediction.sent(sequence)
     this.target = { spot, sequence }

@@ -63,7 +63,7 @@ export function watch(page: Page, name: string): Player {
       const message = decodeGameplayMessage(String(payload))
       if (message.kind === 'receipt' && message.result) results.push(message.result)
       if (message.kind !== 'snapshot') return
-      try { view = readSnapshot(message) } catch { /* The stale catalog test sends these on purpose. */ }
+      try { view = readSnapshot(message, view?.chart) } catch { /* The stale catalog test sends these on purpose. */ }
     })
   })
   return { name, page, sent, results, sockets, view: () => view!, heard: async () => [] }
@@ -125,7 +125,7 @@ export async function travel(player: Player, goal: Point2) {
     const left = distance(from, goal)
     if (left < .1) return
     // In the smallest window, 9 m to the east would click the inventory.
-    const share = Math.min(1, 8 / left)
+    const share = left < 8.5 ? 1 : 8 / left
     let to: Point2 = [from[0] + (goal[0] - from[0]) * share, from[1] + (goal[1] - from[1]) * share]
     // A leg must not end on a Scout.
     if (share < 1) for (const { at } of scouts.values()) {

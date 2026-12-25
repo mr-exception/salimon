@@ -5,6 +5,7 @@ import { recordMark, recordRegionVisit } from '../exploration/field-marks'
 import type { FieldMark, RegionVisit } from '../exploration/surface-field'
 import type { LifecycleFrame } from '../characters/run-persistence'
 import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
+import type { Vec3 } from '../world/vector'
 import type { ShipFlight } from '../flight/scout-flight'
 import { SCOUT_POD_BERTH, type Point2 } from '../movement/scout-geometry'
 import type { PhysicalChunk } from '../simulation/checkpoints'
@@ -42,6 +43,8 @@ export interface Avatar {
 /** A ship away from its site, as it was at one tick. */
 export interface LiveFlight extends ShipFlight {
   readonly tick: string
+  /** The other site that it is landing on. That site is taken from the start of the landing. */
+  readonly site?: Vec3
   /** It hit the ground away from its site, or too fast to stay whole. */
   readonly down?: { readonly speedMps: number }
 }
@@ -72,10 +75,12 @@ export interface Walk {
   readonly connectionId: string
   readonly sequence: string
   readonly direction?: Point2
-  /** A chosen spot, in the axes of a ship or of the ground. */
-  readonly destination?: { readonly shipId: string | null; readonly point: Point2 }
+  /** A chosen spot, in the axes of a ship or of a ground chart. */
+  readonly destination?: { readonly shipId: string | null; readonly chart?: string; readonly point: Point2 }
   readonly route?: 'planning' | 'moving' | 'arrived' | 'failed'
+  /** The planned way, in the axes of the ground chart that it was planned on. */
   readonly waypoints?: readonly Point2[]
+  readonly chart?: string
 }
 
 export type MoveCommand = Walk & { readonly kind: 'move' }

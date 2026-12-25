@@ -109,7 +109,7 @@ export function OnlineControls({ online, requests, frame, live, quiet, showTips,
 
   const Panel = open && panels[open]
   const nearest = uses[0] && describe(uses[0])
-  const situation = self?.route === 'failed' ? onlineText.routeFailed : atEdge(frame.own.spot) ? onlineText.edge : ''
+  const situation = self?.route === 'failed' ? onlineText.routeFailed : atEdge(frame.own.spot, frame.view.chart) ? onlineText.edge : ''
   // A quick answer needs no notice that it is awaited.
   const answer = open || state.phase === 'waiting' ? '' : state.message
   return <>

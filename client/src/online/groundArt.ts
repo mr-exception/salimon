@@ -1,17 +1,27 @@
+import { LANDING_SITE } from '../../../core/src/world/landing-pad.ts'
+import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
+import type { GroundChart } from '../../../core/src/world/ground.ts'
 import { surfaceArtHash } from '../rendering/surfaceObjects.ts'
-import { onlineCatalog } from './world.ts'
+import { groundFrameOf, onlineCatalog } from './world.ts'
 
-const cellM = 9
+const cellM = 9, zoneCells = Math.ceil(onlineCatalog.walkLimitM / cellM)
 const unit = (key: string) => surfaceArtHash(key) / 0x100000000
 
-/** Decorative stones that make movement visible on the flat landing zone. Every client draws the same ones,
- * and none of them has collision or holds a resource. */
-export const groundStones = (() => {
-  const cells = Math.ceil(onlineCatalog.walkLimitM / cellM)
-  const range = Array.from({ length: cells * 2 }, (_, index) => index - cells)
-  return range.flatMap(column => range.map(row => {
-    const id = `${onlineCatalog.groundFrame}:${column}:${row}`
-    return { id, x: (column + unit(id + ':x')) * cellM, y: (row + unit(id + ':y')) * cellM, sizeM: .14 + .24 * unit(id + ':size'),
-      angle: 360 * unit(id + ':angle'), dark: unit(id + ':dark') > .7 }
-  }))
-})()
+/** The cells of stones around a spot, as the first and last column and row. */
+export type StoneCells = readonly [number, number, number, number]
+export const stoneCells = ([x, y]: Point2, halfWidthM: number, halfHeightM: number): StoneCells =>
+  [Math.floor((x - halfWidthM) / cellM) - 1, Math.floor((x + halfWidthM) / cellM), Math.floor((y - halfHeightM) / cellM) - 1, Math.floor((y + halfHeightM) / cellM)]
+
+/** Decorative stones that make movement visible on the ground. On one chart every client draws the same ones,
+ * and none of them has collision or holds a resource. The slopes around the starting zone have none, because nobody walks there. */
+export function groundStones(chart: GroundChart, [left, right, top, bottom]: StoneCells) {
+  const frame = groundFrameOf(chart), stones = []
+  for (let column = left; column <= right; column++) for (let row = top; row <= bottom; row++) {
+    const inZone = column >= -zoneCells && column < zoneCells && row >= -zoneCells && row < zoneCells
+    if (!chart.id && !inZone && Math.hypot(column, row) * cellM < LANDING_SITE.closedRadiusM) continue
+    const id = `${frame}:${column}:${row}`
+    stones.push({ id, x: (column + unit(id + ':x')) * cellM, y: (row + unit(id + ':y')) * cellM, sizeM: .14 + .24 * unit(id + ':size'),
+      angle: 360 * unit(id + ':angle'), dark: unit(id + ':dark') > .7 })
+  }
+  return stones
+}

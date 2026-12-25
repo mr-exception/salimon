@@ -91,6 +91,12 @@ function vesperTerrain(world: WorldPublication, verifiedBytes: string) {
     return (ridgeHeightM * wave) * smooth
   }
 
+  /** The point of the ground in a direction from the planet's centre. */
+  function groundM(direction: Vec3): Vec3 {
+    const outward = normalizeTerrainDirection(direction)
+    return scale(outward, radiusM + elevationM(outward))
+  }
+
   return {
     seed,
     radiusM,
@@ -98,12 +104,12 @@ function vesperTerrain(world: WorldPublication, verifiedBytes: string) {
     // Native collision.rs bound for radial clearance in the uncertain shell at radius >= radiusM.
     radialClearanceLipschitz: 1 + ridgeHeightM * (2 * frequency * Math.sqrt(1.25) / radiusM + 1.5 / widthM),
     elevationM,
+    groundM,
     surfacePointM([x, z]: readonly [number, number]): Vec3 {
       if (!Number.isFinite(x) || !Number.isFinite(z) || Math.hypot(x, z) > 1_000) {
         throw new RangeError('Outside Vesper north-pole terrain chart')
       }
-      const direction = normalizeTerrainDirection([x, radiusM, z])
-      return scale(direction, radiusM + elevationM(direction))
+      return groundM([x, radiusM, z])
     },
   }
 }

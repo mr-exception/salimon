@@ -16,7 +16,7 @@ import { ScoutModule, ScoutWall } from '../rendering/ScoutModules.tsx'
 import { surfaceObjectArt } from '../rendering/surfaceObjects.ts'
 import { ScatterStone } from '../rendering/SurfaceScatter.tsx'
 import { ExteriorShadows, InteriorContactShadow, ScoutLighting } from '../rendering/WorldLighting.tsx'
-import { groundStones } from './groundArt.ts'
+import { groundStones, stoneCells } from './groundArt.ts'
 import type { OnlineFrame, ShownCharacter } from './session.ts'
 import { GROUND, spotOf, type OnlineObject, type OnlineScout, type Spot } from './world.ts'
 
@@ -127,6 +127,8 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
   const grounded = space === GROUND
   const near = ([x, y]: Point2, marginM: number) =>
     Math.abs(x - camera[0]) < width / scale / 2 + marginM && Math.abs(y - camera[1]) < height / scale / 2 + marginM
+  const cells = grounded ? stoneCells(camera, width / scale / 2, height / scale / 2) : undefined
+  const stones = useMemo(() => cells ? groundStones(view.chart, cells) : [], [view.chart, cells?.join()])
   const scouts = [...view.scouts.values()].flatMap((scout): (OnlineScout & { origin: Point2 })[] =>
     grounded ? scout.at && near(scout.at, 8) ? [{ ...scout, origin: scout.at }] : [] : scout.id === space ? [{ ...scout, origin: [0, 0] }] : [])
   const objects = [...view.objects.values()].flatMap(object => {
@@ -174,7 +176,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
     <svg ref={viewport} className="top-down-scene" tabIndex={0} role="img" data-tick={view.tick} data-space={space}
       data-render-ready={String(artwork.ready)} viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`}
       shapeRendering="geometricPrecision" textRendering="geometricPrecision"
-      aria-label={grounded ? 'Overhead view of the shared landing zone' : 'Overhead Scout interior in flight'}
+      aria-label={grounded ? view.chart.id ? 'Overhead view of the ground' : 'Overhead view of the shared landing zone' : 'Overhead Scout interior in flight'}
       onContextMenu={event => {
         event.preventDefault()
         const matrix = world.current?.getScreenCTM()
@@ -186,7 +188,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
       <g ref={world} transform={`scale(${scale}) ${at([-camera[0], -camera[1]])}`}>
         {grounded && <g data-layer="terrain">
           <g pointerEvents="none" aria-hidden="true">
-            {groundStones.filter(({ x, y }) => near([x, y], 1)).map(({ id, x, y, sizeM, angle, dark }) =>
+            {stones.map(({ id, x, y, sizeM, angle, dark }) =>
               <g key={id} transform={`${at([x, y])} rotate(${angle}) scale(${sizeM})`}><ScatterStone dark={dark} /></g>)}
           </g>
           <ExteriorShadows items={[...scouts.map(({ id, origin }) => placed({ ...hull, id }, origin)), ...objects.flatMap(({ item, deposit }) => deposit ? [item] : [])]}

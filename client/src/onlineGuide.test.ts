@@ -5,7 +5,7 @@ import { guideSignals, onlineGuide, type GuideScene, type OnlineTopic } from './
 import type { AboardScout } from './online/world.ts'
 
 const fine = { health: 200, hunger: 1, fatigue: 1 }
-const scout: AboardScout = { at: [0, 0], owned: true, posture: 'standing', closed: true }
+const scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: true }
 function scene({ self = {}, own = {}, ...rest }: { self?: object; own?: object } & Partial<Omit<GuideScene, 'frame'>> = {}): GuideScene {
   return { frame: { view: { self: { vitals: fine, ...self } }, own: { posture: 'standing', walking: false, ...own } } as unknown as GuideScene['frame'],
     state: { phase: 'idle', scout }, uses: [], open: undefined, help: false, ...rest }

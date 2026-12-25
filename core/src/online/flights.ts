@@ -1,12 +1,13 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
-import { cancelFlight, forecastFlight, readyForTakeoff, SCOUT_FLIGHT, stepFlight, ticksWithoutThrust, type FlightStep, type FlightWorld, type ShipFlight } from '../flight/scout-flight'
+import { cancelFlight, forecastFlight, readyForLanding, readyForTakeoff, SCOUT_FLIGHT, stepFlight, ticksWithoutThrust, type FlightStep, type FlightWorld, type ShipFlight } from '../flight/scout-flight'
 import { VesperSweepUncertainError } from '../flight/vesper-flight-kernel'
 import { allocatePowerTick, releaseFlight } from '../power/powerLedger'
 import { THRUST_ID } from '../ship/machine-custody'
 import type { ShipMachines } from '../ship/machines'
 import { energyLeft, wearByEnergy } from '../ship/scout-modules'
 import type { SimulationTick } from '../simulation/scheduler'
-import { length } from '../world/vector'
+import { length, type Vec3 } from '../world/vector'
+import { siteFrame } from './walking'
 import type { LandedShip, LiveFlight, Machines, OnlineState } from './region-state'
 
 type Epoch = SimulationTick['epoch']
@@ -81,10 +82,13 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       const reached = String(BigInt(tick) - BigInt(left))
       if (step.kind === 'landed') {
         released = true
+        // The ship stands on the site that it was sent to.
+        if (flight.site) landed = { ...landed, frame: siteFrame(landed.frame, flight.site) }
         flight = undefined
       } else if (step.kind === 'contact') {
         released = true
-        const { program, orbiting, ...rest } = step.flight
+        const { program, orbiting, site, ...rest } = step.flight as LiveFlight
+        // A ship that comes down elsewhere no longer holds the site that it was sent to.
         flight = { ...rest, motion: { ...motion, velocityMps: [0, 0, 0] }, tick: reached, down: { speedMps: step.speedMps } }
         break
       } else flight = { ...step.flight, motion, tick: reached }
@@ -115,17 +119,21 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
     /** Physical flight continues while Core is down. Only thrust needs every tick. */
     recover: (state: OnlineState, through: SimulationTick) => ({ ...flyAll(state, through, 60), thrust: {} }),
 
-    /** The flight that a program would start from here, or null when the ship is in no state for it. */
-    prepare(ship: LandedShip, kind: FlightKind, goodsKg: number, { tick, epoch }: { readonly tick: string; readonly epoch: Epoch }): LiveFlight | null {
+    /** The flight that a program would start from here, or null when the ship is in no state for it.
+     * A landing without a site returns to the one that the ship left. */
+    prepare(ship: LandedShip, kind: FlightKind, goodsKg: number, { tick, epoch }: { readonly tick: string; readonly epoch: Epoch }, site?: Vec3): LiveFlight | null {
       const { flight, frame } = ship
       if (kind === 'takeoff') return flight ? null :
         { ...readyForTakeoff(frame.position as LifecycleFrame['position'] & [number, number, number], world, SCOUT_FLIGHT.dryMassKg + goodsKg, secondsAt(epoch)), tick }
-      return flight?.orbiting && !flight.program ? { ...flight, program: { kind: 'landing' } } : null
+      return flight?.orbiting && !flight.program ? { ...readyForLanding(flight, site ?? frame.position as Vec3, world), tick: flight.tick, ...(site && { site }) } : null
     },
     /** The same ship without its program, or null when it has none or needs it to stay whole. */
     cancel(flight: LiveFlight): LiveFlight | null {
       const free = cancelFlight(flight, world)
-      return free && { ...free, tick: flight.tick }
+      if (!free) return null
+      // Back in orbit it is free to go anywhere. A ship that settles on the site from here still keeps it.
+      const { site, ...rest } = { ...free, tick: flight.tick } as LiveFlight
+      return { ...rest, ...(!free.orbiting && site && { site }) }
     },
     forecast: (flight: ShipFlight) => forecastFlight(flight, world, () => new Promise(resolve => setImmediate(resolve))),
   }

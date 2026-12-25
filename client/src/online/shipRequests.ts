@@ -1,4 +1,5 @@
-import { isPhysicalAction, type GameplayResult } from '../../../core/src/gameplay-network/protocol.ts'
+import { isPhysicalAction, type GameplayResult, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+import { siteRefusals } from './landingSite.ts'
 import { clockTime } from './time.ts'
 import type { AboardScout } from './world.ts'
 import type { OwnState, PanelServer, PlayerIntent } from './panelServer.ts'
@@ -55,8 +56,9 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'switch-suit': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
 }
 
-/** Some answers to transfer requests are accepted and still say no. */
-function declined({ kind, retryAt }: GameplayResult, intent: PlayerIntent) {
+/** Some answers to transfer requests and landing plans are accepted and still say no. */
+function declined({ kind, retryAt, reason }: GameplayResult, intent: PlayerIntent) {
+  if (kind === 'site-refused') return siteRefusals[reason as SiteRefusal] ?? refusals['forecast-flight']
   if (kind === 'rate-limited') return `Too many wrong codes. Try again after ${clockTime(String(retryAt))}.`
   if (kind !== 'unavailable') return undefined
   return intent.kind === 'submit-transfer'

@@ -50,6 +50,8 @@ export interface CharacterRun<Inventory extends Document> {
   readonly frame: LifecycleFrame
   /** Condition when the character last left the live world. */
   readonly vitals?: SurvivalState
+  /** Exposure meters at that time. Nothing recovers or builds up out of the world. */
+  readonly exposure?: { readonly radiation: string; readonly poison: string }
   readonly carried: { readonly regionId: string; readonly shipId: string; readonly revision: number; readonly inventory: Inventory }
 }
 

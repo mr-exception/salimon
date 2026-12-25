@@ -47,6 +47,17 @@ export class CharacterCustody<Inventory extends Document> {
     return record.carried
   }
 
+  /** Record wear that the live world has already shown. What the player holds stays the same, so its revision does too. */
+  async wear(binding: CharacterBinding, change: (inventory: Inventory) => Inventory, session: ClientSession) {
+    const { revision, inventory } = await this.read(binding, session)
+    const worn = change(inventory)
+    if (worn === inventory) return
+    this.validateInventory(worn)
+    const result = await this.db.collection<Character<Inventory>>('characters').updateOne(
+      { ...this.filter(binding), 'carried.revision': revision }, { $set: { 'carried.inventory': worn } } as Document, { session })
+    if (result.modifiedCount !== 1) throw Error('Character inventory revision or binding changed')
+  }
+
   async replace(binding: CharacterBinding, revision: number, inventory: Inventory, session: ClientSession,
     toolUpgrades?: readonly string[]) {
     if (!session.inTransaction()) throw Error('Character custody requires a transaction')

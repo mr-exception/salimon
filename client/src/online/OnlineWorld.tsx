@@ -162,7 +162,7 @@ function Notice({ status, connection, onAccount }: { status: OnlineStatus; conne
     case 'connecting': return show(status.returning ? onlineText.returning : onlineText.connecting, onlineText.connectingDetail, account)
     case 'offline': return show(status.returning ? onlineText.lost : onlineText.unavailable, status.returning ? onlineText.grace : onlineText.retrying,
       <>{again(onlineText.retry)}{account}</>)
-    case 'no-character': return show(status.cause ? onlineText.died : onlineText.newCharacter, refused ? onlineText.createRefused : onlineText.newCharacterDetail, <>
+    case 'no-character': return show(status.cause ? onlineText.died : onlineText.newCharacter, refused ? onlineText.createRefused : status.cause === 'hazard' ? onlineText.diedOutside : onlineText.newCharacterDetail, <>
       <Button pending={creating} onClick={() => {
         setCreating(true)
         setRefused(false)

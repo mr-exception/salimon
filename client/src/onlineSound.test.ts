@@ -100,3 +100,13 @@ test('warnings and music use what the player already sees', () => {
   assert.deepEqual(warnings.map(({ id, level }) => [id, level]), [['hunger', 'warning'], ['fatigue', 'advisory'], ['health', 'critical']])
   assert.deepEqual([music.knownDanger, music.travelling], [true, false])
 })
+
+test('hazards warn by what they do now, and only worn modules count', () => {
+  const module = (id: string, remaining: string, suitId = 'suit') => ({ id, definitionId: 'module:radiation:t1', remaining, location: { kind: 'installed', suitId, slot: 0 } })
+  const gear = [{ id: 'suit', definitionId: 'suit:basic', remaining: '1000/1', location: { kind: 'equipped' } },
+    { id: 'spare', definitionId: 'suit:basic', remaining: '1000/1', location: { kind: 'inventory' } }, module('worn', '99/2'), module('unused', '1/1', 'spare')]
+  const heard = (exposure: object) => new OnlineSound().hear(frame({ outside: true, self: { vitals: { health: 200, hunger: 1, fatigue: 1 }, cargo: { gear },
+    climate: { temperatureC: -20, radiation: 1, toxicity: 0 }, exposure } }), 0).warnings.map(({ id, level }) => [id, level])
+  assert.deepEqual(heard({ radiation: 30, poison: 0, harm: ['temperature'] }), [['live-exposure', 'warning'], ['exposure-buildup', 'advisory'], ['module-wear', 'warning']])
+  assert.deepEqual(heard({ radiation: 100, poison: 0, harm: ['radiation'] }), [['live-exposure', 'warning'], ['module-wear', 'warning']])
+})

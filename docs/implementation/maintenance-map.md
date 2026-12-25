@@ -303,7 +303,7 @@ Compiled checks are in `core/test/flight/`, `core/test/survival/` and
 `core/test/ship/module-progression.test.cjs`; detailed cases stay beside the client
 re-exports. The live region runs health, hunger and fatigue in `core/src/online/vitals.ts`.
 `core/src/flight/scout-flight.ts` owns the takeoff and landing programs, and `core/src/online/flights.ts` runs them
-live. `core/src/online/crashes.ts` turns a destroyed Scout into a wreck. `core/src/online/loot.ts` shows public loot from its canonical records. The region wears the Core and thrusters, and does not run hazards yet (#1280).
+live. `core/src/online/crashes.ts` turns a destroyed Scout into a wreck. `core/src/online/loot.ts` shows public loot from its canonical records. The region wears the Core and thrusters. `core/src/world/environment.ts` publishes the conditions of a planet, and `core/src/online/exposure.ts` applies them to characters and their suit modules.
 `simulation.ts`, `contact.ts`, `takeoff.ts` and `landing.ts` remain the browser's
 unlimited-energy prototype.
 Resource conservation is owned by `resourceLedger.ts` (validated graph, exact

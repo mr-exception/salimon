@@ -400,3 +400,30 @@ test('the pod warns before a logout that ends in death, and before another chara
   await expect(button('Prepare to log out')).toBeVisible()
   expect((await requests(page)).map(({ kind }) => kind)).not.toContain('confirm-logout')
 })
+
+test('the vitals show the conditions outside and what the suit does against them', async ({ page }, info) => {
+  await page.goto(url)
+  const meet = (surroundings: object, remaining: string) => page.evaluate(([surroundings, remaining]) => {
+    const { server } = window, { inventory } = server.goods
+    const worn = { id: 'gear:0:worn', definitionId: 'suit:basic', remaining: '1000/1', location: { kind: 'equipped' } } as const
+    const shield = { id: 'gear:0:shield', definitionId: 'module:radiation:t1', remaining, location: { kind: 'installed', suitId: worn.id, slot: 0 } } as const
+    server.surroundings = surroundings
+    server.goods = { ...server.goods, inventory: { ...inventory, equipment: { version: 1, generation: 0, instances: remaining ? [worn, shield] : [worn] } } }
+    server.publish()
+  }, [surroundings, remaining] as const)
+  const hud = page.getByRole('complementary', { name: 'Survival condition' }), protection = hud.getByRole('list', { name: 'Suit protection outside' })
+  const climate = { temperatureC: -26, radiation: 1, toxicity: 0 }
+  await meet({ climate, exposure: { radiation: 0, poison: 0, harm: ['temperature'] } }, '3/1')
+  await expect(hud).toContainText('Outside: -26°C · Radiation 1 HP/s')
+  await expect(protection.getByRole('listitem')).toHaveText(['Temperature · Missing protection', 'Radiation · Protection sufficient'])
+  await expect(hud.getByRole('status').first()).toContainText('The temperature is harming you. Get into a Scout. Radiation module · Tier 1 has 1% left.')
+  await expect(hud.getByLabel('Radiation exposure')).toHaveCount(0)
+  await meet({ climate, exposure: { radiation: 41.2, poison: 0, harm: ['temperature'] } }, '')
+  await expect(hud.getByText('Radiation module · Tier 1 is used up. Its protection is gone.')).toBeVisible()
+  await expect(hud.getByLabel('Radiation exposure')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('conditions.png') })
+  await meet({ climate: { temperatureC: 24, radiation: 0, toxicity: 0 } }, '')
+  await expect(hud).toContainText('Outside: 24°C')
+  await expect(protection).toHaveCount(0)
+  await expect(hud.getByText('is used up')).toBeHidden({ timeout: 8000 })
+})

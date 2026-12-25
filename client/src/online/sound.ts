@@ -98,7 +98,7 @@ export class OnlineSound {
     const running = ship ? { core: powered, cockpit: powered, fabricator: ship.fabricator.job?.paused === false, bench: ship.bench.job?.paused === false } : null
     const listener = inside || !scout?.at ? point : minus(own.spot.point, scout.at)
     const targetId = self?.gathering?.targetId
-    const conditions = self?.vitals ? conditionsOf(self.vitals, cockpitDark(self, own.posture)) : []
+    const conditions = self ? conditionsOf(self, cockpitDark(self, own.posture)) : []
     return {
       world: { tick, nowMs, spot: own.spot, walking: own.walking, indoors: inside }, footfall: onlineFootfall,
       ...(scout ? cabinAcoustics(listener, inside, walls, running) : { inside, loops: {}, doorPosition: undefined }),

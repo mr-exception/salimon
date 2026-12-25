@@ -135,6 +135,10 @@ online topics and progress.
 Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be
 undone. Item transfers keep theirs.
 
+The condition panel shows the temperature, radiation and poison outside, also from inside a Scout on the ground, what the worn suit does against them,
+and the buildup. It warns while something takes health, while exposure builds up, and when a worn module has 20% and 5% left,
+and says when one is used up. A death outside names its cause.
+
 The cockpit asks Core for a plan before each takeoff or landing and shows its duration, energy, wear and touchdown
 speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Landing
 elsewhere, manual flight and jumps have no server rules yet, so the page does not offer them.

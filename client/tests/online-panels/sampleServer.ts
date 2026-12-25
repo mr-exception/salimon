@@ -46,6 +46,8 @@ export class SampleServer implements PanelServer {
   binding: PodBinding = { podId: 'pod-1' }
   characterId = 'run-1'
   fatigue = 1
+  /** Where the character stands, and what that does to it. */
+  surroundings: Pick<OwnState, 'climate' | 'exposure'> = {}
   inReach = true
   /** What happens to the next answers: `hold` keeps them, `lose` drops the connection after settling, `drop` before it. */
   network: 'up' | 'hold' | 'lose' | 'drop' | 'busy' = 'up'
@@ -123,7 +125,7 @@ export class SampleServer implements PanelServer {
     if (!this.live) return
     const { inventory, stores } = this.goods, { items = {}, equipment, capacityGrams, capacitySlots = 0 } = stores[storeId]!
     const self: OwnState = { characterId: this.characterId, lastProcessedInputSequence: '0', cargo: cargoView(inventory, this.carriedRevision),
-      ...(this.loot.length && { loot: this.loot }), ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ship: this.#ship(),
+      ...(this.loot.length && { loot: this.loot }), ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ...this.surroundings, ship: this.#ship(),
       ...(this.inReach && { storage: [{ id: storeId, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) }] }) }
     const message = decodeGameplayMessage(encodeGameplayMessage({ version: 1, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined

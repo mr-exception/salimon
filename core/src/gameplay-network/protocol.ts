@@ -1,4 +1,6 @@
+import { HAZARD_TYPES, type HazardType } from '../survival/hazards.ts'
 import { MAX_HEALTH } from '../survival/survival.ts'
+import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
 export const gameplayVersion = 1
@@ -204,6 +206,13 @@ export interface ShipView {
   readonly modules: Readonly<Record<WearingModule, ModuleView>> & { readonly storage: UpgradeView }
 }
 
+export type ClimateView = Climate
+export interface ExposureView {
+  readonly radiation: number
+  readonly poison: number
+  readonly harm: readonly HazardType[]
+}
+
 export interface VisibleSnapshot {
   readonly tick: string
   readonly catalogRevision: string
@@ -226,6 +235,11 @@ export interface VisibleSnapshot {
       readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' | 'exhausted' }
     /** Health in HP out of 200. Hunger is the food left and fatigue the rest left, from 0 to 1. */
     readonly vitals?: { readonly health: number; readonly hunger: number; readonly fatigue: number }
+    /** Conditions outside the hull, or where the character stands on the ground. Radiation and toxicity are in HP/s.
+     * Absent where nothing is published, such as in space. */
+    readonly climate?: ClimateView
+    /** Present while hazards still act on the character. Buildup goes from 0 to 100, and `harm` names what takes health now. */
+    readonly exposure?: ExposureView
     readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
   }
 }
@@ -440,6 +454,19 @@ function validVitals(value: unknown) {
     vitals.health <= MAX_HEALTH && [vitals.hunger, vitals.fatigue].every(share => axis(share) && (share as number) >= 0)
 }
 
+const strength = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0
+function validClimate(value: unknown) {
+  const climate = fields(value)
+  return climate !== null && exact(climate, ['temperatureC', 'radiation', 'toxicity']) && Number.isFinite(climate.temperatureC) &&
+    strength(climate.radiation) && strength(climate.toxicity)
+}
+function validExposure(value: unknown) {
+  const exposure = fields(value)
+  return exposure !== null && exact(exposure, ['radiation', 'poison', 'harm']) &&
+    [exposure.radiation, exposure.poison].every(meter => strength(meter) && (meter as number) <= 100) &&
+    Array.isArray(exposure.harm) && exposure.harm.every(type => HAZARD_TYPES.includes(type))
+}
+
 const oneOf = (...values: unknown[]) => (value: unknown) => values.includes(value)
 const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('open', 'closed'), deposit: validDeposit, loot: oneOf(true) }
 
@@ -472,7 +499,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

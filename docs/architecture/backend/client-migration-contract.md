@@ -91,7 +91,7 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Dropped loot | New online | Journey, `loot` | `journey`, `panels` |
 | Landing elsewhere, walking beyond the zone | **No** | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
 | Manual flight and speed-gated landing | **No.** Replaced by flight programs. Free manoeuvres have open decisions | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
-| Hazards and suit damage | **No.** The zone has no hazards | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
+| Hazards and module wear | Yes, but the starting zone has none, and nobody can leave it yet ([#1280](https://github.com/mr-exception/salimon/issues/1280)) | `exposure`, `hazards` | `panels`, warnings in unit tests |
 | Scanner and contacts | **No.** The client may still draw the published sky | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
 | Wreck boarding, docking, stabilizers, loot expiry | **Not tested** and not live | [#1282](https://github.com/mr-exception/salimon/issues/1282) | Not offered |
 | Field markers in the ground | **No.** The kit can be crafted, carried and stored | [#1300](https://github.com/mr-exception/salimon/issues/1300), [#1302](https://github.com/mr-exception/salimon/issues/1302) | Not offered |

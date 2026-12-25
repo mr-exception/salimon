@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { openVesperFlightKernel } from '../flight/vesper-flight-kernel'
+import { openEnvironment, type EnvironmentPublication } from './environment'
 import { openVesperMotionSource } from './vesper-motion-source'
 
 export interface WorldPublicationReference {
@@ -70,8 +72,21 @@ export async function openWorldCatalog(requested?: WorldPublicationReference) {
   return catalog
 }
 
+/** The approved conditions on the starting planet. They supplement its world publication, which stays as it is. */
+const environmentDigest = '6c60d7450bbb60d0fbcb4b2fd5e357f3996d20cef556f7cd75b618dd1e74ede1'
+
+async function loadEnvironment({ arrival, terrain }: WorldSource) {
+  const bytes = await readFile(join(__dirname, 'publications', 'starter-zone-s000007-environment-v1.json'), 'utf8')
+  const publication = JSON.parse(bytes) as EnvironmentPublication
+  if (createHash('sha256').update(bytes).digest('hex') !== environmentDigest || publication.bodyId !== arrival.bodyId) {
+    throw Error('Unverified environmental publication')
+  }
+  return openEnvironment(publication, terrain.radiusM)
+}
+
 export async function openStarterCatalog() {
   const { catalog, worldBytes, motionBytes } = await loadWorld(true)
-  return { source: catalog.requireSource(starterWorldPublication), world: JSON.parse(worldBytes) as unknown,
+  const source = catalog.requireSource(starterWorldPublication)
+  return { source, environment: await loadEnvironment(source), world: JSON.parse(worldBytes) as unknown,
     flight: await openVesperFlightKernel(worldBytes, motionBytes, starterWorldPublication) }
 }

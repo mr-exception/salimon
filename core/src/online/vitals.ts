@@ -1,4 +1,6 @@
 import { advanceSurvival, freshSurvival, METER, recoverOffline, survivalPolicy, type SurvivalState } from '../survival/survival'
+import type { Climate } from '../world/environment'
+import { exposeTo } from './exposure'
 import { inWorld, type Avatar, type OnlineState } from './region-state'
 
 /** Approved for the live world: a full stomach lasts three hours. */
@@ -22,8 +24,14 @@ export const fed = (vitals: SurvivalState): SurvivalState =>
   ({ ...vitals, hunger: Math.min(METER, vitals.hunger + rationHunger), starvationTicks: 0 })
 
 /** One tick awake for every character in the world, also while its connection is briefly lost. */
-export function stepVitals(state: OnlineState, fence: number, tick: string): OnlineState {
-  const avatars = Object.fromEntries(Object.entries(state.avatars).map(([runId, avatar]) => [runId, !inWorld(avatar, fence) ? avatar :
-    { ...avatar, vitals: { ...advanceSurvival(vitalsOf(avatar, tick), 1, undefined, liveHungerPerTick), offlineAtMs: timeAt(tick) } }]))
-  return { ...state, avatars }
+export function stepVitals(state: OnlineState, fence: number, tick: string, climateOf?: (avatar: Avatar) => Climate): OnlineState {
+  const live = (avatar: Avatar): Avatar => {
+    const { exposure, ...rest } = avatar
+    const hazards = climateOf && exposeTo(climateOf(avatar), exposure, state.cargo[avatar.runId]?.inventory.equipment)
+    const vitals = { ...advanceSurvival(vitalsOf(avatar, tick), 1, hazards?.damage, liveHungerPerTick), offlineAtMs: timeAt(tick) }
+    // The dead keep what killed them until their death settles.
+    const after = hazards ? hazards.after() : exposure
+    return { ...rest, vitals, ...(after && { exposure: after }) }
+  }
+  return { ...state, avatars: Object.fromEntries(Object.entries(state.avatars).map(([runId, avatar]) => [runId, inWorld(avatar, fence) ? live(avatar) : avatar])) }
 }

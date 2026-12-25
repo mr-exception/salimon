@@ -114,7 +114,7 @@ export function OnlineControls({ online, requests, frame, live, quiet, showTips,
   const answer = open || state.phase === 'waiting' ? '' : state.message
   return <>
     {live && <>
-      <OnlineVitals vitals={self?.vitals} darkCockpit={cockpitDark(self, frame.own.posture)} />
+      <OnlineVitals self={self} darkCockpit={cockpitDark(self, frame.own.posture)} />
       <OnlineInventory state={state} requests={requests} onEquipment={() => show('equipment')}>
         <Button variant={self?.transferRequest ? 'primary' : 'secondary'} onClick={() => show('transfer')}>{self?.transferRequest ? 'Someone offers you a pod' : 'Stasis transfer'}</Button>
         <Button variant="secondary" onClick={askHelp}>{onlineText.help} <KeyHint>F1</KeyHint></Button>

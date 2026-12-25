@@ -86,8 +86,8 @@ of door or Core power. No weather, day/night, pressure or oxygen simulation.
 
 ### Approved conditions on the live starting planet (2026-12-24)
 
-The owner approved these conditions for `salimon-fiction:awakening.s000007.p00`. They need a new environmental publication and
-are not live yet ([#1280](https://github.com/mr-exception/salimon/issues/1280)). On this planet they replace the hashed
+The owner approved these conditions for `salimon-fiction:awakening.s000007.p00`. Core publishes and applies them
+([live hazards](../../architecture/backend/backend-architecture.md#live-hazards)). On this planet they replace the hashed
 regional temperature and body-wide rates above. The browser's bodies keep version 1.
 
 | Condition | Approved |

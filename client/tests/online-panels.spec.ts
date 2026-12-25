@@ -440,6 +440,43 @@ test('the pilot sees what the scanner found, and what it cannot tell from far aw
   await expect(view.getByRole('button', { name: 'Your Scout' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('the pilot chooses a ship to meet, learns why one is refused and calls the meeting off', async ({ page }, info) => {
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  const planned = dialog.getByRole('region', { name: 'Planned meeting' })
+  await page.evaluate(() => {
+    const { server } = window, positionM = [0, 2_841_085, 0] as const, contact = { as: 'ship' as const, positionM: [400_000, 2_812_785, 0] as const, ageS: 0 }
+    server.scout = { ...server.scout, closed: true, positionM, scanner: { ...server.scout!.scanner!, contacts: [
+      { ...contact, id: 'contact:0a1b', velocity: [3466, -493, 0] }, { ...contact, id: 'contact:0a1c' }, { ...contact, id: 'contact:0a1d', as: 'wreck' }] },
+      flight: { status: 'orbit', altitudeM: 100_000, speedMps: 3500, positionM, velocityMps: [3500, 0, 0], heading: [1, 0, 0] } }
+    server.publish()
+  })
+  await button('Take the pilot chair').click()
+  await expect(button('Land')).toHaveAttribute('aria-pressed', 'true')
+  await button('Meet another ship').click()
+  await expect(dialog.getByRole('group', { name: 'Ship to meet' }).getByRole('button')).toHaveText(['Flying Scout A1B · 401 km'])
+  await expect(dialog).toContainText('Choose a ship first.')
+  await button('Flying Scout A1B · 401 km').click()
+  await page.evaluate(() => { window.server.meetingRefusal = 'occupied' })
+  await button('Plan meeting').click()
+  await expect(feedback(page)).toHaveText('Error: Another ship is already on its way to this one. Only one can wait beside it.')
+  await page.evaluate(() => { window.server.meetingRefusal = undefined })
+  await button('Plan meeting').click()
+  await expect(planned).toBeVisible()
+  await page.screenshot({ path: info.outputPath('meeting.png') })
+  // A plan belongs to one goal.
+  await button('Land').click()
+  await expect(planned).toHaveCount(0)
+  await button('Meet another ship').click()
+  await button('Plan meeting').click()
+  await button('Start meeting').click()
+  await expect(feedback(page)).toHaveText('The meeting has started. It takes about 9 min.')
+  expect((await requests(page)).at(-1)).toMatchObject({ kind: 'start-flight', program: 'meeting', targetId: 'contact:0a1b' })
+  await expect(dialog).toContainText('On its way to another Scout')
+  await button('Stop the flight program').click()
+  await expect(feedback(page)).toHaveText('The Scout returns to a round orbit.')
+})
+
 test('the flight controls work without the picture', async ({ page }) => {
   // The renderer cannot load at first, and this browser has no WebGL.
   let missing = true

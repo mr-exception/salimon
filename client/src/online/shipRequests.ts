@@ -1,4 +1,4 @@
-import { isPhysicalAction, type GameplayResult, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+import { isPhysicalAction, type GameplayResult, type MeetingRefusal, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
 import { siteRefusals } from './landingSite.ts'
 import { clockTime } from './time.ts'
 import type { AboardScout } from './world.ts'
@@ -60,9 +60,15 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'switch-suit': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
 }
 
-/** Some answers to transfer requests and landing plans are accepted and still say no. */
+const meetingRefusals: Readonly<Record<MeetingRefusal, string>> = {
+  unavailable: 'This ship cannot be met now. Only a ship that circles the planet without a flight program can.',
+  occupied: 'Another ship is already on its way to this one. Only one can wait beside it.',
+}
+
+/** Some answers to transfer requests and flight plans are accepted and still say no. */
 function declined({ kind, retryAt, reason }: GameplayResult, intent: PlayerIntent) {
   if (kind === 'site-refused') return siteRefusals[reason as SiteRefusal] ?? refusals['forecast-flight']
+  if (kind === 'meeting-refused') return meetingRefusals[reason as MeetingRefusal] ?? refusals['forecast-flight']
   if (kind === 'rate-limited') return `Too many wrong codes. Try again after ${clockTime(String(retryAt))}.`
   if (kind !== 'unavailable') return undefined
   return intent.kind === 'submit-transfer'

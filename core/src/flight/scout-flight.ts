@@ -72,7 +72,7 @@ export type FundThrust = (quanta: number) => boolean
 
 const quintic = (u: number) => u ** 3 * (10 - 15 * u + 6 * u * u)
 const unit = (value: number) => Math.min(1, Math.max(0, value))
-const angleBetween = (a: Vec3, b: Vec3) => Math.atan2(length(cross(a, b)), dot(a, b))
+export const angleBetween = (a: Vec3, b: Vec3) => Math.atan2(length(cross(a, b)), dot(a, b))
 
 export function planFlight(site: Vec3): FlightPlan {
   const up = normal(site)
@@ -104,7 +104,7 @@ function guide({ up, along, siteM, arcS }: FlightPlan, { muM3PerS2, kernel }: Fl
 }
 type Guide = ReturnType<typeof guide>
 
-function turn(heading: Vec3, goal: Vec3, seconds: number): Vec3 {
+export function turn(heading: Vec3, goal: Vec3, seconds: number): Vec3 {
   const angle = angleBetween(heading, goal)
   if (angle < 1e-9) return heading
   const axis = cross(heading, goal)
@@ -121,14 +121,14 @@ export function orbitRange({ positionM, velocityMps }: FlightState, { muM3PerS2 
   const eccentricity = Math.sqrt(Math.max(0, 1 + 2 * energy * momentum ** 2 / muM3PerS2 ** 2))
   return { lowestM: axis * (1 - eccentricity) - siteM, highestM: axis * (1 + eccentricity) - siteM }
 }
-function inOrbit(motion: FlightState, world: FlightWorld, plan: FlightPlan) {
+export function inOrbit(motion: FlightState, world: FlightWorld, plan: FlightPlan) {
   const range = orbitRange(motion, world, plan), wanted = SCOUT_FLIGHT.orbitAltitudeM
   return range !== null && range.lowestM > wanted * (1 - orbitTolerance) && range.highestM < wanted * (1 + orbitTolerance)
 }
 
 /** The orbit's plane of a plan, as the direction around which the ship circles. */
 const planeOf = ({ up, along }: FlightPlan) => cross(up, along)
-const orbitPlane = ({ positionM, velocityMps }: FlightState) => normal(cross(positionM, velocityMps))
+export const orbitPlane = ({ positionM, velocityMps }: FlightState) => normal(cross(positionM, velocityMps))
 /** What the ship lacks to circle in its plan's plane at its present height. */
 function missingMps({ motion: { positionM, velocityMps }, plan }: ShipFlight, { muM3PerS2 }: FlightWorld): Vec3 {
   return sub(scale(normal(cross(planeOf(plan), positionM)), Math.sqrt(muM3PerS2 / length(positionM))), velocityMps)

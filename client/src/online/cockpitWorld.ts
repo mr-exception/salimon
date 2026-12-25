@@ -29,20 +29,34 @@ function standing(positionM: Vec3) {
   return { velocityMps: [0, 0, 0] as Vec3, attitude: { ahead: scale(down, -1), up } }
 }
 
-function shipOf({ positionM, flight }: Pick<AboardScout, 'positionM' | 'flight'>): VisibleObject {
+function shipOf({ positionM, flight }: Pick<AboardScout, 'positionM' | 'flight'>, id = SHIP_ID, label = 'Your Scout'): VisibleObject {
   const { down } = ground.chartAt(positionM)
   const flying = flight && { velocityMps: flight.velocityMps,
     // The roof looks away from the planet. A climbing Scout has raised its bow, so its roof looks where its tail was.
     attitude: { ahead: flight.heading, up: square(normal(positionM), flight.heading) ?? square(down, flight.heading) ?? [1, 0, 0] as Vec3 } }
-  return { id: SHIP_ID, label: 'Your Scout', kind: 'ship', radiusM: 8, positionM, ...flying ?? standing(positionM) }
+  return { id, label, kind: 'ship', radiusM: 8, positionM, ...flying ?? standing(positionM) }
 }
 
-/** The last digits of its own identity tell a contact from others of its kind. How a flying ship is turned stays unknown. */
-function contactOf({ id, as, positionM, velocity }: OnlineContact): VisibleObject {
+/** The last digits of its own identity tell a contact from others of its kind. */
+export function contactName({ id, as, velocity }: Pick<OnlineContact, 'id' | 'as' | 'velocity'>) {
   const name = as === 'unknown' ? 'Unknown object' : as === 'wreck' ? 'Wreck' : velocity ? 'Flying Scout' : 'Landed Scout'
-  return { id, label: `${name} ${id.slice(-3).toUpperCase()}`, kind: 'ship', radiusM: 8, positionM,
+  return `${name} ${id.slice(-3).toUpperCase()}`
+}
+
+/** How a flying ship is turned stays unknown. */
+function contactOf(contact: OnlineContact): VisibleObject {
+  const { id, as, positionM, velocity } = contact
+  return { id, label: contactName(contact), kind: 'ship', radiusM: 8, positionM,
     ...as === 'unknown' || velocity ? { velocityMps: velocity ?? [0, 0, 0] } : standing(positionM), ...as === 'wreck' && { wreck: true } }
 }
+
+/** Where a flying ship is by now, when it has only followed gravity since the pulse that found it seconds ago. */
+export function coastedM({ positionM, velocity = [0, 0, 0], ageS }: Pick<OnlineContact, 'positionM' | 'velocity' | 'ageS'>): Vec3 {
+  const pull = scale(positionM, -muM3PerS2 / length(positionM) ** 3)
+  return add(positionM, add(scale(velocity, ageS), scale(pull, velocity.some(Boolean) ? ageS ** 2 / 2 : 0)))
+}
+/** A ship that can be seen is not shown a second time where the last pulse found it. */
+const seenAgainM = 200
 
 /** The planet does not turn, so a place on it keeps its direction. */
 const surface = { reference: { bodyId: PLANET_ID, version: 1, digest: onlineCatalog.revision }, spinRad: 0 }
@@ -54,16 +68,19 @@ export function siteMark({ contacts }: VisibleWorld, direction: Vec3) {
 }
 
 /** What the cockpit shows: the Scout as Core reports it, with everything that its scanner found. The published motion places
- * the planet and the star as they are now. Ships and wrecks stay where the last pulse found them. */
-export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight' | 'scanner'>, nowMs: number): VisibleWorld {
+ * the planet and the star as they are now. Ships and wrecks stay where the last pulse found them, unless they are close
+ * enough to see. */
+export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight' | 'scanner' | 'beside'>, nowMs: number): VisibleWorld {
   const epochS = nowMs / 1000 - motion.reference_unix_seconds, phase = phaseAt(epochS), speed = 2 * Math.PI * orbitM / periodS
-  const { bodies = [], contacts = [] } = scout.scanner ?? {}
+  const { bodies = [], contacts = [] } = scout.scanner ?? {}, { beside = [] } = scout
+  const farther = contacts.filter(contact => !beside.some(({ positionM }) => length(sub(coastedM(contact), positionM)) < seenAgainM))
   const planet: VisibleObject = { id: PLANET_ID, label: 'Planet', kind: 'planet', radiusM, positionM: [0, 0, 0], velocityMps: [0, 0, 0], ridges, surface }
   const star: VisibleObject = { id: STAR_ID, label: 'Star', kind: 'star', radiusM: motion.star_radius_meters, positionM: scale(planetAt(phase), -1),
     velocityMps: sub(scale(axisX, speed * Math.sin(phase)), scale(axisZ, speed * Math.cos(phase))) }
   return {
     epochS, ship: shipOf(scout),
-    contacts: [...bodies.includes(publication.planet.id) ? [planet] : [], ...bodies.includes(publication.star.id) ? [star] : [], ...contacts.map(contactOf)],
+    contacts: [...bodies.includes(publication.planet.id) ? [planet] : [], ...bodies.includes(publication.star.id) ? [star] : [], ...beside.map(other => shipOf(other, other.id, 'Scout beside you')),
+      ...farther.map(contactOf)],
   }
 }
 

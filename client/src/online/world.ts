@@ -84,6 +84,8 @@ export interface OnlineScanner extends NonNullable<NonNullable<VisibleSnapshot['
 /** The Scout that the character is in, as far as its panels need it. */
 export interface AboardScout extends Pick<OnlineScout, 'positionM' | 'closed' | 'flight'> {
   readonly owned: boolean
+  /** Other Scouts in flight that are close enough to see. Absent when there are none. */
+  readonly beside?: readonly OnlineScout[]
   readonly scanner?: OnlineScanner
   readonly posture: OnlineCharacter['posture']
 }
@@ -137,7 +139,9 @@ function chartFor(positionM: Vec3, earlier: GroundChart | undefined): GroundChar
 export function aboardScout({ self, characters, scouts, contacts }: OnlineView, ownedId: string | undefined): AboardScout | undefined {
   const own = self && characters.get(self.characterId)
   const scout = own && own.place.shipId !== null ? scouts.get(own.place.shipId) : undefined
+  const beside = scout?.flight ? [...scouts.values()].filter(other => other !== scout && other.flight) : []
   return scout?.wreck ? undefined : scout && { positionM: scout.positionM, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId,
+    ...(beside.length && { beside }),
     ...(self?.scanner && { scanner: { ...self.scanner, contacts } }), posture: own!.posture }
 }
 

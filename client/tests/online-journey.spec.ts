@@ -350,9 +350,12 @@ test('AC-1 AC-2 a private notebook and a marker that everyone sees', async ({ br
 const ownScout = (player: Player) => player.view().scouts.get(self(player).ship!.id)!
 /** Time passes while Core is down. */
 async function outage(player: Player, seconds: number) {
+  const { tick } = player.view()
   await server(player, false)
   await time(player, { skipS: seconds })
   await server(player, true)
+  // The page can take a moment to notice that its connection is gone.
+  await expect.poll(() => player.view().self && player.view().tick - tick).toBeGreaterThanOrEqual(seconds * 60)
   await live(player)
 }
 /** The Scout lands within a few minutes, after everything else passed while Core was down. */
@@ -508,6 +511,53 @@ test('AC-1 AC-2 a pilot lands on another site and walks there', async ({ browser
   await page.keyboard.up('d')
   await agrees(player, ownId(player))
   expect(Math.abs(canonical(player, ownId(player))[1] - before[1])).toBeLessThan(.05)
+})
+
+/** Close the door of the own landed Scout and sit down at its controls. */
+async function takeControls(player: Player) {
+  const { page } = player, aboard = home(player)
+  await travel(player, aboard([0, 4.6]))
+  await page.getByRole('button', { name: 'Close door' }).click()
+  await travel(player, aboard([.9, -3.6]))
+  await page.getByRole('button', { name: 'Open Scout cockpit' }).click()
+  await dialog(player, 'Scout cockpit').getByRole('button', { name: 'Take the pilot chair' }).click()
+}
+async function takeOff(player: Player) {
+  const cockpit = dialog(player, 'Scout cockpit')
+  await cockpit.getByRole('button', { name: 'Plan takeoff' }).click()
+  await cockpit.getByRole('button', { name: 'Start takeoff' }).click()
+  await expect(cockpit.getByLabel('Server feedback')).toHaveText(/The takeoff has started/)
+}
+
+test('AC-2 a pilot meets another Scout in orbit and waits beside it', async ({ browser }, info) => {
+  const [host, visitor] = await Promise.all([join(browser, 'Host', { width: 900, height: 700 }), join(browser, 'Visitor', { width: 1280, height: 800 })])
+  const { page } = visitor, cockpit = dialog(visitor, 'Scout cockpit'), answer = cockpit.getByLabel('Server feedback')
+  await Promise.all([takeControls(host), takeControls(visitor)])
+  await takeOff(host)
+  await time(host, { advanceS: 120 })
+  await takeOff(visitor)
+  await outage(visitor, 900)
+  await expect.poll(() => ownScout(visitor).flight?.status).toBe('orbit')
+  await page.keyboard.press('e')
+  await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+  await cockpit.getByRole('button', { name: 'Meet another ship' }).click()
+  await cockpit.getByRole('group', { name: 'Ship to meet' }).getByRole('button', { name: /^Flying Scout/ }).click()
+  await cockpit.getByRole('button', { name: 'Plan meeting' }).click()
+  await expect(cockpit.getByRole('region', { name: 'Planned meeting' })).toBeVisible()
+  await cockpit.getByRole('button', { name: 'Start meeting' }).click()
+  await expect(answer).toHaveText(/The meeting has started/)
+  const { seconds } = visitor.results.filter(({ kind }) => kind === 'flight-started').at(-1) as unknown as { seconds: number }
+  await outage(visitor, Math.ceil(seconds))
+  await time(visitor, { advanceS: 30 })
+  await expect.poll(() => ownScout(visitor).flight?.status).toBe('holding')
+  const [mine, other] = [ownScout(visitor), [...visitor.view().scouts.values()].find(({ id }) => id !== ownScout(visitor).id)!]
+  expect(Math.abs(Math.hypot(...mine.positionM.map((value, axis) => value - other.positionM[axis]!)) - 50)).toBeLessThan(1)
+  await page.keyboard.press('e')
+  await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+  await expect(cockpit).toContainText('Waiting 50 m behind another Scout')
+  await cockpit.getByRole('button', { name: 'Scout beside you' }).click()
+  await cockpit.getByRole('button', { name: 'Focus selection' }).click()
+  await page.screenshot({ path: info.outputPath('beside-another-scout-1280x800.png') })
 })
 
 test('AC-1 a finder walks into the wreck of a crashed Scout and takes what lies there', async ({ browser }, info) => {

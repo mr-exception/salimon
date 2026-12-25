@@ -1,0 +1,21 @@
+import { formatDistance } from '../metricFormat.ts'
+import { length, sub } from '../math.ts'
+import { Button } from '../ui/primitives.tsx'
+import { coastedM, contactName } from './cockpitWorld.ts'
+import type { AboardScout, OnlineContact } from './world.ts'
+
+/** Flying Scouts that the scanner found, nearest first. */
+export const meetable = ({ scanner }: Pick<AboardScout, 'scanner'>): readonly OnlineContact[] =>
+  scanner?.contacts.filter(({ as, velocity }) => as === 'ship' && velocity) ?? []
+
+/** Which ship the Scout should fly to. Core judges it when the flight is planned. */
+export function MeetingTargets({ scout, chosen, onChoice }: { scout: AboardScout; chosen: string | undefined; onChoice: (id: string) => void }) {
+  const targets = meetable(scout)
+  return <div role="group" aria-label="Ship to meet">
+    <p>Ship to meet</p>
+    {targets.length ? <div className="module-service-row">{targets.map(contact =>
+      <Button key={contact.id} variant="secondary" active={contact.id === chosen} onClick={() => onChoice(contact.id)}>
+        {`${contactName(contact)} · ${formatDistance(length(sub(coastedM(contact), scout.positionM)))}`}</Button>)}</div>
+      : <p>The scanner knows no other flying Scout within 1,000 km.</p>}
+  </div>
+}

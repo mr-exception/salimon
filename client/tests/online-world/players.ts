@@ -134,6 +134,8 @@ export function free(player: Player, spot: Point2): boolean {
     [...objects.values()].every(({ deposit, place }) => !deposit || distance(place.point, spot) >= 2)
 }
 
+/** A click hits a spot only to the pixel. */
+const reachedM = .12
 /** Walk any distance over the ground with routes that fit on the screen. */
 export async function travel(player: Player, goal: Point2) {
   const id = ownId(player)
@@ -141,7 +143,7 @@ export async function travel(player: Player, goal: Point2) {
   for (let leg = 0; leg < 25; leg++) {
     const from = canonical(player, id)
     const left = distance(from, goal)
-    if (left < .1) return
+    if (left < reachedM) return
     // In the smallest window, 9 m to the east would click the inventory.
     const share = left < 8.5 ? 1 : 8 / left
     let to: Point2 = [from[0] + (goal[0] - from[0]) * share, from[1] + (goal[1] - from[1]) * share]
@@ -161,7 +163,7 @@ export async function travel(player: Player, goal: Point2) {
     await expect.poll(() => {
       const away = distance(canonical(player, id), to), self = player.view().self!
       const walk = player.sent.slice(before).map(decodeGameplayCommand).filter(({ intent }) => intent.kind === 'walk-to').at(-1)
-      if (away < .1) return 'arrived'
+      if (away < reachedM) return 'arrived'
       return walk && Number(self.lastProcessedInputSequence) >= Number(walk.sequence) && self.route === 'failed' ? 'stopped'
         : `${away} m left, ${self.route}, asked for ${JSON.stringify(walk)}`
     }, { intervals: [50] }).toMatch(/^(arrived|stopped)$/)

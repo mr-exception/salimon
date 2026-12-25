@@ -1,17 +1,12 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { act } = require('./cargo-fixture.cjs')
-const { cancel, contactOf, crew, entity, flying, gap, plan, start, status } = require('./crew-fixture.cjs')
+const { cancel, contactOf, crew, entity, flying, frameOf, gap, plan, start, status, walkTo } = require('./crew-fixture.cjs')
 
-const place = ({ client, runId }) => entity(client, runId).position
-const inShip = (person, ship) => place(person).frameId === 'ship:' + ship.shipId
+const inShip = (person, ship) => frameOf(person) === 'ship:' + ship.shipId
 const door = ({ client }, ship, action) => act(client, action, ship.shipId + ':entry')
 /** Walk to a spot in a ship and stand there. */
-async function walk(person, ship, [x, y]) {
-  const { client } = person
-  assert.equal((await client.ask({ kind: 'walk-to', frameId: 'ship:' + ship.shipId, x, y })).status, 'accepted')
-  await client.see(() => inShip(person, ship) && Math.abs(Number(place(person).offsets[0]) - x) < .05 && Math.abs(Number(place(person).offsets[2]) - y) < .05)
-}
+const walk = (person, ship, spot) => walkTo(person, 'ship:' + ship.shipId, spot)
 const sit = ({ client }, ship) => act(client, 'sit', ship.shipId + ':cockpit')
 const allow = ({ client, shipId }, action = 'allow-docking') => act(client, action, shipId + ':cockpit')
 

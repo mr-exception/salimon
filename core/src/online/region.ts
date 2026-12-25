@@ -104,7 +104,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const { radiusM, groundM } = source.terrain
   // The slopes around the authored cap are too steep to walk on.
   const ground = openGround({ radiusM, zoneLimitM: source.arrival.authoredCapRadiusM - surfaceToleranceM, outerLimitM: LANDING_SITE.closedRadiusM })
-  const walking = openWalking({ regionId, planetId, ground, groundM })
+  const walking = openWalking({ regionId, planetId, station, ground, groundM })
   const gathering = openGathering(resources.outcrops.map(({ id }): PlacedDeposit => {
     const { material, initialGrams, positionM } = source.arrivalOutcrop(id)!
     if (!Object.hasOwn(GATHERING_REACH_M, material) || !Object.hasOwn(WHOLE_ITEM_CATALOG, material)) {
@@ -217,6 +217,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       const { effect, allocatedShip } = current()
       if (frame.regionId !== regionId) return false
       if (frame.kind === 'planet-fixed') return frame.supportId === planetId && (onSurface(frame.position) || crashSite(frame.position))
+      if (frame.kind === 'station-local') return frame.supportId === station.id && frame.position[1] === 0 && Math.max(...frame.position.map(Math.abs)) <= station.portM
       return Math.hypot(...frame.position) <= hullM &&
         (frame.kind === 'ship-local' && frame.supportId === allocatedShip || hullOf(effect.world, frame) !== undefined)
     },

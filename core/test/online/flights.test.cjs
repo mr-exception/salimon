@@ -23,7 +23,7 @@ before(async () => {
   reference = flight.referenceEpoch
   frame = { version: 1, kind: 'planet-fixed', regionId, supportId: source.arrival.bodyId, position: source.terrain.surfacePointM([x, z]) }
   flights = openFlights(flight, source.sampleTtOffsetS(0).bodies[0].muM3PerS2, station)
-  walking = openWalking({ regionId, planetId: source.arrival.bodyId, groundM: source.terrain.groundM,
+  walking = openWalking({ regionId, station, planetId: source.arrival.bodyId, groundM: source.terrain.groundM,
     ground: openGround({ radiusM: source.terrain.radiusM, zoneLimitM: 79, outerLimitM: 600 }) })
 })
 const at = tick => ({ regionId: frame.regionId, tick: String(tick), fence, epoch: worldEpochAfterTicks(reference, String(tick)) })

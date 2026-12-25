@@ -40,14 +40,14 @@ interface OnlineGameplayOptions {
 }
 
 const frameId = ({ kind, regionId, supportId }: Pick<Frame, 'kind' | 'regionId' | 'supportId'>) =>
-  kind === 'ship-local' ? 'ship:' + supportId : kind === 'wreck-local' ? 'wreck:' + supportId : 'planet:' + regionId
+  kind === 'ship-local' ? 'ship:' + supportId : kind === 'wreck-local' ? 'wreck:' + supportId : kind === 'station-local' ? 'station:' + supportId : 'planet:' + regionId
 
 /** Most markers that one snapshot shows, nearest first. It bounds the message where many stand together. */
 const maxVisibleMarkers = 64
 
-/** The ship, wreck or ground chart that a walk names, or nothing for any other frame. */
+/** The ship, wreck, station or ground chart that a walk names, or nothing for any other frame. */
 function supportOf(id: string, regionId: string): { readonly shipId: string | null; readonly chart?: string } | undefined {
-  const hull = ['ship:', 'wreck:'].find(kind => id.startsWith(kind))
+  const hull = ['ship:', 'wreck:', 'station:'].find(kind => id.startsWith(kind))
   if (hull) return { shipId: id.slice(hull.length) }
   const zone = 'planet:' + regionId
   return id === zone ? { shipId: null } : id.startsWith(zone + ':') ? { shipId: null, chart: id.slice(zone.length + 1) } : undefined

@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { FieldMarkCue, MarkerFlag } from '../FieldGlyphs.tsx'
 import { SCOUT_LOCKER, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
+import { hallSolids } from '../../../core/src/movement/hall.ts'
 import { into, minus } from '../../../core/src/movement/step.ts'
 import { BOARDING_DOOR_HALF_DEPTH_M, BOARDING_DOOR_ID } from '../scoutDoor.ts'
 import { SCOUT_ENTRY_HALF_WIDTH_M, scoutEntities } from '../scoutLayout.ts'
@@ -20,7 +21,7 @@ import { ExteriorShadows, InteriorContactShadow, ScoutLighting } from '../render
 import { groundStones, stoneCells } from './groundArt.ts'
 import type { Notebook } from './notebook.ts'
 import type { OnlineFrame, ShownCharacter } from './session.ts'
-import { GROUND, ground, spotOf, type OnlineObject, type OnlineScout, type Spot } from './world.ts'
+import { dockedPorts, GROUND, ground, spotOf, station, type OnlineObject, type OnlineScout, type Spot } from './world.ts'
 
 type SpriteRequest = Parameters<typeof useWorldSprites>[0][number]
 type Artwork = ReturnType<typeof useWorldSprites>
@@ -63,7 +64,20 @@ function objectEntity({ id, deposit }: OnlineObject): Entity2D {
 }
 
 const at = ([x, y]: Point2) => `translate(${x} ${y})`
-const hullAt = ({ at: origin, turned }: OnlineScout) => at(origin) + (turned ? ' rotate(180)' : '')
+const hullAt = ({ at: origin, turned }: OnlineScout) => at(origin) + (turned ? ` rotate(${turned * 90})` : '')
+
+/** The deck of the station. An opening without a Scout behind it is shut. */
+const StationHall = memo(function StationHall({ docked }: { docked: string }) {
+  const { hall: { halfM, wallM } } = station, outM = halfM + wallM
+  return <g className="online-station" data-station={station.id} data-docked={docked}>
+    <title>Hall of the station</title>
+    <rect className="online-station-floor" x={-outM} y={-outM} width={2 * outM} height={2 * outM} />
+    <path className="online-station-seams" d={[-4, -2, 0, 2, 4].map(at => `M${at} ${-halfM}V${halfM}M${-halfM} ${at}H${halfM}`).join('')} />
+    {hallSolids(station, docked.split(' ')).map(({ id, x, y, halfWidth, halfHeight }) =>
+      <rect key={id} className={id.endsWith(':shut') ? 'online-station-shut' : 'online-station-wall'}
+        x={x - halfWidth} y={y - halfHeight} width={2 * halfWidth} height={2 * halfHeight} />)}
+  </g>
+})
 
 const ScoutFloor = memo(function ScoutFloor({ closed }: { closed: boolean }) {
   return <>
@@ -137,7 +151,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
   const width = Math.max(1200, 640 * size.width / size.height)
   const height = Math.max(640, 1200 * size.height / size.width)
   const { space, point: camera } = own.spot
-  const grounded = space === GROUND
+  const grounded = space === GROUND, onStation = space === station.id
   const near = ([x, y]: Point2, marginM: number) =>
     Math.abs(x - camera[0]) < width / scale / 2 + marginM && Math.abs(y - camera[1]) < height / scale / 2 + marginM
   const cells = grounded ? stoneCells(camera, width / scale / 2, height / scale / 2) : undefined
@@ -172,14 +186,14 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
     return fixtures.filter(fixture => scoutArtObstructs(fixture, minus(relative, local(fixture)))).map(({ id }) => id).join(' ')
   }
   const occupied = ({ id }: OnlineScout) => [...view.characters.values()].some(({ place, posture }) => posture === 'seated' && place.shipId === id)
-  /** The chair and the pod of a turned Scout point the other way. */
-  const turned = ({ id }: ShownCharacter) => view.scouts.get(view.characters.get(id)?.place.shipId ?? '')?.turned
+  /** The chair and the pod of a turned Scout are turned with it. */
+  const turnOf = ({ id }: ShownCharacter) => 90 * (view.scouts.get(view.characters.get(id)?.place.shipId ?? '')?.turned ?? 0)
   const drawPeople = (list: readonly ShownCharacter[]) => list.map(person => {
     const request = characterRequest(person, dynamicShadow)
     const stride = person.walking && !reducedMotion ? .13 * Math.sin(nowMs * Math.PI / 200) : 0
     return <g key={person.id} data-character={person.id} data-own={person.own || undefined} data-posture={person.posture}
       data-position={person.spot.point.map(value => value.toFixed(3)).join(',')}
-      transform={`${at(person.spot.point)} rotate(${person.facing * 180 / Math.PI + (person.posture !== 'standing' && turned(person) ? 180 : 0)})`}>
+      transform={`${at(person.spot.point)} rotate(${person.facing * 180 / Math.PI + (person.posture === 'standing' ? 0 : turnOf(person))})`}>
       {stride !== 0 ? <ScoutCharacter art={request.character} stride={stride} />
         : <WorldSprite request={request} outcome={artwork.get(request)} pending={<ScoutCharacter art={request.character} />} />}
     </g>
@@ -196,7 +210,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
     <svg ref={viewport} className="top-down-scene" tabIndex={0} role="img" data-tick={view.tick} data-space={space}
       data-render-ready={String(artwork.ready)} viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`}
       shapeRendering="geometricPrecision" textRendering="geometricPrecision"
-      aria-label={grounded ? view.chart.id ? 'Overhead view of the ground' : 'Overhead view of the shared landing zone' : scouts.length > 1 ? 'Overhead interior of two docked Scouts' : 'Overhead Scout interior in flight'}
+      aria-label={grounded ? view.chart.id ? 'Overhead view of the ground' : 'Overhead view of the shared landing zone'  : onStation ? 'Overhead interior of the station' : scouts.length > 1 ? 'Overhead interior of two docked Scouts' : 'Overhead Scout interior in flight'}
       onContextMenu={event => {
         event.preventDefault()
         const matrix = world.current?.getScreenCTM()
@@ -214,6 +228,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
           <ExteriorShadows items={[...scouts.map(({ id, at }) => placed({ ...hull, id }, at)), ...objects.flatMap(({ item, deposit }) => deposit ? [item] : [])]}
             scale={1} shadows={quality.shadows} daylight={undefined} />
         </g>}
+        {onStation && <StationHall docked={dockedPorts(view.scouts).join(' ')} />}
         {objects.map(({ item, request, deposit }) => deposit && <g key={item.entity.id} data-object={item.entity.id}
           data-remaining={deposit.remaining} transform={at(item.positionM)}><WorldSprite request={request} outcome={artwork.get(request)} /></g>)}
         {scouts.map(scout => {

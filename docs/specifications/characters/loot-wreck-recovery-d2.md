@@ -176,7 +176,8 @@ consent, matched ports, closed doors for release and no rights through docking. 
 walking.
 
 A Scout also docks with one turning [station](../../architecture/backend/backend-architecture.md#live-flight) there. Funded thrust and torque match the port, each port
-holds one ship, and release keeps the speed and turn of the port. Everybody may dock, because the station has no owner. The services below stay internal, because the region
+holds one ship, and release keeps the speed and turn of the port. Everybody may dock, because the station has no owner. People walk through its hall
+between the docked ships. The services below stay internal, because the region
 owner composes these rules itself.
 
 The internal [docking contact evaluator](../../../core/src/docking/contact.ts)

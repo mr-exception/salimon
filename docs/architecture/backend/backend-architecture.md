@@ -327,6 +327,11 @@ its own ship, and from the other one through that ship's own open door. Being ab
 use its machines and storage before can use them. Input that someone holds keeps the same direction across both ships. For that, a pair uses the axes of
 the ship whose ID comes first.
 
+The [hall of the station](../../../core/src/movement/hall.ts) and all Scouts docked there are one floor too. Someone in the hall is in the frame `station:<id>`, whose axes are those of its deck:
+x to its right and z aft. A port is open while a ship is docked there and shut otherwise. The door of that ship is the only one, and it is used from the ship and
+from the hall in front of it. The hall shelters like a ship, and whatever is dropped there stays on its deck. Whoever is in it when a ship leaves stays, and walks into any other ship there
+with an open door. Without one, a character can only leave the world and drops everything. In the hall and aboard the ships there, held input and planned walks use the axes of the deck.
+
 One [published station](../../../core/src/world/publications/starter-zone-s000007-station-v1.json) circles the planet at the height of the default orbit and turns
 about the axis of its orbit. Its [motion](../../../core/src/world/station.ts) is a function of the universe clock, so it is exact after any downtime and needs no checkpoint.
 Every scanner shows it as `station`, at any distance. It is the target of a meeting like a ship, and everybody may dock. A meeting takes a free port and names
@@ -351,7 +356,7 @@ People aboard keep walking and working, and the door stays shut. A flight does n
 after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
 its position from the planet's centre, with its `flight` status, velocity and heading.
 
-Not live yet: free manoeuvres, energy for turning away from the station, collisions between ships other than at their ports, walking through the station, and stabilizers ([#1332](https://github.com/mr-exception/salimon/issues/1332)). A ship that touches
+Not live yet: free manoeuvres, energy for turning away from the station, collisions between ships other than at their ports, and stabilizers ([#1332](https://github.com/mr-exception/salimon/issues/1332)). A ship that touches
 the ground slowly away from its site would rest there with the status `down`. No live program leads there.
 
 `cancel-flight` ends the running program and returns the energy that is left, in one durable outcome. The ship keeps

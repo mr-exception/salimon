@@ -24,6 +24,17 @@ function contactOf(person, other) {
     .sort((a, b) => a.away - b.away)[0].id
 }
 
+const frameOf = ({ client, runId }) => entity(client, runId).position.frameId
+/** Walk to a spot in a ship or in the station and stand there. */
+async function walkTo(person, frameId, [x, y]) {
+  const { client, runId } = person
+  assert.equal((await client.ask({ kind: 'walk-to', frameId, x, y })).status, 'accepted')
+  await client.see(() => {
+    const { offsets } = entity(client, runId).position
+    return frameOf(person) === frameId && Math.abs(Number(offsets[0]) - x) < .05 && Math.abs(Number(offsets[2]) - y) < .05
+  })
+}
+
 /** Pilots in the chairs of their own closed Scouts. */
 async function crew(t, names) {
   const world = await online(t)
@@ -38,16 +49,16 @@ async function crew(t, names) {
     await person.client.see(({ self }) => self?.ship)
     assert.equal((await act(person.client, 'sit', person.shipId + ':cockpit')).status, 'accepted')
   }
-  /** Restart Core after some downtime. Everyone takes the chair again, unless `seated` says no. */
-  async function restart(seconds, { edit, seated = () => true } = {}) {
+  /** Restart Core after some downtime. Everyone takes the chair again, unless `seated` says no. Only those in `entering` come back. */
+  async function restart(seconds, { edit, seated = () => true, entering = people } = {}) {
     assert.equal(await core.close(), undefined)
     if (edit) await rewriteCheckpoint(world, { edit })
     world.skip(Math.ceil(seconds))
     core = await world.start()
-    for (const person of people) await enter(person, seated(person))
+    for (const person of entering) await enter(person, seated(person))
   }
   await restart(0, { edit: editEntries('ships', ships => { for (const ship of ships) ship.door = 'closed' }) })
   return { world, people, restart, elapse: seconds => world.elapse(core, Math.ceil(seconds)), ready: () => core.simulation.ready() }
 }
 
-module.exports = { cancel, contactOf, crew, entity, flying, gap, plan, revision, start, status }
+module.exports = { cancel, contactOf, crew, entity, flying, frameOf, gap, plan, revision, start, status, walkTo }

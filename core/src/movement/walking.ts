@@ -22,7 +22,7 @@ const fromEntry = ([x, y]: Point2): Point2 => {
 }
 
 /** Whether a swept ship-local move passes the aft threshold through its open aperture.
- * Approaching any other hull edge never boards the ship. The threshold between two docked ships lies `beyondM` the door. */
+ * Approaching any other hull edge never boards the ship. The threshold of a docked ship lies `beyondM` the door. */
 export function crossesScoutEntry(before: Point2, after: Point2, aboard: boolean, beyondM = 0): boolean {
   const [ax, ay] = fromEntry([before[0], before[1] - beyondM])
   const [bx, by] = fromEntry([after[0], after[1] - beyondM])

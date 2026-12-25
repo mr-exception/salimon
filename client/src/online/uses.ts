@@ -2,7 +2,7 @@ import { GATHERING_REACH_M } from '../../../core/src/crafting/resourceGathering.
 import { SCOUT_LOCKER, SCOUT_POD_BERTH, SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { into, minus } from '../../../core/src/movement/step.ts'
 import type { OnlineFrame } from './session.ts'
-import { doorAwayM, doorsInReach, GROUND, spotOf } from './world.ts'
+import { doorAwayM, doorsInReach, GROUND, spotOf, station } from './world.ts'
 
 /** Machines and storage aboard a Scout. */
 export type Fixture = 'storage' | 'core' | 'fabricator' | 'bench' | 'cockpit' | 'locker'
@@ -34,7 +34,7 @@ export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
     if (distanceM <= reachM + 1e-9) found.push({ use, distanceM })
   }
   for (const door of doorsInReach(spot, scouts)) {
-    found.push({ use: { kind: 'door', shipId: door.id, closed: door.closed, ...(door.flight && door.id !== place.shipId && { across: true }) }, distanceM: doorAwayM(door, spot) })
+    found.push({ use: { kind: 'door', shipId: door.id, closed: door.closed, ...(door.flight?.dockedTo !== undefined && door.id !== place.shipId && { across: true }) }, distanceM: doorAwayM(door, spot) })
   }
   // Core lists what lies in reach. All of it is one use.
   for (const { id } of self.loot ?? []) {
@@ -48,7 +48,7 @@ export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
       const { itemId } = deposit
       if (Object.hasOwn(GATHERING_REACH_M, itemId)) offer({ kind: 'outcrop', id, itemId }, point, spot.point, GATHERING_REACH_M[itemId as keyof typeof GATHERING_REACH_M])
     }
-  } else {
+  } else if (shipId !== station.id) {
     const scout = scouts.get(shipId), local = scout ? into(scout, spot.point) : spot.point
     // A pod can belong to a traveler who may not use the rest of the ship. The one in a wreck is destroyed.
     if (!scout?.wreck) offer({ kind: 'pod' }, SCOUT_POD_BERTH, local, fixtureReachM)

@@ -236,7 +236,7 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
         [targetId]: { ...ships[targetId]!, flight: { ...there, tick: me.tick, orbiting: true as const, docked: shipId } } }
       ships = drift(docked, [targetId, shipId], at, ticksPerStep)
     }
-    return { ...state, ships, machines, thrust }
+    return { ...state, ships, machines, thrust, stationM: station.poseAt(secondsAt(at.epoch)).positionM }
   }
 
   return {

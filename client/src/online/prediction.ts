@@ -1,8 +1,9 @@
 import { SCOUT_POD_EXITS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
-import { DOCKED, facesBack, into, minus, personObstacle, plus, stepWalk, touching, type PlacedScout } from '../../../core/src/movement/step.ts'
+import { beyondHall, hallSolids } from '../../../core/src/movement/hall.ts'
+import { DOCKED, facesBack, into, minus, outOf, personObstacle, plus, stepWalk, touching, type PlacedScout } from '../../../core/src/movement/step.ts'
 import { slidingSweeps, walkDisplacement } from '../../../core/src/movement/walking.ts'
 import { freshSurvival, METER, survivalPolicy } from '../../../core/src/survival/survival.ts'
-import { ground, GROUND, spotOf, type OnlineView, type Place, type Spot } from './world.ts'
+import { dockedPorts, ground, GROUND, spotOf, station, type OnlineView, type Place, type Spot } from './world.ts'
 
 const still: Point2 = [0, 0]
 /** Without news for this long, predicted steps would only drift away from Core. */
@@ -37,21 +38,30 @@ export function predictStep(view: OnlineView, place: Place, direction: Point2): 
   const { shipId, point } = place
   const aboard = shipId === null ? undefined : view.scouts.get(shipId)
   const here = spotOf(place, view.scouts)
-  if (!here || shipId !== null && !aboard) return place
+  if (!here || shipId !== null && shipId !== station.id && !aboard) return place
+  // Everyone in the station and aboard the Scouts there walks in the axes of its deck.
+  const onDeck = here.space === station.id
   const flying = here.space !== GROUND
   const origin = aboard?.at ?? still
-  const locally = (point: Point2) => aboard ? into(aboard, point) : point
+  const locally = (point: Point2) => aboard && !onDeck ? into(aboard, point) : point
   const people = [...view.characters.values()].flatMap(other => {
     const at = other.id === own.id || other.posture !== 'standing' ? undefined : spotOf(other.place, view.scouts)
     return at?.space === here.space ? [personObstacle(other.id, locally(at.point))] : []
   })
   if (aboard && own.posture === 'in-pod' && place === own.place) {
-    const exit = SCOUT_POD_EXITS.find(spot => !touching(spot, people))
+    const exit = SCOUT_POD_EXITS.find(spot => !touching(onDeck ? outOf(aboard, spot) : spot, people))
     return exit ? { shipId, point: exit } : place
   }
   const scouts = [...view.scouts.values()].flatMap((scout): PlacedScout[] =>
     scout.space !== here.space ? [] : [{ shipId: scout.id, closed: scout.closed, locker: scout.locker === 'built',
-      ...(scout === aboard ? { at: still } : flying ? DOCKED : { at: minus(scout.at, origin) }) }])
+      ...(onDeck ? { at: scout.at, ...(scout.turned && { turned: scout.turned }) } : scout === aboard ? { at: still } : flying ? DOCKED : { at: minus(scout.at, origin) }) }])
+  if (onDeck) {
+    const ports = dockedPorts(view.scouts)
+    const { point: next, crossed } = stepWalk(here.point, slidingSweeps(walkDisplacement(direction, pace(view))),
+      { scouts, people, hall: hallSolids(station, ports), beyond: beyondHall(station, ports), ...(aboard && { aboardId: aboard.id }) })
+    if (aboard) return crossed ? { shipId: station.id, point: next } : { shipId, point: into(aboard, next) }
+    return crossed ? { shipId: crossed.shipId, point: into(crossed, next) } : { shipId, point: next }
+  }
   const beyondGround = ground.beyondWalking(view.chart, plus(origin, point))
   const { point: next, crossed } = stepWalk(point, slidingSweeps(walkDisplacement(aboard && facesBack(aboard.id, aboard.flight?.dockedTo) ? [-direction[0], -direction[1]] : direction, pace(view))),
     { scouts, people, beyond: spot => flying ? 0 : beyondGround(plus(origin, spot)), ...(aboard && { aboardId: aboard.id }) })

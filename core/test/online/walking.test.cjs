@@ -8,11 +8,12 @@ const { openStarterCatalog } = require('../../dist/world/catalog')
 const { openGround } = require('../../dist/world/ground')
 
 const regionId = 'zone', planetId = 'planet', fence = 3
-let ground, walking, walk
+let ground, station, walking, walk
 before(async () => {
-  const { terrain } = (await openStarterCatalog()).source
+  const catalog = await openStarterCatalog(), { terrain } = catalog.source
   ground = terrain
-  walking = openWalking({ regionId, planetId, groundM: terrain.groundM, ground: openGround({ radiusM: terrain.radiusM, zoneLimitM: 79.99, outerLimitM: 600 }) })
+  station = catalog.station
+  walking = openWalking({ regionId, station, planetId, groundM: terrain.groundM, ground: openGround({ radiusM: terrain.radiusM, zoneLimitM: 79.99, outerLimitM: 600 }) })
   walk = walking.walk
 })
 const outside = tangent => ({ version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: ground.surfacePointM(tangent) })
@@ -343,6 +344,51 @@ test('two docked Scouts are one floor: people walk, collide and use doors across
   const alone = docked(inside, {}, { scout: 'closed' })
   const { docked: _, ...flight } = alone.ships.scout.flight
   assert.equal(act({ ...alone, ships: { scout: { ...alone.ships.scout, flight } } }, 'open', 'scout'), null)
+})
+
+test('the station is one floor with every Scout docked there: people walk, collide and use doors across it', () => {
+  const inHall = ([x, z]) => ({ version: 1, kind: 'station-local', regionId, supportId: station.id, position: [x, 0, z] })
+  const ship = (shipId, port, door) => ({ shipId, frame: outside([-30, 0]), ...(door && { door }), flight: { moored: { stationId: station.id, port }, motion: { positionM: [0, 3e6, 0] } } })
+  const docked = (avatars, walks, doors = {}) => ({ ...world(avatars, walks), stationM: [0, 3e6, 0],
+    ships: { scout: ship('scout', 'north', doors.scout), other: ship('other', 'east', doors.other) } })
+  const outward = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] }
+
+  // Held input keeps its direction on the deck, whichever way the Scout points.
+  for (const port of Object.keys(outward)) {
+    const [x, z] = outward[port], at = avatars => ({ ...docked(avatars, held('a', [-x, -z])), ships: { scout: ship('scout', port) } })
+    let state = steps(at([avatar('a', aboard([0, 4.6]))]), 60)
+    assert.deepEqual([state.avatars.a.frame.kind, state.avatars.a.frame.supportId], ['station-local', station.id], port)
+    near(local(state.avatars.a.frame), [x * (11.95 - 4.6 - 2.4), z * (11.95 - 4.6 - 2.4)])
+    state = steps({ ...state, walks: held('a', [x, z]) }, 60)
+    assert.equal(state.avatars.a.frame.supportId, 'scout')
+    near(local(state.avatars.a.frame), [0, 4.6])
+  }
+
+  // A shut opening, a closed door and other people end the way.
+  const stopped = (frame, direction, extra = [], doors) => steps(docked([avatar('a', frame), ...extra], held('a', direction), doors), 200).avatars.a.frame
+  for (const direction of [[0, 1], [-1, 0]]) near(local(stopped(inHall([0, 0]), direction)), direction.map(value => value * (6 - .46)))
+  const shut = stopped(inHall([0, 0]), [0, -1], [], { scout: 'closed' })
+  assert.equal(shut.kind, 'station-local')
+  near(local(stopped(inHall([0, 0]), [0, -1], [avatar('b', aboard([0, 5]))])), [0, -(11.95 - 5 - .92)])
+
+  // A route leads from one ship through the hall into another one.
+  let routed = docked([avatar('a', aboard([0, -3]))], { a: { connectionId: 'a', sequence: '1', destination: { shipId: 'other', point: [0, -3] }, route: 'planning' } })
+  for (let step = 0; step < 1800 && !['arrived', 'failed'].includes(routed.walks.a.route); step++) routed = walk(routed, fence, String(step))
+  assert.deepEqual([routed.walks.a.route, routed.avatars.a.frame.supportId], ['arrived', 'other'])
+  near(local(routed.avatars.a.frame), [0, -3])
+
+  // The door of a docked ship can be used from both sides, but not from across the hall.
+  const act = (state, action, shipId) => walking.act(state, fence, { kind: 'act', connectionId: 'a', token: 't', action, targetId: shipId + ':entry' })
+  assert.equal(act(docked([avatar('a', inHall([0, -5.5]))]), 'close', 'scout').ships.scout.door, 'closed')
+  assert.equal(act(docked([avatar('a', inHall([0, -5.5]))], {}, { scout: 'closed' }), 'open', 'scout').ships.scout.door, undefined)
+  assert.equal(act(docked([avatar('a', aboard([0, 4.8]))]), 'close', 'scout').ships.scout.door, 'closed')
+  assert.equal(act(docked([avatar('a', inHall([0, -5.5]))]), 'close', 'other'), null)
+
+  // Whoever stays behind when the ship leaves is still on the deck and gets back from the opening.
+  const left = { ...docked([avatar('a', inHall([0, -6.2]))], held('a', [0, 1])), ships: {} }
+  const back = steps(left, 60).avatars.a.frame
+  assert.equal(back.kind, 'station-local')
+  assert.ok(local(back)[1] > -5)
 })
 
 test('only the seated owner lets ships dock, and the choice survives a checkpoint', () => {

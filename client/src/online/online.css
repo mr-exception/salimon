@@ -28,3 +28,8 @@
 /* A burnt and broken hull. */
 .online-wreck { filter: brightness(.42) saturate(.5); }
 .online-wreck > path { fill: none; stroke: #0b0d0e; stroke-width: .22; stroke-linejoin: bevel; }
+/* The hall of the station. */
+.online-station-floor { fill: #2b3436; }
+.online-station-seams { fill: none; stroke: #20282a; stroke-width: .05; }
+.online-station-wall { fill: #69777a; }
+.online-station-shut { fill: #a8643c; }

@@ -101,7 +101,7 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Wrecks | Yes. Everyone can walk in and take what lies there | `flying`, `scanner`, `wrecks` | `journey`, unit tests and `world-view` |
 | Lifetimes of loot and wrecks | Yes, by grade | `scout-policy`, `loot`, `wrecks` | Nothing shows the time left |
 | Docking and walking across | New online, between two Scouts and with the other owner's consent | Ships, `flights`, `walking`, `docking` | `journey`, `panels` |
-| Docking with a station | New online. Nobody walks through it yet | `flights`, `station` | `panels`, unit tests |
+| Docking with a station and walking through it | New online | `flights`, `station`, `walking` | `panels`, `journey`, unit tests |
 | Stabilizers | **Not tested** and not live | [#1332](https://github.com/mr-exception/salimon/issues/1332) | Not offered |
 | Field markers in the ground | Yes | `notebook`, `marker-custody` | `journey`, `panels` |
 | Building the utility locker | Yes | `ship-machines`, `machine-crash`, `walking`, `flying` | `journey`, `panels` |

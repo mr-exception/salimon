@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { outOf } from '../../core/src/movement/step.ts'
 import { onlineGuide } from '../src/online/guide.ts'
-import { spotOf } from '../src/online/world.ts'
+import { spotOf, station } from '../src/online/world.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
 import { agrees, canonical, clickGround, distance, free, freshWorld, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
@@ -616,6 +616,78 @@ test('AC-2 a pilot meets another Scout in orbit, docks with it and walks across'
   for (let waited = 0; ownScout(host).flight?.status !== 'holding' && waited < 600; waited += 60) await time(host, { advanceS: 60 })
   await expect.poll(() => ownScout(host).flight?.status).toBe('holding')
   await expect(page.locator('[data-scout]')).toHaveCount(1)
+})
+
+test('AC-2 two Scouts dock with the turning station, and one pilot walks through its hall into the other Scout', async ({ browser }, info) => {
+  const pilots = await Promise.all([join(browser, 'Early', { width: 900, height: 700 }), join(browser, 'Late', { width: 1280, height: 800 })])
+  const [early, late] = pilots, { page } = late
+  await Promise.all(pilots.map(takeControls))
+  await takeOff(early)
+  await time(early, { advanceS: 120 })
+  await takeOff(late)
+  await outage(late, 900)
+  const cockpitOf = (player: Player) => dialog(player, 'Scout cockpit')
+  // Only one of the pages looks outside at a time, because both draw without a graphics card.
+  const seated = async (player: Player, work: () => Promise<void>) => {
+    await player.page.keyboard.press('e')
+    await cockpitOf(player).getByRole('button', { name: 'Take the pilot chair' }).click()
+    await work()
+    await cockpitOf(player).getByRole('button', { name: 'Leave the pilot chair' }).click()
+  }
+  const fly = async (player: Player, name: string) => {
+    await cockpitOf(player).getByRole('button', { name: 'Plan ' + name }).click()
+    await cockpitOf(player).getByRole('button', { name: 'Start ' + name }).click()
+    await expect(cockpitOf(player).getByLabel('Server feedback')).toHaveText(new RegExp(`The ${name} has started`))
+    return (player.results.filter(({ kind }) => kind === 'flight-started').at(-1) as unknown as { seconds: number }).seconds
+  }
+  let seconds = 0
+  for (const pilot of pilots) {
+    await expect.poll(() => ownScout(pilot).flight?.status).toBe('orbit')
+    await seated(pilot, async () => {
+      await cockpitOf(pilot).getByRole('button', { name: 'Meet a ship or the station' }).click()
+      await cockpitOf(pilot).getByRole('group', { name: 'Where to' }).getByRole('button', { name: /^Station/ }).click()
+      seconds = Math.max(seconds, await fly(pilot, 'meeting'))
+    })
+  }
+  await outage(late, Math.ceil(seconds) + 20)
+  for (const pilot of pilots) {
+    await expect.poll(() => ownScout(pilot).flight?.status).toBe('holding')
+    await seated(pilot, async () => { seconds = await fly(pilot, 'docking') })
+  }
+  await outage(late, Math.ceil(seconds) + 60)
+  for (const pilot of pilots) await expect.poll(() => ownScout(pilot).flight?.status).toBe('docked')
+
+  // The hall and both Scouts are one picture. The way leads through both open doors.
+  await expect(page.locator('[data-scout]')).toHaveCount(2)
+  await expect(page.locator('.online-station-shut')).toHaveCount(2)
+  const mine = ownScout(late).id, other = ownScout(early).id
+  const aboard = (id: string) => (point: Point2) => outOf(late.view().scouts.get(id)!, point)
+  const at = () => late.view().characters.get(ownId(late))!.place.shipId
+  for (const y of [1, 4.8]) await stepTo(late, aboard(mine)([0, y]))
+  await page.getByRole('button', { name: 'Open door', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Close door', exact: true })).toBeVisible()
+  await stepTo(late, [0, 0])
+  expect(at()).toBe(station.id)
+  await page.screenshot({ path: info.outputPath('station-hall-1280x800.png') })
+  await stepTo(late, aboard(other)([0, 6.5]))
+  await page.getByRole('button', { name: 'Open door', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Close door', exact: true })).toBeVisible()
+  await stepTo(late, aboard(other)([0, 1]))
+  expect(at()).toBe(other)
+  await expect(early.page.locator(`[data-character="${ownId(late)}"]`)).toHaveCount(1)
+  await page.screenshot({ path: info.outputPath('through-the-station-1280x800.png') })
+
+  // Back on the deck, the other Scout leaves and its opening shuts.
+  await stepTo(late, aboard(other)([0, 6.5]))
+  await page.getByRole('button', { name: 'Close door', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Open door', exact: true })).toBeVisible()
+  await stepTo(late, [0, 0])
+  await seated(early, async () => { seconds = await fly(early, 'undocking') })
+  await expect(page.locator('.online-station-shut')).toHaveCount(3)
+  await expect(page.locator('[data-scout]')).toHaveCount(1)
+  await time(early, { advanceS: Math.ceil(seconds) + 20 })
+  await expect.poll(() => ownScout(early).flight?.status).toBe('holding')
+  expect(at()).toBe(station.id)
 })
 
 test('AC-1 a finder walks into the wreck of a crashed Scout and takes what lies there', async ({ browser }, info) => {

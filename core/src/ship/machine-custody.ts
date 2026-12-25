@@ -151,11 +151,11 @@ export function openMachineCustody(db: Db) {
       return { revision, live: next, stored: storedFor(ship, actorId) }
     },
 
-    /** Return what is left of the energy that a cancelled program set aside. */
-    async giveBack({ regionId, actorId }: Pilot, live: LiveMachines, shipRevision: number, tick: LiveTick, session: ClientSession) {
+    /** Return what is left of the energy that a cancelled program set aside, unless the ship still `needs` it. */
+    async giveBack({ regionId, actorId }: Pilot, live: LiveMachines, shipRevision: number, needs: boolean, tick: LiveTick, session: ClientSession) {
       const { power } = live.machines
       const released = releaseFlight(power, power.revision, THRUST_ID)
-      const { ship, revision, live: next } = await commitLive(regionId, live, shipRevision, tick, session, () => released.kind === 'accepted' ? released.state : power)
+      const { ship, revision, live: next } = await commitLive(regionId, live, shipRevision, tick, session, () => released.kind === 'accepted' && !needs ? released.state : power)
       return { revision, live: next, stored: storedFor(ship, actorId) }
     },
 

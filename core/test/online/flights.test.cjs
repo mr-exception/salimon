@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { before, test } = require('node:test')
 const { freshGearBench } = require('../../dist/crafting/gear-bench')
 const { freshFabricator } = require('../../dist/crafting/scoutFabricator')
-const { openFlights } = require('../../dist/online/flights')
+const { flightStatus, openFlights } = require('../../dist/online/flights')
 const { energyLeft, freshScoutModules, SCOUT_MODULE_BALANCE, wearByEnergy } = require('../../dist/ship/scout-modules')
 const { applyChange, captureOnline, emptyWorld, restoreOnline, stepMachines, stepOnline } = require('../../dist/online/region-state')
 const { openWalking } = require('../../dist/online/walking')
@@ -243,4 +243,88 @@ test('a landing stays steady on its way from any site to any other', async () =>
   const beside = [p[1] * v[2] - p[2] * v[1], p[2] * v[0] - p[0] * v[2], p[0] * v[1] - p[1] * v[0]]
   const site = terrain.groundM(p.map((value, axis) => value / Math.hypot(...p) + .15 * beside[axis] / Math.hypot(...beside)))
   assert.equal((await land(orbit, site, tick)).flight.program.turning, 'wait')
+})
+
+/** Two ships in one orbit: `scout` took off five minutes before `other`. Both have energy set aside. */
+function pair() {
+  const second = 300 * 60, tick = second + 660 * 60
+  const first = flights.recover(launched(reserveQ), at(tick)), [x, y, z] = frame.position
+  const late = flights.recover(launched(reserveQ, second, [x + 60, y, z]), at(tick))
+  // Flights of a later start begin at their own tick.
+  const ship = { ...first.ships.scout, shipId: 'other', flight: late.ships.scout.flight }
+  return { tick, state: { ...first, ships: { scout: first.ships.scout, other: ship }, machines: { ...first.machines, other: { ...late.machines.scout, shipId: 'other' } } } }
+}
+function sent(state, shipId, flight, quanta) {
+  const live = state.machines[shipId], { state: power } = reserveFlight(live.machines.power, live.machines.power.revision, 'thrust', quanta)
+  return { ...state, ships: { ...state.ships, [shipId]: { ...state.ships[shipId], flight } },
+    machines: { ...state.machines, [shipId]: { ...live, machines: { ...live.machines, power } } } }
+}
+const apart = ({ scout, other }, key = 'positionM') => Math.hypot(...scout.flight.motion[key].map((value, axis) => value - other.flight.motion[key][axis]))
+const total = (state, id = 'scout') => state.machines[id].machines.power.freeQ + state.machines[id].machines.power.reservations.reduce((sum, { remainingQ }) => sum + remainingQ, 0)
+
+test('a ship meets another one in orbit and waits beside it for the forecast energy, also through a restart', async () => {
+  const { tick, state } = pair()
+  assert.deepEqual([state.ships.scout, state.ships.other].map(({ flight }) => flightStatus(flight)), ['orbit', 'orbit'])
+  assert.ok(apart(state.ships) > 100_000)
+  assert.deepEqual([flights.meet(state.ships.scout, 'scout', state.ships), flights.meet(state.ships.scout, undefined, state.ships)], ['unavailable', 'unavailable'])
+  const flight = flights.meet(state.ships.scout, 'other', state.ships), forecast = await flights.forecast(flight, state.ships)
+  assert.ok(forecast.thrustQ > .1e9 * 60 && forecast.thrustQ < 4e9 * 60 && forecast.reserveQ > forecast.thrustQ * 1.25)
+  const begun = sent(state, 'scout', flight, forecast.reserveQ)
+  // A third ship would wait at the same place, and a ship on its way cannot be met.
+  assert.equal(flights.meet({ ...state.ships.scout, shipId: 'third' }, 'other', begun.ships), 'occupied')
+  assert.equal(flights.meet(begun.ships.other, 'scout', begun.ships), 'unavailable')
+  assert.throws(() => flights.meet(begun.ships.scout, 'other', begun.ships))
+
+  const arrival = tick + Math.ceil(forecast.seconds) * 60
+  const half = flights.recover(restoreOnline(captureOnline(begun)), at(tick + Math.ceil(forecast.seconds / 2) * 60))
+  assert.equal(flightStatus(half.ships.scout.flight), 'meeting')
+  // The last seconds fly live, one tick at a time.
+  const close = flights.recover(restoreOnline(captureOnline(half)), at(arrival - 20 * 60))
+  const there = run({ ...close, machineTick: String(arrival - 1200) }, arrival - 1200, arrival + 600)
+  assert.equal(flightStatus(there.ships.scout.flight), 'holding')
+  assert.ok(Math.abs(apart(there.ships) - 50) < .5 && apart(there.ships, 'velocityMps') < .1, `${apart(there.ships)}`)
+  const usedQ = total(begun) - total(close)
+  assert.ok(Math.abs(usedQ / forecast.thrustQ - 1) < .02, `${usedQ / forecast.thrustQ}`)
+  // It stays there while Core is down, almost for nothing.
+  const later = flights.recover(there, at(arrival + 6 * 3600 * 60))
+  assert.ok(Math.abs(apart(later.ships) - 50) < .5 && total(there) - total(later) < 6 * 3600 * 60 * 10)
+
+  // The pilot can end it at any time.
+  const free = flights.cancel(later.ships.scout.flight)
+  assert.deepEqual([free.program, free.orbiting], [undefined, true])
+  const ended = { ...later.ships, scout: { ...later.ships.scout, flight: free } }
+  assert.equal(flights.meet(ended.scout, 'other', ended).program.kind, 'meeting')
+  // On the way it first returns to a round orbit.
+  const back = flights.cancel(half.ships.scout.flight)
+  assert.deepEqual(back.program, { kind: 'settling' })
+  assert.equal(flights.cancel(back), null)
+  assert.equal(flightStatus(flights.recover({ ...half, ships: { ...half.ships, scout: { ...half.ships.scout, flight: back } } }, at(arrival + 7200 * 60)).ships.scout.flight), 'orbit')
+})
+
+test('ships that two outcomes left at different ticks still meet', async () => {
+  const { tick, state } = pair(), flight = flights.meet(state.ships.scout, 'other', state.ships), forecast = await flights.forecast(flight, state.ships)
+  const begun = sent(state, 'scout', flight, forecast.reserveQ), middle = tick + Math.ceil(forecast.seconds / 2) * 60
+  const half = flights.recover(begun, at(middle)), ahead = flights.recover(begun, at(middle + 240))
+  for (const ships of [{ ...half.ships, other: ahead.ships.other }, { ...ahead.ships, other: half.ships.other }]) {
+    const { ships: arrived } = flights.recover({ ...half, ships }, at(tick + Math.ceil(forecast.seconds + 60) * 60))
+    assert.deepEqual([arrived.scout.flight.tick, flightStatus(arrived.scout.flight)], [arrived.other.flight.tick, 'holding'])
+    assert.ok(Math.abs(apart(arrived) - 50) < .5)
+  }
+})
+
+test('a ship that loses the one it was meeting returns to a round orbit, from where it can land', async () => {
+  const { tick, state } = pair(), flight = flights.meet(state.ships.scout, 'other', state.ships), forecast = await flights.forecast(flight, state.ships)
+  const begun = sent(state, 'scout', flight, forecast.reserveQ)
+  for (const share of [.3, .6]) {
+    const at0 = tick + Math.ceil(forecast.seconds * share) * 60, midway = flights.recover(begun, at(at0))
+    const gone = { scout: { ...midway.ships.other, flight: flights.prepare(midway.ships.other, 'landing', 0, at(at0)) }, none: undefined }
+    for (const other of Object.values(gone)) {
+      const { other: _, ...ships } = midway.ships
+      const alone = flights.recover({ ...midway, ships: { ...ships, ...(other && { other }) }, machines: { scout: midway.machines.scout, ...(other && { other: midway.machines.other }) } }, at(at0 + 3 * 3600 * 60))
+      const { scout } = alone.ships
+      assert.equal(flightStatus(scout.flight), 'orbit')
+      assert.deepEqual(alone.machines.scout.machines.power.reservations, [])
+      assert.ok(await flights.forecast(flights.prepare(scout, 'landing', 0, at(at0))))
+    }
+  }
 })

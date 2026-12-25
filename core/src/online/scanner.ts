@@ -56,7 +56,14 @@ export function openScanner(key: Uint8Array, bodiesAt: (epoch: SimulationTick['e
     ...Object.values(wrecks).map(({ shipId, frame }): Sighting => ({ shipId, as: 'wreck', positionM: frame.position }))]
   }
 
+  const contactId = (shipId: string, subject: string) =>
+    'contact:' + createHmac('sha256', key).update(JSON.stringify(['scanner-contact', shipId, subject])).digest('hex').slice(0, 32)
+
   return {
+    /** The ship behind a contact of one scanner. */
+    shipOf: ({ ships }: Pick<OnlineState, 'ships'>, shipId: string, contact: string) =>
+      Object.keys(ships).find(subject => subject !== shipId && contactId(shipId, subject) === contact),
+
     /** Send the pulses of this tick, after the machines paid for them and the ships flew on. */
     pulse(state: OnlineState, { tick, epoch }: Pick<SimulationTick, 'tick' | 'epoch'>): OnlineState {
       if (!pulsesAt(BigInt(tick))) return state
@@ -92,7 +99,7 @@ export function openScanner(key: Uint8Array, bodiesAt: (epoch: SimulationTick['e
         .filter(({ other, distanceM }) => other.shipId !== shipId && distanceM <= SCANNER.shipRangeM)
         .sort((a, b) => a.distanceM - b.distanceM).slice(0, maxContacts)
         .map(({ other: { shipId: subject, as, positionM, velocityMps }, distanceM }): Contact => ({ positionM,
-          id: 'contact:' + createHmac('sha256', key).update(JSON.stringify(['scanner-contact', shipId, subject])).digest('hex').slice(0, 32),
+          id: contactId(shipId, subject),
           contact: distanceM > SCANNER.detailRangeM ? { as: 'unknown' } : { as, ...(velocityMps && { velocity: velocityMps }) } }))
       return { pulsedAt, contacts }
     },

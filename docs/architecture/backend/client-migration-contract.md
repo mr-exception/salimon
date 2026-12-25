@@ -27,7 +27,7 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v6`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v7`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
@@ -89,6 +89,7 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Hunger, rations, tiredness, health | Yes. A full stomach lasts three hours, in the browser 30 minutes | `vitals`, `gameplay` | Eating in `journey`, exhaustion in unit tests |
 | Module wear, repair and upgrades | Yes, for the Core, thrusters, storage and pod | `ship-machines`, `machine-crash`, `pods` | `panels` |
 | Takeoff, orbit, landing | Yes, also on other sites and with walking there | Journey, `flying`, `landing` | `journey`, `panels` |
+| Meeting another ship in orbit | New online | `flights`, `meeting` | `journey`, `panels` |
 | Crash | Yes, kills everyone aboard and leaves a wreck | `flying`, `wrecks` | `journey` |
 | Reconnect, 60 s grace, sleep in the pod | New online | Journey, `gameplay`, `pods` | `world`, `journey` |
 | Pod transfer by code | New online | `gameplay` | `journey`, `panels` |

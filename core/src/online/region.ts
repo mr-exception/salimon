@@ -634,7 +634,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (intent.kind === 'cancel-flight') {
       const flight = ship.flight && flights.cancel(ship.flight)
       if (!flight) throw Error('This flight cannot stop safely now')
-      const settled = await machinery.giveBack(carrier(run), live, Number(intent.shipRevision), tick, session)
+      const settled = await machinery.giveBack(carrier(run), live, Number(intent.shipRevision), !!flight.program, tick, session)
       return { result: { kind: 'flight-cancelled', shipRevision: String(settled.revision) },
         change: { ships: [{ ...ship, flight }], machines: [settled.live], stored: settled.stored } }
     }
@@ -654,12 +654,19 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         site = chosen
       }
     }
-    const flight = flights.prepare(ship, program, aboardGrams({ stores: committed.state.stores, machines: live.machines }) / 1000, { ...tick, epoch }, site)
+    const { targetId } = intent, { ships: around } = effect.world
+    if ((targetId === undefined) !== (program !== 'meeting')) throw Error('Exactly a meeting has a target')
+    const flight = program === 'meeting' ? flights.meet(ship, scanner.shipOf(effect.world, ship.shipId, targetId!), around)
+      : flights.prepare(ship, program, aboardGrams({ stores: committed.state.stores, machines: live.machines }) / 1000, { ...tick, epoch }, site)
     if (!flight) throw Error(program === 'takeoff' ? 'Ship is already away' : 'Landing starts from a verified orbit')
-    const forecast = await flights.forecast(flight)
+    if (typeof flight === 'string') {
+      if (intent.kind === 'forecast-flight') return { result: { kind: 'meeting-refused', reason: flight, targetId: targetId! } }
+      throw Error('This ship cannot be met now')
+    }
+    const forecast = await flights.forecast(flight, around)
     if (!forecast) throw Error('No safe flight was found')
     const { seconds, thrustQ, reserveQ, touchdownMps } = forecast
-    const quoted = { program, ...(intent.site && { site: intent.site }), seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60),
+    const quoted = { program, ...(intent.site && { site: intent.site }), ...(targetId !== undefined && { targetId }), seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60),
       thrusterWear: thrustQ / 60 / SCOUT_MODULE_BALANCE.thrusterLifeJ * SCOUT_MODULE_BALANCE.points, ...(touchdownMps !== undefined && { touchdownMps }) }
     if (intent.kind === 'forecast-flight') return { result: { kind: 'flight-forecast', ...quoted, freeJ: Math.floor(live.machines.power.freeQ / 60) } }
     if (energyLeft(live.machines.modules, 'thruster') < reserveQ) throw Error('The thrusters are too worn for this flight')

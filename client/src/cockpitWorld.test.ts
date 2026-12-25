@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { openVesperMotionSource } from '../../core/src/world/vesper-motion-source.ts'
 import { add, cross, dot, length, scale, sub, type Vec3 } from './math.ts'
-import { coastingPath, coasts, cockpitWorld, planetPath, PLANET_ID, SHIP_ID, STAR_ID } from './online/cockpitWorld.ts'
+import { coastedM, coastingPath, coasts, cockpitWorld, planetPath, PLANET_ID, SHIP_ID, STAR_ID } from './online/cockpitWorld.ts'
 import { homePlanet, type OnlineFlight } from './online/world.ts'
 import { telemetry, visibleObject } from './worldView/model.ts'
 
@@ -98,4 +98,17 @@ test('the cockpit shows nothing that the scanner has not found, and does not nam
     contact('0a1d', { as: 'wreck' }), contact('0a1e', { as: 'unknown' })] } }, nowMs)
   assert.deepEqual(contacts.slice(2).map(({ label }) => label), ['Landed Scout A1B', 'Flying Scout A1C', 'Wreck A1D', 'Unknown object A1E'])
   assert.deepEqual(contacts.slice(2).map(({ attitude, velocityMps: [, , z] }) => [!!attitude, z]), [[true, 0], [false, 9], [true, 0], [false, 0]])
+})
+
+test('a ship close enough to see is shown once, as it is now, while others stay where the pulse found them', () => {
+  // Both circle at 3.4 km/s, and the pulse is four seconds old.
+  const distanceM = radiusM + 100_000, speedMps = Math.sqrt(homePlanet.muM3PerS2 / distanceM), at = (angle: number): Vec3 => [distanceM * Math.sin(angle), distanceM * Math.cos(angle), 0]
+  const along = (angle: number): Vec3 => [speedMps * Math.cos(angle), -speedMps * Math.sin(angle), 0], turned = 4 * speedMps / distanceM
+  const contact = (id: string, angle: number) => ({ id: 'contact:' + id, as: 'ship' as const, positionM: at(angle - turned), velocity: along(angle - turned), ageS: 4 })
+  const place = at(50 / distanceM), scout = { positionM: at(0), flight: flight(at(0), along(0)), scanner: { ...scanner, contacts: [contact('0a1b', 50 / distanceM), contact('0a1c', .1)] },
+    beside: [{ id: 'other', at: null, positionM: place, closed: true, flight: flight(place, along(0)) }] }
+  const [other, ...contacts] = cockpitWorld(scout, nowMs).contacts.slice(2)
+  assert.deepEqual([other!.label, other!.positionM, other!.attitude?.ahead], ['Scout beside you', place, [0, 1, 0]])
+  assert.deepEqual(contacts.map(({ label, positionM }) => [label, positionM]), [['Flying Scout A1C', at(.1 - turned)]])
+  near(coastedM(contact('0a1c', .1)), at(.1), 1)
 })

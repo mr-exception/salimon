@@ -129,6 +129,8 @@ export function free(player: Player, spot: Point2): boolean {
     [...objects.values()].every(({ deposit, place }) => !deposit || distance(place.point, spot) >= 2)
 }
 
+/** A click hits a spot only to the pixel. */
+const reachedM = .12
 /** Walk any distance over the ground with routes that fit on the screen. */
 export async function travel(player: Player, goal: Point2) {
   const id = ownId(player)
@@ -136,7 +138,7 @@ export async function travel(player: Player, goal: Point2) {
   for (let leg = 0; leg < 25; leg++) {
     const from = canonical(player, id)
     const left = distance(from, goal)
-    if (left < .1) return
+    if (left < reachedM) return
     // In the smallest window, 9 m to the east would click the inventory.
     const share = left < 8.5 ? 1 : 8 / left
     let to: Point2 = [from[0] + (goal[0] - from[0]) * share, from[1] + (goal[1] - from[1]) * share]
@@ -151,7 +153,7 @@ export async function travel(player: Player, goal: Point2) {
     // In a small window the help at the bottom covers part of the ground.
     while (distance(from, to) > 2 && !(await onScreen(player, to)).open) to = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]
     await clickGround(player, to)
-    await expect.poll(() => distance(canonical(player, id), to), { intervals: [50] }).toBeLessThan(.1)
+    await expect.poll(() => distance(canonical(player, id), to), { intervals: [50] }).toBeLessThan(reachedM)
   }
   throw Error('Destination was not reached')
 }

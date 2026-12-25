@@ -146,7 +146,7 @@ The condition panel shows the temperature, radiation and poison outside, also fr
 and the buildup. It warns while something takes health, while exposure builds up, and when a worn module has 20% and 5% left,
 and says when one is used up. A death outside names its cause.
 
-The cockpit asks Core for a plan before each takeoff or landing and shows its duration, energy, wear and touchdown
+The cockpit asks Core for a plan before each takeoff, landing or meeting and shows its duration, energy, wear and touchdown
 speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Manual flight and
 jumps have no server rules yet, so the page does not offer them.
 
@@ -156,6 +156,8 @@ the published conditions there, and Core says why it refuses unsuitable ground. 
 [`world.ts`](../../client/src/online/world.ts) converts Core's positions into the axes of the
 [ground there](../architecture/backend/backend-architecture.md#ground-outside-the-starting-zone).
 
+In orbit the pilot can also choose a flying Scout that the scanner found and meet it. The panel says why Core refuses one.
+
 ### Online cockpit view
 
 Taking the pilot chair of a powered Scout opens the [approved world view](../specifications/navigation/navigation-design.md#approved-n1--interactive-world-view)
@@ -164,7 +166,8 @@ never commands the Scout. The flight programs stand beside it.
 
 - **What it shows:** the Scout at the position and heading that Core reports, and what its
   [scanner](../architecture/backend/backend-architecture.md#live-scanner) found. The planet and the star appear after their first pulse and move as published.
-  Ships and wrecks stay where the latest pulse found them, with the time since then. Far ones are unknown objects without a speed. Where labels would cover each
+  Ships and wrecks stay where the latest pulse found them, with the time since then. A flying Scout
+  within sight is shown as it is now, with its heading. Far ones are unknown objects without a speed. Where labels would cover each
   other, the picture keeps one of them and the list keeps all. Core sends no world
   time, so the star's place comes from the browser's clock. An hour of error would turn it by a tenth of a degree.
 - **Landing site:** while the pilot chooses another place, the camera shows the planet, and a mark stands on the chosen place.

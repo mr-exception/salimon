@@ -138,7 +138,7 @@ Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gatewa
 to its existing HTTP server only when B1 sessions and a live simulation are
 supplied. Reverse-proxied upgrades must arrive through the configured immediate
 trusted ingress with HTTPS asserted. The gateway requires the exact configured
-client Origin, the B1 access cookie and the `salimon.gameplay.v6` subprotocol on
+client Origin, the B1 access cookie and the `salimon.gameplay.v7` subprotocol on
 `/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
 requests and visible replies and closes idle peers on revocation. A new approved
 connection replaces the old connection for that account. The live owner verifies
@@ -283,6 +283,7 @@ emergency reserve, and a flight whose forecast does not end safely.
   highest points are within 5% of that height. The ship then coasts without cost.
 - `landing` starts from that orbit. It turns the orbit over the site where the two planes cross, waits for the right
   place in it, brakes with Reverse and touches down.
+- `meeting` starts from that orbit too. It flies to another ship and waits 50 m behind it.
 
 A landing without a `site` returns to the site that the ship left. `site` is `home`, the ship's own place in the starting
 zone, or the direction of any other place from the planet's centre. That ground has to meet the
@@ -295,7 +296,19 @@ and solid to people walking. Everyone aboard touches down with the ship.
 The place in the starting zone always stays reserved for its ship. A chosen site is free again
 when its landing is called off in orbit, and a site that the ship left when it lands somewhere else.
 
-The [flight programs](../../../core/src/flight/scout-flight.ts) steer, and the shared
+The `targetId` of a meeting is a contact of the ship's own [scanner](#live-scanner). Only a ship that circles the planet without a
+program can be met, and only by one other ship at a time, because both would wait at the same place. Otherwise the forecast answers
+`meeting-refused` with its reason. The other owner need not agree, because nobody comes closer than the waiting place. The ship waits
+with the status `holding` until its pilot stops the program or the other ship starts one of its own or is gone. A ship that is still
+on its way then returns to a round orbit with the status `settling`, also when its pilot calls the meeting off. The
+[proposed values](../../specifications/navigation/flight-physics-and-power.md#meeting-and-docking-in-orbit-proposed-2026-12-25)
+wait for the owner's approval.
+
+Every tick steers by where the other ship was before that tick, so the order of ships never matters. After a restart Core flies
+both through the downtime together. A ship that an outcome left at an earlier tick catches up first, and the other coasts
+until then.
+
+The [flight programs](../../../core/src/flight/scout-flight.ts) steer, also [beside another ship](../../../core/src/flight/meeting.ts), and the shared
 [flight kernel](../../../core/src/flight/README.md) moves the ship with the planet's and star's gravity and the
 published terrain. The [region owner](../../../core/src/online/flights.ts) runs both at the fixed tick with the
 [approved values](../../specifications/navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23).
@@ -307,11 +320,11 @@ People aboard keep walking and working, and the door stays shut. A flight does n
 after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
 its position from the planet's centre, with its `flight` status, velocity and heading.
 
-Not live yet: free manoeuvres and energy for turning. A ship that touches
+Not live yet: free manoeuvres, energy for turning and collisions between ships. A ship that touches
 the ground slowly away from its site would rest there with the status `down`. No live program leads there.
 
 `cancel-flight` ends the running program and returns the energy that is left, in one durable outcome. The ship keeps
-its momentum. It is accepted while a landing still waits in orbit, and near the site where the ship would fall back
+its momentum. It is accepted while a landing still waits in orbit, for a meeting, and near the site where the ship would fall back
 unharmed. Everywhere else it is refused, because the running program is itself the way to a safe orbit or landing.
 
 A contact at 20 m/s or less on its site is a landing. A faster one anywhere destroys the ship, as

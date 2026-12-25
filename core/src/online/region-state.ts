@@ -7,7 +7,8 @@ import type { FieldMark, RegionVisit } from '../exploration/surface-field'
 import type { LifecycleFrame } from '../characters/run-persistence'
 import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
 import type { Vec3 } from '../world/vector'
-import type { ShipFlight } from '../flight/scout-flight'
+import type { MeetingProgram } from '../flight/meeting'
+import type { FlightProgram, ShipFlight } from '../flight/scout-flight'
 import { SCOUT_POD_BERTH, type Point2 } from '../movement/scout-geometry'
 import type { PhysicalChunk } from '../simulation/checkpoints'
 import type { Cargo, StoredCargo } from '../ship/item-custody'
@@ -42,8 +43,11 @@ export interface Avatar {
 }
 
 /** A ship away from its site, as it was at one tick. */
-export interface LiveFlight extends ShipFlight {
+export interface LiveFlight extends Omit<ShipFlight, 'program'> {
   readonly tick: string
+  readonly program?: FlightProgram | MeetingProgram
+  /** Where its aft opening faces. Absent until a program beside another ship has turned it. */
+  readonly aft?: Vec3
   /** The other site that it is landing on. That site is taken from the start of the landing. */
   readonly site?: Vec3
   /** It hit the ground away from its site, or too fast to stay whole. */

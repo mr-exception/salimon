@@ -8,7 +8,7 @@ import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { addCountItem, removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
 import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage,
-  NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type ShipView, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+  NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type MeetingRefusal, type ShipView, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
 import { describeMark, recordMark } from '../../../core/src/exploration/field-marks.ts'
 import { LANDMARK_LABELS, type FieldMark, type RegionVisit } from '../../../core/src/exploration/surface-field.ts'
 import { MARKER_KIT_ID } from '../../../core/src/crafting/scoutFabricator.ts'
@@ -63,6 +63,7 @@ export class SampleServer implements PanelServer, NotebookServer {
   inReach = true
   /** What Core would say about the next chosen landing site. */
   siteRefusal: SiteRefusal | undefined
+  meetingRefusal: MeetingRefusal | undefined
   /** What happens to the next answers: `hold` keeps them, `lose` drops the connection after settling, `drop` before it. */
   network: 'up' | 'hold' | 'lose' | 'drop' | 'busy' = 'up'
   readonly requests: { readonly intent: PlayerIntent; readonly operationId: string }[] = []
@@ -96,7 +97,7 @@ export class SampleServer implements PanelServer, NotebookServer {
 
   async request(intent: PlayerIntent, operationId: string): Promise<Answer> {
     const sequence = String(this.requests.length + 1)
-    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 6, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
+    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 7, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
     this.requests.push({ intent: sent, operationId })
     const { network } = this
     if (network === 'busy') return { status: 'unavailable' }
@@ -106,7 +107,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     const answer = this.#answers.get(operationId) ?? this.#settle(sent)
     this.#answers.set(operationId, answer)
     if (network === 'lose') { this.disconnect(); throw Error('Connection lost') }
-    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 6, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
+    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 7, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
     // Core sends the receipt first and the new snapshot right after it.
     setTimeout(() => this.publish())
     return { status, ...(result && { result }) }
@@ -155,7 +156,7 @@ export class SampleServer implements PanelServer, NotebookServer {
       notebook: { marks: String(this.marks.revision), visits: String(this.visits.revision), markers: String(this.markers.revision) },
       ...(this.followed && { guidance: { markerId: this.followed, distanceM: 0, direction: [0, 0] } }), ship: this.#ship(),
       ...(this.inReach && { storage: [{ id: storeId, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) }] }) }
-    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 6, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
+    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 7, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
     this.#notify()
   }
@@ -209,7 +210,9 @@ export class SampleServer implements PanelServer, NotebookServer {
     const quote = { seconds: 552, energyJ: 6e9, reserveJ: 7.5e9, thrusterWear: 30 }
     const site = intent.kind === 'cancel-flight' ? undefined : intent.site
     if (intent.kind === 'forecast-flight' && this.siteRefusal && site) return answer({ kind: 'site-refused', reason: this.siteRefusal, site })
-    if (intent.kind === 'forecast-flight') return answer({ kind: 'flight-forecast', program: intent.program, ...(site && { site }), ...quote, freeJ: Math.floor(this.goods.machines.power.freeQ / 60) })
+    const targetId = intent.kind === 'cancel-flight' ? undefined : intent.targetId
+    if (intent.kind === 'forecast-flight' && this.meetingRefusal && targetId) return answer({ kind: 'meeting-refused', reason: this.meetingRefusal, targetId })
+    if (intent.kind === 'forecast-flight') return answer({ kind: 'flight-forecast', program: intent.program, ...(site && { site }), ...(targetId && { targetId }), ...quote, freeJ: Math.floor(this.goods.machines.power.freeQ / 60) })
     this.shipRevision++
     const positionM = [0, 2_742_285, 0] as const
     this.scout = { ...scout, positionM, flight: { status: intent.kind === 'cancel-flight' ? 'orbit' : intent.program, altitudeM: 1200, speedMps: 90, positionM, velocityMps: [90, 0, 0], heading: [0, 1, 0] } }

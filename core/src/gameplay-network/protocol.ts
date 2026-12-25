@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 6
-export const gameplaySubprotocol = 'salimon.gameplay.v6'
+export const gameplayVersion = 7
+export const gameplaySubprotocol = 'salimon.gameplay.v7'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -42,9 +42,10 @@ export type LifecycleIntent =
   | MachineRevisions & { readonly kind: 'upgrade-module'; readonly module: UpgradedModule; readonly property: UpgradedProperty; readonly level: number }
   /** Improve the character's own gathering tool at a bench, with carried materials only. */
   | { readonly kind: 'upgrade-tool'; readonly recipeId: string; readonly carriedRevision: string }
-  /** Fly the character's own Scout from its pilot chair. A forecast changes nothing. Starting sets aside the forecast energy and a margin. */
-  | { readonly kind: 'forecast-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite }
-  | { readonly kind: 'start-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite; readonly shipRevision: string }
+  /** Fly the character's own Scout from its pilot chair. A forecast changes nothing. Starting sets aside the forecast energy and a margin.
+   * The target of a meeting is a contact of the ship's scanner. */
+  | { readonly kind: 'forecast-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite; readonly targetId?: string }
+  | { readonly kind: 'start-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite; readonly targetId?: string; readonly shipRevision: string }
   | { readonly kind: 'cancel-flight'; readonly shipRevision: string }
   /** Write down the spot the character stands on, or a feature within 12 m of it. The same thing again updates its mark. */
   | { readonly kind: 'record-mark'; readonly name: string; readonly note: string; readonly landmarkId: string | null }
@@ -63,12 +64,15 @@ export type LifecycleIntent =
   | { readonly kind: 'switch-suit'; readonly gearId: string; readonly wornId: string; readonly carriedRevision: string }
   | MachineRevisions & { readonly kind: 'claim-output'; readonly machine: Machine; readonly jobId: number }
 
-const flightPrograms = ['takeoff', 'landing'] as const
-/** `takeoff` ends in the default orbit, and `landing` returns from there to a site. */
+const flightPrograms = ['takeoff', 'landing', 'meeting'] as const
+/** `takeoff` ends in the default orbit, and `landing` returns from there to a site. `meeting` flies from there to another
+ * ship in orbit and waits beside it. */
 export type FlightProgramKind = typeof flightPrograms[number]
 /** The direction of a site from the planet's centre, or `home` for the ship's own place in the starting zone.
  * A landing without one returns to the site that the ship left. */
 export type LandingSite = 'home' | Direction
+/** Why a ship cannot be met. Only one that circles the planet without a program can, and by one other ship at a time. */
+export type MeetingRefusal = 'unavailable' | 'occupied'
 /** Why a forecast refuses a site: it is in the closed starting area, too close to a ship or wreck, taken by people or
  * things, too steep, too uneven, or on a line where the axes of the ground change. */
 export type SiteRefusal = 'closed' | 'ship' | 'wreck' | 'occupied' | 'slope' | 'rough' | 'seam'
@@ -166,8 +170,9 @@ export interface GameplayCommand {
 
 type Triple = readonly [string, string, string]
 type Direction = readonly [number, number, number]
-const flightStatuses = ['takeoff', 'orbit', 'landing', 'drifting', 'down'] as const
-/** A drifting ship only follows gravity. A ship that is down hit the ground away from its site. */
+const flightStatuses = ['takeoff', 'orbit', 'landing', 'meeting', 'holding', 'docking', 'settling', 'drifting', 'down'] as const
+/** A ship that is `holding` waits beside the one it met. A `settling` ship lost the one it was meeting and returns to a round orbit.
+ * A drifting ship only follows gravity. A ship that is down hit the ground away from its site. */
 export type FlightStatus = typeof flightStatuses[number]
 
 /** What a pulse found. A thing beyond the detail range is `unknown`. */
@@ -371,8 +376,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['take-loot-gear', { gearId: id, ...lootRevisions }],
   ['place-gear', { gearId: id, to: gearPlace, carriedRevision: counter }],
   ['switch-suit', { gearId: id, wornId: id, carriedRevision: counter }],
-  ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite }],
-  ['start-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite, shipRevision: counter }],
+  ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite, targetId: id }],
+  ['start-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite, targetId: id, shipRevision: counter }],
   ['cancel-flight', { shipRevision: counter }],
   ['record-mark', { name: value => written(value, ''), note: value => written('', value), landmarkId: value => value === null || id(value) }],
   ['deploy-marker', { name: value => written(value, ''), placeId: id, carriedRevision: counter }],
@@ -390,7 +395,7 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
 ])
 
 /** Parameters that a request can leave out. */
-const optional = new Set(['site'])
+const optional = new Set(['site', 'targetId'])
 
 export const isLifecycleIntent = (intent: GameplayIntent): intent is LifecycleIntent => lifecycle.has(intent.kind)
 

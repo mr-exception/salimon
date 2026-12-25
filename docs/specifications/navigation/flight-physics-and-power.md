@@ -161,6 +161,29 @@ The landing program first turns the orbit over the site and trims it to 0.2 m/s.
 a hull that follows every small error starts to swing. A forecast that does not end safely is refused. Run
 `node --experimental-strip-types test/ship-balance/sites-report.mts` in `core/` for the full tables.
 
+### Meeting and docking in orbit (proposed 2026-12-25)
+
+These values for [#1282](https://github.com/mr-exception/salimon/issues/1282) wait for the owner's approval.
+[Live flight](../../architecture/backend/backend-architecture.md#live-flight) uses those for meeting.
+
+| Value | Proposed |
+| --- | --- |
+| Speed on the way, relative to the other ship | At most 2 km/s |
+| Waiting place | 50 m behind the other ship, from centre to centre |
+| Side thrusters | 20 kW in any direction, which gives an empty Scout 0.2 m/s². They use Core energy and wear like the main thrusters |
+| Energy set aside | Forecast plus 25%, as for takeoff and landing, and 10 W for one day in the waiting place |
+| The other ship leaves | The program ends, and the ship returns to a round orbit |
+| Final approach | 0.3 m/s |
+| Ports join | At most 0.3 m apart, at 0.5 m/s, and 3° off in direction and roll |
+
+The program waits for the place where both orbits cross, turns into the orbit of the other ship there and flies along it. Main
+thrust ends 200 m away, and the side thrusters do the rest. The [study](../../../core/test/ship-balance/meeting.mts) flies the
+live program between 22 pairs of orbits around the starting planet, each with engines that deliver 90, 100 and 110 % of what was
+asked. All 66 trips arrived and docked. They took 6 to 93 minutes and up to 4 GJ, and docking 2 to 4 minutes. A ship that lost its
+target on the way always came back to an orbit from which it could land. The study uses point ships, so collisions with other
+ships and turning energy remain unqualified. Run `node --experimental-strip-types test/ship-balance/meeting-report.mts` in
+`core/` for the full table.
+
 ### Internal D2.6 relative-flight qualification
 
 The [relative flight kernel](../../../core/src/flight/relative-flight.ts)

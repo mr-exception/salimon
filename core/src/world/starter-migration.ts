@@ -72,7 +72,7 @@ export async function migrateStarterWorld(db: Db, ioTimeoutMs: number): Promise<
       await pods.updateOne({ _id }, { $set: { power: servicePodPower(power, rating, longer) } }, { session })
     }
     const { revision, worldDigest, motionDigest } = superseded
-    for (const name of ['world_outcrop_depletion', 'field_journals']) {
+    for (const name of ['world_outcrop_depletion', 'field_journals', 'field_markers']) {
       await db.collection(name).updateMany({ 'publication.revision': revision,
         'publication.worldDigest': worldDigest, 'publication.motionDigest': motionDigest },
       { $set: { publication: { ...starterWorldPublication } } }, { session })

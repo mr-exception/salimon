@@ -83,6 +83,9 @@ for (const [index, superseded] of supersededStarterPublications.entries()) test(
   await world.collection('world_outcrop_depletion').insertOne({ ...depletion, publication: { ...superseded } })
   const notes = { _id: settlers[1].runId, version: 1, accountId: accounts[1].id, marks: { revision: 3, entries: [] }, visits: { revision: 0, entries: [] } }
   await world.collection('field_journals').insertOne({ ...notes, publication: { ...superseded } })
+  const marker = { _id: 'marker:here', version: 1, regionId: 'starter-s000007', runId: settlers[1].runId, itemId: 'field-marker-kit:v1', revision: 0, name: 'Camp',
+    frame: (await world.collection('characters').findOne({ _id: settlers[1].runId })).frame, tick: { fence: 1, tick: '1' } }
+  await world.collection('field_markers').insertOne({ ...marker, publication: { ...superseded } })
 
   const kept = ['characters', 'ship_custody', 'stasis_pods', 'spawn_bindings', 'starter_site_reservations', 'presence_records']
   const contents = () => Promise.all(kept.map(name => world.collection(name).find().sort({ _id: 1 }).toArray()))
@@ -132,6 +135,7 @@ for (const [index, superseded] of supersededStarterPublications.entries()) test(
   assert.deepEqual(await world.collection('world_outcrop_depletion').findOne(),
     { ...depletion, publication: { ...starterWorldPublication } })
   assert.deepEqual(await world.collection('field_journals').findOne(), { ...notes, publication: { ...starterWorldPublication } })
+  assert.deepEqual(await world.collection('field_markers').findOne(), { ...marker, publication: { ...starterWorldPublication } })
 
   // This depletion has no operation behind it, and an owner refuses balances it cannot explain.
   await assert.rejects(world.start(), /No verified physical checkpoint/)

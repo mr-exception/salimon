@@ -21,6 +21,7 @@ import { removeCountItem } from '../crafting/resourceInventory'
 import { RATION_ID } from '../crafting/scoutFabricator'
 import type { Machine } from '../gameplay-network/protocol'
 import { openFieldJournals } from '../exploration/journal-custody'
+import { openFieldMarkers } from '../exploration/marker-custody'
 import { openStarterField } from '../exploration/starter-field'
 import { openLootRecovery } from '../loot/physical-recovery'
 import { openItemCustody } from '../ship/item-custody'
@@ -107,6 +108,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const loot = openLiveLoot(db, regionId)
   const fieldwork = openFieldwork(openStarterField(catalog))
   const journals = openFieldJournals(db, starterWorldPublication)
+  const markers = openFieldMarkers(db, regionId, starterWorldPublication)
   const presence = openPresence(db)
   const { clock = utcClock } = options
   const key = Buffer.from(options.transferKey)
@@ -771,7 +773,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         for (const [shipId, pod] of Object.entries(podless.length ? await committedPods(podless, session) : {})) {
           machines[shipId] = { ...machines[shipId]!, machines: { ...machines[shipId]!.machines, pod } }
         }
-        return flights.recover({ ...state, machines, loot: await loot.all(session) }, through)
+        return flights.recover({ ...state, machines, loot: await loot.all(session), markers: await markers.all(session) }, through)
       },
       async validate(state, _tick, session) {
         const online = await presences.find({ regionId, state: 'online' }, { session }).toArray()
@@ -786,6 +788,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         if (Object.keys(lying).length !== Object.keys(state.loot).length ||
             Object.values(lying).some(({ lootId, revision }) => state.loot[lootId]?.revision !== revision)) {
           throw Error('Online region disagrees with canonical loot')
+        }
+        const standing = await markers.all(session)
+        if (Object.keys(standing).length !== Object.keys(state.markers).length ||
+            Object.values(standing).some(({ markerId, revision }) => state.markers[markerId]?.revision !== revision)) {
+          throw Error('Online region disagrees with canonical markers')
         }
         for (const deposit of gathering.deposits) {
           if (await items.remaining(deposit, session) !== gathering.remaining(state, deposit)) {

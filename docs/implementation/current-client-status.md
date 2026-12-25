@@ -147,7 +147,7 @@ The condition panel shows the temperature, radiation and poison outside, also fr
 and the buildup. It warns while something takes health, while exposure builds up, and when a worn module has 20% and 5% left,
 and says when one is used up. A death outside names its cause.
 
-The cockpit asks Core for a plan before each takeoff, landing or meeting and shows its duration, energy, wear and touchdown
+The cockpit asks Core for a plan before each flight program and shows its duration, energy, wear and touchdown
 speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Manual flight and
 jumps have no server rules yet, so the page does not offer them.
 
@@ -158,6 +158,9 @@ the published conditions there, and Core says why it refuses unsuitable ground. 
 [ground there](../architecture/backend/backend-architecture.md#ground-outside-the-starting-zone).
 
 In orbit the pilot can also choose a flying Scout that the scanner found and meet it. The panel says why Core refuses one.
+From the waiting place beside it the pilot can dock, once the other owner has pressed "Allow docking" in their own cockpit. Two docked Scouts are drawn as one
+interior. Beside the aft opening the prompts offer both doors, and with both open the character walks across. The cockpit view shows
+the pair aft to aft, without a drawn port. In free flight it still draws the bow along the main thrust, so a Scout seems to turn when it docks. Either owner can undock when both doors are closed.
 
 ### Online cockpit view
 

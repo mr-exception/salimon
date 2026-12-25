@@ -146,7 +146,9 @@ export function openMachineCustody(db: Db) {
     /** Set energy aside for one flight program of the acting character's ship. */
     async setAside({ regionId, actorId }: Pilot, live: LiveMachines, quanta: number, shipRevision: number, tick: LiveTick, session: ClientSession) {
       const { power } = live.machines
-      const reserved = reserveFlight(power, power.revision, THRUST_ID, quanta)
+      // A program that follows another one replaces what that one still had.
+      const released = releaseFlight(power, power.revision, THRUST_ID), { state: free } = released
+      const reserved = reserveFlight(free, free.revision, THRUST_ID, quanta)
       const { ship, revision, live: next } = await commitLive(regionId, live, shipRevision, tick, session, () => {
         if (reserved.kind !== 'accepted') throw new OperationRejected('Not enough energy for this flight')
         return reserved.state

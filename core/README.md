@@ -146,7 +146,9 @@ The [readiness check](test/online/readiness.test.cjs) plays two signed-in player
 the compiled entry point: walking, mining, crafting, a flight to orbit and back, a killed
 Core, a reconnect, sleep in the pod and dropped loot. It uses only the public HTTP and
 gameplay protocol. It moves Core's clock forward, and Core still simulates every tick
-while it runs. Its [second part](test/online/readiness-limits.test.cjs) covers forged and
+while it runs. The [ships check](test/online/readiness-ships.test.cjs)
+takes two players through a meeting in orbit, docking, a visit and a wreck, with Core killed
+at each stage and a week of downtime at the end. Its [last part](test/online/readiness-limits.test.cjs) covers forged and
 revoked access, abusive input, a lost database and a full zone of 16 moving players, and
 prints the pace that it measured.
 

@@ -34,6 +34,8 @@ export const SCOUT_ENTRY_ID = 'scout:entry'
 export const SCOUT_ENTRY_REACH_M = 1.3
 export const SCOUT_ENTRY_HALF_WIDTH_M = 1.5
 export const SCOUT_ENTRY_HALF_DEPTH_M = .15
+/** The outside of the aft opening, which is the docking port. Two docked Scouts touch here. */
+export const SCOUT_PORT_M = SCOUT_POINTS.entry[1] + SCOUT_ENTRY_HALF_DEPTH_M
 
 const fixture = (id: string, [x, y]: Point2, halfWidth: number, halfHeight: number, reachM?: number): ScoutFixture =>
   ({ id, x, y, halfWidth, halfHeight, ...(reachM !== undefined && { reachM }) })

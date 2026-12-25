@@ -20,7 +20,7 @@ class FakeSocket {
   send(text: string) { this.sent.push(decodeGameplayCommand(text)) }
   close() { this.closed = true }
   raw(data: string) { this.onmessage?.call(this as unknown as WebSocket, { data } as MessageEvent) }
-  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 7, ...message } as GameplayMessage)) }
+  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 8, ...message } as GameplayMessage)) }
   end(code: number, reason = '') { this.onclose?.call(this as unknown as WebSocket, { code, reason } as CloseEvent) }
   async answer(status: 'accepted' | 'rejected' | 'unavailable', result?: Record<string, unknown>) {
     const { sequence, operationId } = this.sent.at(-1)!

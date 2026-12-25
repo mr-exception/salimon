@@ -4,7 +4,7 @@ const { once } = require('node:events')
 const { connect: connectTcp, createServer } = require('node:net')
 const { hashNewPassword } = require('../../dist/auth/password')
 const { gameplayPath } = require('../../dist/gameplay-network/protocol')
-const { connect, database, entryPoint, until } = require('./fixture.cjs')
+const { connect, database, entryPoint, rewriteCheckpoint, until } = require('./fixture.cjs')
 
 const password = 'synthetic readiness password'
 
@@ -40,7 +40,25 @@ async function deployment(t, overrides, options) {
   }
   /** Connect as soon as Core admits players again. */
   const join = session => until(async () => connect(url, session.token).catch(() => null), 'Core did not admit the player')
-  return { ...env, ...entry, store, url, request, register, signIn, join }
+  /** Stop Core with a signal and start it again after some downtime. The browser session of each player outlives it. */
+  async function relaunch({ child, exited }, people, signal, downtimeS, edit) {
+    child.kill(signal)
+    await exited
+    await Promise.all(people.map(person => person.client.closed))
+    entry.skip(downtimeS)
+    if (signal === 'SIGKILL') {
+      await env.endAbandonedTransactions()
+      // MongoDB's clock did not move, so its lease has to age by the same downtime.
+      const { matchedCount } = await env.db.collection('simulation_metadata').updateOne(
+        { _id: 'universe', expiresAt: { $lt: new Date(Date.now() + downtimeS * 1000) } }, { $set: { expiresAt: new Date(0) } })
+      assert.equal(matchedCount, 1)
+    }
+    if (edit) await rewriteCheckpoint({ ...env, collection: name => env.db.collection(name) }, { edit })
+    const core = await entry.start()
+    for (const person of people) person.client = await join(person.session)
+    return core
+  }
+  return { ...env, ...entry, store, url, request, register, signIn, join, relaunch }
 }
 
 /** A path to MongoDB that can fail like a network. */
@@ -69,6 +87,21 @@ const entity = (client, id) => client.last().entities.find(entry => entry.id ===
 const place = entry => entry.position.offsets.map(Number)
 const act = (client, action, targetId) => client.ask({ kind: 'interact', action, targetId })
 
+/** Send an intent that Core must accept. */
+async function accepted(client, intent, operationId) {
+  const answer = await client.ask(intent, operationId)
+  assert.equal(answer.status, 'accepted', JSON.stringify([intent, answer]))
+  return answer.result
+}
+/** Walk on a route of Core to a place in a frame. */
+async function walk(core, client, frameId, [x, y]) {
+  const { status, sequence } = await client.ask({ kind: 'walk-to', frameId, x, y })
+  assert.equal(status, 'accepted')
+  const ended = () => client.last().self.lastProcessedInputSequence === sequence && ['arrived', 'failed'].includes(client.last().self.route)
+  while (!ended()) await core.advance(2)
+  assert.equal(client.last().self.route, 'arrived')
+}
+
 /** Provision and enter one character. */
 async function begin(client) {
   const { status, result } = await client.ask({ kind: 'provision' }, randomUUID())
@@ -78,4 +111,4 @@ async function begin(client) {
   return result
 }
 
-module.exports = { act, begin, deployment, entity, place }
+module.exports = { accepted, act, begin, deployment, entity, place, walk }

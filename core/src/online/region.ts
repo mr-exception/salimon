@@ -44,7 +44,7 @@ import type { Vec3 } from '../world/vector'
 import { openCrashes } from './crashes'
 import { hazardous, wornInventory } from './exposure'
 import { openFieldwork } from './fieldwork'
-import { openFlights } from './flights'
+import { openFlights, type FlightKind } from './flights'
 import { openGathering, type PlacedDeposit } from './gathering'
 import { openLandingSites } from './landing-sites'
 import { openLifetimes } from './lifetimes'
@@ -613,8 +613,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** Machines pay for flight, so a recovered outcome of a flying ship holds both. */
-  const flownWith = ({ world }: LifecycleEffect, shipId: string): Pick<WorldChange, 'flown'> =>
-    world.ships[shipId]?.flight ? { flown: [world.ships[shipId]] } : {}
+  const flownWith = ({ world: { ships } }: LifecycleEffect, shipId: string): Pick<WorldChange, 'flown'> => {
+    const ship = ships[shipId], docked = ship?.flight?.docked
+    return ship?.flight ? { flown: [ship, ...docked === undefined ? [] : [ships[docked]!]] } : {}
+  }
 
   /** Settle one request to a machine of the ship the character stands in, together with the live progress it builds on. */
   async function useMachines(avatar: Avatar, fixture: 'core' | 'cockpit' | 'storage' | 'locker' | 'pod' | Machine, request: MachineRequest,
@@ -663,14 +665,17 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         site = chosen
       }
     }
-    const { targetId } = intent, { ships: around } = effect.world
+    const { targetId } = intent
+    // The other one of two ships that come apart starts to drift by itself.
+    const [apart, freed] = program === 'undocking' ? flights.undock(ship, effect.world.ships) : []
+    const around = freed ? { ...effect.world.ships, [freed.shipId]: freed } : effect.world.ships
     if ((targetId === undefined) !== (program !== 'meeting')) throw Error('Exactly a meeting has a target')
-    const flight = program === 'meeting' ? flights.meet(ship, scanner.shipOf(effect.world, ship.shipId, targetId!), around)
-      : flights.prepare(ship, program, aboardGrams({ stores: committed.state.stores, machines: live.machines }) / 1000, { ...tick, epoch }, site)
+    const flight = apart ?? (program === 'docking' ? flights.dock(ship, around) : program === 'meeting' ? flights.meet(ship, scanner.shipOf(effect.world, ship.shipId, targetId!), around)
+      : flights.prepare(ship, program as FlightKind, aboardGrams({ stores: committed.state.stores, machines: live.machines }) / 1000, { ...tick, epoch }, site))
     if (!flight) throw Error(program === 'takeoff' ? 'Ship is already away' : 'Landing starts from a verified orbit')
     if (typeof flight === 'string') {
-      if (intent.kind === 'forecast-flight') return { result: { kind: 'meeting-refused', reason: flight, targetId: targetId! } }
-      throw Error('This ship cannot be met now')
+      if (intent.kind === 'forecast-flight') return { result: { kind: 'meeting-refused', reason: flight, ...(targetId !== undefined && { targetId }) } }
+      throw Error('This ship cannot be reached now')
     }
     const forecast = await flights.forecast(flight, around)
     if (!forecast) throw Error('No safe flight was found')
@@ -681,7 +686,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (energyLeft(live.machines.modules, 'thruster') < reserveQ) throw Error('The thrusters are too worn for this flight')
     const reserved = await machinery.setAside(carrier(run), live, reserveQ, Number(intent.shipRevision), tick, session)
     return { result: { kind: 'flight-started', ...quoted, shipRevision: String(reserved.revision) },
-      change: { ships: [{ ...ship, flight }], machines: [reserved.live], stored: reserved.stored } }
+      change: { ships: [{ ...ship, flight }, ...freed ? [freed] : []], machines: [reserved.live], stored: reserved.stored } }
   }
 
   /** Join this transaction to the account's live session and the character's current presence. */
@@ -834,7 +839,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         let world = walking.walk(next.state, tick.fence, tick.tick)
         for (const { command } of commands) {
           if (command.kind !== 'act') continue
-          const acted = (command.action === 'open' || command.action === 'close' || command.action === 'stand' ? walking : gathering)
+          const acted = (['open', 'close', 'stand', 'allow-docking', 'refuse-docking'].includes(command.action) ? walking : gathering)
             .act(world, tick.fence, command)
           world = acted ?? world
           options.settled(command.token, { accepted: acted !== null })

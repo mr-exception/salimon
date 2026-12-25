@@ -1,5 +1,5 @@
 import { WALK_SPEED_MPS } from '../../../core/src/movement/walking.ts'
-import { minus } from '../../../core/src/movement/step.ts'
+import { into, minus } from '../../../core/src/movement/step.ts'
 import type { ExpeditionAudioState } from '../audio/ExpeditionAudio.tsx'
 import { strideOn, type Footfall } from '../audio/fieldAudio.ts'
 import { cabinAcoustics } from '../audio/scoutAcoustics.ts'
@@ -8,7 +8,7 @@ import { add, length, scale, sub, type Vec3 } from '../math.ts'
 import { scoutEntities } from '../scoutLayout.ts'
 import { cockpitDark, conditionsOf } from './condition.ts'
 import type { OnlineFrame } from './session.ts'
-import { doorInReach, homePlanet, placeAt, type OnlineFlight, type OnlineScout, type Spot } from './world.ts'
+import { doorsInReach, homePlanet, placeAt, type OnlineFlight, type OnlineScout, type Spot } from './world.ts'
 
 /** How the player's character moves on the screen, where its steps are heard. */
 interface HeardWorld {
@@ -92,11 +92,11 @@ export class OnlineSound {
     const { self, scouts, objects, tick } = view
     const { shipId, point } = placeAt(own.spot, scouts)
     const inside = shipId !== null
-    const scout = inside ? scouts.get(shipId) : doorInReach(own.spot, scouts)
+    const scout = inside ? scouts.get(shipId) : doorsInReach(own.spot, scouts)[0]
     const ship = inside && self?.ship?.id === shipId ? self.ship : undefined
     const powered = !!ship && ship.chargeJ > 0
     const running = ship ? { core: powered, cockpit: powered, fabricator: ship.fabricator.job?.paused === false, bench: ship.bench.job?.paused === false } : null
-    const listener = inside || !scout?.at ? point : minus(own.spot.point, scout.at)
+    const listener = inside || !scout ? point : into(scout, own.spot.point)
     const targetId = self?.gathering?.targetId
     const conditions = self ? conditionsOf(self, cockpitDark(self, own.posture)) : []
     return {

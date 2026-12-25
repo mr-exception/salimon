@@ -171,6 +171,11 @@ In the live world, people walk into the wrecks that lie on the ground. The [regi
 owner](../../architecture/backend/backend-architecture.md#live-wrecks) moves them itself, so the boarding service for
 wrecks in open space stays internal.
 
+Two Scouts [dock in the live world](../../architecture/backend/backend-architecture.md#live-flight) under the same rules: funded approach,
+consent, matched ports, closed doors for release and no rights through docking. The region owner keeps the pair and the crossings in its checkpointed state, like doors and
+walking. The latch, passage and ship adapter below stay internal until stations and
+stabilizers go live in [#1332](https://github.com/mr-exception/salimon/issues/1332).
+
 The internal [docking contact evaluator](../../../core/src/docking/contact.ts)
 compares two current port samples in a common inertial frame. It checks
 compatibility, occupancy, opposed port axes, roll and relative linear and
@@ -203,9 +208,7 @@ locked inertial poses at the instant of release and publishes them with passage
 retirement. The same entry point exposes authenticated passage. The isolated
 integration uses the approved target-relative flight kernel and the existing
 Mongo-backed qualification owner. Fixture port geometry and limits qualify
-the internal transition. The live world owner still supplies installed port
-geometry, clearance and committed flight and frame custody under
-[#1282](https://github.com/mr-exception/salimon/issues/1282).
+the internal transition.
 
 The internal [station docking adapter](../../../core/src/docking/station-adapter.ts)
 ([#1225](https://github.com/mr-exception/salimon/issues/1225)) reuses that

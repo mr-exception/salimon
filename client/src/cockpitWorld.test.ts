@@ -106,9 +106,15 @@ test('a ship close enough to see is shown once, as it is now, while others stay 
   const along = (angle: number): Vec3 => [speedMps * Math.cos(angle), -speedMps * Math.sin(angle), 0], turned = 4 * speedMps / distanceM
   const contact = (id: string, angle: number) => ({ id: 'contact:' + id, as: 'ship' as const, positionM: at(angle - turned), velocity: along(angle - turned), ageS: 4 })
   const place = at(50 / distanceM), scout = { positionM: at(0), flight: flight(at(0), along(0)), scanner: { ...scanner, contacts: [contact('0a1b', 50 / distanceM), contact('0a1c', .1)] },
-    beside: [{ id: 'other', at: null, positionM: place, closed: true, flight: flight(place, along(0)) }] }
+    beside: [{ id: 'other', space: 'other', at: [0, 0] as const, positionM: place, closed: true, flight: flight(place, along(0)) }] }
   const [other, ...contacts] = cockpitWorld(scout, nowMs).contacts.slice(2)
   assert.deepEqual([other!.label, other!.positionM, other!.attitude?.ahead], ['Scout beside you', place, [0, 1, 0]])
   assert.deepEqual(contacts.map(({ label, positionM }) => [label, positionM]), [['Flying Scout A1C', at(.1 - turned)]])
   near(coastedM(contact('0a1c', .1)), at(.1), 1)
+
+  // Two docked Scouts are drawn aft to aft, whichever way the flight heads.
+  const [beside] = scout.beside, apart = add(at(0), [0, 0, 11.3])
+  const pair = cockpitWorld({ ...scout, flight: { ...scout.flight, status: 'docked', dockedTo: 'other' }, beside: [{ ...beside, positionM: apart }] }, nowMs)
+  assert.deepEqual([pair.ship, pair.contacts[2]!].map(({ label, attitude }) => [label, attitude!.ahead.map(Math.round), attitude!.up]),
+    [['Your Scout', [0, 0, -1], [0, 1, 0]], ['Docked Scout', [0, 0, 1], [0, 1, 0]]])
 })

@@ -1,4 +1,4 @@
-import { SCOUT_ENTRY_DOOR, SCOUT_FIXTURES, SCOUT_LOCKER, type Point2 } from './scout-geometry.ts'
+import { SCOUT_ENTRY_DOOR, SCOUT_ENTRY_HALF_DEPTH_M, SCOUT_FIXTURES, SCOUT_LOCKER, SCOUT_PORT_M, type Point2 } from './scout-geometry.ts'
 import { samplePhysicalSurface, WALK_RADIUS_M, type SurfaceObstacle } from './surface-physics.ts'
 import { crossesScoutEntry } from './walking.ts'
 
@@ -18,7 +18,18 @@ export interface PlacedScout {
   readonly closed: boolean
   /** The utility locker is built. */
   readonly locker?: boolean
+  /** It is docked to the Scout that the character is aboard, aft to aft, so its own axes point the other way. */
+  readonly turned?: true
 }
+type Placing = Pick<PlacedScout, 'at' | 'turned'>
+/** Where a docked Scout is in the axes of the one it is docked to. */
+export const DOCKED: Placing = { at: [0, 2 * SCOUT_PORT_M], turned: true }
+/** Two docked Scouts share the axes of the one whose ID comes first, for input and for drawing. Whether this is the other one. */
+export const facesBack = (shipId: string, docked: string | undefined) => docked !== undefined && docked < shipId
+/** A point in a Scout's own axes, seen from around it. */
+export const outOf = ({ at, turned }: Placing, point: Point2): Point2 => turned ? minus(at, point) : plus(at, point)
+/** A point around a Scout, in its own axes. */
+export const into = ({ at, turned }: Placing, point: Point2): Point2 => turned ? minus(at, point) : minus(point, at)
 
 export interface WalkSurroundings {
   readonly scouts: readonly PlacedScout[]
@@ -33,15 +44,18 @@ export interface WalkSurroundings {
 export const personObstacle = (id: string, [x, y]: Point2): SurfaceObstacle =>
   ({ id, x, y, halfWidth: WALK_RADIUS_M, halfHeight: WALK_RADIUS_M })
 
-export const scoutSolids = ({ at, closed, locker }: PlacedScout): SurfaceObstacle[] =>
-  [...SCOUT_FIXTURES, ...(closed ? [SCOUT_ENTRY_DOOR] : []), ...(locker ? [SCOUT_LOCKER] : [])]
-    .map(fixture => ({ ...fixture, x: fixture.x + at[0], y: fixture.y + at[1] }))
+export const scoutSolids = (scout: PlacedScout): SurfaceObstacle[] =>
+  [...SCOUT_FIXTURES, ...(scout.closed ? [SCOUT_ENTRY_DOOR] : []), ...(scout.locker ? [SCOUT_LOCKER] : [])].map(fixture => {
+    const [x, y] = outOf(scout, [fixture.x, fixture.y])
+    return { ...fixture, x, y }
+  })
 
 export const touching = ([x, y]: Point2, obstacles: readonly SurfaceObstacle[]) =>
   samplePhysicalSurface({ x, y, radiusM: WALK_RADIUS_M }, obstacles).collision
 
 /** Move one character through its sweeps. The region owner and the browser's prediction share this step.
- * `crossed` names the Scout whose open aft door the character passed, in either direction. */
+ * `crossed` is the Scout whose open aft door the character passed, in either direction. From a docked Scout that is the
+ * Scout on the other side. */
 export function stepWalk(start: Point2, sweeps: readonly Point2[], { scouts, people, aboardId, beyond }: WalkSurroundings):
   { readonly point: Point2; readonly stopped: boolean; readonly crossed?: PlacedScout } {
   const nearby = scouts.filter(({ at }) => Math.hypot(...minus(at, start)) < scoutNearM)
@@ -59,7 +73,9 @@ export function stepWalk(start: Point2, sweeps: readonly Point2[], { scouts, peo
     else stopped = true
   }
   if (point[0] === start[0] && point[1] === start[1]) return { point: start, stopped }
-  const crossed = nearby.find(({ shipId, at }) => (aboardId === undefined || shipId === aboardId) &&
-    crossesScoutEntry(minus(start, at), minus(point, at), aboardId !== undefined))
+  const joined = scouts.find(({ turned }) => turned)
+  const passed = nearby.find(scout => (aboardId === undefined || scout.shipId === aboardId) &&
+    crossesScoutEntry(into(scout, start), into(scout, point), aboardId !== undefined, joined ? SCOUT_ENTRY_HALF_DEPTH_M : 0))
+  const crossed = passed && !passed.closed ? joined ?? passed : passed
   return crossed?.closed ? { point: start, stopped: true } : { point, stopped, ...(crossed && { crossed }) }
 }

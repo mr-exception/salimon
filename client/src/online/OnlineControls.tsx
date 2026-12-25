@@ -38,7 +38,7 @@ const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator
 
 function describe(use: Use): readonly [name: string, action: string] {
   switch (use.kind) {
-    case 'door': return ['Aft boarding door', use.closed ? onlineText.openDoor : onlineText.closeDoor]
+    case 'door': return use.across ? ['Door of the other Scout', use.closed ? onlineText.openOtherDoor : onlineText.closeOtherDoor] : ['Aft boarding door', use.closed ? onlineText.openDoor : onlineText.closeDoor]
     case 'fixture': return [fixtureNames[use.fixture], `Open ${fixtureNames[use.fixture]}`]
     case 'pod': return ['Stasis pod', 'Open Stasis pod']
     case 'loot': return ['Dropped belongings', 'Search dropped belongings']

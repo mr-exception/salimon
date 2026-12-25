@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 7
-export const gameplaySubprotocol = 'salimon.gameplay.v7'
+export const gameplayVersion = 8
+export const gameplaySubprotocol = 'salimon.gameplay.v8'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -68,15 +68,16 @@ export type LifecycleIntent =
   | { readonly kind: 'switch-suit'; readonly gearId: string; readonly wornId: string; readonly carriedRevision: string }
   | MachineRevisions & { readonly kind: 'claim-output'; readonly machine: Machine; readonly jobId: number }
 
-const flightPrograms = ['takeoff', 'landing', 'meeting'] as const
+const flightPrograms = ['takeoff', 'landing', 'meeting', 'docking', 'undocking'] as const
 /** `takeoff` ends in the default orbit, and `landing` returns from there to a site. `meeting` flies from there to another
- * ship in orbit and waits beside it. */
+ * ship in orbit and waits beside it. `docking` goes on from there to its port, and `undocking` comes back to the waiting place. */
 export type FlightProgramKind = typeof flightPrograms[number]
 /** The direction of a site from the planet's centre, or `home` for the ship's own place in the starting zone.
  * A landing without one returns to the site that the ship left. */
 export type LandingSite = 'home' | Direction
-/** Why a ship cannot be met. Only one that circles the planet without a program can, and by one other ship at a time. */
-export type MeetingRefusal = 'unavailable' | 'occupied'
+/** Why a ship cannot be met. Only one that circles the planet without a program can, and by one other ship at a time.
+ * Docking also needs that its owner allows it. */
+export type MeetingRefusal = 'unavailable' | 'occupied' | 'not-allowed'
 /** Why a forecast refuses a site: it is in the closed starting area, too close to a ship or wreck, taken by people or
  * things, too steep, too uneven, or on a line where the axes of the ground change. */
 export type SiteRefusal = 'closed' | 'ship' | 'wreck' | 'occupied' | 'slope' | 'rough' | 'seam'
@@ -109,7 +110,7 @@ interface LootRevisions {
   readonly carriedRevision: string
 }
 
-const physicalActions = ['open', 'close', 'stand', 'equip-tool', 'stow-tool', 'gather', 'stop-gathering'] as const
+const physicalActions = ['open', 'close', 'stand', 'allow-docking', 'refuse-docking', 'equip-tool', 'stow-tool', 'gather', 'stop-gathering'] as const
 /** Actions that settle at their tick without a durable transaction. */
 export type PhysicalAction = typeof physicalActions[number]
 export const isPhysicalAction = (action: string): action is PhysicalAction => physicalActions.includes(action as PhysicalAction)
@@ -118,11 +119,12 @@ export type GameplayIntent =
   | LifecycleIntent
   /** Bound to this connection. A new connection always enters again. */
   | { readonly kind: 'enter' }
-  /** Walking direction in ground axes, held until the next move. The server owns speed and position. */
+  /** Walking direction in ground axes, held until the next move. The server owns speed and position.
+   * Aboard two docked ships it uses the axes of the ship whose ID comes first, so that it keeps its meaning from one to the other. */
   | { readonly kind: 'move'; readonly x: number; readonly y: number }
   /** Walk around obstacles to a spot, given by its x and z offsets in a visible frame. */
   | { readonly kind: 'walk-to'; readonly frameId: string; readonly x: number; readonly y: number }
-  /** `open` and `close` use `<shipId>:entry`, `sit` and `stand` use `<shipId>:cockpit`, `enter-pod` uses the pod ID.
+  /** `open` and `close` use `<shipId>:entry`, `sit`, `stand`, `allow-docking` and `refuse-docking` use `<shipId>:cockpit`, `enter-pod` uses the pod ID.
    * `equip-tool` and `stow-tool` use `gathering-tool`, `gather` and `stop-gathering` use the outcrop's entity ID.
    * Actions name the wanted state, so a repeated request never undoes itself. */
   | { readonly kind: 'interact'; readonly action: PhysicalAction | 'sit' | 'enter-pod'; readonly targetId: string }
@@ -174,7 +176,7 @@ export interface GameplayCommand {
 
 type Triple = readonly [string, string, string]
 type Direction = readonly [number, number, number]
-const flightStatuses = ['takeoff', 'orbit', 'landing', 'meeting', 'holding', 'docking', 'settling', 'drifting', 'down'] as const
+const flightStatuses = ['takeoff', 'orbit', 'landing', 'meeting', 'holding', 'docking', 'docked', 'undocking', 'settling', 'drifting', 'down'] as const
 /** A ship that is `holding` waits beside the one it met. A `settling` ship lost the one it was meeting and returns to a round orbit.
  * A drifting ship only follows gravity. A ship that is down hit the ground away from its site. */
 export type FlightStatus = typeof flightStatuses[number]
@@ -202,7 +204,9 @@ export interface VisibleEntity {
   /** Ships only: a planned locker is no obstacle yet. Absent while its mount is empty. */
   readonly locker?: 'planned' | 'built'
   /** Ships away from their site only. Position, velocity in m/s and heading use the planet's axes. */
-  readonly flight?: { readonly status: FlightStatus; readonly velocity: Direction; readonly heading: Direction }
+  readonly flight?: { readonly status: FlightStatus; readonly velocity: Direction; readonly heading: Direction
+    /** The ship that it is docked to, aft to aft and with the same heading. */
+    readonly dockedTo?: string }
   /** Gatherable objects only. A spent outcrop stays visible with nothing remaining. */
   readonly deposit?: { readonly itemId: string; readonly remaining: number }
   /** Objects that hold what someone dropped. The contents show within reach. */
@@ -279,6 +283,8 @@ export interface ShipView {
   readonly fabricator: MachineView
   readonly bench: MachineView
   readonly modules: Readonly<Record<WearingModule, ModuleView>> & { readonly storage: UpgradeView }
+  /** Whether other ships may dock. */
+  readonly docking: 'allowed' | 'refused'
   /** What the utility locker holds of its materials, and how far its assembly is. The end waits while someone stands at the mount. */
   readonly locker?: { readonly items: Readonly<Record<string, number>>; readonly progress: number }
 }
@@ -542,7 +548,7 @@ function validLocker(value: unknown) {
 
 function validShip(value: unknown) {
   const ship = fields(value)
-  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench', 'modules', ...(Object.hasOwn(ship, 'locker') ? ['locker'] : [])]) && id(ship.id) &&
+  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench', 'modules', 'docking', ...(Object.hasOwn(ship, 'locker') ? ['locker'] : [])]) && id(ship.id) && ['allowed', 'refused'].includes(ship.docking as string) &&
     (!Object.hasOwn(ship, 'locker') || validLocker(ship.locker)) && counter(ship.revision) &&
     amount(ship.chargeJ) && amount(ship.capacityJ) && validModules(ship.modules) &&
     validItems(ship.stock) && validMachine(ship.fabricator) && validMachine(ship.bench) && Array.isArray(ship.fuel) && ship.fuel.every(slot => {
@@ -586,7 +592,8 @@ const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('o
 
 function validFlight(value: unknown) {
   const flight = fields(value)
-  return flight !== null && exact(flight, ['status', 'velocity', 'heading']) && flightStatuses.includes(flight.status as FlightStatus) &&
+  const docked = flight !== null && Object.hasOwn(flight, 'dockedTo')
+  return flight !== null && exact(flight, ['status', 'velocity', 'heading', ...(docked ? ['dockedTo'] : [])]) && (!docked || id(flight.dockedTo)) && flightStatuses.includes(flight.status as FlightStatus) &&
     [flight.velocity, flight.heading].every(vector => triple(vector, Number.isFinite))
 }
 

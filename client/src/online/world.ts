@@ -2,10 +2,10 @@ import publication from '../../../core/src/world/publications/starter-zone-s0000
 import motion from '../../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
 import type { FlightStatus, ScannerContact, VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
 import { dot, type Vec3 } from '../math.ts'
-import { minus, plus } from '../../../core/src/movement/step.ts'
+import { DOCKED, facesBack, into, outOf } from '../../../core/src/movement/step.ts'
 import { LANDING_SITE } from '../../../core/src/world/landing-pad.ts'
 import { openGround, type GroundChart } from '../../../core/src/world/ground.ts'
-import { SCOUT_ENTRY_REACH_M, SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
+import { SCOUT_ENTRY_REACH_M, SCOUT_POINTS, SCOUT_PORT_M, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 
 /** The world this build can draw and predict. Any other catalog needs another build. */
 export const onlineCatalog = {
@@ -50,12 +50,19 @@ export interface OnlineFlight {
   readonly velocityMps: Vec3
   /** Where the bow points, in the same axes. */
   readonly heading: Vec3
+  /** The Scout that it is docked to. */
+  readonly dockedTo?: string
 }
 
 export interface OnlineScout {
   readonly id: string
-  /** Its origin on the ground, or null while it is away from its site. */
-  readonly at: Point2 | null
+  /** Where it is drawn. The ground and all landed Scouts share one space. A Scout in flight is its own, and two docked
+   * ones share the space and the axes of the one whose ID comes first. */
+  readonly space: string
+  /** Its origin in that space. */
+  readonly at: Point2
+  /** It is the other one of two docked Scouts, so its own axes point the other way. */
+  readonly turned?: true
   /** Where it stands or flies, from the planet's centre. */
   readonly positionM: Vec3
   readonly closed: boolean
@@ -111,7 +118,7 @@ export interface OnlineView {
   readonly self?: NonNullable<VisibleSnapshot['self']>
 }
 
-/** Where something is drawn. Ground and landed Scouts share one space. A Scout in flight is its own. */
+/** Where something is drawn. */
 export interface Spot {
   readonly space: string
   readonly point: Point2
@@ -125,7 +132,7 @@ function offsetsOf({ position: { cells, offsets: [x, y, z] } }: VisibleEntity): 
 
 function flying({ flight }: VisibleEntity, positionM: Vec3): OnlineFlight | undefined {
   return flight && { status: flight.status, speedMps: Math.hypot(...flight.velocity), positionM, velocityMps: flight.velocity, heading: flight.heading,
-    altitudeM: Math.max(0, Math.hypot(...positionM) - publication.physical.radius_meters) }
+    ...(flight.dockedTo !== undefined && { dockedTo: flight.dockedTo }), altitudeM: Math.max(0, Math.hypot(...positionM) - publication.physical.radius_meters) }
 }
 
 /** The chart for a view around `positionM`. The earlier one stays while it serves, so that nothing jumps. Core steers
@@ -162,9 +169,11 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
   const contacts: OnlineContact[] = []
   for (const entity of ships.values()) {
     if (!entity.flight && entity.position.frameId !== onlineCatalog.groundFrame) throw Error('Unsupported ship frame')
-    const positionM = offsetsOf(entity), flight = flying(entity, positionM), at = flight ? null : ground.pointOn(chart, positionM)
+    const positionM = offsetsOf(entity), flight = flying(entity, positionM), turned = flight && facesBack(entity.id, flight.dockedTo)
+    const at = turned ? DOCKED.at : flight ? [0, 0] as const : ground.pointOn(chart, positionM)
+    const space = turned ? flight.dockedTo! : flight ? entity.id : GROUND
     // What stands beyond the chart is far out of sight.
-    if (at !== undefined) scouts.set(entity.id, { id: entity.id, at, positionM, closed: entity.door === 'closed',
+    if (at !== undefined) scouts.set(entity.id, { id: entity.id, space, at, ...(turned && { turned }), positionM, closed: entity.door === 'closed',
       ...(entity.locker && { locker: entity.locker }), ...(flight && { flight }), ...(entity.wreck && { wreck: true }) })
   }
   const placed = (entity: VisibleEntity): Place | undefined => {
@@ -188,7 +197,7 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
 export function spotOf({ shipId, point }: Place, scouts: OnlineView['scouts']): Spot | undefined {
   if (shipId === null) return { space: GROUND, point }
   const scout = scouts.get(shipId)
-  return scout && (scout.at ? { space: GROUND, point: plus(scout.at, point) } : { space: shipId, point })
+  return scout && { space: scout.space, point: outOf(scout, point) }
 }
 
 /** The visible Scout floor. Its aft end is the entry door. */
@@ -196,20 +205,30 @@ const deck = { halfWidthM: 2.6, bowM: -6.49 } as const
 
 /** The place under a drawn spot, for walking there. */
 export function placeAt({ space, point }: Spot, scouts: OnlineView['scouts']): Place {
-  if (space !== GROUND) return { shipId: space, point }
-  for (const { id, at } of scouts.values()) {
-    if (!at) continue
-    const [x, y] = minus(point, at)
+  if (space !== GROUND) {
+    const other = point[1] > SCOUT_PORT_M ? [...scouts.values()].find(scout => scout.space === space && scout.turned) : undefined
+    return other ? { shipId: other.id, point: into(other, point) } : { shipId: space, point }
+  }
+  for (const scout of scouts.values()) {
+    if (scout.space !== GROUND) continue
+    const { id } = scout, [x, y] = into(scout, point)
     if (Math.abs(x) <= deck.halfWidthM && y >= deck.bowM && y < SCOUT_POINTS.entry[1]) return { shipId: id, point: [x, y] }
   }
   return { shipId: null, point }
 }
 
-/** The landed Scout whose aft door is in reach. Core checks again before the door moves. */
-export function doorInReach({ space, point }: Spot, scouts: OnlineView['scouts']): OnlineScout | undefined {
-  if (space !== GROUND) return
-  return [...scouts.values()].find(({ at, wreck }) =>
-    at && !wreck && Math.hypot(...minus(point, plus(at, SCOUT_POINTS.entry))) <= SCOUT_ENTRY_REACH_M)
+/** Metres to the aft door of a Scout in the same space. */
+export const doorAwayM = (scout: OnlineScout, { point }: Spot) => {
+  const [x, y] = into(scout, point), [doorX, doorY] = SCOUT_POINTS.entry
+  return Math.hypot(x - doorX, y - doorY)
+}
+/** The Scouts whose aft door is in reach, nearest first. In flight only docked ones have a door that leads somewhere, and the
+ * other door is reached through one's own. Core checks again before a door moves. */
+export function doorsInReach(spot: Spot, scouts: OnlineView['scouts']): readonly OnlineScout[] {
+  const aboard = spot.space === GROUND ? undefined : scouts.get(placeAt(spot, scouts).shipId!)
+  return [...scouts.values()].filter(scout => scout.space === spot.space && !scout.wreck && doorAwayM(scout, spot) <= SCOUT_ENTRY_REACH_M &&
+    (!scout.flight || scout.flight.dockedTo !== undefined && (scout === aboard || !aboard?.closed)))
+    .sort((a, b) => doorAwayM(a, spot) - doorAwayM(b, spot))
 }
 
 /** Whether a spot lies at the end of the ground where Core lets a character walk. */

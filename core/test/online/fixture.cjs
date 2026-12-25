@@ -116,7 +116,7 @@ async function entryPoint(env, overrides, { advancing = false } = {}) {
 const offsetMs = Number(require('node:fs').readFileSync(${JSON.stringify(clockFile)}, 'utf8'))
 console.log(['C0000201', '192.0.2.1', 2, ((Date.now() + offsetMs) / 1000).toFixed(3), '0.001', 0, 0, 0, 0, 0, '0.0005', '0.00025', 1, 'Normal'].join(','))
 `, { mode: 0o700 })
-  await writeFile(leapSecondsPath, '#@ ' + (Math.floor(Date.now() / 1000) + 86_400 + 2_208_988_800) + '\n3692217600 37\n')
+  await writeFile(leapSecondsPath, '#@ ' + (Math.floor(Date.now() / 1000) + 30 * 86_400 + 2_208_988_800) + '\n3692217600 37\n')
   const probe = createServer().listen(0, '127.0.0.1')
   await once(probe, 'listening')
   const { port } = probe.address()
@@ -253,7 +253,7 @@ async function connect(url, token, protocol = 'https') {
     /** Send one intent and wait for its durable receipt. */
     async ask(intent, operationId = ['enter', 'move', 'walk-to', 'read-notebook', 'follow-marker'].includes(intent.kind) ? undefined : randomUUID()) {
       const id = String(++sequence)
-      ws.send(JSON.stringify({ version: 7, kind: 'command', sequence: id, intent, ...(operationId && { operationId }) }))
+      ws.send(JSON.stringify({ version: 8, kind: 'command', sequence: id, intent, ...(operationId && { operationId }) }))
       return until(() => messages.find(message => message.kind === 'receipt' && message.sequence === id),
         intent.kind + ' was not acknowledged')
     },

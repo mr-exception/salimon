@@ -73,7 +73,7 @@ const machineView = (job: { readonly id: number; readonly recipeId: string; read
   ...(output && { output: { jobId: output.jobId, recipeId: output.recipeId } }) })
 
 /** What the ship's own panels show aboard. */
-function shipView(stores: readonly StoredCargo[], machines: ShipMachines): ShipView {
+function shipView(stores: readonly StoredCargo[], machines: ShipMachines, docking: ShipView['docking']): ShipView {
   const { power, fuel, fabricator, bench, modules, pod, locker } = machines
   const { shipId, revision } = stores[0]!
   const stock: Record<string, number> = {}
@@ -87,7 +87,7 @@ function shipView(stores: readonly StoredCargo[], machines: ShipMachines): ShipV
       remaining: 1 - Number(slot.generatedJ60) / (60 * scoutFuelCatalog(fuel.catalogVersion).get(slot.itemId).yieldJoules) }),
     fabricator: machineView(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
     bench: machineView(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray),
-    modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) },
+    modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) }, docking,
     ...(locker && { locker: { items: locker.items, progress: locker.completedTicks / UTILITY_LOCKER.ticks } }) }
 }
 
@@ -230,7 +230,8 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         ...ships.map(({ shipId, frame, door = 'open' as const, flight }) => {
           const locker = world.machines[shipId]?.machines.locker
           return { ...visible('ship', shipId, 0, flight ? { ...frame, position: flight.motion.positionM } : frame), door,
-            ...(flight && { flight: { status: flightStatus(flight), velocity: flight.motion.velocityMps, heading: flight.heading } }),
+            ...(flight && { flight: { status: flightStatus(flight), velocity: flight.motion.velocityMps, heading: flight.heading,
+              ...(flight.docked !== undefined && { dockedTo: flight.docked }) } }),
             ...(locker && { locker: lockerBuilt(locker) ? 'built' as const : 'planned' as const }) }
         }),
         ...fixed.map(deposit => {
@@ -254,7 +255,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       return { snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
-          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines) }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
+          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world.ships[own.frame.supportId]?.docking ?? 'refused') }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
         ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),
         ...(climate && { climate }), ...(own.exposure && (own.exposure.meters || own.exposure.harm) && { exposure: exposureView(own.exposure) }),
         ...(scanning !== undefined && { scanner: region.scanner.chart(world, scanning) }),

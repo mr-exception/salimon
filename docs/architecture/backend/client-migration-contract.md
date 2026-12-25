@@ -27,17 +27,21 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v1`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v2`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
 3. `provision` creates a character once, and `enter` puts it into the world. A new connection always enters again.
-4. `move`, `walk-to` and `enter` belong to the connection. Every other request except `sync` carries an operation ID. Asking
+4. `move`, `walk-to`, `enter`, `read-notebook` and `follow-marker` belong to the connection. Every other request except `sync` carries an operation ID. Asking
    again with the same ID and content, also from a new connection, returns the first outcome. Receipts are kept for seven
    days, and definitive refusals for 24 hours. Doors, standing up and the gathering tool also carry an ID, but only name the wanted state
    and keep no receipt.
 5. Requests that change contents name the revisions the player saw. A `rejected` answer to an old revision needs the
    newer snapshot and a new operation ID.
+
+6. `self.notebook` holds one revision for marks, visits and the character's own markers. When one changes, `read-notebook`
+   returns that section in pages of 32. Pages of different revisions do not belong together. Snapshots of others never
+   contain any of it.
 
 | The client sees | It means |
 | --- | --- |
@@ -94,9 +98,9 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Hazards and module wear | Yes, but the starting zone has none, and nobody can leave it yet ([#1280](https://github.com/mr-exception/salimon/issues/1280)) | `exposure`, `hazards` | `panels`, warnings in unit tests |
 | Scanner and contacts | **No.** The client may still draw the published sky | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
 | Wreck boarding, docking, stabilizers, loot expiry | **Not tested** and not live | [#1282](https://github.com/mr-exception/salimon/issues/1282) | Not offered |
-| Field markers in the ground | **No.** The kit can be crafted, carried and stored | [#1300](https://github.com/mr-exception/salimon/issues/1300), [#1302](https://github.com/mr-exception/salimon/issues/1302) | Not offered |
+| Field markers in the ground | Yes | `notebook`, `marker-custody` | Not offered yet, [#1302](https://github.com/mr-exception/salimon/issues/1302) |
 | Building the utility locker | **No** | [#1308](https://github.com/mr-exception/salimon/issues/1308) | Not offered |
-| Marks, notes and visit history | **No** | [#1299](https://github.com/mr-exception/salimon/issues/1299), [#1302](https://github.com/mr-exception/salimon/issues/1302) | Not offered |
+| Marks, notes and visit history | Yes | `notebook`, `fieldwork`, `journal-custody` | Not offered yet, [#1302](https://github.com/mr-exception/salimon/issues/1302) |
 | Jump Drive | **No** | [#1308](https://github.com/mr-exception/salimon/issues/1308) | Not offered |
 | Sound and music | Client only | [Online sound](../../specifications/experience/audio-and-atmosphere.md#online-sound) | `journey`, unit tests |
 | 3D cockpit view | Client only | [Online cockpit view](../../implementation/current-client-status.md#online-cockpit-view) | `journey`, `panels`, unit tests |

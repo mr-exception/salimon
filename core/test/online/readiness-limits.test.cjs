@@ -68,13 +68,13 @@ test('the compiled Core refuses forged, revoked and abusive access without harm 
   assert.deepEqual([result.kind, result.runId], ['reconnected', runId])
 
   // Broken, oversized, skipped, foreign and flooding input each end only their own connection.
-  const command = (sequence, intent, extra) => JSON.stringify({ version: 1, kind: 'command', sequence: String(sequence), intent, ...extra })
+  const command = (sequence, intent, extra) => JSON.stringify({ version: 2, kind: 'command', sequence: String(sequence), intent, ...extra })
   const still = { kind: 'move', x: 0, y: 0 }
   for (const [code, ...frames] of [
     [1008, '{'],
     [1009, command(1, still) + ' '.repeat(transport.inboundBytes)],
     [1008, command(2, still)],
-    [1008, command(1, still, { version: 2 })],
+    [1008, command(1, still, { version: 1 })],
     [1008, command(1, { kind: 'leave', runId }, { operationId: randomUUID() })],
     [1008, command(1, { kind: 'move', x: 1000, y: 0 })],
     [1008, ...Array.from({ length: transport.commandsPerSecond + 1 }, (_, index) => command(index + 1, still))],
@@ -106,7 +106,7 @@ test('a lost database stops the game without a false confirmation, and a restart
   world.store.cut()
   const cutAt = performance.now()
   // A durable request during the outage must not be confirmed.
-  client.ws.send(JSON.stringify({ version: 1, kind: 'command', sequence: '3', operationId: randomUUID(), intent: { kind: 'leave' } }))
+  client.ws.send(JSON.stringify({ version: 2, kind: 'command', sequence: '3', operationId: randomUUID(), intent: { kind: 'leave' } }))
   assert.equal(await client.closed, 1013)
   t.diagnostic(`stopped ${Math.round(performance.now() - cutAt)} ms after losing the database`)
   assert.ok(client.messages.some(({ kind }) => kind === 'unavailable'))

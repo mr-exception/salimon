@@ -185,12 +185,12 @@ target on the way always came back to an orbit from which it could land. The stu
 ships and turning energy remain unqualified. Run `node --experimental-strip-types test/ship-balance/meeting-report.mts` in
 `core/` for the full table.
 
-### Stations and docking with them (proposed 2026-12-25)
+### Stations and docking with them (approved 2026-12-25)
 
-These values for [#1332](https://github.com/mr-exception/salimon/issues/1332) wait for the owner's approval.
+The owner approved these values for [#1332](https://github.com/mr-exception/salimon/issues/1332).
 [Live flight](../../architecture/backend/backend-architecture.md#live-flight) uses them.
 
-| Value | Proposed |
+| Value | Approved |
 | --- | --- |
 | Place | One station in a circle 100 km above the starting planet, in the plane of the first takeoffs |
 | Turn | 1° each second about the axis of its orbit |
@@ -206,12 +206,12 @@ with engines that deliver 90, 100 and 110 % of what was asked. At 0.5 and 1° ea
 up to 3.4 GJ, docking 3 to 4 minutes and up to 2.1 MJ, and leaving 1 to 1.5 minutes and 1 MJ. At 2 and 3° no ship could dock. Collisions with other ships remain unqualified. Run
 `node --experimental-strip-types test/ship-balance/station-report.mts` in `core/` for the full table.
 
-### Stabilizers (proposed 2026-12-25)
+### Stabilizers (approved 2026-12-25)
 
-These values for [#1332](https://github.com/mr-exception/salimon/issues/1332) wait for the owner's approval.
+The owner approved these values for [#1332](https://github.com/mr-exception/salimon/issues/1332).
 [Live stabilizers](../../architecture/backend/backend-architecture.md#live-stabilizers) use them.
 
-| Value | Proposed |
+| Value | Approved |
 | --- | --- |
 | Unit | One kind, 5 kg, without upgrades |
 | Recipe | 4 minerals and 2 biomass, 60 s at the Gear Crafting Bench |

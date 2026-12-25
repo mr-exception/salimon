@@ -338,7 +338,7 @@ Every scanner shows it as `station`, at any distance. It is the target of a meet
 it in `port`, and nobody else gets this port until the ship has left again. Without a free one the forecast answers `occupied`. Every
 port has its own waiting place. Beside the station a ship's turning counts as motion: [side thrusters](../../../core/src/flight/spin.ts) turn the hull with real
 torque and energy until the port, its speed and its turn match within the
-[same limits](../../specifications/navigation/flight-physics-and-power.md#stations-and-docking-with-them-proposed-2026-12-25). A docked ship then moves with its port exactly. `undocking` starts with the speed and
+[same limits](../../specifications/navigation/flight-physics-and-power.md#stations-and-docking-with-them-approved-2026-12-25). A docked ship then moves with its port exactly. `undocking` starts with the speed and
 turn of the port. Once clear, the ship stops that turn.
 
 A ship whose program ends without energy beside the station keeps the turn, and nothing slows it. Its snapshot shows the turn in `spin`. Until `steadying` or the [stabilizers](#live-stabilizers) of
@@ -378,7 +378,7 @@ The Scout has no approved parts list, so its wreck is one salvageable part of 10
 ### Live stabilizers
 
 A stabilizer is gear that the bench makes. It only works on the hull of another ship. The [region owner](../../../core/src/online/stabilizing.ts) runs it with the
-[proposed values](../../specifications/navigation/flight-physics-and-power.md#stabilizers-proposed-2026-12-25).
+[approved values](../../specifications/navigation/flight-physics-and-power.md#stabilizers-approved-2026-12-25).
 
 - `send-stabilizer` moves one unit from the storage of the pilot's own Scout to a free place on the ship that it waits beside. `take-stabilizer` brings it back. The owner of
   a hull can also take any unit off it. Each is one [durable outcome](../../../core/src/ship/stabilizer-custody.ts) for both ship records, so a unit is always in exactly one place.

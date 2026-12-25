@@ -40,7 +40,7 @@ The owner approved these points and grades for [#1282](https://github.com/mr-exc
 | Content | Points |
 | --- | --- |
 | One gathered item, ration or marker kit | 10 |
-| Suit or suit module, and a stabilizer (proposed with [#1332](https://github.com/mr-exception/salimon/issues/1332)) | 10 for each item in its recipe, times 2 for a suit, a stabilizer or tier 1, times 5 for tier 2, times 20 for tier 3 |
+| Suit or suit module, and a stabilizer (approved with [#1332](https://github.com/mr-exception/salimon/issues/1332)) | 10 for each item in its recipe, times 2 for a suit, a stabilizer or tier 1, times 5 for tier 2, times 20 for tier 3 |
 | Worn gear | Loses up to half of its points with its condition |
 | Hull of a wreck | 100 |
 | Utility locker of a wreck | 15, half of what went into it |

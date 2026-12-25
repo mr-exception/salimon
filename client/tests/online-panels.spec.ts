@@ -440,6 +440,33 @@ test('the pilot sees what the scanner found, and what it cannot tell from far aw
   await expect(view.getByRole('button', { name: 'Your Scout' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('many reports at once cost one picture, so that a slow device keeps up', async ({ page }) => {
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' })
+  await dialog.getByRole('button', { name: 'Take the pilot chair' }).click()
+  await expect(dialog.getByRole('region', { name: 'World camera' })).toHaveAttribute('data-physical', /planet/)
+  const pictures = await page.evaluate(async () => {
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve)), { prototype } = WebGL2RenderingContext, { clear } = prototype
+    let count = 0
+    await frame()
+    await frame()
+    prototype.clear = function (mask) { count++; clear.call(this, mask) }
+    for (let report = 0; report < 10; report++) {
+      window.server.scout = { ...window.server.scout }
+      window.server.publish()
+      // The page takes in each report before the next one comes.
+      await Promise.resolve()
+      await Promise.resolve()
+    }
+    await frame()
+    await frame()
+    prototype.clear = clear
+    return count
+  })
+  expect(pictures).toBeGreaterThan(0)
+  expect(pictures).toBeLessThanOrEqual(2)
+})
+
 test('the pilot chooses a ship to meet, learns why one is refused and calls the meeting off', async ({ page }, info) => {
   await open(page, 'cockpit')
   const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true })

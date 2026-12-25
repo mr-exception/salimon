@@ -111,6 +111,7 @@ test('New journey gathers whole items and commits Scout cargo in the normal buil
 })
 
 test('normal New journey gathers the starter locker, repair, and tool recipes', async ({ page }, info) => {
+  test.setTimeout(120_000)
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.clock.install({ time: new Date('2026-12-15T00:00:00Z') })

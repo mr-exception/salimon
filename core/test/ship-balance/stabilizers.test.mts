@@ -5,7 +5,7 @@ import { runStabilizers } from './stabilizers.mts'
 
 const yaw: Vec3 = [0, 0, 1], tumble: Vec3 = [1, 1, 1]
 
-test('one unit stops the turn of a loaded Scout within the proposed time, energy and wear', () => {
+test('one unit stops the turn of a loaded Scout within the approved time, energy and wear', () => {
   for (const [degreesPerS, minutes, energyJ, wear] of [[1, 1.1, 32_000, 16], [5, 4.3, 140_000, 65]] as const) for (const axis of [yaw, tumble]) {
     const run = runStabilizers({ program: 'stop', degreesPerS, axis, delivered: 0.9, massKg: 105_000 })
     assert.ok(run.settled && run.left < 1e-5 && run.minutes < minutes && run.energyJ < energyJ && run.worstWear < wear, JSON.stringify(run))

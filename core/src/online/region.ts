@@ -20,6 +20,8 @@ import { GATHERING_REACH_M } from '../crafting/resourceGathering'
 import { removeCountItem } from '../crafting/resourceInventory'
 import { RATION_ID } from '../crafting/scoutFabricator'
 import type { Machine } from '../gameplay-network/protocol'
+import { openFieldJournals } from '../exploration/journal-custody'
+import { openStarterField } from '../exploration/starter-field'
 import { openLootRecovery } from '../loot/physical-recovery'
 import { openItemCustody } from '../ship/item-custody'
 import { installedPod, type LivePod } from '../ship/live-pod'
@@ -34,11 +36,12 @@ import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
 import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
 import { openCrashes } from './crashes'
 import { hazardous, wornInventory } from './exposure'
+import { openFieldwork } from './fieldwork'
 import { openFlights } from './flights'
 import { openGathering, type PlacedDeposit } from './gathering'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
-  type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type World, type WorldChange } from './region-state'
+  type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { abilities, rested, stepVitals } from './vitals'
 import { openWalking, posture } from './walking'
 
@@ -80,7 +83,8 @@ const occupies = (avatar: Avatar, pod: PodModule) =>
 
 /** Compose the durable character lifecycle with the starter zone's fenced region owner. */
 export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
-  const { source, environment, world: publication, flight: kernel } = await openStarterCatalog()
+  const catalog = await openStarterCatalog()
+  const { source, environment, world: publication, flight: kernel } = catalog
   const { starter: { regionId }, resources } = publication as { starter: { regionId: string };
     resources: { outcrops: readonly { id: string }[] } }
   const planetId = source.arrival.bodyId
@@ -101,6 +105,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
   const machinery = openMachineCustody(db)
   const loot = openLiveLoot(db, regionId)
+  const fieldwork = openFieldwork(openStarterField(catalog))
+  const journals = openFieldJournals(db, starterWorldPublication)
   const presence = openPresence(db)
   const { clock = utcClock } = options
   const key = Buffer.from(options.transferKey)
@@ -328,6 +334,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return { result: { ...entered, shipId: run.ownedShipId, podId: binding?.podId ?? null },
       change: { ...await resting(run._id, session), cargo: [{ runId: run._id, ...await items.carried(carrier(run), session) }],
         access: { runId: run._id, storage: await items.stored(regionId, run.actorId, session) },
+        journal: { runId: run._id, ...await journals.read(run, session) },
         avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
           fence: context.tick.fence, frame, ownedShipId: run.ownedShipId, vitals: rested(avatar ?? run, context.tick.tick), ...(meters && { exposure: { meters } }) }] } }
   }
@@ -641,6 +648,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       change: { cargo: [{ runId, ...settled.carried }], gathered: { runId, depositId, remaining: settled.remaining, work } } }
   }
 
+  /** Where the character is comes from this region's own state, so no session has to vouch for it. */
+  async function settleVisit({ avatar: { runId, accountId }, revision, visit }: VisitRequest, session: ClientSession): Promise<{ result: Result; change: WorldChange }> {
+    const next = await journals.visit({ _id: runId, accountId }, revision, visit, session)
+    return { result: { kind: 'visited', runId, regionId: visit.regionId }, change: { noted: { runId, revision: next, visit } } }
+  }
+
   async function settleAvatar(kind: 'disconnect' | 'expire' | 'die', avatar: Avatar, context: GameplayContext, session: ClientSession):
     Promise<{ result: Result; change: WorldChange }> {
     const { runId, presenceRevision } = avatar
@@ -678,6 +691,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       const facts = { kind: request.kind, connectionId, runId, depositId, remaining, carriedRevision }
       return { accountId, facts, operationId: 'gather:' + createHash('sha256').update(JSON.stringify(Object.values(facts))).digest('hex') }
     }
+    if (request.kind === 'visit') {
+      const { revision, visit: { regionId: visited } } = request
+      const facts = { kind: request.kind, runId, revision, visited }
+      return { accountId, facts, operationId: 'visit:' + createHash('sha256').update(JSON.stringify(Object.values(facts))).digest('hex') }
+    }
     return { accountId, facts: { kind: request.kind, runId, presenceRevision },
       operationId: 'presence:' + createHash('sha256').update(JSON.stringify([request.kind, runId, presenceRevision])).digest('hex') }
   }
@@ -697,6 +715,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         request.kind === 'crash' ? await crash(request.shipId, effect, context, session) :
         request.kind === 'pod-failure' ? await failPod(request, context, session) :
         request.kind === 'gather' ? await settleGathered(request, session) :
+        request.kind === 'visit' ? await settleVisit(request, session) :
         await settleAvatar(request.kind, request.avatar, context, session)
       const inPlace = (change.avatars ?? []).filter(({ runId, frame, seated }) => {
         const before = effect.world.avatars[runId]
@@ -720,7 +739,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       step(state, tick, commands, blocked) {
         // Machines run first, so a request at this tick builds on the work that this tick paid for.
         const flown = flights.step(stepMachines(state, tick.tick), tick)
-        const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, climateOf), tick, commands, blocked, gathering.complete)
+        const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, climateOf), tick, commands, blocked, (state, at) => {
+          const work = gathering.complete(state, at)
+          return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) }
+        })
         let world = walking.walk(next.state, tick.fence, tick.tick)
         for (const { command } of commands) {
           if (command.kind !== 'act') continue
@@ -736,7 +758,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       initialState: emptyWorld,
       capture: captureOnline,
       restore: restoreOnline,
-      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {}, thrust: {}, machineTick: undefined }),
+      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {}, journals: {}, thrust: {}, machineTick: undefined }),
       apply: (state, recovery) => applyChange(state, JSON.parse(recovery) as WorldChange),
       /** Every recovered avatar belongs to an earlier owner and stays withdrawn. Ships in flight fly on through
        * the downtime, and machines earn no progress for it. */

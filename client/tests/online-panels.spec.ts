@@ -325,6 +325,14 @@ test('the cockpit plans, starts and stops flights, and says why it cannot', asyn
   await button('Look outside').click()
   await expect(camera).toBeVisible()
 
+  // The way out also works while the server owes an answer. The pilot then stays in the chair.
+  await page.evaluate(() => { window.server.network = 'busy' })
+  await button('Plan landing').click()
+  await expect(button('Ask the server again')).toBeVisible()
+  await button('Leave the pilot chair').click()
+  await expect(dialog).toHaveCount(0)
+  expect(await page.evaluate(() => window.server.scout.posture)).toBe('seated')
+
   // A visitor sees the ship, and cannot fly it.
   await page.evaluate(() => { window.server.scout = { at: [0, 0], owned: false, posture: 'standing', closed: true }; window.server.publish() })
   await expect(dialog).toHaveCount(0)

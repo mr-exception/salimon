@@ -37,7 +37,7 @@ function nextProgram(flight: OnlineFlight | undefined): FlightProgramKind | unde
 
 export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
-  const { self, scout, blocked, closed, live } = state, ship = self?.ship
+  const { self, scout, blocked, closed, live, phase } = state, ship = self?.ship
   const seated = scout?.posture === 'seated', powered = !!ship && ship.chargeJ > 0
   // Sitting down opens the view, and so does using the cockpit again. Returning power alone does not.
   const [looking, setLooking] = useState(seated && powered)
@@ -54,11 +54,11 @@ export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProp
   }, [looking, live, seated, powered, onClose])
   useEffect(() => {
     if (!leaving) return
-    // Another request has to end first. Without a connection the pilot stays in the chair.
-    if (live && closed && self) return
+    // A request that is on its way ends first. Without an answer or a connection the pilot stays in the chair.
+    if (live && phase === 'waiting') return
     if (!closed && ship) requests.send({ kind: 'interact', action: 'stand', targetId: ship.id + ':cockpit' }, 'You left the pilot chair.')
     onClose()
-  }, [leaving, live, closed, self, ship, requests, onClose])
+  }, [leaving, live, phase, closed, ship, requests, onClose])
   // The view is large. It starts to load while the pilot is still on the way.
   useEffect(() => { if (powered && scout?.owned) loadViewport().catch(() => {}) }, [powered, scout?.owned])
 

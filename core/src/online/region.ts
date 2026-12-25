@@ -27,8 +27,9 @@ import { openLootRecovery } from '../loot/physical-recovery'
 import { openItemCustody } from '../ship/item-custody'
 import { installedPod, type LivePod } from '../ship/live-pod'
 import { committedMachines, continuesCommitted, openMachineCustody, type MachineShip } from '../ship/machine-custody'
-import { aboardGrams, machineLoadPhases, type MachineRequest } from '../ship/machines'
+import { aboardGrams, machineLoadPhases, storeUsable, type MachineRequest } from '../ship/machines'
 import { energyLeft, SCOUT_MODULE_BALANCE } from '../ship/scout-modules'
+import { lockerBuilt, lockerStoreId } from '../ship/utility-locker'
 import { shipKey, type LiveTick } from '../ship/ship-custody'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
@@ -81,6 +82,8 @@ export interface OnlineRegionOptions {
 const podReachM = 1.9
 const avatarRadiusM = 0.5
 const surfaceToleranceM = 0.01
+/** Where a ship's container is used. */
+const fixtureOf = (containerId: string, shipId: string) => containerId === lockerStoreId(shipId) ? 'locker' : 'storage'
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 const sameFrame = (a: LifecycleFrame, b: LifecycleFrame) =>
   a.kind === b.kind && a.regionId === b.regionId && a.supportId === b.supportId
@@ -440,10 +443,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'move-items':
       case 'move-gear': {
         const { kind, ...request } = intent
-        const shipId = avatar.frame.supportId
+        const shipId = avatar.frame.supportId, live = commit.effect.machines[shipId]
         requireAwake(avatar)
-        if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, 'storage')) throw Error('Storage is out of reach')
-        if (commit.effect.machines[shipId]?.machines.modules.storage.commissioning) throw Error('Storage is being upgraded')
+        if (posture(avatar) !== 'standing' || !walking.reaches(avatar, shipId, fixtureOf(request.containerId, shipId))) throw Error('Storage is out of reach')
+        if (!live || !storeUsable(live.machines, request.containerId, shipId)) throw Error('Storage is out of use')
         const run = await requireLive(avatar, session)
         const { carried, stored } = await items.transfer(carrier(run), shipId, { ...request,
           carriedRevision: Number(request.carriedRevision), storedRevision: Number(request.storedRevision) }, session)
@@ -466,6 +469,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const { slot } = intent
         return useMachines(avatar, 'core', intent.kind === 'load-fuel' ? { kind: 'load', slot, itemId: intent.itemId } : { kind: 'take', slot },
           intent, commit)
+      }
+      case 'plan-locker':
+      case 'supply-locker':
+      case 'cancel-locker': {
+        const { carriedRevision, shipRevision, ...request } = intent
+        return useMachines(avatar, 'locker', request, intent, commit)
       }
       case 'start-job': {
         const { machine, recipeId } = intent
@@ -602,7 +611,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     world.ships[shipId]?.flight ? { flown: [world.ships[shipId]] } : {}
 
   /** Settle one request to a machine of the ship the character stands in, together with the live progress it builds on. */
-  async function useMachines(avatar: Avatar, fixture: 'core' | 'cockpit' | 'storage' | 'pod' | Machine, request: MachineRequest,
+  async function useMachines(avatar: Avatar, fixture: 'core' | 'cockpit' | 'storage' | 'locker' | 'pod' | Machine, request: MachineRequest,
     { kind, carriedRevision, shipRevision }: { readonly kind: string; readonly carriedRevision: string; readonly shipRevision: string },
     { session, tick, effect }: Commit): Promise<{ result: Result; change: WorldChange }> {
     const { runId, frame: { supportId } } = avatar
@@ -868,8 +877,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     },
   }
   /** Storage that a character may use from where it stands. */
-  const storageInReach = ({ storage }: OnlineState, avatar: Avatar) => posture(avatar) !== 'standing' ? [] :
-    (storage[avatar.runId] ?? []).filter(({ shipId }) => walking.reaches(avatar, shipId, 'storage'))
+  const storageInReach = ({ storage, machines }: OnlineState, avatar: Avatar) => posture(avatar) !== 'standing' ? [] :
+    (storage[avatar.runId] ?? []).filter(({ containerId, shipId }) => walking.reaches(avatar, shipId, fixtureOf(containerId, shipId)) &&
+      (containerId !== lockerStoreId(shipId) || lockerBuilt(machines[shipId]?.machines.locker)))
   /** The ship that a character is aboard and may use. */
   const shipInUse = ({ storage, machines }: OnlineState, { runId, frame }: Avatar) => {
     const stores = frame.kind === 'ship-local' ? (storage[runId] ?? []).filter(({ shipId }) => shipId === frame.supportId) : []

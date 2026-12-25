@@ -7,6 +7,7 @@ import { resourceInventoryUsage, type CountedSource, type ResourceInventory } fr
 import { OperationRejected } from '../simulation/critical-operations'
 import type { outcropDepletion } from '../world/outcrop-depletion'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
+import { lockerStoreId } from './utility-locker'
 import { commitShipCustody, shipKey, type Ship } from './ship-custody'
 
 export interface Cargo {
@@ -61,10 +62,13 @@ export function storedCargo(ship: CargoShip, containerId: string): StoredCargo {
   return { containerId, shipId: ship.shipId, revision: ship.revision, inventory }
 }
 
-/** The containers of one ship that this actor may use. */
-export const grantedContainers = ({ shipId, containers, craftingGrants }: CargoShip, actorId: string) =>
-  craftingGrants.find(grant => grant.actorId === actorId)?.containerIds
+/** The containers of one ship that this actor may use. A locker built into the ship is open to whoever may use its storage. */
+export function grantedContainers({ shipId, containers, craftingGrants, state }: CargoShip, actorId: string) {
+  const granted = craftingGrants.find(grant => grant.actorId === actorId)?.containerIds
     .filter(id => containers.some(container => container.id === id && container.shipId === shipId)) ?? []
+  const lockerId = lockerStoreId(shipId)
+  return granted.length && Object.hasOwn(state.stores, lockerId) ? [...granted, lockerId] : granted
+}
 
 /** Move whole items between canonical records inside the caller's fenced transaction. The caller has
  * already checked who is acting, their reach and their live session at the same tick. */

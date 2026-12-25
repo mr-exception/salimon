@@ -45,7 +45,7 @@ function boundsFor(entity: Entity2D, selected: boolean): Bounds {
     case 'chair': return [-.55, -.55, 1.1, 1.1]
     case 'threshold': return [-1.65, -.3, 3.3, 1.2]
     case 'cue': return [-.5, -.5, 1, 1]
-    case 'wall': case 'door': case 'crate': {
+    case 'wall': case 'door': case 'crate': case 'locker': {
       const hw = entity.footprint!.halfWidth + .15, hh = entity.footprint!.halfHeight + .15
       return [-hw, -hh, hw * 2, hh * 2]
     }

@@ -1,4 +1,4 @@
-import { SCOUT_ENTRY_DOOR, SCOUT_FIXTURES, type Point2 } from './scout-geometry.ts'
+import { SCOUT_ENTRY_DOOR, SCOUT_FIXTURES, SCOUT_LOCKER, type Point2 } from './scout-geometry.ts'
 import { samplePhysicalSurface, WALK_RADIUS_M, type SurfaceObstacle } from './surface-physics.ts'
 import { crossesScoutEntry } from './walking.ts'
 
@@ -16,6 +16,8 @@ export interface PlacedScout {
   readonly shipId: string
   readonly at: Point2
   readonly closed: boolean
+  /** The utility locker is built. */
+  readonly locker?: boolean
 }
 
 export interface WalkSurroundings {
@@ -31,8 +33,8 @@ export interface WalkSurroundings {
 export const personObstacle = (id: string, [x, y]: Point2): SurfaceObstacle =>
   ({ id, x, y, halfWidth: WALK_RADIUS_M, halfHeight: WALK_RADIUS_M })
 
-export const scoutSolids = ({ at, closed }: PlacedScout): SurfaceObstacle[] =>
-  [...SCOUT_FIXTURES, ...(closed ? [SCOUT_ENTRY_DOOR] : [])]
+export const scoutSolids = ({ at, closed, locker }: PlacedScout): SurfaceObstacle[] =>
+  [...SCOUT_FIXTURES, ...(closed ? [SCOUT_ENTRY_DOOR] : []), ...(locker ? [SCOUT_LOCKER] : [])]
     .map(fixture => ({ ...fixture, x: fixture.x + at[0], y: fixture.y + at[1] }))
 
 export const touching = ([x, y]: Point2, obstacles: readonly SurfaceObstacle[]) =>

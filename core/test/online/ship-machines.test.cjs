@@ -172,7 +172,7 @@ test('a storage upgrade closes the storage, continues through a restart and then
 
   const before = client.last()
   await settled(upgrade('storage', 'capacity', 1))
-  assert.deepEqual(client.last().self.cargo.items, {})
+  assert.deepEqual([client.last().self.cargo.items, before.self.ship.stock, client.last().self.ship.stock], [{}, { mineral: 1 }, {}])
   const refused = async () => assert.equal((await client.ask(move(client, 'take'))).status, 'rejected')
   await refused()
   await world.elapse(core, 30)
@@ -189,6 +189,7 @@ test('a storage upgrade closes the storage, continues through a restart and then
   await client.see(() => modules().storage.levels.capacity === 1)
   const { capacityGrams, capacitySlots, items } = client.last().self.storage[0]
   assert.deepEqual([capacityGrams, capacitySlots, items], [75_000, 18, { mineral: 1 }])
+  assert.deepEqual(client.last().self.ship.stock, { mineral: 1 })
   // The work took exactly 5 kW for one minute. Ship systems took the rest, and downtime took nothing.
   assert.ok(systemsJ(client.last(), -300_000) - systemsJ(before) <= drawnBetween(before, client.last()) + 2)
   assert.ok(systemsJ(client.last(), -300_000) - systemsJ(before) >= 60 * 5000)
@@ -322,4 +323,67 @@ test('two people craft from shared stock on shared power and claim each result o
   const scannerJ = paused.self.ship.chargeJ + 30_000 * (progress - 1) + itemJ.mineral * (1 - ship.fuel[0].remaining) - ship.chargeJ
   assert.ok(scannerJ > 0 && scannerJ <= drawnBetween(paused, back.last()) * 300 / 5300 + 5000, String(scannerJ))
   assert.equal(core.simulation.ready(), true)
+})
+
+test('a player builds the utility locker, stores in it, and everyone sees it', options, async t => {
+  const world = await online(t)
+  const core = await world.start()
+  const owner = await newCharacter(core, await world.account('Joiner'))
+  const guest = await newCharacter(core, await world.account('Visitor'))
+  const { client, shipId } = owner, box = 'locker:' + shipId
+  const mount = atMachine(shipId, 'locker')
+  await prepare(world, owner, mount, { mineral: 4, biomass: 1 })
+  // The guest stands where the locker will be.
+  await prepare(world, guest, { ...mount, position: [-1.9, 0, -2.0] }, { mineral: 2 })
+  for (const person of [owner, guest]) await person.client.ask({ kind: 'enter' })
+  await client.see(({ self }) => self?.ship)
+  const plan = () => machine(client, 'plan-locker'), supply = (itemId, count) => machine(client, 'supply-locker', { itemId, count })
+  const shown = who => who.last().entities.find(({ id }) => id === shipId).locker
+  const settled = async (request, operationId) => {
+    const answer = await client.ask(request, operationId)
+    assert.equal(answer.status, 'accepted', JSON.stringify(request))
+    await client.see(({ self: { ship } }) => ship.revision === answer.result.shipRevision)
+    return answer
+  }
+  assert.equal(shown(client), undefined)
+  assert.equal((await client.ask(supply('mineral', 1))).status, 'rejected')
+  assert.equal((await guest.client.ask({ ...plan(), carriedRevision: '0' })).status, 'rejected')
+  const planned = plan(), first = await settled(planned, 'plan')
+  assert.deepEqual((await client.ask(planned, 'plan')).result, first.result)
+  assert.equal((await client.ask({ ...planned, carriedRevision: '1' })).status, 'rejected')
+  await guest.client.see(() => shown(guest.client) === 'planned')
+  await settled(supply('mineral', 2))
+  assert.deepEqual([client.last().self.cargo.items, client.last().self.ship.locker], [{ mineral: 2, biomass: 1 }, { items: { mineral: 2 }, progress: 0 }])
+  for (const request of [supply('mineral', 1), supply('biomass', 2), plan()]) assert.equal((await client.ask(request)).status, 'rejected')
+  await settled(machine(client, 'cancel-locker'))
+  assert.deepEqual([client.last().self.cargo.items, client.last().self.ship.locker], [{ mineral: 4, biomass: 1 }, undefined])
+  await settled(plan())
+  await settled(supply('mineral', 2))
+  await settled(supply('biomass', 1))
+  assert.equal((await client.ask(machine(client, 'cancel-locker'))).status, 'rejected')
+
+  // The end waits until the guest steps away. Until then nothing can be stored.
+  await world.elapse(core, 10)
+  await client.see(({ self }) => self.ship.locker.progress > .99)
+  assert.deepEqual([shown(client), client.last().self.storage], ['planned', undefined])
+  const store = values => ({ kind: 'move-items', containerId: box, direction: 'store', itemId: 'mineral', count: 1,
+    carriedRevision: client.last().self.cargo.revision, storedRevision: client.last().self.ship.revision, ...values })
+  assert.equal((await client.ask(store())).status, 'rejected')
+  assert.equal((await guest.client.ask({ kind: 'walk-to', frameId: 'ship:' + shipId, x: .9, y: 1.2 })).status, 'accepted')
+  await guest.client.see(() => shown(guest.client) === 'built')
+  await client.see(({ self }) => self.storage)
+  assert.deepEqual(client.last().self.storage.map(({ id, capacityGrams, capacitySlots, grams }) => [id, capacityGrams, capacitySlots, grams]), [[box, 5000, 2, 0]])
+  assert.equal((await client.ask(store())).status, 'accepted')
+  await client.see(({ self }) => self.storage[0].items.mineral === 1)
+  assert.deepEqual([client.last().self.ship.stock, client.last().self.cargo.items], [{ mineral: 1 }, { mineral: 1 }])
+  assert.equal((await client.ask(store({ containerId: 'cargo:' + shipId }))).status, 'rejected')
+  assert.equal((await guest.client.ask({ ...store(), carriedRevision: '0' })).status, 'rejected')
+  assert.equal(guest.client.last().self.storage, undefined)
+
+  // It all stands after an orderly restart.
+  assert.equal(await core.close(), undefined)
+  const back = await (await world.start()).connect(await owner.account.login())
+  await back.ask({ kind: 'enter' })
+  await back.see(({ self }) => self?.storage)
+  assert.deepEqual([back.last().self.storage[0].items, shown(back)], [{ mineral: 1 }, 'built'])
 })

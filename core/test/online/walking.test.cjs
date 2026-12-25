@@ -293,3 +293,10 @@ test('nobody outside the starting zone walks into the slopes around it, and a si
   const stopped = tangent(steps(state, 400).avatars.a.frame)[0]
   assert.ok(stopped > 895 && stopped < 898)
 })
+
+test('a built locker stops walking, and a planned one does not', () => {
+  const machines = completedTicks => ({ scout: { machines: { locker: { items: { mineral: 2, biomass: 1 }, completedTicks } } } })
+  const reached = completedTicks => local(steps({ ...world([avatar('a', aboard([-1, -1.5]))], held('a', [-1, 0])), machines: machines(completedTicks) }, 60).avatars.a.frame)
+  near(reached(299), [-2.5 + .46, -1.5])
+  near(reached(300), [-2.18 + .29 + .46, -1.5])
+})

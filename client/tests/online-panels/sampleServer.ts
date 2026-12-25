@@ -16,7 +16,8 @@ import publication from '../../../core/src/world/publications/starter-zone-s0000
 import { validatePowerLedger } from '../../../core/src/power/powerLedger.ts'
 import { SCOUT_FUEL_CATALOG_VERSION, scoutFuelCatalog } from '../../../core/src/power/scoutFuelCatalog.ts'
 import { installedPod, podView } from '../../../core/src/ship/live-pod.ts'
-import { requestMachines, stepShipMachines, type MachineGoods, type MachineRequest } from '../../../core/src/ship/machines.ts'
+import { requestMachines, stepShipMachines, storeUsable, type MachineGoods, type MachineRequest } from '../../../core/src/ship/machines.ts'
+import { finishLocker, lockerBuilt, lockerStoreId, UTILITY_LOCKER } from '../../../core/src/ship/utility-locker.ts'
 import { freshScoutModules, moduleView, upgradeView } from '../../../core/src/ship/scout-modules.ts'
 import type { AboardScout } from '../../src/online/world.ts'
 import { placeIdOf, type Ground, type NotebookServer } from '../../src/online/notebook.ts'
@@ -63,6 +64,8 @@ export class SampleServer implements PanelServer, NotebookServer {
   inReach = true
   /** What Core would say about the next chosen landing site. */
   siteRefusal: SiteRefusal | undefined
+  /** Someone stands where the locker will be. */
+  mountBlocked = false
   /** What happens to the next answers: `hold` keeps them, `lose` drops the connection after settling, `drop` before it. */
   network: 'up' | 'hold' | 'lose' | 'drop' | 'busy' = 'up'
   readonly requests: { readonly intent: PlayerIntent; readonly operationId: string }[] = []
@@ -142,19 +145,24 @@ export class SampleServer implements PanelServer, NotebookServer {
 
   step(ticks: number) {
     let { machines } = this.goods
-    for (let tick = 0; tick < ticks; tick++) machines = stepShipMachines(machines, shipId)
+    for (let tick = 0; tick < ticks; tick++) {
+      if (machines.locker && !this.mountBlocked) machines = { ...machines, locker: finishLocker(machines.locker) }
+      machines = stepShipMachines(machines, shipId)
+    }
     this.goods = { ...this.goods, machines }
     this.publish()
   }
 
   publish() {
     if (!this.live) return
-    const { inventory, stores } = this.goods, { items = {}, equipment, capacityGrams, capacitySlots = 0 } = stores[storeId]!
+    const { inventory, stores, machines } = this.goods
+    const opened = Object.values(stores).filter(({ id }) => id !== lockerStoreId(shipId) || lockerBuilt(machines.locker))
     const self: OwnState = { characterId: this.characterId, lastProcessedInputSequence: '0', cargo: cargoView(inventory, this.carriedRevision),
       ...(this.loot.length && { loot: this.loot }), ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ...this.surroundings,
       notebook: { marks: String(this.marks.revision), visits: String(this.visits.revision), markers: String(this.markers.revision) },
       ...(this.followed && { guidance: { markerId: this.followed, distanceM: 0, direction: [0, 0] } }), ship: this.#ship(),
-      ...(this.inReach && { storage: [{ id: storeId, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) }] }) }
+      ...(this.inReach && { storage: opened.map(({ id, items = {}, equipment, capacityGrams, capacitySlots = 0 }) =>
+        ({ id, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) })) }) }
     const message = decodeGameplayMessage(encodeGameplayMessage({ version: 6, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
     this.#notify()
@@ -163,15 +171,24 @@ export class SampleServer implements PanelServer, NotebookServer {
   #notify() { for (const listener of this.#listeners) listener() }
 
   #ship(): ShipView {
-    const { machines: { power, fuel, fabricator, bench, modules, pod }, stores } = this.goods
+    const { machines: { power, fuel, fabricator, bench, modules, pod, locker } } = this.goods
     const machine = (job: { id: number; recipeId: string; remainingTicks: number; powerPaused: boolean } | null, ticks: number, output: MachineView['output'] | null): MachineView => ({
       ...(job && { job: { id: job.id, recipeId: job.recipeId, progress: 1 - job.remainingTicks / ticks, paused: job.powerPaused } }), ...(output && { output }) })
-    return { id: shipId, revision: String(this.shipRevision), stock: stores[storeId]!.items!, chargeJ: Math.floor(validatePowerLedger(power) / 60), capacityJ: power.capacityQ / 60,
+    return { id: shipId, revision: String(this.shipRevision), stock: this.#stock(), chargeJ: Math.floor(validatePowerLedger(power) / 60), capacityJ: power.capacityQ / 60,
       fuel: fuel.queue.map(slot => slot && { itemId: slot.itemId,
         remaining: 1 - Number(slot.generatedJ60) / (60 * scoutFuelCatalog(fuel.catalogVersion).get(slot.itemId).yieldJoules) }),
       fabricator: machine(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
       bench: machine(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray && { jobId: bench.tray.jobId, recipeId: bench.tray.recipeId }),
-      modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) } }
+      modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) },
+      ...(locker && { locker: { items: locker.items, progress: locker.completedTicks / UTILITY_LOCKER.ticks } }) }
+  }
+
+  #stock() {
+    const { machines, stores } = this.goods, stock: Record<string, number> = {}
+    for (const [id, { items = {} }] of Object.entries(stores)) if (storeUsable(machines, id, shipId)) {
+      for (const [itemId, count] of Object.entries(items)) stock[itemId] = (stock[itemId] ?? 0) + count
+    }
+    return stock
   }
 
   #settle(intent: PlayerIntent): Answer {
@@ -238,8 +255,8 @@ export class SampleServer implements PanelServer, NotebookServer {
     switch (intent.kind) {
       case 'move-items':
       case 'move-gear': {
-        if (!this.inReach || machines.modules.storage.commissioning) throw Error('Storage is out of use')
-        const store = stores[storeId]!
+        const { containerId } = intent, store = stores[containerId]
+        if (!this.inReach || !store || !storeUsable(machines, containerId, shipId)) throw Error('Storage is out of use')
         const stored: ResourceInventory = { items: store.items!, quantities: {}, capacityGrams: store.capacityGrams, capacitySlots: store.capacitySlots!, equipment: store.equipment }
         const [from, to] = intent.direction === 'store' ? [inventory, stored] : [stored, inventory]
         let moved: { from: ResourceInventory; to: ResourceInventory }
@@ -249,7 +266,7 @@ export class SampleServer implements PanelServer, NotebookServer {
           resourceInventoryUsage(moved.to, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
         } else moved = moveItems(from, to, intent.itemId, intent.count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
         const [carried, kept] = intent.direction === 'store' ? [moved.from, moved.to] : [moved.to, moved.from]
-        return { ...goods, inventory: carried, stores: { [storeId]: { ...store, items: kept.items, ...(kept.equipment && { equipment: kept.equipment }) } } }
+        return { ...goods, inventory: carried, stores: { ...stores, [containerId]: { ...store, items: kept.items, ...(kept.equipment && { equipment: kept.equipment }) } } }
       }
       case 'place-gear':
       case 'switch-suit': {
@@ -281,6 +298,9 @@ export class SampleServer implements PanelServer, NotebookServer {
           ? [{ ...entry, items, revision: String(Number(entry.revision) + 1), grams: entry.grams - intent.count * WHOLE_ITEM_CATALOG[intent.itemId]!.gramsPerItem }] : [])
         return { ...goods, inventory: taken }
       }
+      case 'plan-locker':
+      case 'cancel-locker': return machine({ kind: intent.kind })
+      case 'supply-locker': return machine({ kind: 'supply-locker', itemId: intent.itemId, count: intent.count })
       case 'load-fuel': return machine({ kind: 'load', slot: intent.slot, itemId: intent.itemId })
       case 'take-fuel': return machine({ kind: 'take', slot: intent.slot })
       case 'start-job': return machine({ kind: 'start', machine: intent.machine, recipeId: intent.recipeId })

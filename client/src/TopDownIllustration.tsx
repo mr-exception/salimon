@@ -21,6 +21,8 @@ export function Illustration({ appearance, footprint }: { appearance: Appearance
     case 'bed': return <ScoutBunk footprint={footprint ?? { halfWidth: .45, halfHeight: 1.2 }} />
     case 'core': return <g stroke="#394b50" strokeWidth=".08"><rect x="-.4" y="-.7" width=".8" height="1.4" rx=".1" fill="#50636a" /><circle r=".25" fill="#77c5c9" /><path d="M-.25 .42H.25" stroke="#c59365" /></g>
     case 'wall': case 'door': return <g><rect x={-footprint!.halfWidth} y={-footprint!.halfHeight} width={2 * footprint!.halfWidth} height={2 * footprint!.halfHeight} fill={appearance === 'door' ? '#ba8864' : '#526466'} stroke="#2c4146" strokeWidth=".04" />{appearance === 'door' && <path d="M-.55 0H.55" stroke="#f2d9ae" strokeWidth=".06" />}</g>
+    // Two doors, one for each slot.
+    case 'locker': return <g transform={`scale(${footprint!.halfWidth/.3} ${footprint!.halfHeight/.3})`} stroke="#536064" strokeWidth=".04"><rect x="-.3" y="-.3" width=".6" height=".6" rx=".05" fill="#b6ac8c" /><path d="M0 -.27V.27M-.25 -.2H-.05M.05 -.2H.25" /><path d="M-.06 -.02V.1M.06 -.02V.1" stroke="#283d43" strokeWidth=".05" strokeLinecap="round" /></g>
     case 'crate': return <g stroke="#785e4b" strokeWidth=".06"><rect x={-footprint!.halfWidth} y={-footprint!.halfHeight} width={2 * footprint!.halfWidth} height={2 * footprint!.halfHeight} rx=".06" fill="#b58a65" /><path d="M-.5 -.4L.5 .4M-.5 .4L.5 -.4" /></g>
     case 'cue': return <g fill="none" stroke="#bce9df" strokeWidth=".06"><circle r=".28" /><path d="M-.1 0H.1M0 -.1V.1" /></g>
   }

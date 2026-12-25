@@ -3,8 +3,9 @@ import type { SafeLogoutPorts } from '../characters/safe-logout'
 import type { GameplayContext } from '../characters/presence'
 import type { openLiveDeath } from '../characters/unsafe-logout'
 import { SCOUT_FLIGHT } from '../flight/scout-flight'
-import { SCOUT_POINTS } from '../movement/scout-geometry'
+import { SCOUT_LOCKER, SCOUT_POINTS } from '../movement/scout-geometry'
 import type { openMachineCustody } from '../ship/machine-custody'
+import { lockerFunded, lockerGrams, lockerStoreId, UTILITY_LOCKER, type UtilityLocker } from '../ship/utility-locker'
 import { cross, dot, type Vec3 } from '../world/vector'
 import { openTerminalWrecks, wreckStockIds, type TerminalWreckPorts } from '../wrecks/terminal-conversion'
 import type { openLiveLoot } from './loot'
@@ -12,9 +13,11 @@ import type { LandedShip, LifecycleEffect, WorldChange } from './region-state'
 
 type Manifest = NonNullable<Awaited<ReturnType<TerminalWreckPorts['resolveDamage']>>>
 
-const partId = 'scout'
+const partId = 'scout', lockerPartId = 'utility-locker'
+const lockerPoint = [SCOUT_LOCKER.x, SCOUT_LOCKER.y] as const
 const machinePoints: Readonly<Record<string, readonly [number, number]>> = {
   'wreck-core-waiting': SCOUT_POINTS.core, 'wreck-fabricator-tray': SCOUT_POINTS.fabricator, 'wreck-gear-bench': SCOUT_POINTS.bench,
+  'wreck-utility-locker': lockerPoint,
 }
 
 /** Attitude of a ship whose Ahead axis is its local up. Flight does not simulate roll. */
@@ -35,18 +38,19 @@ export function openCrashes(db: Db, ports: Pick<SafeLogoutPorts, 'transaction' |
 }, gravityModelId: string) {
   const { lockPresence, die, machinery, loot } = lifecycle
 
-  function manifest(ship: LandedShip, stock: readonly string[], facts: Pick<Manifest, 'eventId' | 'tick' | 'shipRevision'>): Manifest {
+  function manifest(ship: LandedShip, locker: UtilityLocker | undefined, stock: readonly string[], facts: Pick<Manifest, 'eventId' | 'tick' | 'shipRevision'>): Manifest {
     const { shipId, frame, flight } = ship
-    const { motion: { positionM, velocityMps }, heading } = flight!
+    const { motion: { positionM, velocityMps }, heading } = flight!, built = locker && lockerFunded(locker)
     return { ...facts, kind: 'terminal-ship-damage', sourceHistoryRef: facts.eventId,
       pose: { ...frame, position: positionM, velocity: velocityMps, angularVelocity: [0, 0, 0], orientation: attitude(heading), gravityModelId } as Manifest['pose'],
       // No parts list of the Scout is approved yet, so its dry mass stays one undivided part without a salvage yield.
       parts: [{ id: partId, definitionId: 'scout:v1', kind: 'structure', materials: { 'scout:undivided': SCOUT_FLIGHT.dryMassKg * 1000 },
-        conditionPermille: 1000, upgradeRank: 0 }],
-      outcomes: [{ id: partId, status: 'destroyed-salvageable', conditionPermille: 0 }],
+        conditionPermille: 1000, upgradeRank: 0 }, ...(built ? [{ id: lockerPartId, definitionId: UTILITY_LOCKER.definitionId, kind: 'module' as const,
+          materials: { 'utility-locker:undivided': lockerGrams(locker) }, conditionPermille: 1000, upgradeRank: 0 }] : [])],
+      outcomes: [partId, ...(built ? [lockerPartId] : [])].map(id => ({ id, status: 'destroyed-salvageable' as const, conditionPermille: 0 })),
       coreModuleId: partId, fabricatorModuleId: partId, benchModuleId: partId,
       storage: stock.map(id => {
-        const [x, z] = machinePoints[id] ?? SCOUT_POINTS.storage
+        const [x, z] = machinePoints[id] ?? (id === lockerStoreId(shipId) ? lockerPoint : SCOUT_POINTS.storage)
         return { id, partId, fate: 'retained', anchor: { proofId: facts.eventId,
           frame: { version: 1, kind: 'ship-local', regionId: frame.regionId, supportId: shipId, position: [x, 0, z] } } }
       }) }
@@ -71,7 +75,7 @@ export function openCrashes(db: Db, ports: Pick<SafeLogoutPorts, 'transaction' |
     const shipRevision = await machinery.record(regionId, live, tick, session)
     const wrecks = openTerminalWrecks(db, { ...ports,
       async mayInspect() { return false },
-      async resolveDamage(row, eventId, tick) { return manifest(ship, wreckStockIds(row), { eventId, tick, shipRevision: row.revision }) },
+      async resolveDamage(row, eventId, tick) { return manifest(ship, live.machines.locker, wreckStockIds(row), { eventId, tick, shipRevision: row.revision }) },
       pods: { ...ports, lockPresence,
         async settlePower() { return null },
         async verifyInteraction(action, pod) { return action.kind === 'destroyed' && pod.shipId === shipId ? { physicalOccupantRunId: null } : null },

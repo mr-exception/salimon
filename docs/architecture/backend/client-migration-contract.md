@@ -95,7 +95,8 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Dropped loot | New online | Journey, `loot` | `journey`, `panels` |
 | Manual flight and speed-gated landing | **No.** Replaced by flight programs. Free manoeuvres have open decisions | None | Not offered |
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |
-| Scanner and contacts | **No.** The client may still draw the published sky | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
+| Scanner and contacts | Yes, for the owner in the pilot seat | `scanner`, `landing` | `panels`, unit tests |
+| Seeing a wreck | Yes, where the ship hit the ground | `flying`, `scanner` | Unit tests and `world-view` |
 | Wreck boarding, docking, stabilizers, loot expiry | **Not tested** and not live | [#1282](https://github.com/mr-exception/salimon/issues/1282) | Not offered |
 | Field markers in the ground | Yes | `notebook`, `marker-custody` | `journey`, `panels` |
 | Building the utility locker | **No** | [#1308](https://github.com/mr-exception/salimon/issues/1308) | Not offered |

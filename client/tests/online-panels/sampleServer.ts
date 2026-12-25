@@ -12,6 +12,7 @@ import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, en
 import { describeMark, recordMark } from '../../../core/src/exploration/field-marks.ts'
 import { LANDMARK_LABELS, type FieldMark, type RegionVisit } from '../../../core/src/exploration/surface-field.ts'
 import { MARKER_KIT_ID } from '../../../core/src/crafting/scoutFabricator.ts'
+import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
 import { validatePowerLedger } from '../../../core/src/power/powerLedger.ts'
 import { SCOUT_FUEL_CATALOG_VERSION, scoutFuelCatalog } from '../../../core/src/power/scoutFuelCatalog.ts'
 import { installedPod, podView } from '../../../core/src/ship/live-pod.ts'
@@ -44,7 +45,8 @@ function cargoView(inventory: ResourceInventory, revision: number): CargoView {
 export class SampleServer implements PanelServer, NotebookServer {
   live = true
   self: OwnState | undefined
-  scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: false }
+  scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: false,
+    scanner: { bodies: [publication.planet.id, publication.star.id], powered: true, contacts: [] } }
   ground: Ground | undefined = { positionM: [31, 2_741_085, 18], landmarks: [{ id: 'west:mineral', label: LANDMARK_LABELS.mineral! }] }
   marks: { revision: number; entries: readonly FieldMark[] } = { revision: 0, entries: [] }
   visits: { revision: number; entries: readonly RegionVisit[] } = { revision: 1, entries: [{ regionId: 'site:surface:v1:planet:1:1:0:0', position: [31, 2_741_085, 18] }] }

@@ -12,7 +12,7 @@ test('a pointed place becomes coordinates, and the coordinates become the same p
     assert.ok(length(again.map((value, axis) => value - normal(direction)[axis]!) as unknown as Vec3) * homePlanet.radiusM < 10, choice.latitude + ', ' + choice.longitude)
     encodeGameplayCommand({ version: gameplayVersion, kind: 'command', sequence: '1', operationId: 'plan', intent: { kind: 'forecast-flight', program: 'landing', site: again } })
     // The globe marks the place where the coordinates are.
-    const mark = siteMark(cockpitWorld({ positionM: [0, homePlanet.radiusM, 0] }, 0), again)!
+    const mark = siteMark(cockpitWorld({ positionM: [0, homePlanet.radiusM, 0], scanner: { bodies: ['salimon-fiction:awakening.s000007.p00'], powered: true, contacts: [] } }, 0), again)!
     assert.ok(dot(normal(mark.radialM), again) > 1 - 1e-9)
   }
   assert.deepEqual(choiceAt([0, 1, 0]), { kind: 'place', latitude: '0', longitude: '0' })

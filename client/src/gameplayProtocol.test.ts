@@ -47,8 +47,18 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   for (const value of [{ kind: 'ship', marker: true }, { kind: 'object', marker: 'Camp' }, { kind: 'object', marker: true, name: 'Camp' }]) {
     assert.throws(() => decodeGameplayMessage(seen(value)), /Invalid/)
   }
+  for (const contact of [{ as: 'unknown' }, { as: 'wreck' }, { as: 'ship', velocity: [0, 3, 0] }]) {
+    assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'scanner-contact', contact })))
+  }
+  // Nothing can tell more about a contact than the scanner does.
+  for (const contact of [{ as: 'character' }, { as: 'unknown', velocity: [0, 3, 0] }, { as: 'ship', owner: 'someone' }]) {
+    assert.throws(() => decodeGameplayMessage(seen({ kind: 'scanner-contact', contact })), /Invalid/)
+  }
+  assert.throws(() => decodeGameplayMessage(seen({ kind: 'ship', contact: { as: 'ship' } })), /Invalid/)
   const cargo = { revision: '4', items: { mineral: 2 }, grams: 2000, slots: 1, capacityGrams: 10_000, capacitySlots: 12 }
   const own = (value: object) => JSON.stringify({ ...entered, self: { ...entered.self, ...value } })
+  assert.doesNotThrow(() => decodeGameplayMessage(own({ scanner: { bodies: ['fiction:a.s1.p00'], powered: true } })))
+  assert.throws(() => decodeGameplayMessage(own({ scanner: { bodies: ['fiction:a.s1.p00'] } })), /Invalid/)
   const stored = { ...cargo, id: 'cargo:1' }
   const ship = { id: 'scout', revision: '4', chargeJ: 500_000, capacityJ: 2_000_000, fuel: [null, { itemId: 'mineral', remaining: .25 }],
     stock: { mineral: 2 }, fabricator: {}, bench: { job: { id: 1, recipeId: 'module:poison:t1', progress: .5, paused: false } },

@@ -135,7 +135,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
   const scouts = [...view.scouts.values()].flatMap((scout): (OnlineScout & { origin: Point2 })[] =>
     grounded ? scout.at && near(scout.at, 8) ? [{ ...scout, origin: scout.at }] : [] : scout.id === space ? [{ ...scout, origin: [0, 0] }] : [])
   const objects = [...view.objects.values()].flatMap(object => {
-    if (object.marker) return []
+    if (object.marker || object.wreck) return []
     const spot = spotOf(object.place, view.scouts)
     if (spot?.space !== space || !near(spot.point, 3)) return []
     const drawn = objectEntity(object)
@@ -143,6 +143,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
       surface: surfaceObjectArt(drawn, object.deposit?.remaining) }
     return [{ item: placed(drawn, spot.point), request, deposit: object.deposit }]
   })
+  const wrecks = [...view.objects.values()].flatMap(({ id, wreck, place: { point } }) => wreck && grounded && near(point, 8) ? [{ id, point }] : [])
   const markers = grounded ? [...view.objects.values()].filter(({ marker, place }) => marker && near(place.point, 2)) : []
   const marks = grounded ? notes.marks.flatMap(({ id, name, position }) => {
     const point = ground.pointOn(view.chart, position)
@@ -205,6 +206,11 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
         </g>}
         {objects.map(({ item, request, deposit }) => deposit && <g key={item.entity.id} data-object={item.entity.id}
           data-remaining={deposit.remaining} transform={at(item.positionM)}><WorldSprite request={request} outcome={artwork.get(request)} /></g>)}
+        {wrecks.map(({ id, point }) => <g key={id} className="online-wreck" data-wreck={id} transform={at(point)}>
+          <title>Wreck of a Scout</title>
+          <ScoutFloor closed />
+          <path d="M-2.4-3.1L-.9-2.2L-1.3-.6L.4.3L-.2 1.9L1.6 2.8L1.1 4.6M.4.3L2.5-.7M-1.3-.6L-2.6.4" />
+        </g>)}
         {scouts.map(({ id, origin, closed }) => <g key={id} data-scout={id} transform={at(origin)}><ScoutFloor closed={closed} /></g>)}
         {objects.map(({ item, request, deposit }) => !deposit && <g key={item.entity.id} data-object={item.entity.id}
           transform={at(item.positionM)}><WorldSprite request={request} outcome={artwork.get(request)} /></g>)}

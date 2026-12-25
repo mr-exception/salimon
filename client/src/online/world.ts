@@ -1,6 +1,6 @@
 import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
 import motion from '../../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
-import type { FlightStatus, VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
+import type { FlightStatus, ScannerContact, VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
 import { dot, type Vec3 } from '../math.ts'
 import { minus, plus } from '../../../core/src/movement/step.ts'
 import { LANDING_SITE } from '../../../core/src/world/landing-pad.ts'
@@ -62,9 +62,24 @@ export interface OnlineScout {
   readonly flight?: OnlineFlight
 }
 
+/** A ship or wreck as the scanner last found it. */
+export interface OnlineContact extends ScannerContact {
+  readonly id: string
+  /** From the planet's centre, at the time of that pulse. */
+  readonly positionM: Vec3
+  readonly ageS: number
+}
+
+/** What the scanner shows to the owner in the pilot seat. */
+export interface OnlineScanner extends NonNullable<NonNullable<VisibleSnapshot['self']>['scanner']> {
+  /** Nearest first. */
+  readonly contacts: readonly OnlineContact[]
+}
+
 /** The Scout that the character is in, as far as its panels need it. */
 export interface AboardScout extends Pick<OnlineScout, 'positionM' | 'closed' | 'flight'> {
   readonly owned: boolean
+  readonly scanner?: OnlineScanner
   readonly posture: OnlineCharacter['posture']
 }
 
@@ -72,6 +87,8 @@ export interface OnlineObject {
   readonly id: string
   readonly place: Place
   readonly deposit?: VisibleEntity['deposit']
+  /** What is left of a crashed Scout. */
+  readonly wreck?: true
   /** A field marker. Nothing public tells whose it is. */
   readonly marker?: true
 }
@@ -84,6 +101,7 @@ export interface OnlineView {
   readonly characters: ReadonlyMap<string, OnlineCharacter>
   readonly scouts: ReadonlyMap<string, OnlineScout>
   readonly objects: ReadonlyMap<string, OnlineObject>
+  readonly contacts: readonly OnlineContact[]
   readonly self?: NonNullable<VisibleSnapshot['self']>
 }
 
@@ -112,10 +130,11 @@ function chartFor(positionM: Vec3, earlier: GroundChart | undefined): GroundChar
 }
 
 /** The Scout around the player's own character. `ownedId` is the ship that Core assigned to it. */
-export function aboardScout({ self, characters, scouts }: OnlineView, ownedId: string | undefined): AboardScout | undefined {
+export function aboardScout({ self, characters, scouts, contacts }: OnlineView, ownedId: string | undefined): AboardScout | undefined {
   const own = self && characters.get(self.characterId)
   const scout = own && own.place.shipId !== null ? scouts.get(own.place.shipId) : undefined
-  return scout && { positionM: scout.positionM, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId, posture: own!.posture }
+  return scout && { positionM: scout.positionM, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId,
+    ...(self?.scanner && { scanner: { ...self.scanner, contacts } }), posture: own!.posture }
 }
 
 /** Read a decoded snapshot. Throws when this build cannot represent it. `earlier` is the chart of the view before it. */
@@ -132,6 +151,7 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
   const scouts = new Map<string, OnlineScout>()
   const characters = new Map<string, OnlineCharacter>()
   const objects = new Map<string, OnlineObject>()
+  const contacts: OnlineContact[] = []
   for (const entity of ships.values()) {
     if (!entity.flight && entity.position.frameId !== onlineCatalog.groundFrame) throw Error('Unsupported ship frame')
     const positionM = offsetsOf(entity), flight = flying(entity, positionM), at = flight ? null : ground.pointOn(chart, positionM)
@@ -145,13 +165,14 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
     return point && { shipId, point }
   }
   for (const entity of entities) {
-    const { id, kind, posture = 'standing', deposit, marker } = entity
+    const { id, kind, posture = 'standing', deposit, marker, wreck, contact, revision } = entity
+    if (contact) contacts.push({ ...contact, id, positionM: offsetsOf(entity), ageS: (Number(tick) - Number(revision)) / 60 })
     const place = kind === 'character' || kind === 'object' ? placed(entity) : undefined
     if (!place) continue
     if (kind === 'character') characters.set(id, { id, place, posture, ...(place.shipId === null && { positionM: offsetsOf(entity) }) })
-    else objects.set(id, { id, place, ...(deposit && { deposit }), ...(marker && { marker }) })
+    else objects.set(id, { id, place, ...(deposit && { deposit }), ...(marker && { marker }), ...(wreck && { wreck }) })
   }
-  return { tick: Number(tick), chart, characters, scouts, objects, ...(self && { self }) }
+  return { tick: Number(tick), chart, characters, scouts, objects, contacts, ...(self && { self }) }
 }
 
 /** Resolve a place for drawing, or nothing when its Scout is not in view. */

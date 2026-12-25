@@ -74,8 +74,8 @@ remains #433 as explicitly scoped in that issue.
 
 ## Approved live scanner values (2026-12-24)
 
-The owner approved these values for the live Scout. They replace the implementation defaults above and are not live yet
-([#1280](https://github.com/mr-exception/salimon/issues/1280)). The five-second pulse, the 40% share for ships, no occlusion
+The owner approved these values for the live Scout. They replace the implementation defaults above and are [live](../../architecture/backend/backend-architecture.md#live-scanner)
+since [#1280](https://github.com/mr-exception/salimon/issues/1280). The five-second pulse, the 40% share for ships, no occlusion
 and the three-hour memory are unchanged.
 
 | Value | Approved |

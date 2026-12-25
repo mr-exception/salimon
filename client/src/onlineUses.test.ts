@@ -40,3 +40,13 @@ test('a ship in flight shows its height and speed, keeps its fixtures and has no
   assert.equal(aboardScout(flying, 'other')!.owned, false)
   assert.throws(() => view([{ ...away, position: { ...away.position, cells: ['0', '1', '0'] } }, aboard([0, 4.6])]), /snapshot position/)
 })
+
+test('scanner contacts keep the place and time of the pulse that found them, and a wreck lies on the ground', () => {
+  const contact = { ...entity('contact:1', 'scanner-contact', [500_000, 40], { contact: { as: 'unknown' } }), revision: '300' }
+  const wreck = entity('wreck:1', 'object', [8, 40], { wreck: true }), scanner = { bodies: ['star'], powered: false }
+  const seen = view([scout(), aboard([.9, -3.6], 'seated'), contact, wreck], { ...ship, scanner })
+  const [found] = aboardScout(seen, 'scout')!.scanner!.contacts
+  assert.deepEqual([found!.as, found!.positionM[0], found!.ageS], ['unknown', 500_000, (seen.tick - 300) / 60])
+  assert.equal(aboardScout(seen, 'scout')!.scanner!.powered, false)
+  assert.deepEqual([...seen.objects.values()].map(({ id, wreck, place }) => [id, wreck, place.point[0]]), [['wreck:1', true, 8]])
+})

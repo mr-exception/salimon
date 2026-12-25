@@ -250,14 +250,21 @@ export function createScene(canvas: HTMLCanvasElement) {
       }
       renderer.setSize(width, height, false)
       renderer.render(scene, camera)
-      const markers = objects.flatMap((object): Marker[] => {
+      const inFront = objects.flatMap((object): (Marker & { object: VisibleObject })[] => {
         const position = vector(object.positionM)
         const projected = project(position)
         if (!projected) return []
         const foreground = nearest(outwardRay(position), world)
         if (foreground && foreground.object.id !== object.id) return []
-        return [{ id: object.id, label: object.label, ...projected }]
+        return [{ id: object.id, label: object.label, ...projected, object }]
       })
+      // Of ships and wrecks that would write over each other, only one keeps its label. The selected one goes first.
+      const markers: Marker[] = []
+      const rank = ({ object }: { object: VisibleObject }) => object.id === world.ship.id || object.kind !== 'ship' ? 0 : object.id === view.selectedId ? 1 : 2
+      for (const { object, ...marker } of [...inFront].sort((a, b) => rank(a) - rank(b))) {
+        if (rank({ object }) < 2 || !markers.some(({ left, top }) =>
+          Math.abs(left - marker.left) / 100 * width < 150 && Math.abs(top - marker.top) / 100 * height < 18)) markers.push(marker)
+      }
       const body = siteBody(world, site)
       let marker
       if (body && site && meshes.get(body.id)?.visible) {

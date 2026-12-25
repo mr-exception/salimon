@@ -25,3 +25,6 @@
 /* It floats over the ground, so a click beside its button still walks there. */
 .top-down-bottom .first-use-tip { pointer-events: none; }
 .top-down-bottom .first-use-tip .ui-button { pointer-events: auto; }
+/* A burnt and broken hull. */
+.online-wreck { filter: brightness(.42) saturate(.5); }
+.online-wreck > path { fill: none; stroke: #0b0d0e; stroke-width: .22; stroke-linejoin: bevel; }

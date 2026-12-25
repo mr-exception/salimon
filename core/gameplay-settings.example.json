@@ -1,0 +1,17 @@
+{
+  "epoch": { "day": 20811, "nanos": 0, "scale": "tt" },
+  "simulation": {
+    "pulseMs": 10, "leaseMs": 30000, "heartbeatMs": 5000, "ioTimeoutMs": 5000, "clockGapMs": 20000, "regions": 1,
+    "catchUpSteps": 600, "tickDebt": 15552000, "queuedCommands": 128, "pendingEffects": 64, "snapshotEveryTicks": 2
+  },
+  "transport": {
+    "connections": 32, "handshakeMs": 5000, "revalidateMs": 5000, "ownerRequestMs": 10000, "inboundBytes": 1024,
+    "queuedCommands": 4, "commandsPerSecond": 100, "outboundBytes": 262144
+  },
+  "visibility": { "distanceM": 100 },
+  "chrony": {
+    "chronycPath": "/usr/bin/chronyc", "monitorPort": 12323, "leapSecondsPath": "/usr/share/zoneinfo/leap-seconds.list",
+    "pollMs": 5000, "commandTimeoutMs": 3000, "maxReferenceAgeMs": 3600000
+  },
+  "clock": { "maxSampleAgeMs": 30000, "maxUncertaintyMs": 500, "maxClockDisagreementMs": 500 }
+}

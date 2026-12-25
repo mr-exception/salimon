@@ -230,9 +230,9 @@ async function rewriteCheckpoint(world, { publication = starterWorldPublication,
   return { epoch, tick: manifest.tick, watermark }
 }
 
-async function connect(url, token) {
+async function connect(url, token, protocol = 'https') {
   const ws = new WebSocket(url, gameplaySubprotocol, { handshakeTimeout: 2500,
-    headers: { Origin: origin, Cookie: '__Host-salimon-access=' + token, 'X-Forwarded-Proto': 'https' } })
+    headers: { Origin: origin, Cookie: '__Host-salimon-access=' + token, 'X-Forwarded-Proto': protocol } })
   const messages = []
   let sequence = 0
   ws.on('message', data => messages.push(decodeGameplayMessage(data.toString())))

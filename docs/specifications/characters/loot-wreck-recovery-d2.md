@@ -33,7 +33,9 @@ Grade the contents from trusted base value, rarity, upgrades, condition, quantit
 
 The initial lifetimes are approved. Storage-pressure cleanup policy remains open and cannot silently override the approved lifetimes, including indefinite exceptional retention.
 
-### Live grades (proposed 2026-12-25)
+### Live grades (approved 2026-12-25)
+
+The owner approved these points and grades for [#1282](https://github.com/mr-exception/salimon/issues/1282).
 
 | Content | Points |
 | --- | --- |
@@ -128,7 +130,7 @@ loot on the ground and aboard ships, see
 
 The [internal retention policy](../../../core/src/loot/valuation.ts) takes
 versioned catalog values, weights, ordered grades and lifetime/pressure settings
-from its owner. The live world uses the [live grades](#live-grades-proposed-2026-12-25). Inspections evaluate current
+from its owner. The live world uses the [live grades](#live-grades-approved-2026-12-25). Inspections evaluate current
 contents, and each committed recovery records the revised score and policy
 digest. The [maintenance service](../../../core/src/loot/retention.ts) expires
 eligible custody only at or after the configured boundary on the verified

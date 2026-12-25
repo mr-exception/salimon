@@ -161,12 +161,12 @@ The landing program first turns the orbit over the site and trims it to 0.2 m/s.
 a hull that follows every small error starts to swing. A forecast that does not end safely is refused. Run
 `node --experimental-strip-types test/ship-balance/sites-report.mts` in `core/` for the full tables.
 
-### Meeting and docking in orbit (proposed 2026-12-25)
+### Meeting and docking in orbit (approved 2026-12-25)
 
-These values for [#1282](https://github.com/mr-exception/salimon/issues/1282) wait for the owner's approval.
+The owner approved these values for [#1282](https://github.com/mr-exception/salimon/issues/1282).
 [Live flight](../../architecture/backend/backend-architecture.md#live-flight) uses them.
 
-| Value | Proposed |
+| Value | Approved |
 | --- | --- |
 | Speed on the way, relative to the other ship | At most 2 km/s |
 | Waiting place | 50 m behind the other ship, from centre to centre |

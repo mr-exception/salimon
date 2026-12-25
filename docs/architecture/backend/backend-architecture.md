@@ -302,8 +302,8 @@ program can be met, and only by one other ship at a time, because both would wai
 `meeting-refused` with its reason. The other owner need not agree, because nobody comes closer than the waiting place. The ship waits
 with the status `holding` until its pilot stops the program or the other ship starts one of its own or is gone. A ship that is still
 on its way then returns to a round orbit with the status `settling`, also when its pilot calls the meeting off. The
-[proposed values](../../specifications/navigation/flight-physics-and-power.md#meeting-and-docking-in-orbit-proposed-2026-12-25)
-wait for the owner's approval.
+[approved values](../../specifications/navigation/flight-physics-and-power.md#meeting-and-docking-in-orbit-approved-2026-12-25)
+apply.
 
 Every tick steers by where the other ship was before that tick, so the order of ships never matters. After a restart Core flies
 both through the downtime together. A ship that an outcome left at an earlier tick catches up first, and the other coasts
@@ -313,7 +313,7 @@ Two Scouts [dock](../../../core/src/online/flights.ts) with their aft openings, 
 of the other owner, who gives it with `allow-docking` and takes it back with `refuse-docking` from the pilot chair of their own ship.
 The consent is part of the region's checkpointed state. `self.ship.docking` shows it, and a restart keeps it. Without it the forecast
 answers `not-allowed`. The ship flies around the other one, turns its aft to it and closes in on side thrusters. The ports join
-only within the proposed distance, speed and angles, with both doors closed. A withdrawn consent or a cancelled program makes the ship back off to
+only within the approved distance, speed and angles, with both doors closed. A withdrawn consent or a cancelled program makes the ship back off to
 its waiting place, and it does not join.
 
 A docked pair drifts as one body around its common centre of mass, without cost. Both snapshots carry the status `docked`
@@ -464,7 +464,7 @@ the [D2.1 recovery service](../../../core/src/loot/physical-recovery.ts), all or
 players who want the same thing, one gets it. What does not fit is refused, and so is a module without the
 suit it is installed in. An empty container disappears. Exhausted characters cannot take anything.
 
-Loot and wrecks have a lifetime by their [grade](../../specifications/characters/loot-wreck-recovery-d2.md#live-grades-proposed-2026-12-25).
+Loot and wrecks have a lifetime by their [grade](../../specifications/characters/loot-wreck-recovery-d2.md#live-grades-approved-2026-12-25).
 Once a second the [region](../../../core/src/online/lifetimes.ts) looks for one that is over with nobody in the world within 100 m. It
 ends in the same queue as every other lifecycle outcome, by the [maintenance service](../../../core/src/loot/retention.ts), so it never
 races someone who takes something. The record keeps what was there. A wreck ends with everything in it, and a character

@@ -433,8 +433,14 @@ the [D2.1 recovery service](../../../core/src/loot/physical-recovery.ts), all or
 players who want the same thing, one gets it. What does not fit is refused, and so is a module without the
 suit it is installed in. An empty container disappears. Exhausted characters cannot take anything.
 
-Loot stays until someone takes it. The [approved lifetimes](../../specifications/characters/loot-wreck-recovery-d2.md#d22--valuation-and-retention)
-need grades, and no scoring formula or grade thresholds are approved ([#1282](https://github.com/mr-exception/salimon/issues/1282)). A new Scout can be placed over loot on a free
+Loot and wrecks have a lifetime by their [grade](../../specifications/characters/loot-wreck-recovery-d2.md#live-grades-approved-2026-12-25).
+Once a second the [region](../../../core/src/online/lifetimes.ts) looks for one that is over with nobody in the world within 100 m. It
+ends in the same queue as every other lifecycle outcome, by the [maintenance service](../../../core/src/loot/retention.ts), so it never
+races someone who takes something. The record keeps what was there. A wreck ends with everything in it, and a character
+whose connection an earlier owner lost there stands on the ground afterwards. Lifetimes count universe time, so they go on
+while Core is down.
+
+A new Scout can be placed over loot on a free
 site. The loot is kept, but nobody can reach the part of the ground under a hull.
 
 ### Live field journals

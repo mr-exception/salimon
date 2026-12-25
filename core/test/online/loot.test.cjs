@@ -168,6 +168,50 @@ test('taking loot settles once per request and refuses what is stale, too heavy,
   assert.equal(core.simulation.ready(), true)
 })
 
+test('loot disappears when its lifetime by grade is over, counted from the drop, and not while someone is near', options, async t => {
+  const world = await online(t)
+  let core = await world.start()
+  const [first, second, finder] = await Promise.all(['First', 'Second', 'Finder'].map(async name => newCharacter(core, await world.account(name))))
+  await prepare(world, first, await beside(mineral, 1), { mineral: 3 })
+  await prepare(world, second, await beside(mineral, 2.4), { biomass: 2 })
+  await prepare(world, finder, await beside(mineral, 3.6))
+  await enter(first, second, finder)
+  // Both drops hold a suit with its module, which makes them uncommon. Without the suit only common things are left.
+  const [plain, geared] = [await abandon(first), await abandon(second)]
+  await finder.client.see(({ self }) => self.loot?.length === 1)
+  await finder.client.ask({ kind: 'move', x: -1, y: 0 })
+  await finder.client.see(({ self }) => self.loot?.length === 2)
+  await finder.client.ask({ kind: 'move', x: 0, y: 0 })
+  const { self: { loot, cargo } } = finder.client.last()
+  const target = loot.find(({ id }) => id === plain), suit = target.gear.find(({ definitionId }) => definitionId === 'suit:basic')
+  assert.equal((await finder.client.ask({ kind: 'take-loot-gear', lootId: plain, lootRevision: target.revision, gearId: suit.id, carriedRevision: cargo.revision })).status, 'accepted')
+  const { recovery: { valuation }, tick: { tick: droppedAt } } = await record(world, plain)
+  assert.deepEqual([valuation.grade, BigInt(valuation.expiresAtTick) - BigInt(droppedAt)], ['common', 86_400n * 60n])
+
+  // A day later, someone who stands there still finds it. It goes once they are gone.
+  const restart = async seconds => {
+    assert.equal(await core.close(), undefined)
+    world.skip(seconds)
+    core = await world.start()
+    finder.client = await core.connect(await finder.account.login())
+    await enter(finder)
+  }
+  await restart(86_400 - 45)
+  await world.elapse(core, 60)
+  assert.deepEqual(lying(finder.client).map(({ id }) => id).sort(), [plain, geared].sort())
+  await abandon(finder)
+  await until(async () => (await record(world, plain)).recovery.status === 'expired')
+  const { recovery } = await record(world, plain)
+  assert.deepEqual([recovery.expiry.contents.items, recovery.remaining.grams], [{ mineral: 3 }, 0])
+  assert.equal((await record(world, geared)).recovery, undefined)
+
+  await restart(0)
+  assert.deepEqual(lying(finder.client).map(({ id }) => id).includes(plain), false)
+  assert.ok(lying(finder.client).some(({ id }) => id === geared))
+  assert.equal(await world.collection('character_operation_receipts').countDocuments({ 'command.operationId': 'expire:' + plain }), 1)
+  assert.equal(core.simulation.ready(), true)
+})
+
 test('killing Core while someone takes loot never loses or repeats an item', { timeout: 120_000 }, async t => {
   const env = await database(t)
   const { port, start } = await entryPoint(env, { simulation: { ...settings.simulation, ...briefLease } })

@@ -97,7 +97,8 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |
 | Scanner and contacts | Yes, for the owner in the pilot seat | `scanner`, `landing` | `panels`, unit tests |
 | Wrecks | Yes. Everyone can walk in and take what lies there | `flying`, `scanner`, `wrecks` | `journey`, unit tests and `world-view` |
-| Docking, stabilizers, loot expiry | **Not tested** and not live | [#1282](https://github.com/mr-exception/salimon/issues/1282) | Not offered |
+| Lifetimes of loot and wrecks | Yes, by grade | `scout-policy`, `loot`, `wrecks` | Nothing shows the time left |
+| Docking, stabilizers | **Not tested** and not live | [#1282](https://github.com/mr-exception/salimon/issues/1282) | Not offered |
 | Field markers in the ground | Yes | `notebook`, `marker-custody` | `journey`, `panels` |
 | Building the utility locker | Yes | `ship-machines`, `machine-crash`, `walking`, `flying` | `journey`, `panels` |
 | Marks, notes and visit history | Yes | `notebook`, `fieldwork`, `journal-custody` | `journey`, `panels` |

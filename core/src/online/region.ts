@@ -23,6 +23,8 @@ import type { Machine } from '../gameplay-network/protocol'
 import { openFieldJournals } from '../exploration/journal-custody'
 import { openFieldMarkers } from '../exploration/marker-custody'
 import { openStarterField } from '../exploration/starter-field'
+import { liveLootRetention } from '../loot/scout-policy'
+import { openLootRetention } from '../loot/retention'
 import { openLootRecovery } from '../loot/physical-recovery'
 import { openItemCustody } from '../ship/item-custody'
 import { installedPod, type LivePod } from '../ship/live-pod'
@@ -45,9 +47,10 @@ import { openFieldwork } from './fieldwork'
 import { openFlights } from './flights'
 import { openGathering, type PlacedDeposit } from './gathering'
 import { openLandingSites } from './landing-sites'
+import { openLifetimes } from './lifetimes'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
-  type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
+  type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner } from './scanner'
 import { abilities, rested, stepVitals } from './vitals'
 import { hullOf, openWalking, posture } from './walking'
@@ -113,9 +116,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const sites = openLandingSites({ ground, terrain: source.terrain, fixed: gathering.deposits })
   const flights = openFlights(kernel, source.sampleTtOffsetS(0).bodies.find(({ id }) => id === planetId)!.muM3PerS2)
   const wrecks = openLiveWrecks(db, regionId)
+  const policy = liveLootRetention()
+  const lifetimes = openLifetimes(policy, walking)
   const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
   const machinery = openMachineCustody(db)
-  const loot = openLiveLoot(db, regionId)
+  const loot = openLiveLoot(db, regionId, policy)
   const fieldwork = openFieldwork(openStarterField(catalog))
   const journals = openFieldJournals(db, starterWorldPublication)
   const markers = openFieldMarkers(db, regionId, starterWorldPublication)
@@ -283,7 +288,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
           distance(frame.position, allocation.landedScout.position) > hullM + avatarRadiusM &&
           distance(frame.position, allocation.exteriorAvatar.position) > 2 * avatarRadiusM) &&
         !await db.collection('wreck_custody').findOne({ regionId, 'pose.kind': 'planet-fixed', ...Object.fromEntries(allocation.landedScout.position.map((at, axis) =>
-          ['pose.position.' + axis, { $gt: at - 2 * hullM, $lt: at + 2 * hullM }])) }, { session: commit.session, projection: { _id: 1 } })
+          ['pose.position.' + axis, { $gt: at - 2 * hullM, $lt: at + 2 * hullM }])), expiry: { $exists: false } }, { session: commit.session, projection: { _id: 1 } })
       if (clear) commit.allocatedShip = allocation.supportedPod.supportId
       return clear
     },
@@ -291,7 +296,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const safe = openSafeLogout(db, ports, clock)
   const unsafe = openUnsafeLogout(db, ports, clock)
   const die = openLiveDeath(db, ports)
-  const crash = openCrashes(db, ports, { lockPresence: safe.lockPresence, die, machinery, loot }, kernel.frameId)
+  const crash = openCrashes(db, ports, { lockPresence: safe.lockPresence, die, machinery, loot, wrecks }, kernel.frameId)
   const podLoss = openPodBinding(db, { ...ports, lockPresence: safe.lockPresence,
     async verifyInteraction() { return null },
     async settlePower(pod, _assigned, { tick }) {
@@ -306,11 +311,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       return pod ? { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick } : null
     },
   })
-  const recovery = openLootRecovery(db, { ...ports,
+  const recovery = openLootRecovery(db, { ...ports, retention: policy,
     async resolveReach(run, { _id }, { tick }) {
       const avatar = avatarOf(run), container = current().effect.loot[lootEntityId(_id)]
       return avatar && container && loot.reaches(avatar, container) ? { frame: container.frame, actor: avatar.frame, tick } : null
     } }, clock)
+  const retention = openLootRetention(db, policy, ports)
   const grace = openDisconnectGrace(db, ports, options.graceSeconds, clock)
   const transfer = openStasisTransfer(db, ports, key, clock)
   const { invitations } = transfer
@@ -591,7 +597,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   async function settleWear({ request, world }: LifecycleEffect, session: ClientSession) {
     for (const { runId, actorId, accountId, ownedShipId, frame, exposure } of Object.values(world.avatars)) {
       const involved = request.kind === 'crash' ? frame.supportId === request.shipId
-        : request.kind !== 'pod-failure' && accountId === ('avatar' in request ? request.avatar : request).accountId
+        : request.kind !== 'pod-failure' && request.kind !== 'expire-loot' && accountId === ('avatar' in request ? request.avatar : request).accountId
       if (!involved || !exposure?.wear || !ownedShipId) continue
       await items.wear({ characterId: runId, actorId, regionId, shipId: ownedShipId }, inventory => wornInventory(inventory, exposure.wear), session)
     }
@@ -724,6 +730,23 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       grace: { expiresAtTick: result.expiresAtTick } }] } }
   }
 
+  /** End loot or a wreck whose lifetime is over. Nobody in the world is near, but someone whose connection an earlier
+   * owner lost can still be in the wreck. They stay where they are, on the ground. */
+  async function expire(request: ExpiryRequest, { sessionId, ...context }: GameplayContext, { session, effect: { world } }: Commit):
+    Promise<{ result: Result; change: WorldChange }> {
+    const policyDigest = policy.digest
+    if ('lootId' in request) {
+      const { lootId, revision } = request
+      const result = await retention.expire(context, { lootId: lootRecordId(lootId), revision, policyDigest })
+      return { result: { kind: 'expired', ...result }, change: await loot.read([result.lootId], session) }
+    }
+    const { wreckId } = request
+    const result = await retention.expireWreck(context, { wreckId, policyDigest })
+    const inside = Object.values(world.avatars).filter(({ frame }) => frame.kind === 'wreck-local' && frame.supportId === wreckId)
+    return { result: { kind: 'expired', ...result }, change: { gone: wreckId,
+      avatars: inside.map(avatar => ({ ...avatar, frame: walking.outdoors(world, avatar.frame) })) } }
+  }
+
   function identify({ request }: LifecycleEffect) {
     if (request.kind === 'crash') {
       // A ship crashes once, so the ship itself identifies the outcome.
@@ -732,6 +755,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (request.kind === 'pod-failure') {
       // A character dies once.
       return { accountId: request.shipId, operationId: 'pod-failure:' + request.runId, facts: { ...request } }
+    }
+    if (request.kind === 'expire-loot') {
+      // Everything disappears once.
+      const id = 'lootId' in request ? request.lootId : request.wreckId
+      return { accountId: id, operationId: 'expire:' + id, facts: { ...request } }
     }
     if (request.kind === 'intent') {
       return { accountId: request.accountId, operationId: request.operationId, facts: request.intent }
@@ -766,6 +794,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       const { result, change = {} } = request.kind === 'intent' ? await perform(request, context, active) :
         request.kind === 'crash' ? await crash(request.shipId, effect, context, session) :
         request.kind === 'pod-failure' ? await failPod(request, context, session) :
+        request.kind === 'expire-loot' ? await expire(request, context, active) :
         request.kind === 'gather' ? await settleGathered(request, session) :
         request.kind === 'visit' ? await settleVisit(request, session) :
         await settleAvatar(request.kind, request.avatar, context, session)
@@ -793,7 +822,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const flown = scanner.pulse(flights.step(stepMachines(state, tick.tick), tick), tick)
         const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, avatar => climateOf(flown, avatar)), tick, commands, blocked, (state, at) => {
           const work = gathering.complete(state, at)
-          return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) }
+          return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) ?? lifetimes.due(work.state, tick) }
         })
         let world = walking.walk(next.state, tick.fence, tick.tick)
         for (const { command } of commands) {

@@ -1,10 +1,10 @@
 import { createHmac } from 'node:crypto'
 import type { ClientSession, Db } from 'mongodb'
-import type { LifecycleFrame } from '../characters/run-persistence'
 import type { ScannerContact } from '../gameplay-network/protocol'
 import { pulsesAt } from '../ship/machine-custody'
 import type { SimulationTick } from '../simulation/scheduler'
 import { length, sub, type Vec3 } from '../world/vector'
+import { gradePart, type Wreck } from '../wrecks/terminal-conversion'
 import type { LiveWreck, OnlineState, Sighting } from './region-state'
 
 /** The approved live scanner. Its power belongs to the ship machines. */
@@ -30,13 +30,14 @@ export interface Contact {
 
 const away = (a: Vec3, b: Vec3) => length(sub(a, b))
 
-/** The wrecks of one region. Their records are canonical. */
+/** The wrecks of one region, or one of them. Their records are canonical. */
 export function openLiveWrecks(db: Db, regionId: string) {
-  const records = db.collection<{ _id: string; shipId: string; pose: LifecycleFrame }>('wreck_custody')
-  return async (session: ClientSession): Promise<OnlineState['wrecks']> => {
-    const rows = await records.find({ regionId, 'pose.kind': 'planet-fixed' }, { session, projection: { shipId: 1, pose: 1 } }).toArray()
-    return Object.fromEntries(rows.map(({ _id, shipId, pose: { regionId, supportId, position } }): [string, LiveWreck] =>
-      [_id, { wreckId: _id, shipId, frame: { version: 1, kind: 'planet-fixed', regionId, supportId, position } }]))
+  const records = db.collection<Wreck>('wreck_custody')
+  return async (session: ClientSession, only?: string): Promise<OnlineState['wrecks']> => {
+    const rows = await records.find({ regionId, 'pose.kind': 'planet-fixed', expiry: { $exists: false }, ...(only !== undefined && { _id: only }) },
+      { session, projection: { shipId: 1, pose: 1, parts: 1, tick: 1 } }).toArray()
+    return Object.fromEntries(rows.map(({ _id, shipId, pose: { regionId, supportId, position }, parts, tick }): [string, LiveWreck] =>
+      [_id, { wreckId: _id, shipId, frame: { version: 1, kind: 'planet-fixed', regionId, supportId, position }, createdAt: tick.tick, structure: parts.map(gradePart) }]))
   }
 }
 

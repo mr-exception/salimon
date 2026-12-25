@@ -1,4 +1,5 @@
 import type { Loot } from '../characters/loot-custody'
+import type { LootRetention } from '../loot/valuation'
 import type { FieldJournal } from '../exploration/journal-custody'
 import type { FieldMarker } from '../exploration/marker-custody'
 import { recordMark, recordRegionVisit } from '../exploration/field-marks'
@@ -123,6 +124,8 @@ export interface LiveLoot {
   readonly revision: number
   readonly frame: LifecycleFrame
   readonly contents: Loot
+  /** The tick at which its lifetime ends. Null in a wreck, whose own lifetime counts, and while nothing may end it. */
+  readonly expiresAt: string | null
 }
 
 /** What is left of a crashed ship, where it hit the ground. */
@@ -130,6 +133,10 @@ export interface LiveWreck {
   readonly wreckId: string
   readonly shipId: string
   readonly frame: LifecycleFrame
+  /** The tick of the crash, from which its lifetime counts. */
+  readonly createdAt: string
+  /** What its own parts add to its grade. */
+  readonly structure: Parameters<LootRetention['evaluate']>[0]
 }
 
 /** What a ship's scanner found so far. */
@@ -173,10 +180,13 @@ export interface CrashEvent { readonly kind: 'crash'; readonly shipId: string; r
 /** A pod that lost its power or its last condition with an offline character inside. */
 export interface PodFailureEvent { readonly kind: 'pod-failure'; readonly shipId: string; readonly podId: string; readonly runId: string; readonly tick: string }
 
+/** Loot or a wreck whose lifetime is over. */
+export type ExpiryRequest = { readonly kind: 'expire-loot' } & ({ readonly lootId: string; readonly revision: number } | { readonly wreckId: string })
+
 type AvatarEvent = { readonly kind: 'disconnect' | 'expire' | 'die'; readonly avatar: Avatar }
 
 export interface LifecycleEffect {
-  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest
+  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest | ExpiryRequest
   /** Physical facts at the causal tick. No other lifecycle outcome can settle before this one. */
   readonly world: World
   /** Ship machines after their work at the causal tick. */
@@ -246,6 +256,8 @@ export interface WorldChange {
   readonly marker?: FieldMarker
   /** What a destroyed ship left behind. */
   readonly wreck?: LiveWreck
+  /** A wreck whose lifetime ended, with everything in it. */
+  readonly gone?: string
   /** The whole journal of a character that enters. */
   readonly journal?: FieldJournal & { readonly runId: string }
   /** One new or updated entry of a journal, with the revision that it made. */
@@ -262,7 +274,7 @@ export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Av
 /** Admit walking input at once and lifecycle requests one at a time. */
 export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   commands: readonly SimulationCommand<OnlineCommand>[], blocked: ReadonlySet<string>,
-  due: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest | VisitRequest } = state => ({ state })) {
+  due: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest | VisitRequest | ExpiryRequest } = state => ({ state })) {
   const queue = [...state.queue]
   const walks = { ...state.walks }
   const tools = { ...state.tools }
@@ -425,7 +437,11 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     else delete loot[container.lootId]
   }
   const markers = change.marker ? { ...state.markers, [change.marker.markerId]: change.marker } : state.markers
-  const wrecks = change.wreck ? { ...state.wrecks, [change.wreck.wreckId]: change.wreck } : state.wrecks
+  const wrecks = { ...state.wrecks, ...(change.wreck && { [change.wreck.wreckId]: change.wreck }) }
+  if (change.gone !== undefined) {
+    delete wrecks[change.gone]
+    loot = Object.fromEntries(Object.entries(loot).filter(([, { frame }]) => frame.kind !== 'wreck-local' || frame.supportId !== change.gone))
+  }
   const scans = { ...state.scans }
   for (const shipId of change.destroyed ?? []) {
     // What lay aboard belongs to the wreck now.

@@ -9,7 +9,7 @@ import { WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { validateGearBench } from '../crafting/gear-bench'
 import { validateFabricator } from '../crafting/scoutFabricator'
 import { exactLoot } from '../loot/physical-recovery'
-import { lootSubjects, type LootRetention } from '../loot/valuation'
+import { lootSubjects, type LootRetention, type Valuation } from '../loot/valuation'
 import { decodeCoreFuelQueue } from '../power/coreFuelQueue'
 import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
 import type { FabricatorCustody } from '../ship/fabricator-boundary'
@@ -87,6 +87,8 @@ export interface Wreck {
   readonly tick: LiveTick
   readonly parts: readonly ResultPart[]
   readonly retainedProcessGrams: number
+  /** Present once its lifetime ended. It is gone from the world then. */
+  readonly expiry?: { readonly tick: LiveTick; readonly operationId: string; readonly valuation: Valuation }
 }
 
 interface Terminal {
@@ -109,7 +111,8 @@ interface Terminal {
 
 const stableId = (kind: string, ...components: string[]) =>
   kind + ':' + createHash('sha256').update(shipKey(...components)).digest('hex')
-const gradePart = (part: ResultPart) => ({ definitionId: part.definitionId, instanceId: part.id,
+/** What a surviving part adds to the grade of its wreck. */
+export const gradePart = (part: Pick<ResultPart, 'id' | 'definitionId' | 'conditionPermille' | 'upgradeRank'>) => ({ definitionId: part.definitionId, instanceId: part.id,
   count: 1, conditionPermille: part.conditionPermille, upgradeRank: part.upgradeRank })
 
 function exactSum(values: readonly number[]) {
@@ -356,7 +359,7 @@ export function openTerminalWrecks(db: Db, ports: TerminalWreckPorts, recoveryPo
       requireLifecycleIds(context.accountId, context.actorId, context.regionId, wreckId)
       verifyShipTick(context.tick)
       return db.client.withSession(session => session.withTransaction(async () => {
-        const wreck = await wrecks.findOne({ _id: wreckId, regionId: context.regionId, version: 1 },
+        const wreck = await wrecks.findOne({ _id: wreckId, regionId: context.regionId, version: 1, expiry: { $exists: false } },
           { session, projection: { boardingLock: 0 } })
         if (!wreck || !await ports.mayInspect(context, wreck, session)) throw Error('Wreck inaccessible')
         const subjects: Parameters<LootRetention['evaluate']>[0][number][] = wreck.parts.map(gradePart)

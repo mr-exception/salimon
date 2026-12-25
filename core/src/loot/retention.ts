@@ -1,11 +1,12 @@
-import type { Db } from 'mongodb'
-import type { LootOutcome } from '../characters/loot-custody'
+import type { ClientSession, Db } from 'mongodb'
+import type { Loot, LootOutcome } from '../characters/loot-custody'
 import { validateCarriedStock } from '../characters/provisioning'
 import { assertLifecycleFrame, requireLifecycleIds, RunPersistence, type LifecycleAuthority,
   type LifecycleCommand } from '../characters/run-persistence'
 import { nonnegative, shipTransaction } from '../ship/ship-custody'
 import { exactLoot } from './physical-recovery'
-import { checkPolicyVersion, lootSubjects, type LootRetention } from './valuation'
+import { gradePart, type Wreck } from '../wrecks/terminal-conversion'
+import { checkPolicyVersion, lootSubjects, type LootRetention, type Valuation } from './valuation'
 
 type CleanupContext = Omit<LifecycleCommand<never>, 'intent'>
 interface ExpiryRequest {
@@ -14,9 +15,41 @@ interface ExpiryRequest {
   readonly policyDigest: string
 }
 
+interface WreckExpiryRequest {
+  readonly wreckId: string
+  readonly policyDigest: string
+}
+
 export function openLootRetention(db: Db, policy: LootRetention, authority: LifecycleAuthority) {
   const collection = db.collection<LootOutcome>('character_loot_outcomes')
+  const wrecks = db.collection<Wreck>('wreck_custody')
   const runs = new RunPersistence(db, authority, validateCarriedStock)
+
+  const due = ({ canExpire, expiresAtTick }: Valuation, { tick }: CleanupContext) => {
+    if (!canExpire || expiresAtTick === null || BigInt(tick.tick) < BigInt(expiresAtTick)) throw Error('Loot protected or not yet expired')
+  }
+
+  /** The exact contents that a public container still holds. */
+  function contentsOf(row: LootOutcome) {
+    const stock = row.recovery?.remaining ?? row
+    const contents = exactLoot(stock.items, stock.equipment)
+    if (!contents.grams || stock.grams !== contents.grams) throw Error('Invalid public loot for expiry')
+    checkPolicyVersion(policy, row.recovery?.valuation)
+    return contents
+  }
+
+  /** End public custody. The record keeps what it held. */
+  async function retire(row: LootOutcome, contents: Loot, valuation: Valuation, { tick, operationId }: CleanupContext, session: ClientSession) {
+    const revision = (row.recovery?.revision ?? 0) + 1
+    if (!nonnegative(revision)) throw Error('Loot revision changed')
+    const recovery: NonNullable<LootOutcome['recovery']> = { revision, status: 'expired', remaining: { items: {}, equipment: [], grams: 0 },
+      valuation, expiry: { tick, operationId, contents } }
+    const changed = await collection.updateOne({ _id: row._id, version: 1, ...(row.recovery ?
+      { 'recovery.revision': row.recovery.revision, 'recovery.status': 'public' } : { recovery: { $exists: false } }) },
+    { $set: { recovery } }, { session })
+    if (changed.modifiedCount !== 1) throw Error('Loot custody changed')
+    return revision
+  }
 
   return {
     /** Explicit maintenance command scoped to the current verified region owner. */
@@ -29,23 +62,36 @@ export function openLootRetention(db: Db, policy: LootRetention, authority: Life
           throw Error('Public loot unavailable for expiry')
         }
         const revision = row.recovery?.revision ?? 0
-        if (revision !== command.intent.revision || !nonnegative(revision + 1)) throw Error('Loot revision changed')
+        if (revision !== command.intent.revision) throw Error('Loot revision changed')
         await records.verifyFrame(row.frame)
-        const stock = row.recovery?.remaining ?? row
-        const contents = exactLoot(stock.items, stock.equipment)
-        if (!contents.grams || stock.grams !== contents.grams) throw Error('Invalid public loot for expiry')
-        checkPolicyVersion(policy, row.recovery?.valuation)
+        const contents = contentsOf(row)
         const valuation = policy.evaluate(lootSubjects(contents), row.tick.tick)
-        if (!valuation.canExpire || valuation.expiresAtTick === null ||
-            BigInt(command.tick.tick) < BigInt(valuation.expiresAtTick)) throw Error('Loot protected or not yet expired')
-        const recovery: NonNullable<LootOutcome['recovery']> = { revision: revision + 1, status: 'expired', remaining: { items: {}, equipment: [], grams: 0 },
-          valuation, expiry: { tick: command.tick, operationId: command.operationId, contents } }
-        const changed = await collection.updateOne({ _id: row._id, version: 1, ...(row.recovery ?
-          { 'recovery.revision': revision, 'recovery.status': 'public' } : { recovery: { $exists: false } }) },
-        { $set: { recovery } }, { session: records.session })
-        if (changed.modifiedCount !== 1) throw Error('Loot custody changed')
-        return { lootId: row._id, revision: recovery.revision, policyVersion: valuation.policyVersion,
+        due(valuation, command)
+        const next = await retire(row, contents, valuation, command, records.session)
+        return { lootId: row._id, revision: next, policyVersion: valuation.policyVersion,
           expiryTick: command.tick.tick, expiredGrams: contents.grams }
+      })
+    },
+
+    /** End a wreck together with everything in it. Both share the grade of the whole and the age of the wreck. */
+    expireWreck(context: CleanupContext, request: WreckExpiryRequest) {
+      requireLifecycleIds(request.wreckId)
+      if (request.policyDigest !== policy.digest) throw Error('Stale retention request')
+      return runs.execute({ ...context, intent: { kind: 'expire-wreck', ...request } }, async ({ session }, command) => {
+        const { wreckId } = command.intent
+        const wreck = await wrecks.findOne({ _id: wreckId, version: 1, regionId: command.regionId, expiry: { $exists: false } }, { session })
+        if (!wreck) throw Error('Wreck unavailable for expiry')
+        const rows = await collection.find({ version: 1, 'frame.kind': 'wreck-local', 'frame.supportId': wreckId,
+          $or: [{ recovery: { $exists: false } }, { 'recovery.status': 'public' }] }, { session }).toArray()
+        const held = rows.map(row => ({ row, contents: contentsOf(row) }))
+        const valuation = policy.evaluate([...wreck.parts.map(gradePart), ...held.flatMap(({ contents }) => lootSubjects(contents))], wreck.tick.tick)
+        due(valuation, command)
+        for (const { row, contents } of held) await retire(row, contents, valuation, command, session)
+        const { tick, operationId } = command
+        const changed = await wrecks.updateOne({ _id: wreckId, expiry: { $exists: false } }, { $set: { expiry: { tick, operationId, valuation } } }, { session })
+        if (changed.modifiedCount !== 1) throw Error('Wreck custody changed')
+        return { wreckId, policyVersion: valuation.policyVersion, expiryTick: tick.tick,
+          expiredGrams: held.reduce((sum, { contents }) => sum + contents.grams, 0) }
       })
     },
 

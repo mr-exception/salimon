@@ -1,6 +1,7 @@
 import type { ClientSession, Db } from 'mongodb'
 import type { LootOutcome } from '../characters/loot-custody'
 import { exactLoot } from '../loot/physical-recovery'
+import { lootSubjects, type LootRetention } from '../loot/valuation'
 import type { Avatar, LiveLoot, OnlineState } from './region-state'
 import { posture } from './walking'
 
@@ -12,13 +13,16 @@ export const lootEntityId = (id: string) => 'loot:' + id
 /** The record behind an entity ID. */
 export const lootRecordId = (lootId: string) => lootId.slice(lootEntityId('').length)
 
-const live = ({ _id, frame, recovery, items, equipment }: LootOutcome): LiveLoot => ({ lootId: lootEntityId(_id), revision: recovery?.revision ?? 0, frame,
-  contents: recovery ? exactLoot(recovery.remaining.items, recovery.remaining.equipment) : exactLoot(items, equipment) })
-
 /** Read the public loot of one region that lies on the ground, aboard a ship or in a wreck. Its records are canonical. */
-export function openLiveLoot(db: Db, regionId: string) {
+export function openLiveLoot(db: Db, regionId: string, retention: LootRetention) {
   const records = db.collection<LootOutcome>('character_loot_outcomes')
   const placed = { version: 1, 'frame.regionId': regionId, 'frame.kind': { $in: ['planet-fixed', 'ship-local', 'wreck-local'] } } as const
+  /** What lies in a wreck shares the lifetime of the wreck. */
+  function live({ _id, frame, recovery, items, equipment, tick }: LootOutcome): LiveLoot {
+    const contents = recovery ? exactLoot(recovery.remaining.items, recovery.remaining.equipment) : exactLoot(items, equipment)
+    return { lootId: lootEntityId(_id), revision: recovery?.revision ?? 0, frame, contents,
+      expiresAt: frame.kind === 'wreck-local' ? null : retention.evaluate(lootSubjects(contents), tick.tick).expiresAtTick }
+  }
   const there = { $or: [{ recovery: { $exists: false } }, { 'recovery.status': 'public' }] }
 
   return {

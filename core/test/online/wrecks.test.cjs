@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { randomUUID } = require('node:crypto')
 const { act, inBay, move, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
-const { editEntries, online, rewriteCheckpoint } = require('./fixture.cjs')
+const { editEntries, online, rewriteCheckpoint, until } = require('./fixture.cjs')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 const { openGround } = require('../../dist/world/ground')
 
@@ -107,5 +107,42 @@ test('two people board a wreck, share exactly what it holds and leave again, als
   assert.equal(other.client.last().entities.find(({ id }) => id === other.runId).position.frameId, 'planet:starter-s000007')
   const left = await world.collection('character_loot_outcomes').find({ 'frame.supportId': wreckId }).toArray()
   assert.deepEqual(total(left.map(({ recovery, items }) => recovery?.remaining ?? { items })), { mineral: 6, biomass: 4 })
+
+  // The wreck and what is in it are uncommon and rest there for 7 days.
+  const custody = world.collection('wreck_custody'), { tick: { tick: createdAt } } = await custody.findOne({ _id: wreckId })
+  /** Restart so many seconds before the lifetime is over. */
+  const place = async left => {
+    assert.equal(await core.close(), undefined)
+    const { tick } = await world.collection('simulation_checkpoint_manifests').findOne({}, { sort: { tick: -1 }, collation: { locale: 'en', numericOrdering: true } })
+    world.skip(Math.max(0, 7 * 86_400 - Math.floor(Number(BigInt(tick) - BigInt(createdAt)) / 60) - left))
+    core = await world.start()
+  }
+  await place(3600)
+  await enter(other)
+  await world.elapse(core, 5)
+  assert.ok(other.client.last().entities.some(({ wreck }) => wreck))
+  // Someone near keeps it as long as they stay.
+  await place(15)
+  await enter(other)
+  await world.elapse(core, 30)
+  assert.ok(other.client.last().entities.some(({ wreck }) => wreck))
+  assert.equal((await custody.findOne({ _id: wreckId })).expiry, undefined)
+  await walk(other, 'wreck:' + wreckId, [.6, 4.6])
+  // Nobody is connected after a restart. Whoever was in the wreck then stands on the ground.
+  await place(0)
+  await until(async () => (await custody.findOne({ _id: wreckId })).expiry)
+  await enter(other)
+  await other.client.see(({ entities }) => !entities.some(({ wreck }) => wreck))
+  const own = other.client.last().entities.find(({ id }) => id === other.runId)
+  assert.equal(own.position.frameId, 'planet:starter-s000007')
+  assert.ok(Math.hypot(...around([.6, 4.6]).map((value, axis) => value - Number(own.position.offsets[axis]))) < .02)
+  assert.deepEqual(lying(other.client), [])
+  const ended = await world.collection('character_loot_outcomes').find({ 'frame.supportId': wreckId }).toArray()
+  assert.deepEqual([...new Set(ended.map(({ recovery }) => recovery.status))].filter(status => status !== 'empty'), ['expired'])
+  // The records keep everything that was in it.
+  assert.deepEqual(total(ended.flatMap(({ recovery: { expiry } }) => expiry ? [expiry.contents] : [])), { mineral: 6, biomass: 4 })
+  assert.equal((await custody.findOne({ _id: wreckId })).expiry.valuation.grade, 'uncommon')
+  await restart()
+  await enter(other)
   assert.equal(core.simulation.ready(), true)
 })

@@ -3,7 +3,7 @@ const { before, test } = require('node:test')
 const { decode, number } = require('../../dist/crafting/exact')
 const { freshGearBench } = require('../../dist/crafting/gear-bench')
 const { freshFabricator } = require('../../dist/crafting/scoutFabricator')
-const { openStabilizing, reachesMount } = require('../../dist/online/stabilizing')
+const { linkedShips, openStabilizing, reachesMount } = require('../../dist/online/stabilizing')
 const { captureOnline, emptyWorld, restoreOnline } = require('../../dist/online/region-state')
 const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
 const { SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
@@ -109,6 +109,15 @@ test('units rest while an outcome waits, and while the hull catches up', () => {
   const late = drift(drift(start))
   assert.equal(charge(stabilizing.step(start, late, String(first + 2), false)), charge(start))
   assert.ok(charge(step(waiting)) < charge(start))
+})
+
+test('an outcome of either ship holds both while units of one are on the other, also after their work ended', () => {
+  const ids = (state, shipId) => linkedShips(state.ships, shipId).map(ship => ship.shipId)
+  const ended = run(started(beside()), 3600)
+  assert.equal(ended.ships.helper.stabilizing, undefined)
+  for (const state of [started(beside()), ended]) assert.deepEqual([ids(state, 'helper'), ids(state, 'turning')], [['turning'], ['helper']])
+  const none = beside({ hull: { units: [] } })
+  assert.deepEqual([ids(none, 'helper'), ids(none, 'turning'), ids(none, 'gone')], [[], [], []])
 })
 
 test('only the seated owner runs units, on the ship beside, that nobody else runs', () => {

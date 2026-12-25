@@ -92,6 +92,13 @@ test('two people board a wreck, share exactly what it holds and leave again, als
   const { frame } = await run(world, finders[winner].runId)
   assert.deepEqual([frame.kind, frame.supportId], ['wreck-local', wreckId])
 
+  // What someone puts down in the wreck belongs to it.
+  const { client: holder } = finders[winner]
+  await holder.see(({ self }) => self.cargo.items.mineral === 4)
+  const put = (await holder.ask({ kind: 'drop-items', itemId: 'mineral', count: 1, carriedRevision: holder.last().self.cargo.revision })).result
+  await other.client.see(({ entities }) => entities.some(({ id }) => id === put.lootId))
+  assert.ok(inside(other.client, wreckId).includes(put.lootId))
+
   // A restart keeps both people and the rest of the things in the wreck. A repeated request changes nothing.
   const kept = lying(other.client).map(({ id, revision, position }) => ({ id, revision, position }))
   await restart()

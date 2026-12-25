@@ -120,7 +120,7 @@ opens the online versions. The local panels and saves exist only in the developm
 | [Energy Core](../../client/src/online/OnlineCorePanel.tsx) | `load-fuel`, `take-fuel`, and `repair-module` and `upgrade-module` for the Core |
 | [Fabricator](../../client/src/online/OnlineFabricatorPanel.tsx) | `start-job`, `claim-output` |
 | [Gear Crafting Bench](../../client/src/online/OnlineBenchPanel.tsx) | `start-job`, `repair-suit`, `claim-output`, `upgrade-tool` |
-| [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit` |
+| [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit`, `drop-items`, `drop-gear` |
 | [Dropped belongings](../../client/src/online/OnlineLootPanel.tsx) | `take-loot`, `take-loot-gear` |
 | [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `interact` for the pilot chair, consent and stabilizer programs, `send-stabilizer`, `take-stabilizer`, and `repair-module` and `upgrade-module` for the thrusters |
 | [Stasis pod](../../client/src/online/OnlinePodPanel.tsx) | `interact` to enter, `prepare-logout`, `confirm-logout`, `cancel-logout`, `submit-transfer`, `confirm-transfer-death`, and `repair-module` and `upgrade-module` for the pod |

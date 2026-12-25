@@ -251,6 +251,35 @@ test('dropped belongings can be taken as far as they fit, and never twice', asyn
   expect(await page.evaluate(() => window.server.goods.inventory.items)).toEqual({ mineral: 5, biomass: 2 })
 })
 
+test('carried items and loose gear can be dropped, and then lie there for anyone', async ({ page }, info) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), carried = dialog.getByRole('region', { name: 'Carried items' })
+  await carried.getByLabel('Banded mineral quantity').selectOption('2')
+  await carried.getByRole('button', { name: 'Drop 2 Banded mineral' }).click()
+  await expect(feedback(page)).toHaveText('You dropped 2 Banded mineral.')
+  await expect(carried).toContainText('Banded mineral × 1')
+  expect(await page.evaluate(() => window.cues)).toEqual(['uiDeposit'])
+  await carried.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('drop.png') })
+  const suit = dialog.locator('[data-gear-id="gear:0:spare-suit"]')
+  // A module in a suit goes with the suit.
+  await expect(dialog.locator('[data-gear-id="gear:0:spare-module"]').getByRole('button', { name: 'Drop', exact: true })).toHaveCount(0)
+  await suit.getByRole('button', { name: 'Wear suit' }).click()
+  await expect(suit.getByRole('button', { name: 'Take off' })).toBeVisible()
+  await expect(suit.getByRole('button', { name: 'Drop', exact: true })).toHaveCount(0)
+  await suit.getByRole('button', { name: 'Take off' }).click()
+  await suit.getByRole('button', { name: 'Drop', exact: true }).click()
+  await expect(feedback(page)).toHaveText('You dropped the Basic spacesuit.')
+  await expect(dialog.locator('[data-gear-id]')).toHaveCount(0)
+  expect((await requests(page)).filter(({ kind }) => kind.startsWith('drop'))).toEqual([
+    { kind: 'drop-items', itemId: 'mineral', count: 2, carriedRevision: '4' }, { kind: 'drop-gear', gearId: 'gear:0:spare-suit', carriedRevision: '7' }])
+  await dialog.getByRole('button', { name: 'Close Equipment' }).click()
+  await page.getByRole('button', { name: 'Open loot' }).click()
+  const loot = page.getByRole('dialog', { name: 'Dropped belongings' })
+  await expect(loot).toContainText('Banded mineral × 2')
+  await expect(loot).toContainText('with Poison module · Tier 1')
+})
+
 test('the cockpit plans, starts and stops flights, and says why it cannot', async ({ page }, info) => {
   await open(page, 'cockpit')
   const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name })

@@ -65,6 +65,8 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'record-mark': 'Nothing was recorded. Stand outdoors, and within 12 m of a feature to inspect it.',
   'deploy-marker': 'Nothing was deployed and you keep the kit. You may have moved, or a marker already stands here.',
   'rename-marker': 'The marker keeps its name, because it changed meanwhile. Try again.',
+  'drop-items': 'Nothing was dropped. Stand up first, on the ground or on a deck.',
+  'drop-gear': 'Nothing was dropped. Stand up first, on the ground or on a deck.',
   'place-gear': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
   'switch-suit': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
 }

@@ -20,7 +20,7 @@ export interface LootOutcome extends Loot, LootAnchor {
   readonly _id: string
   readonly version: 1
   readonly runId?: string
-  readonly reason: LootEvent['reason'] | 'wreck-storage'
+  readonly reason: LootEvent['reason'] | 'dropped' | 'wreck-storage'
   readonly wreckId?: string
   readonly sourceStoreId?: string
   readonly departureFrame?: LifecycleFrame

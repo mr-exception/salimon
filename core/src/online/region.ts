@@ -6,6 +6,7 @@ import { openDisconnectGrace, type DisconnectPorts } from '../characters/disconn
 import { openPodBinding } from '../characters/pod-binding'
 import { TEN_DAY_TICKS } from '../characters/pod-power'
 import { openPresence, operationalPod, type GameplayContext, type Presence, type Run } from '../characters/presence'
+import type { Loot } from '../characters/loot-custody'
 import type { StarterAllocation } from '../characters/provisioning'
 import { openPublishedStarterProvisioning } from '../characters/published-starter'
 import { assertLifecycleFrame, type LifecycleFrame, type PodModule, type SpawnBinding,
@@ -24,6 +25,7 @@ import { openFieldJournals } from '../exploration/journal-custody'
 import { openFieldMarkers } from '../exploration/marker-custody'
 import { openStarterField } from '../exploration/starter-field'
 import { liveLootRetention } from '../loot/scout-policy'
+import { placeDropped, splitLoad } from '../loot/deliberate-drop'
 import { openLootRetention } from '../loot/retention'
 import { openLootRecovery } from '../loot/physical-recovery'
 import { openItemCustody } from '../ship/item-custody'
@@ -52,7 +54,7 @@ import { openLandingSites } from './landing-sites'
 import { openLifetimes } from './lifetimes'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
-  lifecycleScope, type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
+  lifecycleScope, type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner } from './scanner'
 import { besideShip, isStabilizerAction, linkedShips, openStabilizing, reachesMount } from './stabilizing'
 import { abilities, rested, stepVitals } from './vitals'
@@ -476,6 +478,22 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         return { result: { kind: 'loot-taken', lootId, ...item, lootRevision: String(taken.lootRevision), carriedRevision: String(taken.carriedRevision) },
           change: { cargo: [{ runId, ...await items.carried(carrier(run), session) }], ...await loot.read([taken.lootId], session) } }
       }
+      case 'drop-items':
+      case 'drop-gear': {
+        const { kind, carriedRevision, ...item } = intent
+        const { frame } = avatar, { tick } = context
+        requireAwake(avatar)
+        if (posture(avatar) !== 'standing') throw Error('Only a standing character can drop things')
+        if (!await ports.validateFrame(frame, tick, session)) throw Error('Nothing can lie here')
+        let dropped: Loot | undefined
+        const { result, change } = await rearrange(avatar, 'dropped', carriedRevision, session, ({ inventory }) => {
+          const split = splitLoad(inventory, item)
+          dropped = split.dropped
+          return { inventory: split.inventory }
+        })
+        const id = await placeDropped(db, dropped!, { runId, operationId, tick, frame, proofId: 'avatar:' + runId + ':' + tick.tick }, session)
+        return { result: { ...result, ...item, lootId: lootEntityId(id) }, change: { ...change, ...await loot.read([id], session) } }
+      }
       case 'load-fuel':
       case 'take-fuel': {
         const { slot } = intent
@@ -643,6 +661,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       change: { cargo: [{ runId, ...settled.carried }], stored: settled.stored, machines: [settled.live], ...flownWith(effect, supportId) } }
   }
 
+  /** What lies on the deck of a ship flies along like its cargo. */
+  const deckGrams = ({ loot }: LifecycleEffect, shipId: string) => Object.values(loot).reduce((grams, { frame, contents }) =>
+    frame.kind === 'ship-local' && frame.supportId === shipId ? grams + contents.grams : grams, 0)
+
   /** Only the seated owner of a closed, powered Scout can plan or start its flight. */
   async function planFlight(avatar: Avatar, intent: FlightIntent, { session, tick, epoch, effect }: Commit): Promise<{ result: Result; change?: WorldChange }> {
     const shipId = avatar.ownedShipId
@@ -682,7 +704,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const around = freed ? { ...effect.world.ships, [freed.shipId]: freed } : effect.world.ships
     if ((targetId === undefined) !== (program !== 'meeting')) throw Error('Exactly a meeting has a target')
     const flight = apart ?? (program === 'steadying' ? flights.steady(ship) : program === 'docking' ? flights.dock(ship, around) : program === 'meeting' ? flights.meet(ship, scanner.subjectOf(effect.world, ship.shipId, targetId!), around)
-      : flights.prepare(ship, program as FlightKind, aboardGrams({ stores: committed.state.stores, machines: live.machines }) / 1000, { ...tick, epoch }, site))
+      : flights.prepare(ship, program as FlightKind, (aboardGrams({ stores: committed.state.stores, machines: live.machines }) + deckGrams(effect, shipId)) / 1000, { ...tick, epoch }, site))
     if (!flight) throw Error(program === 'takeoff' ? 'Ship is already away' : 'Landing starts from a verified orbit')
     if (typeof flight === 'string') {
       if (intent.kind === 'forecast-flight') return { result: { kind: 'meeting-refused', reason: flight, ...(targetId !== undefined && { targetId }) } }
@@ -959,7 +981,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const live = machines[frame.supportId]
     return stores.length && live ? { stores, machines: live.machines } : undefined
   }
-  const lootInReach = (state: OnlineState, avatar: Avatar) => Object.values(state.loot).filter(container => loot.reaches(avatar, container))
+  const lootInReach = (lying: readonly LiveLoot[], avatar: Avatar) => lying.filter(container => loot.reaches(avatar, container))
   /** The ship whose scanner a character reads: its own, from the pilot seat. */
   const scannerInUse = ({ ownedShipId, seated, frame }: Avatar) => seated && frame.supportId === ownedShipId ? ownedShipId : undefined
   return { ...region, gathering, fieldwork, scanner, scannerInUse, lootInReach, storageInReach, shipInUse, outside, nearby: walking.nearby, nearest: walking.nearest }

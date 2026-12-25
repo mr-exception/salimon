@@ -42,8 +42,8 @@ test('a signed-in player turns and stops the Scout of another one with a stabili
     }
   }
   async function until(ready, label, stepS = 5) {
-    for (let steps = 0; !ready() && steps < 120; steps++) await core.advance(stepS)
-    assert.ok(ready(), label)
+    for (let steps = 0; !await ready() && steps < 120; steps++) await core.advance(stepS)
+    assert.ok(await ready(), label)
   }
   const reaches = (person, status) => until(() => flight(person)?.status === status, status)
   const contact = async (person, wanted) => {
@@ -117,6 +117,10 @@ test('a signed-in player turns and stops the Scout of another one with a stabili
   await pilot(helper, 'stabilizers-match')
   await helper.client.see(() => ship(helper).stabilizers.beside.program === 'match')
   await core.advance(12)
+  // A slow machine writes its checkpoints late, and a kill before one would undo the start of the program.
+  const { tick } = helper.client.last()
+  await until(async () => (await world.db.collection('simulation_checkpoint_manifests').find({}, { projection: { tick: 1 } }).toArray())
+    .some(saved => BigInt(saved.tick) >= BigInt(tick) - 300n), 'No checkpoint', .1)
   await kill()
   assert.equal(ship(helper)?.stabilizers.beside.program, 'match')
   assert.ok(spin() > .1 && spin() < .9, String(spin()))
@@ -130,7 +134,8 @@ test('a signed-in player turns and stops the Scout of another one with a stabili
   await helper.client.see(() => ship(helper).stabilizers.beside.allowed)
   await pilot(helper, 'stabilizers-stop')
   await helper.client.see(() => ship(helper).stabilizers.beside.program === 'stop')
-  await until(() => !ship(helper).stabilizers.beside.program, 'stop')
+  // Short steps, so that the unit is taken off before the next checkpoint holds the stopped hull.
+  await until(() => !ship(helper).stabilizers.beside.program, 'stop', 1)
   assert.equal(flight(helper, guest).spin, undefined)
   const { remaining } = unit()
   assert.notEqual(remaining, '1000/1')
@@ -141,6 +146,7 @@ test('a signed-in player turns and stops the Scout of another one with a stabili
   await kill()
   assert.deepEqual(await accepted(helper.client, taking, takeId), taken)
   await helper.client.see(() => ship(helper))
+  assert.equal(flight(helper, guest).spin, undefined)
   assert.deepEqual([ship(helper).stabilizers.stored, await gear()], [[{ id: gearId, remaining }], [[helper.shipId, 'store', gearId]]])
 
   // Then the guest goes on to the station.
@@ -152,10 +158,12 @@ test('a signed-in player turns and stops the Scout of another one with a stabili
   await kill(trip.seconds)
   await reaches(guest, 'holding')
   await pilot(guest, 'sit')
-  await fly(guest, 'docking')
+  const begun = BigInt(guest.client.last().tick), docking = await fly(guest, 'docking')
   await core.advance(30)
   await kill()
-  assert.deepEqual([flight(guest).status, flight(guest).port], ['docking', port])
+  // The way around to the port depends on how the station stands, so a short one is already over.
+  const flownS = Number(BigInt(guest.client.last().tick) - begun) / 60
+  assert.deepEqual([flight(guest).status, flight(guest).port], [flownS < docking.seconds ? 'docking' : 'docked', port])
   await reaches(guest, 'docked')
   assert.ok(Math.abs(Math.hypot(...flight(guest).spin) * 180 / Math.PI - 1) < 1e-9)
 

@@ -44,8 +44,8 @@ interface OnlineGameplayOptions {
 const frameId = ({ kind, regionId, supportId }: Pick<Frame, 'kind' | 'regionId' | 'supportId'>) =>
   kind === 'ship-local' ? 'ship:' + supportId : kind === 'wreck-local' ? 'wreck:' + supportId : kind === 'station-local' ? 'station:' + supportId : 'planet:' + regionId
 
-/** Most markers that one snapshot shows, nearest first. It bounds the message where many stand together. */
-const maxVisibleMarkers = 64
+/** Most markers, and most containers of loot, that one snapshot shows, nearest first. It bounds the message where many are together. */
+const maxVisible = 64
 
 /** The ship, wreck, station or ground chart that a walk names, or nothing for any other frame. */
 function supportOf(id: string, regionId: string): { readonly shipId: string | null; readonly chart?: string } | undefined {
@@ -234,8 +234,9 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
       // Each position stays in its own support frame. The snapshot holds every ship and wreck that a frame names.
       const { gathering, fieldwork } = region
-      const { avatars, ships, wrecks, fixed } = region.nearby(world, fence, own, distanceM, [...gathering.deposits, ...Object.values(world.loot)])
-      const markers = region.nearest(world, own, distanceM, Object.values(world.markers), maxVisibleMarkers)
+      const lying = region.nearest(world, own, distanceM, Object.values(world.loot), maxVisible)
+      const { avatars, ships, wrecks, fixed } = region.nearby(world, fence, own, distanceM, [...gathering.deposits, ...lying])
+      const markers = region.nearest(world, own, distanceM, Object.values(world.markers), maxVisible)
       const held = world.walks[own.runId]
       const walk = held?.connectionId === connectionId ? held : undefined
       const scanning = region.scannerInUse(own)
@@ -267,7 +268,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const marker = followed.get(connectionId)
       const storage = region.storageInReach(world, own)
       const ship = region.shipInUse(world, own)
-      const loot = region.lootInReach(world, own)
+      const loot = region.lootInReach(lying, own)
       const tool = gathering.progress(world, own.runId)
       return { snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),

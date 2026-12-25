@@ -6,7 +6,8 @@ import { resourceInventoryUsage } from '../../../core/src/crafting/resourceInven
 import type { GearPlace, GearView } from '../../../core/src/gameplay-network/protocol.ts'
 import { EquipmentIcon } from '../rendering/EquipmentIcon.tsx'
 import { Button, EquipmentDialog, Progress } from '../ui/primitives.tsx'
-import { denialOf, durabilityText, gearName, inventoryOf, isStabilizer, isSuit, wholeHp } from './cargo.ts'
+import { denialOf, durabilityText, gearName, inventoryOf, isStabilizer, isSuit, itemName, wholeHp } from './cargo.ts'
+import { ItemQuantity } from './ItemQuantity.tsx'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 import '../equipmentUi.css'
 
@@ -20,6 +21,7 @@ export function OnlineEquipmentPanel({ requests, onClose, onCue }: OnlinePanelPr
   const { self, blocked } = state, cargo = self?.cargo
   if (!cargo) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
   const { gear = [], revision: carriedRevision } = cargo
+  const items = Object.entries(cargo.items)
   const worn = gear.find(({ location }) => location.kind === 'equipped')
   const suits = gear.filter(isSuit)
   const target = suits.find(({ id }) => id === suitId) ?? worn ?? suits[0]
@@ -68,8 +70,16 @@ export function OnlineEquipmentPanel({ requests, onClose, onCue }: OnlinePanelPr
         <div className="gear-item-heading"><EquipmentIcon gear={item} /><strong>{isSuit(item) ? `${gearName(definitionId)} · ${suitName(id)}` : gearName(definitionId)}</strong></div>
         <p>{location.kind === 'installed' ? `In ${suitName(location.suitId)}, slot ${location.slot + 1}` : placeNames[location.kind]} · {definition.grams / 1000} kg{isSuit(item) ? '' : isStabilizer(item) ? ' · works from Scout Storage, on the hull of another Scout' : ` · ${definition.protection} HP/s protection in a worn suit`}</p>
         <Progress label="Condition" value={wholeHp(remaining)} max={1000} unit="HP" />
-        <div className="gear-actions">{actions(item)}</div>
+        <div className="gear-actions">{actions(item)}{location.kind === 'inventory' && <Button variant="secondary" unavailable={!!blocked}
+          onClick={() => requests.send({ kind: 'drop-gear', gearId: id, carriedRevision }, `You dropped the ${gearName(definitionId)}.`)}>Drop</Button>}</div>
       </li>
     })}</ul>
+    <section aria-label="Carried items"><h3>Carried items</h3>
+      <p>What you drop lies where you stand. Anyone may take it, and after a while it disappears.</p>
+      {items.length ? <ul className="online-stock">{items.map(([itemId, count]) =>
+        <ItemQuantity key={itemId} itemId={itemId} count={count} most={count} verb="Drop" blocked={blocked}
+          onChoose={dropped => requests.send({ kind: 'drop-items', itemId, count: dropped, carriedRevision }, `You dropped ${dropped} ${itemName(itemId)}.`)} />)}</ul>
+        : <p>You carry no items.</p>}
+    </section>
   </EquipmentDialog></div>
 }

@@ -6,7 +6,7 @@ import {
 
 test('browser and Core use the same lossless gameplay wire codec', () => {
   const snapshot = {
-    version: 10, kind: 'snapshot', tick: '90071992547409931234', catalogRevision: 'world-v1',
+    version: 11, kind: 'snapshot', tick: '90071992547409931234', catalogRevision: 'world-v1',
     entities: [{
       id: 'moving-scout', kind: 'ship', revision: '90071992547409931221',
       position: { frameId: 'inertial', cells: ['9900000000000000123', '-9007199254740998', '0'],
@@ -15,7 +15,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   } as const
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(snapshot)), snapshot)
   const command = {
-    version: 10, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
+    version: 11, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
     intent: { kind: 'interact', action: 'open', targetId: 'target-1' },
   } as const
   assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(command)), command)
@@ -106,7 +106,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { guidance: { markerId: 'marker:1', distanceM: -1, direction: [0, 1] } }, { guidance: { markerId: 'marker:1', distanceM: 1, direction: [0, 1, 0] } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
-  const envelope = { version: 10, kind: 'command', sequence: '1' } as const
+  const envelope = { version: 11, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',
     intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const
@@ -135,6 +135,12 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   }
   const grab = { ...take, intent: { kind: 'take-loot', lootId: 'loot:run-1', lootRevision: '0', itemId: 'mineral', count: 2, carriedRevision: '4' } } as const
   const pick = { ...take, intent: { kind: 'take-loot-gear', lootId: 'loot:run-1', lootRevision: '0', gearId: suit.id, carriedRevision: '4' } } as const
+  const drop = { ...take, intent: { kind: 'drop-items', itemId: 'mineral', count: 2, carriedRevision: '4' } } as const
+  const putDown = { ...take, intent: { kind: 'drop-gear', gearId: suit.id, carriedRevision: '4' } } as const
+  for (const value of [drop, putDown]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
+  for (const intent of [{ ...drop.intent, count: 0 }, { ...drop.intent, gearId: suit.id }, { ...putDown.intent, carriedRevision: 4 }, { ...putDown.intent, position: [0, 0, 0] }]) {
+    assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)
+  }
   for (const intent of [{ ...grab.intent, count: 0 }, { ...grab.intent, lootRevision: 0 }, { ...grab.intent, gearId: suit.id }, { ...pick.intent, count: 1 }]) {
     assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)
   }

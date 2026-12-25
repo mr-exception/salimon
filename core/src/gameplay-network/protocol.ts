@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 10
-export const gameplaySubprotocol = 'salimon.gameplay.v10'
+export const gameplayVersion = 11
+export const gameplaySubprotocol = 'salimon.gameplay.v11'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -28,6 +28,9 @@ export type LifecycleIntent =
   /** Take whole items, or one loose piece of gear with its modules, out of a container in reach. */
   | LootRevisions & { readonly kind: 'take-loot'; readonly itemId: string; readonly count: number }
   | LootRevisions & { readonly kind: 'take-loot-gear'; readonly gearId: string }
+  /** Put whole carried items, or one loose piece of gear with its modules, down where the character stands. Anyone may take them. */
+  | { readonly kind: 'drop-items'; readonly itemId: string; readonly count: number; readonly carriedRevision: string }
+  | { readonly kind: 'drop-gear'; readonly gearId: string; readonly carriedRevision: string }
   /** Move one whole fuel item between the character's own load and a Core position in reach. */
   | MachineRevisions & { readonly kind: 'load-fuel'; readonly slot: number; readonly itemId: string }
   | MachineRevisions & { readonly kind: 'take-fuel'; readonly slot: number }
@@ -421,6 +424,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
     carriedRevision: counter, storedRevision: counter }],
   ['take-loot', { itemId: id, count: value => amount(value) && value !== 0, ...lootRevisions }],
   ['take-loot-gear', { gearId: id, ...lootRevisions }],
+  ['drop-items', { itemId: id, count: value => amount(value) && value !== 0, carriedRevision: counter }],
+  ['drop-gear', { gearId: id, carriedRevision: counter }],
   ['place-gear', { gearId: id, to: gearPlace, carriedRevision: counter }],
   ['switch-suit', { gearId: id, wornId: id, carriedRevision: counter }],
   ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite, targetId: id }],

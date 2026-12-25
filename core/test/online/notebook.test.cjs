@@ -153,7 +153,8 @@ test('nobody marks or deploys from a pod, and there is no way shown from there',
   assert.equal((await owner.client.ask({ kind: 'record-mark', name: '', note: '', landmarkId: null })).status, 'rejected')
   assert.equal((await owner.client.ask({ kind: 'deploy-marker', name: '', placeId: markerId.slice('marker:'.length), carriedRevision: owner.client.last().self.cargo.revision })).status, 'rejected')
   await owner.client.ask({ kind: 'follow-marker', markerId })
-  assert.deepEqual(await owner.client.see(({ self }) => self.guidance), { markerId, unavailable: true })
+  // Snapshots from before it left can still arrive.
+  assert.deepEqual(await owner.client.see(({ self }) => self.guidance?.unavailable && self.guidance), { markerId, unavailable: true })
   assert.equal(await kits(world, owner), 1)
 })
 

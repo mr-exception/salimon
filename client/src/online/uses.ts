@@ -49,8 +49,8 @@ export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
   } else {
     const at = scouts.get(shipId)?.at
     const local = at && spot.space === GROUND ? minus(spot.point, at) : spot.point
-    // A pod can belong to a traveler who may not use the rest of the ship.
-    offer({ kind: 'pod' }, SCOUT_POD_BERTH, local, fixtureReachM)
+    // A pod can belong to a traveler who may not use the rest of the ship. The one in a wreck is destroyed.
+    if (!scouts.get(shipId)?.wreck) offer({ kind: 'pod' }, SCOUT_POD_BERTH, local, fixtureReachM)
     // Core lists a ship only for a character that may use it.
     if (self.ship?.id === shipId) {
       for (const fixture of fixtures) offer({ kind: 'fixture', fixture }, SCOUT_POINTS[fixture], local, fixtureReachM)

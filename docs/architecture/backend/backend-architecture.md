@@ -138,7 +138,7 @@ Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gatewa
 to its existing HTTP server only when B1 sessions and a live simulation are
 supplied. Reverse-proxied upgrades must arrive through the configured immediate
 trusted ingress with HTTPS asserted. The gateway requires the exact configured
-client Origin, the B1 access cookie and the `salimon.gameplay.v5` subprotocol on
+client Origin, the B1 access cookie and the `salimon.gameplay.v6` subprotocol on
 `/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
 requests and visible replies and closes idle peers on revocation. A new approved
 connection replaces the old connection for that account. The live owner verifies
@@ -324,8 +324,20 @@ The [crash](../../../core/src/online/crashes.ts) settles before any other lifecy
 - A restart cannot repeat or undo it. After a crash during downtime it settles at the first tick.
 
 The Scout has no approved parts list, so its wreck is one salvageable part of 100 t without a yield, plus one part for its
-[utility locker](#live-utility-locker). Everyone within the normal sight of 100 m sees it as an object with `wreck`, where the ship hit the ground. It does not block walking, and nobody can board it yet
-([#1282](https://github.com/mr-exception/salimon/issues/1282)). A starter site with a wreck on it is not given out.
+[utility locker](#live-utility-locker). Everyone within the normal sight of 100 m sees it as an object with `wreck`, where the ship hit the ground. A starter site with a wreck on it is not given out.
+
+### Live wrecks
+
+People walk around and into a wreck like a landed Scout ([#1282](https://github.com/mr-exception/salimon/issues/1282)). Its walls and
+furniture are where they were, and its aft opening is the only way in. The door is gone, so nobody can close it, and nothing solid is left of a utility locker. The
+[walking rules](../../../core/src/online/walking.ts) treat it as one more hull. A person or thing inside has a `wreck-local` frame, which
+snapshots and `walk-to` name `wreck:<wreck ID>`. A crash therefore keeps every container of the ship at its place in the wreck.
+
+- Anyone may enter and take the [loot](#live-loot) there. It has to be in reach inside the same wreck, not through a wall.
+- A wreck gives no shelter. The conditions at its place act on everyone in it.
+- Its pod, machines and seat cannot be used, and gear cannot be changed in it.
+- A wreck never moves, and its place comes from its record. A character's place inside is checkpointed like any other.
+- A wreck on the closed slopes around the starting zone cannot be reached, because nobody can walk there.
 
 ### Ground outside the starting zone
 
@@ -409,11 +421,11 @@ for the server's transaction lifetime, a minute by default, before it can start.
 Everything that a character drops lies in one public container, where the character stood or in the
 pod that it slept in. That covers unsafe logout, a lost connection, death and Stasis Transfer. The
 [live loot](../../../core/src/online/loot.ts) comes from the canonical loot records, so a restart
-reads them again and refuses to start on a difference. Loot aboard a ship moves with it.
+reads them again and refuses to start on a difference. Loot aboard a ship moves with it, and stays in the [wreck](#live-wrecks) after a crash.
 
 A container is a visible object with `loot`. `self.loot` lists what is in the containers that a
-standing character can reach. Reach is 1.9 m, like the fixtures of a Scout, on the same ground or aboard
-the same ship. A closed door therefore protects loot in a ship. It does not matter who dropped it.
+standing character can reach. Reach is 1.9 m, like the fixtures of a Scout, on the same ground, aboard
+the same ship or in the same wreck. A closed door therefore protects loot in a ship. It does not matter who dropped it.
 
 `take-loot` moves whole items into the character's own load, and `take-loot-gear` one suit with its modules
 or one loose module. Each names the two revisions the player saw. It settles like an item transfer through
@@ -422,8 +434,7 @@ players who want the same thing, one gets it. What does not fit is refused, and 
 suit it is installed in. An empty container disappears. Exhausted characters cannot take anything.
 
 Loot stays until someone takes it. The [approved lifetimes](../../specifications/characters/loot-wreck-recovery-d2.md#d22--valuation-and-retention)
-need grades, and no scoring formula or grade thresholds are approved ([#1282](https://github.com/mr-exception/salimon/issues/1282)). A crash moves the loot aboard into the
-wreck, which nobody can reach yet ([#1282](https://github.com/mr-exception/salimon/issues/1282)). A new Scout can be placed over loot on a free
+need grades, and no scoring formula or grade thresholds are approved ([#1282](https://github.com/mr-exception/salimon/issues/1282)). A new Scout can be placed over loot on a free
 site. The loot is kept, but nobody can reach the part of the ground under a hull.
 
 ### Live field journals

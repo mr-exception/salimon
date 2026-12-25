@@ -15,16 +15,16 @@ export const lootRecordId = (lootId: string) => lootId.slice(lootEntityId('').le
 const live = ({ _id, frame, recovery, items, equipment }: LootOutcome): LiveLoot => ({ lootId: lootEntityId(_id), revision: recovery?.revision ?? 0, frame,
   contents: recovery ? exactLoot(recovery.remaining.items, recovery.remaining.equipment) : exactLoot(items, equipment) })
 
-/** Read the public loot of one region that lies on the ground or aboard a ship. Its records are canonical. */
+/** Read the public loot of one region that lies on the ground, aboard a ship or in a wreck. Its records are canonical. */
 export function openLiveLoot(db: Db, regionId: string) {
   const records = db.collection<LootOutcome>('character_loot_outcomes')
-  // Loot inside a wreck stays out of the live world, because nobody can reach a wreck yet.
-  const placed = { version: 1, 'frame.regionId': regionId, 'frame.kind': { $in: ['planet-fixed', 'ship-local'] } } as const
+  const placed = { version: 1, 'frame.regionId': regionId, 'frame.kind': { $in: ['planet-fixed', 'ship-local', 'wreck-local'] } } as const
+  const there = { $or: [{ recovery: { $exists: false } }, { 'recovery.status': 'public' }] }
 
   return {
     /** Everything that is still there. */
     async all(session: ClientSession): Promise<OnlineState['loot']> {
-      const rows = await records.find({ ...placed, $or: [{ recovery: { $exists: false } }, { 'recovery.status': 'public' }] }, { session }).toArray()
+      const rows = await records.find({ ...placed, ...there }, { session }).toArray()
       return Object.fromEntries(rows.map(row => [lootEntityId(row._id), live(row)]))
     },
     /** Containers that an outcome filled or changed, also when they are empty now. */
@@ -32,6 +32,11 @@ export function openLiveLoot(db: Db, regionId: string) {
       const known = ids.filter(id => id != null)
       const rows = known.length ? await records.find({ ...placed, _id: { $in: known } }, { session }).toArray() : []
       return rows.length ? { loot: rows.map(live) } : {}
+    },
+    /** Everything that one wreck holds. */
+    async inWreck(wreckId: string, session: ClientSession): Promise<{ readonly loot: readonly LiveLoot[] }> {
+      const rows = await records.find({ ...placed, ...there, 'frame.kind': 'wreck-local', 'frame.supportId': wreckId }, { session }).toArray()
+      return { loot: rows.map(live) }
     },
     /** Physical access is the only condition. It does not matter whose things these were. */
     reaches(avatar: Avatar, { frame }: LiveLoot) {

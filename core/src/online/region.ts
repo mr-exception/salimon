@@ -50,7 +50,7 @@ import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMac
   type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner } from './scanner'
 import { abilities, rested, stepVitals } from './vitals'
-import { openWalking, posture } from './walking'
+import { hullOf, openWalking, posture } from './walking'
 
 type StarterShip = MachineShip & { readonly state: { readonly starter: { readonly landed: LifecycleFrame } } }
 type Intent = Extract<LifecycleRequest, { kind: 'intent' }>
@@ -154,13 +154,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return flight?.down !== undefined && distance(flight.motion.positionM, position) === 0
   }
 
-  /** Conditions where a character is. A hull shelters everyone inside it. */
-  const climateOf = ({ frame }: Avatar) => frame.kind === 'planet-fixed' ? environment.climateAt(frame.position) : environment.shelter
+  /** Conditions where a character is. A ship shelters everyone inside it. A wreck stands open and shelters nobody. */
+  const climateOf = (world: World, { frame }: Avatar) => frame.kind !== 'ship-local' && outside(world, frame) || environment.shelter
   /** Conditions outside the hull of a ship on the ground, or at a place on the ground. Nothing is published for space. */
-  function outside({ ships }: World, { kind, position, supportId }: LifecycleFrame) {
-    if (kind === 'planet-fixed') return environment.climateAt(position)
-    const ship = ships[supportId]
-    return ship && !ship.flight ? environment.climateAt(ship.frame.position) : undefined
+  function outside(world: World, frame: LifecycleFrame) {
+    if (frame.kind === 'planet-fixed') return environment.climateAt(frame.position)
+    const hull = hullOf(world, frame)
+    return hull && !hull.flight ? environment.climateAt(hull.frame.position) : undefined
   }
   const unsafeOutside = (pod: PodModule) => {
     const climate = outside(current().effect.world, pod.frame)
@@ -212,8 +212,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       const { effect, allocatedShip } = current()
       if (frame.regionId !== regionId) return false
       if (frame.kind === 'planet-fixed') return frame.supportId === planetId && (onSurface(frame.position) || crashSite(frame.position))
-      return frame.kind === 'ship-local' && Math.hypot(...frame.position) <= hullM &&
-        (frame.supportId === allocatedShip || Object.hasOwn(effect.world.ships, frame.supportId))
+      return Math.hypot(...frame.position) <= hullM &&
+        (frame.kind === 'ship-local' && frame.supportId === allocatedShip || hullOf(effect.world, frame) !== undefined)
     },
     livePod,
     async liveClock(tick) {
@@ -291,7 +291,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const safe = openSafeLogout(db, ports, clock)
   const unsafe = openUnsafeLogout(db, ports, clock)
   const die = openLiveDeath(db, ports)
-  const crash = openCrashes(db, ports, { lockPresence: safe.lockPresence, die, machinery }, kernel.frameId)
+  const crash = openCrashes(db, ports, { lockPresence: safe.lockPresence, die, machinery, loot }, kernel.frameId)
   const podLoss = openPodBinding(db, { ...ports, lockPresence: safe.lockPresence,
     async verifyInteraction() { return null },
     async settlePower(pod, _assigned, { tick }) {
@@ -791,7 +791,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       step(state, tick, commands, blocked) {
         // Machines run first, so a request at this tick builds on the work that this tick paid for.
         const flown = scanner.pulse(flights.step(stepMachines(state, tick.tick), tick), tick)
-        const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, climateOf), tick, commands, blocked, (state, at) => {
+        const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, avatar => climateOf(flown, avatar)), tick, commands, blocked, (state, at) => {
           const work = gathering.complete(state, at)
           return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) }
         })

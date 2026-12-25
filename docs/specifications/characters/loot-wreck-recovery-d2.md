@@ -140,6 +140,10 @@ The world provider owns station keeping, passage geometry, suit and hazard
 decisions, and transactional checkpoint publication. Scene geometry, playable
 EVA and public transport remain outside this internal boundary.
 
+In the live world, people walk into the wrecks that lie on the ground. The [region
+owner](../../architecture/backend/backend-architecture.md#live-wrecks) moves them itself, so the boarding service for
+wrecks in open space stays internal.
+
 The internal [docking contact evaluator](../../../core/src/docking/contact.ts)
 compares two current port samples in a common inertial frame. It checks
 compatibility, occupancy, opposed port axes, roll and relative linear and

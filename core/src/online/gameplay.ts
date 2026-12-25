@@ -39,15 +39,16 @@ interface OnlineGameplayOptions {
   readonly clock?: Clock
 }
 
-const frameId = (frame: Pick<Frame, 'kind' | 'regionId' | 'supportId'>) => (frame.kind === 'ship-local' ? 'ship:' : 'planet:') +
-  (frame.kind === 'ship-local' ? frame.supportId : frame.regionId)
+const frameId = ({ kind, regionId, supportId }: Pick<Frame, 'kind' | 'regionId' | 'supportId'>) =>
+  kind === 'ship-local' ? 'ship:' + supportId : kind === 'wreck-local' ? 'wreck:' + supportId : 'planet:' + regionId
 
 /** Most markers that one snapshot shows, nearest first. It bounds the message where many stand together. */
 const maxVisibleMarkers = 64
 
-/** The ship or the ground chart that a walk names, or nothing for any other frame. */
+/** The ship, wreck or ground chart that a walk names, or nothing for any other frame. */
 function supportOf(id: string, regionId: string): { readonly shipId: string | null; readonly chart?: string } | undefined {
-  if (id.startsWith('ship:')) return { shipId: id.slice(5) }
+  const hull = ['ship:', 'wreck:'].find(kind => id.startsWith(kind))
+  if (hull) return { shipId: id.slice(hull.length) }
   const zone = 'planet:' + regionId
   return id === zone ? { shipId: null } : id.startsWith(zone + ':') ? { shipId: null, chart: id.slice(zone.length + 1) } : undefined
 }
@@ -215,9 +216,9 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const own = ownAvatar({ accountId, connectionId })
       const snapshot = { tick, catalogRevision: starterWorldPublication.revision }
       if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
-      // Each position stays in its own support frame. The snapshot holds every ship that a frame names.
+      // Each position stays in its own support frame. The snapshot holds every ship and wreck that a frame names.
       const { gathering, fieldwork } = region
-      const { avatars, ships, fixed } = region.nearby(world, fence, own, distanceM, [...gathering.deposits, ...Object.values(world.loot), ...Object.values(world.wrecks)])
+      const { avatars, ships, wrecks, fixed } = region.nearby(world, fence, own, distanceM, [...gathering.deposits, ...Object.values(world.loot)])
       const markers = region.nearest(world, own, distanceM, Object.values(world.markers), maxVisibleMarkers)
       const held = world.walks[own.runId]
       const walk = held?.connectionId === connectionId ? held : undefined
@@ -234,10 +235,10 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         }),
         ...fixed.map(deposit => {
           if ('lootId' in deposit) return { ...visible('object', deposit.lootId, deposit.revision, deposit.frame), loot: true as const }
-          if ('wreckId' in deposit) return { ...visible('object', deposit.wreckId, 0, deposit.frame), wreck: true as const }
           const remaining = gathering.remaining(world, deposit)
           return { ...visible('object', deposit.id, depositItems(deposit) - remaining, deposit.frame), deposit: { itemId: deposit.itemId, remaining } }
         }),
+        ...wrecks.map(({ wreckId, frame }) => ({ ...visible('object', wreckId, 0, frame), wreck: true as const })),
         ...markers.map(({ markerId, frame }) => ({ ...visible('object', markerId, 0, frame), marker: true as const })),
       ]
       const found = contacts.map(({ id, positionM, contact }) => ({ ...visible('scanner-contact', id, pulsedAt, onPlanet(positionM)), contact }))

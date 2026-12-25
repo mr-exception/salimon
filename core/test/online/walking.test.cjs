@@ -61,6 +61,31 @@ test('walls, the zone limit and other characters stop movement; the same input g
   assert.equal(doorway.avatars.a.frame.kind, 'planet-fixed')
 })
 
+test('a wreck is open at its aft end and solid everywhere else, and no route leads to a place that nobody knows', () => {
+  const frame = outside([10, 0]), wreckId = 'wreck:w'
+  const around = (avatars, walks) => ({ ...world(avatars, walks), wrecks: { [wreckId]: { wreckId, shipId: 'gone', frame } } })
+  let state = steps(around([avatar('a', outside([10, 7]))], held('a', [0, -1])), 60)
+  assert.deepEqual([state.avatars.a.frame.kind, state.avatars.a.frame.supportId], ['wreck-local', wreckId])
+  near(local(state.avatars.a.frame), [0, 4.6])
+  // Its pod is no place to rest, so the berth holds nobody.
+  assert.equal(walk(around([avatar('a', { ...aboard(SCOUT_POD_BERTH), kind: 'wreck-local', supportId: wreckId })], held('a', [1, 0])), fence).avatars.a.frame.kind, 'wreck-local')
+  const wall = steps({ ...state, walks: held('a', [1, 0]) }, 200)
+  assert.ok(local(wall.avatars.a.frame)[0] < 2.6)
+  state = steps({ ...state, walks: held('a', [0, 1]) }, 60)
+  assert.equal(state.avatars.a.frame.kind, 'planet-fixed')
+  near(tangent(state.avatars.a.frame), [10, 7])
+  const side = steps(around([avatar('a', outside([10, -9]))], held('a', [0, 1])), 200)
+  assert.equal(side.avatars.a.frame.kind, 'planet-fixed')
+
+  const routed = (shipId, point) => ({ a: { connectionId: 'a', sequence: '1', route: 'planning', destination: { shipId, point } } })
+  const arrived = steps(around([avatar('a', outside([20, 0]))], routed(wreckId, [0, 3])), 900)
+  assert.equal(arrived.walks.a.route, 'arrived')
+  near(local(arrived.avatars.a.frame), [0, 3])
+  for (const id of ['other', 'constructor']) {
+    assert.equal(steps(around([avatar('a', outside([20, 0]))], routed(id, [0, 3])), 1).walks.a.route, 'failed')
+  }
+})
+
 test('no walk leaves or enters the hull except through the aft door', () => {
   // Fixed pseudo-random input: a small linear congruential generator.
   let seed = 1

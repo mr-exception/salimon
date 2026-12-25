@@ -75,7 +75,6 @@ export function watch(page: Page, name: string): Player {
 
 /** Sign in like a person does and start a new character. */
 export async function join(browser: Browser, role: string, viewport: { width: number; height: number }): Promise<Player> {
-  // The world outlives one test, so every run uses new accounts.
   const name = role.toLowerCase() + Date.now().toString(36)
   const context = await browser.newContext({ baseURL: 'https://127.0.0.1:4492', ignoreHTTPSErrors: true, viewport })
   await context.addInitScript(([key, save]) => {

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { act, newCharacter, prepare } = require('./cargo-fixture.cjs')
-const { online, rewriteCheckpoint } = require('./fixture.cjs')
+const { online, rewriteCheckpoint, wholeZone } = require('./fixture.cjs')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 const { openGround } = require('../../dist/world/ground')
 
@@ -16,7 +16,7 @@ const closeDoors = chunks => chunks.map(chunk => {
 })
 
 test('a Scout lands on a chosen site, its pilot walks there, and it returns to its place in the starting zone', { timeout: 120_000 }, async t => {
-  const world = await online(t), { source: { terrain } } = await openStarterCatalog()
+  const world = await online(t, { visibility: wholeZone }), { source: { terrain } } = await openStarterCatalog()
   const ground = openGround({ radiusM: terrain.radiusM, zoneLimitM: 79.99, outerLimitM: 600 })
   let core = await world.start()
   const settler = await newCharacter(core, await world.account('Settler')), neighbour = await newCharacter(core, await world.account('Neighbour'))
@@ -42,7 +42,7 @@ test('a Scout lands on a chosen site, its pilot walks there, and it returns to i
   for (const person of both) await board(person)
   // Pulses found the planet, the star and the other Scout, whose identity they do not tell.
   await world.elapse(core, 6)
-  await settler.client.see(({ self }) => self.scanner?.powered)
+  for (const { client } of both) await client.see(({ self }) => self.scanner?.powered && contacts(client).length)
   assert.deepEqual(settler.client.last().self.scanner.bodies.map(id => id.split('.').at(-1)).sort(), ['p00', 'star'])
   const [parked, ...others] = contacts(settler.client)
   assert.deepEqual([parked.contact, others], [{ as: 'ship' }, []])

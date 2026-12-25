@@ -34,7 +34,7 @@ const held = async ({ page }: Player, key: string, ms: number) => {
   await page.keyboard.up(key)
 }
 
-test.beforeAll(freshWorld)
+test.beforeEach(freshWorld)
 test.afterEach(async ({ browser }) => { for (const context of browser.contexts()) await context.close() })
 
 test('AC-1 AC-3 two built clients walk one world, meet at a door and collide', async ({ browser }, info) => {

@@ -127,7 +127,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
           }} />}
       </section>
       {client && frame && playing && <OnlineControls online={client.online} requests={client.requests} frame={frame} live={live} onCue={audio.playInterface}
-        showHints={player.preferences.showControlHints} onStop={stop} onSettings={() => { stop(); setSettings(true) }} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
+        quiet={settings || leaving} showTips={player.preferences.showContextualGuidance} showHints={player.preferences.showControlHints} onStop={stop} onSettings={() => { stop(); setSettings(true) }} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
       {!live && online && <Notice status={status} connection={online.connection} onAccount={onAccount} />}
     </main>
     {settings && <Dialog open title={menuText.settings} initialFocus="heading" onDismiss={() => setSettings(false)}>

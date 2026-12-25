@@ -1,5 +1,6 @@
 import { LOCKER_CARGO_ID } from './scoutConstructionPlaytest.ts'
 import { FirstUseTip, useFirstUseGuide } from './FirstUseGuide.tsx'
+import { localGuide } from './firstUseGuide.ts'
 import { PlayerSettings, usePlayerPreferences } from './PlayerSettings.tsx'
 import { TopDownHelp } from './TopDownHelp.tsx'
 import { TopDownCockpit } from './TopDownCockpit.tsx'
@@ -294,7 +295,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
   const cockpitOpen = state.cockpit.view === 'radar'
   const equipmentOpen = container.current?.opened ? container.current.equipment : undefined
   const hazard = warnings.some(event => event.id === 'live-exposure' || event.id === 'health')
-  const guide = useFirstUseGuide(gameplay && guidedEntry, gameplay && playerSettings.preferences.showContextualGuidance, {
+  const guide = useFirstUseGuide(localGuide, gameplay && guidedEntry, gameplay && playerSettings.preferences.showContextualGuidance, {
     movement: !cockpitOpen,
     context: !!selected && !cockpitOpen,
     gathering: !!selectedSource && !cockpitOpen,
@@ -352,7 +353,7 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
       }}>{returnFailed ? 'Return using the last saved state' : 'Return to main menu'}</Button>}>
       <p>{returnFailed ? 'The latest state could not be saved.' : 'You can continue from this expedition’s saved state.'}</p>
     </Dialog>}
-    {tip && <FirstUseTip id={tip} onDismiss={() => guide.dismiss(tip)} />}
+    {tip && <FirstUseTip topic={localGuide.topics[tip]} onDismiss={() => guide.dismiss(tip)} />}
     <TopDownHelp guideProgress={guide.progress} onResetGuide={guide.reset} open={helpOpen} gameplay={gameplay} resourceSession={resourceSession} audio={audio} graphics={storedGraphics} player={playerSettings}
       onDismiss={() => setHelpOpen(false)}
       onNotebook={() => { setHelpOpen(false); session.current?.cancel(); setNotebookOpen(true) }}

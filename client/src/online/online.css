@@ -17,3 +17,11 @@
 .top-down-bottom .flight-status { margin: 0; padding: 0 10px 6px; }
 .gathering-status:has(button) { padding-top: 6px; display: flex; align-items: center; gap: 12px; }
 .gathering-status .ui-meter { flex: 1; }
+/* The tip belongs to the bottom panel, which already follows the interface scale. A wide window has room for it at the top. */
+.top-down-bottom .first-use-tip { zoom: 1; }
+@media (max-width: 900px) {
+  .top-down-bottom .first-use-tip { position: static; width: auto; max-width: 340px; transform: none; border-width: 0 0 1px; border-radius: 0; }
+}
+/* It floats over the ground, so a click beside its button still walks there. */
+.top-down-bottom .first-use-tip { pointer-events: none; }
+.top-down-bottom .first-use-tip .ui-button { pointer-events: auto; }

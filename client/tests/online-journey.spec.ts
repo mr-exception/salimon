@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
+import { onlineGuide } from '../src/online/guide.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
 import { canonical, distance, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
@@ -119,6 +120,88 @@ test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core',
   })
   // The local expedition of this browser was never touched.
   expect(await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)).toBe(localSave)
+})
+
+test('a new player gets tips, completes them by playing and finds them again in the help', async ({ browser }, info) => {
+  const player = await join(browser, 'Learner', { width: 1280, height: 800 })
+  const { page } = player
+  const tip = page.getByRole('complementary', { name: 'First-use guidance' }), help = dialog(player, 'Help')
+  const progress = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), onlineGuide.key)
+  const openHelp = () => page.keyboard.press('F1')
+  await expect(tip).toContainText('Movement')
+  for (const viewport of [{ width: 900, height: 600 }, { width: 390, height: 780 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(viewport)
+    const { x, y, width, height } = (await tip.boundingBox())!
+    expect(Math.min(x, y, viewport.width - x - width, viewport.height - y - height)).toBeGreaterThanOrEqual(0)
+    for (const other of ['.survival-hud', '.online-inventory', '.top-down-bottom > footer']) {
+      const box = (await page.locator(other).boundingBox())!
+      expect(x < box.x + box.width && box.x < x + width && y < box.y + box.height && box.y < y + height, `tip covers ${other} at ${viewport.width}`).toBe(false)
+    }
+    await page.screenshot({ path: info.outputPath(`tip-${viewport.width}x${viewport.height}.png`) })
+  }
+  // The ground under the tip stays in reach.
+  const start = canonical(player, ownId(player)), covered = (await tip.boundingBox())!
+  await page.mouse.click(covered.x + covered.width - 20, covered.y + covered.height - 12, { button: 'right' })
+  await expect.poll(() => distance(canonical(player, ownId(player)), start)).toBeGreaterThan(1)
+  await page.keyboard.press('Escape')
+  // Only a new walk completes the topic again below.
+  await expect(async () => {
+    const at = canonical(player, ownId(player))
+    await page.waitForTimeout(400)
+    expect(distance(canonical(player, ownId(player)), at)).toBe(0)
+  }).toPass()
+  await expect.poll(progress).toEqual({ movement: 'complete' })
+  await expect(tip).toHaveCount(0)
+  await openHelp()
+  await help.getByRole('button', { name: 'Reset first-use guide' }).click()
+  await page.keyboard.press('Escape')
+  await tip.getByRole('button', { name: 'Dismiss tip' }).click()
+  await expect(tip).toHaveCount(0)
+  await expect.poll(progress).toEqual({ movement: 'dismissed' })
+
+  // Doing it still completes a dismissed topic. The next tip comes with its subject.
+  await gather(player, 'mineral', 'Banded mineral', 1)
+  await expect.poll(progress).toMatchObject({ movement: 'complete', gathering: 'complete' })
+  await expect(tip).toContainText('Inventory and equipment')
+  await page.keyboard.press('i')
+  await expect(dialog(player, 'Equipment')).toBeVisible()
+  await expect(tip).toHaveCount(0)
+  await dialog(player, 'Equipment').getByRole('button', { name: 'Close Equipment' }).click()
+  await expect.poll(progress).toMatchObject({ inventory: 'complete' })
+
+  await openHelp()
+  await expect(help.getByRole('heading', { name: 'Help', exact: true })).toBeFocused()
+  await expect(help.getByText('Gathering · Completed')).toBeVisible()
+  await help.getByRole('searchbox', { name: 'Search help' }).fill('log out')
+  await expect(help.getByText('Logging out safely')).toBeVisible()
+  await expect(help.getByText('Gathering · Completed')).toHaveCount(0)
+  // Typing a letter is no command here.
+  await expect(help).toBeVisible()
+  await page.screenshot({ path: info.outputPath('help-1280x800.png') })
+  await help.getByRole('button', { name: 'Reset first-use guide' }).click()
+  await expect.poll(progress).toEqual({})
+  await page.keyboard.press('Escape')
+  await expect(help).toHaveCount(0)
+  await expect(tip).toContainText('Movement')
+
+  // The setting hides every tip, also after a reload.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const settings = dialog(player, 'Settings')
+  await expect(tip).toHaveCount(0)
+  await settings.getByText('General', { exact: true }).click()
+  await settings.getByRole('checkbox', { name: 'Show first-use guidance' }).uncheck()
+  await page.reload()
+  await page.getByRole('button', { name: 'Enter the world' }).click()
+  await live(player)
+  await expect(page.getByRole('button', { name: 'Help' })).toBeVisible()
+  await expect(tip).toHaveCount(0)
+  await page.getByRole('button', { name: 'Help' }).click()
+  await expect(help).toBeVisible()
+  // A lost connection closes the help, so its notice can be read.
+  await server(player, false)
+  await expect(help).toHaveCount(0)
+  await server(player, true)
+  await live(player)
 })
 
 test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ browser }, info) => {

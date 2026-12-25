@@ -20,7 +20,7 @@ import { nextToolUpgrade } from '../crafting/gear-recipes'
 import { GATHERING_REACH_M } from '../crafting/resourceGathering'
 import { removeCountItem } from '../crafting/resourceInventory'
 import { RATION_ID } from '../crafting/scoutFabricator'
-import type { Machine } from '../gameplay-network/protocol'
+import type { Machine, PodView } from '../gameplay-network/protocol'
 import { openFieldJournals } from '../exploration/journal-custody'
 import { openFieldMarkers } from '../exploration/marker-custody'
 import { openStarterField } from '../exploration/starter-field'
@@ -53,7 +53,7 @@ import { openGathering, type PlacedDeposit } from './gathering'
 import { openLandingSites } from './landing-sites'
 import { openLifetimes } from './lifetimes'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
-import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
+import { applyChange, captureOnline, emptyWorld, inBerth, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
   lifecycleScope, type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner } from './scanner'
 import { besideShip, isStabilizerAction, linkedShips, openStabilizing, reachesMount } from './stabilizing'
@@ -192,10 +192,16 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return live?.power.podId === pod._id ? { ...pod, power: live.power } : pod
   }
 
+  async function assignedPodOf(runId: string, session: ClientSession) {
+    const binding = await bindings.findOne({ runId, active: true }, { session })
+    return binding && pods.findOne({ _id: binding.podId, version: 1 }, { session })
+  }
+
+  const besidePod = (avatar: Avatar, { shipId }: PodModule) => posture(avatar) === 'standing' && walking.reaches(avatar, shipId, 'pod')
+
   /** Who sleeps offline in the pod that a character is assigned to, after this outcome changed its presence or binding. */
   async function resting(runId: string, session: ClientSession): Promise<Pick<WorldChange, 'pods'>> {
-    const binding = await bindings.findOne({ runId, active: true }, { session })
-    const pod = binding && await pods.findOne({ _id: binding.podId, version: 1 }, { session })
+    const pod = await assignedPodOf(runId, session)
     if (!pod) return {}
     const row = await presences.findOne({ _id: runId }, { session })
     return { pods: [{ shipId: pod.shipId, sleeper: row?.state === 'offline' ? runId : null }] }
@@ -306,7 +312,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const die = openLiveDeath(db, ports)
   const crash = openCrashes(db, ports, { lockPresence: safe.lockPresence, die, machinery, loot, wrecks }, kernel.frameId)
   const podLoss = openPodBinding(db, { ...ports, lockPresence: safe.lockPresence,
-    async verifyInteraction() { return null },
+    /** Whoever stands next to a pod can claim it, on any ship. Nothing else that this checks is live. */
+    async verifyInteraction({ kind }, pod, actor, { fence }) {
+      const avatar = actor ? avatarOf(actor) : undefined
+      return kind === 'claim' && inWorld(avatar, fence) && besidePod(avatar, pod) ? { physicalOccupantRunId: occupantOf(pod)?.runId ?? null } : null
+    },
     async settlePower(pod, _assigned, { tick }) {
       const { request } = current().effect
       if (request.kind !== 'pod-failure' || request.podId !== pod._id || !pod.power) return null
@@ -315,7 +325,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     },
     async validateLoot(_run, _loot, { tick }) {
       const { request, machines } = current().effect
-      const pod = request.kind === 'pod-failure' && machines[request.shipId] && await pods.findOne({ _id: request.podId }, { session: current().session })
+      const podId = request.kind === 'pod-failure' && machines[request.shipId] ? request.podId
+        : request.kind === 'intent' && request.intent.kind === 'confirm-claim' ? request.intent.podId : undefined
+      const pod = podId !== undefined && await pods.findOne({ _id: podId }, { session: current().session })
       return pod ? { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick } : null
     },
   })
@@ -356,10 +368,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     }
     if (entered.kind === 'terminal') throw Error('Living run has a terminal outcome')
     const { presenceRevision, frame } = entered
-    const binding = await bindings.findOne({ runId: run._id, active: true }, { session })
+    const pod = await assignedPodOf(run._id, session)
     const meters = avatar ? avatar.exposure?.meters : run.exposure
-    return { result: { ...entered, shipId: run.ownedShipId, podId: binding?.podId ?? null },
-      change: { ...await resting(run._id, session), cargo: [{ runId: run._id, ...await items.carried(carrier(run), session) }],
+    return { result: { ...entered, shipId: run.ownedShipId, podId: pod?._id ?? null },
+      change: { ...await resting(run._id, session), assigned: { runId: run._id, pod: pod && { podId: pod._id, shipId: pod.shipId } }, cargo: [{ runId: run._id, ...await items.carried(carrier(run), session) }],
         access: { runId: run._id, storage: await items.stored(regionId, run.actorId, session) },
         journal: { runId: run._id, ...await journals.read(run, session) },
         avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
@@ -399,9 +411,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'interact': {
         const { action, targetId } = intent
         if (action === 'enter-pod') {
-          const binding = await bindings.findOne({ runId, active: true }, { session })
-          const pod = binding && await pods.findOne({ _id: binding.podId, version: 1 }, { session })
-          if (!pod || pod._id !== targetId || !operationalPod(livePod(pod))) throw Error('Only the assigned operational pod can be entered')
+          const pod = await assignedPodOf(runId, session)
+          if (pod?._id !== targetId) return claimPod(avatar, targetId, undefined, context, session)
+          if (!operationalPod(livePod(pod))) throw Error('Only an operational pod can be entered')
           if (avatar.seated || !walking.reaches(avatar, pod.shipId, 'pod')) throw Error('Pod is out of reach')
           if ((occupantOf(pod)?.runId ?? runId) !== runId) throw Error('Pod is occupied')
           return { result: { kind: 'in-pod', podId: pod._id }, change: { avatars: [{ ...avatar, frame: pod.frame }] } }
@@ -415,6 +427,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         // The emergency reserve never powers the cockpit.
         if (!live?.machines.power.freeQ) throw Error('Cockpit has no power')
         return { result: { kind: 'seated', shipId }, change: { avatars: [{ ...avatar, seated: true, frame: walking.seat(shipId) }] } }
+      }
+      case 'confirm-claim':
+        return claimPod(avatar, intent.podId, intent.confirmationId, context, session)
+      case 'cancel-claim': {
+        const { sessionId, ...command } = context
+        await requireLive(avatar, session)
+        return { result: await podLoss.cancel(command, intent.confirmationId) }
       }
       case 'leave': {
         const run = await runs.findOne({ _id: runId }, { session })
@@ -595,7 +614,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const result = await transfer.commit(context, { runId, proposalId: intent.proposalId })
         const { transferRequest, seated, ...rest } = avatar
         const run = (await runs.findOne({ _id: runId }, { session }))!
-        return { result, change: { ...await resting(runId, session), ...await loot.read([result.lootId, result.offlineOutcome?.lootId], session), cargo: [{ runId, ...await items.carried(carrier(run), session) }],
+        const pod = (await assignedPodOf(runId, session))!
+        return { result, change: { ...await resting(runId, session), assigned: { runId, pod: { podId: pod._id, shipId: pod.shipId } }, ...await loot.read([result.lootId, result.offlineOutcome?.lootId], session), cargo: [{ runId, ...await items.carried(carrier(run), session) }],
           avatars: [{ ...rest, frame: result.frame, presenceRevision: result.presenceRevision }] } }
       }
     }
@@ -748,6 +768,28 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (!run) throw Error('Live character is unavailable')
     await presence.requireOnline(run, session, sessionId, presenceRevision)
     return run
+  }
+
+  /** Enter a pod that is not the character's own, which makes it so. If someone sleeps in it offline, that kills them,
+   * so the first request changes nothing and only returns a confirmation to give. */
+  async function claimPod(avatar: Avatar, podId: string, confirmationId: string | undefined, { sessionId, ...context }: GameplayContext, session: ClientSession):
+    Promise<{ result: Result; change?: WorldChange }> {
+    const { runId } = avatar
+    await requireLive(avatar, session)
+    const pod = await pods.findOne({ _id: podId, version: 1 }, { session })
+    if (!pod || !operationalPod(livePod(pod))) throw Error('Only an operational pod can be claimed')
+    const { shipId, frame, revision } = pod
+    const claim = { kind: 'claim' as const, podId, expectedPodRevision: revision }
+    if (confirmationId === undefined) {
+      const holder = await bindings.findOne({ podId, active: true }, { session })
+      if (holder && (await presences.findOne({ _id: holder.runId }, { session }))?.state === 'offline') {
+        const { confirmationId } = await podLoss.prepare(context, claim)
+        return { result: { kind: 'confirm-claim', podId, confirmationId } }
+      }
+    }
+    const { terminalRunId } = await podLoss.commit(context, claim, confirmationId)
+    return { result: { kind: 'in-pod', podId, claimed: true }, change: { avatars: [{ ...avatar, frame }], assigned: { runId, pod: { podId, shipId } },
+      ...(terminalRunId && { pods: [{ shipId, sleeper: null }], ...await loot.read([terminalRunId], session) }) } }
   }
 
   /** An offline character dies with its pod, even if the pod could work again at the next tick. */
@@ -904,7 +946,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       initialState: emptyWorld,
       capture: captureOnline,
       restore: restoreOnline,
-      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {}, journals: {}, thrust: {}, machineTick: undefined }),
+      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {}, assigned: {}, journals: {}, thrust: {}, machineTick: undefined }),
       apply: (state, recovery) => applyChange(state, JSON.parse(recovery) as WorldChange),
       /** Every recovered avatar belongs to an earlier owner and stays withdrawn. Ships in flight fly on through
        * the downtime, and machines earn no progress for it. */
@@ -981,8 +1023,16 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const live = machines[frame.supportId]
     return stores.length && live ? { stores, machines: live.machines } : undefined
   }
+  /** The pod that a character stands next to, and what entering it would mean. */
+  const podInReach = ({ machines, avatars, assigned }: OnlineState, avatar: Avatar): PodView | undefined => {
+    const { runId, frame: { supportId } } = avatar, pod = machines[supportId]?.machines.pod
+    if (!pod || posture(avatar) !== 'standing' || !walking.reaches(avatar, supportId, 'pod')) return undefined
+    const { podId: id, operational } = pod.power
+    return { id, state: !operational ? 'broken' : Object.values(avatars).some(({ frame }) => frame.supportId === supportId && inBerth(frame)) ? 'occupied'
+      : assigned[runId]?.podId === id ? 'own' : 'foreign' }
+  }
   const lootInReach = (lying: readonly LiveLoot[], avatar: Avatar) => lying.filter(container => loot.reaches(avatar, container))
   /** The ship whose scanner a character reads: its own, from the pilot seat. */
   const scannerInUse = ({ ownedShipId, seated, frame }: Avatar) => seated && frame.supportId === ownedShipId ? ownedShipId : undefined
-  return { ...region, gathering, fieldwork, scanner, scannerInUse, lootInReach, storageInReach, shipInUse, outside, nearby: walking.nearby, nearest: walking.nearest }
+  return { ...region, gathering, fieldwork, scanner, scannerInUse, lootInReach, podInReach, storageInReach, shipInUse, outside, nearby: walking.nearby, nearest: walking.nearest }
 }

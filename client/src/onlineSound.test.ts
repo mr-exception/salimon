@@ -20,7 +20,7 @@ function frame({ point = [0, 4.6], outside = false, self = {}, tick = 1, scout =
     { id: 'scout', kind: 'ship', door: 'open', ...at([-30, 0]), ...scout },
     { id: 'rock', kind: 'object', deposit: { itemId: 'biomass', remaining: 3 }, ...at([0, 40]) },
     { id: 'me', kind: 'character', posture: 'standing', ...at(point, outside ? undefined : 'ship:scout') },
-  ], self: { characterId: 'me', lastProcessedInputSequence: '0', ...self } as NonNullable<VisibleSnapshot['self']> })
+  ], self: { characterId: 'me', lastProcessedInputSequence: '0', podId: 'pod-1', ...self } as NonNullable<VisibleSnapshot['self']> })
   const own = { id: 'me', own: true, posture: 'standing', facing: 0, walking, spot: spotOf(view.characters.get('me')!.place, view.scouts)! } as const
   return { view, own, characters: [own] }
 }

@@ -12,7 +12,7 @@ export type QuickIntent = Extract<GameplayIntent, { readonly kind: 'read-noteboo
 /** Everything a player asks for with an operation ID, except creating a character and leaving the world. */
 export type PlayerIntent = Exclude<GameplayIntent, { readonly kind: 'enter' | 'move' | 'walk-to' | 'sync' | 'provision' | 'leave' | QuickIntent['kind'] }>
 
-/** What this page knows about the character's pod. Snapshots do not say it, so it comes from Core's answers. */
+/** What this page knows about the character's pod. Entering tells it first, and every snapshot after that. The rest comes from Core's answers. */
 export interface PodBinding {
   /** The assigned pod, or null without one. */
   readonly podId: string | null

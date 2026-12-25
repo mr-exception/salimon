@@ -214,7 +214,7 @@ reports progress. A blocked route ends as `failed` where the character stands.
   Physical access is the only gate. The door never closes on someone in the doorway,
   and its state is checkpointed.
 - `enter-pod` moves a character within 1.9 m into its own assigned operational pod,
-  where safe logout can be prepared. Claiming another pod by entering it is not live.
+  where safe logout can be prepared. With another pod it [claims that pod](#claiming-another-pod).
 - `sit` puts the ship's owner in its pilot chair when the Scout has energy outside its emergency reserve.
   `stand` returns to the first clear spot beside the chair. An ended connection frees the chair.
   Sitting grants no flight control yet.
@@ -676,6 +676,24 @@ stays alive, but the pod is not a safe place to leave from until it works again.
 mineral restores six days. Unlike other modules, a pod stays usable during an upgrade. The work waits
 while someone is inside. Otherwise a lost connection during the work would leave its character without a
 working pod, which is permanent death.
+
+#### Claiming another pod
+
+A character can take over any operational, empty pod within its 1.9 m by entering it, as
+[D1.2](../../specifications/characters/character-lifecycle-d1.md#d12--assignment-and-safe-logout) approves. Physical access is
+the only condition. The claim releases the character's previous pod. It changes neither who owns the Scout nor who may use it, and
+logging out in the new pod stays a separate request.
+
+- If the pod belongs to nobody, or to a character that is in the world somewhere else, `enter-pod` claims it at once. That
+  character lives on without a pod.
+- If a character sleeps in it offline, `enter-pod` changes nothing and returns `confirm-claim` with a `confirmationId`. Only
+  `confirm-claim` with that ID then claims the pod. In the same transaction the sleeper dies with the cause `reassigned`, and what
+  it carried becomes loot at the pod. `cancel-claim` withdraws the warning, a newer one replaces it, and it is void as soon as
+  either character or pod changed, for example because the sleeper is back.
+
+`self.podId` names the character's own pod in every snapshot, so whoever loses it sees that at once. `self.pod` describes the pod
+that the character stands next to: `own`, `foreign`, `occupied` or `broken`. It does not say whose it is. The
+[claim tests](../../../core/test/online/pod-claims.test.cjs) cover both cases, the stale warnings and a kill of Core right after a claim.
 
 The [machine crash test](../../../core/test/online/machine-crash.test.cjs) kills the compiled
 Core around fuel, start, claim, module repair and module upgrade requests, sleep and a failing pod, and during paid work. It checks energy, materials and

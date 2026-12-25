@@ -269,11 +269,12 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const storage = region.storageInReach(world, own)
       const ship = region.shipInUse(world, own)
       const loot = region.lootInReach(lying, own)
+      const assigned = world.assigned[own.runId], pod = region.podInReach(world, own)
       const tool = gathering.progress(world, own.runId)
       return { snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
-          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world.ships) }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
+          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world.ships) }), ...(assigned && { podId: assigned.podId }), ...(pod && { pod }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
         ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),
         ...(climate && { climate }), ...(own.exposure && (own.exposure.meters || own.exposure.harm) && { exposure: exposureView(own.exposure) }),
         ...(scanning !== undefined && { scanner: region.scanner.chart(world, scanning) }),

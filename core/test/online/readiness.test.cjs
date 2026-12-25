@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
+const { isDeepStrictEqual } = require('node:util')
 const { WHOLE_ITEM_CATALOG } = require('../../dist/crafting/catalog')
 const { gather, machine, move, removed, run } = require('./cargo-fixture.cjs')
 const { settings } = require('./fixture.cjs')
@@ -44,7 +45,8 @@ test('two signed-in players share one world through mining, crafting, flight, cr
   const before = place(entity(guest.client, pilot.runId))
   await walk(pilot.client, ground, [outcrop.at[0] + 1.2, outcrop.at[2]])
   await guest.client.see(() => flat(place(entity(guest.client, pilot.runId)), before) > 1)
-  assert.deepEqual(place(entity(guest.client, pilot.runId)), place(entity(pilot.client, pilot.runId)))
+  // The last steps can reach the guest later than the pilot.
+  await guest.client.see(() => isDeepStrictEqual(place(entity(guest.client, pilot.runId)), place(entity(pilot.client, pilot.runId))))
 
   // Mine, craft from it aboard and keep the rest.
   await gather(pilot.client, outcrop.id)

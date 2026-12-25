@@ -152,7 +152,8 @@ at each stage and a week of downtime at the end. The
 [station check](test/online/readiness-station.test.cjs) makes a stabilizer, turns and stops another Scout with it and
 visits the station, also through kills. The [last part](test/online/readiness-limits.test.cjs) covers forged and
 revoked access, abusive input, a lost database and a full zone of 16 moving players, and
-prints the pace that it measured.
+prints the pace that it measured. `test:api` runs it alone after the other files, so that they do
+not slow it down.
 
 The GitHub Actions `build` gate reports the context required by main. For
 Core-only changes the Core build, unit and API job runs independently. Client

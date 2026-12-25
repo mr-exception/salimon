@@ -148,11 +148,14 @@ export function createScene(canvas: HTMLCanvasElement) {
   }
 
   function material(object: VisibleObject): Three.Material {
-    if (object.attitude) return new Three.MeshLambertMaterial({ color: '#cfc7b2', flatShading: true })
+    if (object.attitude) return new Three.MeshLambertMaterial({ color: object.wreck ? '#4a4036' : '#cfc7b2', flatShading: true })
     if (object.kind === 'ship') return new Three.MeshBasicMaterial({ color: '#8adcea' })
     if (object.kind === 'star') return new Three.MeshBasicMaterial({ color: new Three.Color(...bodyPalette('star').color) })
     return object.ridges ? ridgedGlobe(object.ridges) : globe(object)
   }
+
+  /** A contact keeps its ID when the scanner learns what it is, or when a ship becomes a wreck. */
+  const look = ({ attitude, wreck }: VisibleObject) => wreck ? 'wreck' : attitude ? 'hull' : 'body'
 
   /** Nothing is seen from inside a body. */
   function stayOutside(objects: readonly VisibleObject[]) {
@@ -224,7 +227,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       camera.updateProjectionMatrix()
       camera.updateMatrixWorld()
       for (const [id, mesh] of meshes) {
-        if (!objects.some(item => item.id === id)) {
+        if (!objects.some(item => item.id === id && look(item) === mesh.userData.look)) {
           mesh.material.dispose()
           scene.remove(mesh)
           meshes.delete(id)
@@ -236,6 +239,7 @@ export function createScene(canvas: HTMLCanvasElement) {
         if (!mesh) {
           mesh = new Three.Mesh(object.attitude ? hull : geometry, material(object))
           mesh.userData.id = object.id
+          mesh.userData.look = look(object)
           meshes.set(object.id, mesh)
           scene.add(mesh)
         }
@@ -250,14 +254,21 @@ export function createScene(canvas: HTMLCanvasElement) {
       }
       renderer.setSize(width, height, false)
       renderer.render(scene, camera)
-      const markers = objects.flatMap((object): Marker[] => {
+      const inFront = objects.flatMap((object): (Marker & { object: VisibleObject })[] => {
         const position = vector(object.positionM)
         const projected = project(position)
         if (!projected) return []
         const foreground = nearest(outwardRay(position), world)
         if (foreground && foreground.object.id !== object.id) return []
-        return [{ id: object.id, label: object.label, ...projected }]
+        return [{ id: object.id, label: object.label, ...projected, object }]
       })
+      // Of ships and wrecks that would write over each other, only one keeps its label. The selected one goes first.
+      const markers: Marker[] = []
+      const rank = ({ object }: { object: VisibleObject }) => object.id === world.ship.id || object.kind !== 'ship' ? 0 : object.id === view.selectedId ? 1 : 2
+      for (const { object, ...marker } of [...inFront].sort((a, b) => rank(a) - rank(b))) {
+        if (rank({ object }) < 2 || !markers.some(({ left, top }) =>
+          Math.abs(left - marker.left) / 100 * width < 150 && Math.abs(top - marker.top) / 100 * height < 18)) markers.push(marker)
+      }
       const body = siteBody(world, site)
       let marker
       if (body && site && meshes.get(body.id)?.visible) {

@@ -162,8 +162,10 @@ Taking the pilot chair of a powered Scout opens the [approved world view](../spe
 instead of the local game's older panoramic view. It has its own camera, which orbits, pans, zooms and focuses, and it
 never commands the Scout. The flight programs stand beside it.
 
-- **What it shows:** the Scout at the position and heading that Core reports, and the published planet and star. Other
-  contacts wait for the online scanner ([#1280](https://github.com/mr-exception/salimon/issues/1280)). Core sends no world
+- **What it shows:** the Scout at the position and heading that Core reports, and what its
+  [scanner](../architecture/backend/backend-architecture.md#live-scanner) found. The planet and the star appear after their first pulse and move as published.
+  Ships and wrecks stay where the latest pulse found them, with the time since then. Far ones are unknown objects without a speed. Where labels would cover each
+  other, the picture keeps one of them and the list keeps all. Core sends no world
   time, so the star's place comes from the browser's clock. An hour of error would turn it by a tenth of a degree.
 - **Landing site:** while the pilot chooses another place, the camera shows the planet, and a mark stands on the chosen place.
 - **Paths:** the coasting path follows from the reported position and velocity under the planet's gravity. It is hidden

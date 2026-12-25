@@ -7,7 +7,7 @@ import { releaseFlight, reserveFlight, type PowerLedger } from '../power/powerLe
 import { OperationRejected } from '../simulation/critical-operations'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
 import { cargoOf, grantedContainers, storedCargo, validateCountedCargo, type Cargo, type StoredCargo } from './item-custody'
-import { requestMachines, stepShipMachines, validateShipMachines, type MachineGoods, type MachineRequest, type ShipMachines } from './machines'
+import { requestMachines, SCANNER_PULSE_TICKS, stepShipMachines, validateShipMachines, type MachineGoods, type MachineRequest, type ShipMachines } from './machines'
 import type { PodModule } from '../characters/run-persistence'
 import { installedPod, type LivePod } from './live-pod'
 import type { ScoutModules } from './scout-modules'
@@ -50,7 +50,7 @@ class MachineCustodyConflict extends Error {}
 export function committedMachines({ shipId, state: { funding, fabricator, modules, bench = freshGearBench() } }: MachineShip, pod?: LivePod): LiveMachines {
   const { power, fuel, systemsWatts, clock } = funding
   return { shipId, since: clock && { fence: clock.fence, tick: clock.tick },
-    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench, modules, ...(pod && { pod }) }) }
+    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench, modules, scanner: { pulsed: false }, ...(pod && { pod }) }) }
 }
 
 /** The ship record with its machines as they are at one tick. */
@@ -58,11 +58,13 @@ function recorded({ state }: MachineShip, { power, fuel, fabricator, bench, modu
   return { ...state, fabricator, bench, modules, funding: { ...state.funding, power, fuel, clock } }
 }
 
-/** Run machines for some live ticks. Idle machines keep their identity. */
-export function runMachines(live: LiveMachines, ticks = 1): LiveMachines {
+export const pulsesAt = (tick: bigint) => tick % BigInt(SCANNER_PULSE_TICKS) === 0n
+
+/** Run machines for the live ticks after one tick, through another. Idle machines keep their identity. */
+export function runMachines(live: LiveMachines, after: bigint, through: bigint): LiveMachines {
   let { machines } = live
-  for (let left = ticks; left > 0; left--) {
-    const next = stepShipMachines(machines, live.shipId)
+  for (let tick = after + 1n; tick <= through; tick++) {
+    const next = stepShipMachines(machines, live.shipId, pulsesAt(tick))
     if (next === machines) break
     machines = next
   }

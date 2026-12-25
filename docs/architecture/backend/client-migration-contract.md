@@ -27,7 +27,7 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v3`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v4`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
@@ -95,7 +95,8 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Dropped loot | New online | Journey, `loot` | `journey`, `panels` |
 | Manual flight and speed-gated landing | **No.** Replaced by flight programs. Free manoeuvres have open decisions | None | Not offered |
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |
-| Scanner and contacts | **No.** The client may still draw the published sky | [#1280](https://github.com/mr-exception/salimon/issues/1280) | Not offered |
+| Scanner and contacts | Yes, for the owner in the pilot seat | `scanner`, `landing` | `panels`, unit tests |
+| Seeing a wreck | Yes, where the ship hit the ground | `flying`, `scanner` | Unit tests and `world-view` |
 | Wreck boarding, docking, stabilizers, loot expiry | **Not tested** and not live | [#1282](https://github.com/mr-exception/salimon/issues/1282) | Not offered |
 | Field markers in the ground | Yes | `notebook`, `marker-custody` | `journey`, `panels` |
 | Building the utility locker | **No** | [#1308](https://github.com/mr-exception/salimon/issues/1308) | Not offered |

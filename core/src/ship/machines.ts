@@ -27,6 +27,8 @@ export interface ShipMachines {
   readonly bench: GearBench
   /** Condition and levels of what is installed. */
   readonly modules: ScoutModules
+  /** Whether the latest pulse of the scanner was paid for. Absent on ships from before the live scanner. */
+  readonly scanner?: { readonly pulsed: boolean }
   /** Absent until the owner reads the pod that belongs to the ship. */
   readonly pod?: LivePod
 }
@@ -54,6 +56,7 @@ export function validateShipMachines(machines: ShipMachines): ShipMachines {
   validateGearBench(machines.bench)
   validateScoutModules(machines.modules)
   if (machines.pod) validateLivePod(machines.pod)
+  if (machines.scanner && typeof machines.scanner.pulsed !== 'boolean') throw Error('Invalid ship scanner')
   return machines
 }
 
@@ -62,23 +65,29 @@ const systemsId = 'ship-systems'
 const systemsLoad = (systemsWatts: number): PowerRequest[] => systemsWatts ? [{ consumerId: systemsId, eligibility: 'critical',
   priority: 0, watts: systemsWatts, shortage: 'degrade' }] : []
 
+const scannerId = 'scanner', scannerWatts = 300, scannerPulseJ = 1_000
+/** The scanner of every ship sends its pulses at the same ticks. */
+export const SCANNER_PULSE_TICKS = 300
+
 const upgradeId = (id: string) => `${id}-upgrade`
 const upgradeLoads = ({ modules, pod }: Pick<ShipMachines, 'modules' | 'pod'>) => [...commissioning(modules),
   ...(pod && podWorkQ(pod) ? [{ id: 'pod', remainingQ: podWorkQ(pod) }] : [])].map(({ id, remainingQ }) => ({ remainingQ,
   request: { consumerId: upgradeId(id), priority: 2, watts: Math.min(SCOUT_MODULE_BALANCE.upgradeWatts, remainingQ) } }))
 
-/** Ship systems and an occupied pod draw first, then the Fabricator, then the bench, then module upgrades. */
-function requests({ systemsWatts, fabricator, bench, modules, pod }: ShipMachines): PowerRequest[] {
+/** Ship systems and an occupied pod draw first, then the Fabricator, the bench, module upgrades and the scanner. */
+function requests({ systemsWatts, fabricator, bench, modules, pod, scanner }: ShipMachines, pulse: boolean): PowerRequest[] {
   return [...systemsLoad(systemsWatts), ...(pod ? podLoads(pod) : []), ...[
     ...(fabricator.job ? [{ consumerId: 'fabricator', priority: 0, watts: FABRICATOR_WATTS }] : []),
     ...(bench.job ? [{ consumerId: 'gear-bench', priority: 1, watts: benchTickCost(bench.job) }] : []),
     ...upgradeLoads({ modules, pod }).map(({ request }) => request),
+    ...(scanner ? [{ consumerId: scannerId, priority: 3, watts: scannerWatts + (pulse ? scannerPulseJ * 60 : 0) }] : []),
   ].map((load): PowerRequest => ({ ...load, eligibility: 'ordinary', shortage: 'pause' }))]
 }
 
-/** Known future draw over the horizon while someone sleeps in the pod: ship systems throughout, and each job under way
- * until it ends. Work on the pod itself waits for them, and their own draw is not included. */
-export function machineLoadPhases({ systemsWatts, fabricator, bench, modules }: ShipMachines, horizonTicks: number) {
+/** Known future draw over the horizon while someone sleeps in the pod: ship systems and the scanner with its average
+ * draw throughout, and each job under way until it ends. Work on the pod itself waits for them, and their own draw is not included. */
+export function machineLoadPhases({ systemsWatts, fabricator, bench, modules, scanner }: ShipMachines, horizonTicks: number) {
+  const scanning = scanner ? [{ request: { consumerId: scannerId, priority: 3, watts: scannerWatts + scannerPulseJ * 60 / SCANNER_PULSE_TICKS } }] : []
   const jobs = [
     { ticks: fabricator.job?.remainingTicks ?? 0, request: { consumerId: 'fabricator', priority: 0, watts: FABRICATOR_WATTS } },
     { ticks: bench.job?.remainingTicks ?? 0, request: { consumerId: 'gear-bench', priority: 1, watts: BENCH_WATTS } },
@@ -86,30 +95,33 @@ export function machineLoadPhases({ systemsWatts, fabricator, bench, modules }: 
   ].filter(({ ticks }) => ticks).sort((a, b) => a.ticks - b.ticks)
   let elapsed = 0
   return [...jobs, { ticks: horizonTicks }].flatMap(({ ticks }, index) => {
-    const phase = { ticks: Math.min(ticks, horizonTicks) - elapsed, other: [...systemsLoad(systemsWatts), ...jobs.slice(index).map(({ request }): PowerRequest =>
+    const phase = { ticks: Math.min(ticks, horizonTicks) - elapsed, other: [...systemsLoad(systemsWatts), ...[...jobs.slice(index), ...scanning].map(({ request }): PowerRequest =>
       ({ ...request, eligibility: 'ordinary', shortage: 'pause' }))] }
     elapsed += phase.ticks
     return phase.ticks ? [phase] : []
   })
 }
 
-/** One live tick. Loads draw first, then fuel converts into the free capacity. The same object means nothing changed. */
-export function stepShipMachines(machines: ShipMachines, shipId: string): ShipMachines {
-  const { power, fuel, systemsWatts, fabricator, bench, modules, pod } = machines
+/** One live tick, with or without a `pulse` of the scanner. Loads draw first, then fuel converts into the free capacity.
+ * The same object means nothing changed. */
+export function stepShipMachines(machines: ShipMachines, shipId: string, pulse = false): ShipMachines {
+  const { power, fuel, systemsWatts, fabricator, bench, modules, pod, scanner } = machines
   // A worn-out Core keeps its charge and its fuel, but converts nothing.
   const rated = Math.min(fuel.maxWatts, energyLeft(modules, 'core'))
-  const loads = requests(machines)
-  const working = loads.some(({ consumerId }) => consumerId !== systemsId) || (systemsWatts && power.freeQ)
+  const loads = requests(machines, pulse)
+  const working = loads.some(({ consumerId }) => consumerId !== systemsId && consumerId !== scannerId) || (systemsWatts && power.freeQ) ||
+    (scanner && power.freeQ >= scannerWatts)
   const converting = rated > 0 && fuel.queue.some(slot => slot !== null) && validatePowerLedger(power) < power.capacityQ
   if (!working && !converting) {
     const idle = pod && stepPod(pod, 0, power.freeQ + power.safetyQ)
-    return idle === pod ? machines : { ...machines, pod: idle }
+    const missed = pulse && scanner?.pulsed
+    return idle === pod && !missed ? machines : { ...machines, ...(idle && { pod: idle }), ...(missed && { scanner: { pulsed: false } }) }
   }
   const { allocation, ...converted } = settleCoreTick(power, { ...fuel, maxWatts: rated }, loads)
   const paid = (consumerId: string) => allocation.grants.find(grant => grant.consumerId === consumerId)?.fundedQ ?? 0
   const { freeQ, safetyQ } = allocation.state
   const rested = pod && commissionPod(stepPod(pod, paid(podLoadId(pod.power.podId)), freeQ + safetyQ), paid(upgradeId('pod')))
-  return { ...(rested && { pod: rested }), power: allocation.state, fuel: converted.fuel ? { ...converted.fuel, maxWatts: fuel.maxWatts } : fuel, systemsWatts,
+  return { ...(rested && { pod: rested }), ...(scanner && { scanner: pulse ? { pulsed: paid(scannerId) > 0 } : scanner }), power: allocation.state, fuel: converted.fuel ? { ...converted.fuel, maxWatts: fuel.maxWatts } : fuel, systemsWatts,
     modules: commission(wearByEnergy(modules, 'core', allocation.generatedQ), id => paid(upgradeId(id))), fabricator: stepFabricator(fabricator, paid('fabricator')),
     bench: stepGearBench(bench, paid('gear-bench'), jobId => `gear:0:bench-${shipId}-${jobId}`) }
 }

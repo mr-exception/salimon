@@ -122,6 +122,30 @@ export interface LiveLoot {
   readonly contents: Loot
 }
 
+/** What is left of a crashed ship, where it hit the ground. */
+export interface LiveWreck {
+  readonly wreckId: string
+  readonly shipId: string
+  readonly frame: LifecycleFrame
+}
+
+/** What a ship's scanner found so far. */
+export interface Scan {
+  /** Tick of its latest successful pulse. */
+  readonly pulsedAt: string
+  /** Planets and stars that were ever in range. */
+  readonly bodies: readonly string[]
+}
+
+/** A ship or wreck as it was at one pulse. */
+export interface Sighting {
+  readonly shipId: string
+  readonly as: 'ship' | 'wreck'
+  readonly positionM: Vec3
+  /** Flying ships only. */
+  readonly velocityMps?: Vec3
+}
+
 /** One finished work cycle, with the balances it was finished against. */
 export interface GatherRequest {
   readonly kind: 'gather'
@@ -179,6 +203,11 @@ export interface OnlineState extends World {
   readonly loot: Readonly<Record<string, LiveLoot>>
   /** Physical markers in the ground. Like loot, they are never checkpointed. */
   readonly markers: Readonly<Record<string, FieldMarker>>
+  /** Wrecks on the ground. Like loot, they are never checkpointed. */
+  readonly wrecks: Readonly<Record<string, LiveWreck>>
+  readonly scans: Readonly<Record<string, Scan>>
+  /** Every ship and wreck at the ticks of pulses that a scanner still remembers. */
+  readonly sightings: Readonly<Record<string, readonly Sighting[]>>
   /** Committed inventories of characters that entered under this owner. Entering always reads them again. */
   readonly cargo: Readonly<Record<string, Cargo>>
   /** Committed ship storage that each of those characters may use, read again on entering. */
@@ -212,6 +241,8 @@ export interface WorldChange {
   readonly loot?: readonly LiveLoot[]
   /** A marker that this outcome placed or renamed. */
   readonly marker?: FieldMarker
+  /** What a destroyed ship left behind. */
+  readonly wreck?: LiveWreck
   /** The whole journal of a character that enters. */
   readonly journal?: FieldJournal & { readonly runId: string }
   /** One new or updated entry of a journal, with the revision that it made. */
@@ -221,7 +252,7 @@ export interface WorldChange {
 
 /** Lifecycle outcomes settle one at a time, so every effect sees the preceding one. */
 export const lifecycleScope = 'character-lifecycle'
-export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, markers: {}, cargo: {}, storage: {}, journals: {} }
+export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, markers: {}, wrecks: {}, scans: {}, sightings: {}, cargo: {}, storage: {}, journals: {} }
 
 export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Avatar => avatar?.fence === fence
 
@@ -295,9 +326,10 @@ function occupied(live: LiveMachines, inside: ReadonlyMap<string, string>): Live
 /** Run every ship's machines for one live tick. */
 export function stepMachines(state: OnlineState, tick: string): OnlineState {
   let { machines } = state
+  const at = BigInt(tick)
   const inside = new Map(Object.values(state.avatars).filter(({ frame }) => inBerth(frame)).map(({ frame, runId }) => [frame.supportId, runId]))
   for (const [shipId, live] of Object.entries(machines)) {
-    const next = runMachines(occupied(live, inside))
+    const next = runMachines(occupied(live, inside), at - 1n, at)
     if (next !== live) machines = { ...machines, [shipId]: next }
   }
   return { ...state, machines, machineTick: tick }
@@ -363,7 +395,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   for (const live of change.machines ?? []) {
     // The outcome holds the machines at its causal tick. They kept running while it settled.
     // During recovery nothing ran, and downtime earns no progress.
-    const ran = runMachines(live, !recovering && live.since ? Number(BigInt(machineTick) - BigInt(live.since.tick)) : 0)
+    const ran = !recovering && live.since ? runMachines(live, BigInt(live.since.tick), BigInt(machineTick)) : live
     // A ship that this outcome placed flies on from there, so thrust since then never happened.
     const used = recovering || change.ships?.some(({ shipId }) => shipId === live.shipId) ? undefined : state.thrust[live.shipId]
     machines[live.shipId] = used ? { ...ran, machines: repay(ran.machines, used) } : ran
@@ -378,11 +410,14 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     else delete loot[container.lootId]
   }
   const markers = change.marker ? { ...state.markers, [change.marker.markerId]: change.marker } : state.markers
+  const wrecks = change.wreck ? { ...state.wrecks, [change.wreck.wreckId]: change.wreck } : state.wrecks
+  const scans = { ...state.scans }
   for (const shipId of change.destroyed ?? []) {
     // What lay aboard belongs to the wreck now.
     loot = Object.fromEntries(Object.entries(loot).filter(([, { frame }]) => frame.kind !== 'ship-local' || frame.supportId !== shipId))
     delete ships[shipId]
     delete machines[shipId]
+    delete scans[shipId]
     storage = Object.fromEntries(Object.entries(storage).map(([runId, stores]) => [runId, stores.filter(store => store.shipId !== shipId)]))
   }
   // Recovery records from before live machines hold one container without a list.
@@ -406,7 +441,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
       tools[runId] = rest
     }
   }
-  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, markers, cargo, storage, journals }
+  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, markers, wrecks, scans, cargo, storage, journals }
 }
 
 const codecVersion = 1
@@ -419,24 +454,28 @@ const sorted = <T>(entries: Readonly<Record<string, T>>) =>
 export function captureOnline(state: Readonly<OnlineState>): PhysicalChunk[] {
   const contents = { ships: sorted(state.ships), characters: sorted(state.avatars), 'planetary-regions': sorted(state.deposits), scheduler: sorted(state.machines) }
   return (Object.keys(chunkNames) as (keyof typeof chunkNames)[]).map(kind => ({ kind, name: chunkNames[kind],
-    payload: Buffer.from(JSON.stringify({ version: codecVersion, entries: contents[kind] })).toString('base64') }))
+    payload: Buffer.from(JSON.stringify({ version: codecVersion, entries: contents[kind],
+      ...(kind === 'ships' && { scans: state.scans, sightings: state.sightings }) })).toString('base64') }))
 }
 
 export function restoreOnline(chunks: readonly PhysicalChunk[]): OnlineState {
   const names = Object.entries(chunkNames)
   if (chunks.length !== names.length) throw Error('Unsupported online region checkpoint')
-  const entries = names.map(([kind, name]) => {
+  const contents = names.map(([kind, name]) => {
     const chunk = chunks.find(value => value.kind === kind && value.name === name)
     const value = chunk && JSON.parse(Buffer.from(chunk.payload, 'base64').toString('utf8')) as
-      { version: number; entries: unknown[] }
+      { version: number; entries: unknown[] } & Partial<Pick<OnlineState, 'scans' | 'sightings'>>
     if (value?.version !== codecVersion || !Array.isArray(value.entries)) throw Error('Unsupported online region checkpoint')
-    return value.entries
+    return value
   })
+  const entries = contents.map(value => value.entries)
+  // Checkpoints from before the live scanner hold neither.
+  const { scans = {}, sightings = {} } = contents[0]!
   const ships = entries[0] as LandedShip[]
   const avatars = entries[1] as Avatar[]
   const deposits = entries[2] as DepositState[]
   const machines = entries[3] as LiveMachines[]
-  return { ...emptyWorld, machines: Object.fromEntries(machines.map(live => [live.shipId, live])), ships: Object.fromEntries(ships.map(ship => [ship.shipId, ship])),
+  return { ...emptyWorld, scans, sightings, machines: Object.fromEntries(machines.map(live => [live.shipId, live])), ships: Object.fromEntries(ships.map(ship => [ship.shipId, ship])),
     avatars: Object.fromEntries(avatars.map(avatar => [avatar.runId, avatar])),
     deposits: Object.fromEntries(deposits.map(deposit => [deposit.depositId, deposit])) }
 }

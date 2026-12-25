@@ -8,6 +8,7 @@ const { openGround } = require('../../dist/world/ground')
 const entity = (client, id) => client.last().entities.find(entry => entry.id === id)
 const positionOf = (client, id) => entity(client, id).position.offsets.map(Number)
 const distance = (a, b) => Math.hypot(...a.map((value, axis) => value - b[axis]))
+const contacts = client => client.last().entities.filter(({ kind }) => kind === 'scanner-contact')
 const closeDoors = chunks => chunks.map(chunk => {
   if (chunk.kind !== 'ships') return chunk
   const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
@@ -39,6 +40,16 @@ test('a Scout lands on a chosen site, its pilot walks there, and it returns to i
 
   await restart(0, closeDoors)
   for (const person of both) await board(person)
+  // Pulses found the planet, the star and the other Scout, whose identity they do not tell.
+  await world.elapse(core, 6)
+  await settler.client.see(({ self }) => self.scanner?.powered)
+  assert.deepEqual(settler.client.last().self.scanner.bodies.map(id => id.split('.').at(-1)).sort(), ['p00', 'star'])
+  const [parked, ...others] = contacts(settler.client)
+  assert.deepEqual([parked.contact, others], [{ as: 'ship' }, []])
+  assert.deepEqual(parked.position, entity(settler.client, neighbour.shipId).position)
+  const seen = JSON.stringify(contacts(settler.client))
+  for (const secret of [neighbour.shipId, neighbour.runId, 'Neighbour']) assert.equal(seen.includes(secret), false)
+  assert.notEqual(parked.id, contacts(neighbour.client)[0].id)
   assert.equal((await fly(settler, 'takeoff', 'home')).status, 'rejected')
   let seconds = 0
   for (const person of both) seconds = Math.max(seconds, (await fly(person, 'takeoff')).result.seconds)
@@ -75,7 +86,15 @@ test('a Scout lands on a chosen site, its pilot walks there, and it returns to i
   assert.deepEqual(landed.last().self.climate, { temperatureC: Math.round(24 - 100 * .48 * .48), radiation: 1, toxicity: 0 })
   assert.equal(landed.last().self.exposure, undefined)
 
+  // The same Scout is now out of the detail range.
+  await world.elapse(core, 6)
+  await landed.see(() => contacts(landed)[0]?.contact.as === 'unknown')
+  assert.deepEqual(contacts(landed).map(({ id }) => id), [parked.id])
+
   assert.equal((await act(landed, 'stand', shipId + ':cockpit')).status, 'accepted')
+  // Only the pilot seat shows what the scanner found.
+  await landed.see(({ self }) => !self.scanner)
+  assert.deepEqual(contacts(landed), [])
   const walk = async (frameId, [x, y]) => {
     const before = landed.last().tick
     await landed.ask({ kind: 'walk-to', frameId, x, y })

@@ -138,7 +138,7 @@ Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gatewa
 to its existing HTTP server only when B1 sessions and a live simulation are
 supplied. Reverse-proxied upgrades must arrive through the configured immediate
 trusted ingress with HTTPS asserted. The gateway requires the exact configured
-client Origin, the B1 access cookie and the `salimon.gameplay.v3` subprotocol on
+client Origin, the B1 access cookie and the `salimon.gameplay.v4` subprotocol on
 `/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
 requests and visible replies and closes idle peers on revocation. A new approved
 connection replaces the old connection for that account. The live owner verifies
@@ -224,9 +224,8 @@ reports progress. A blocked route ends as `failed` where the character stands.
 
 Door, stand, tool and gathering actions settle at their tick. Pod entry and sitting
 settle like the other lifecycle requests. Snapshots carry each visible character's
-posture and each visible Scout's door state. Live power loss does not yet change a
-seated pilot's view, which belongs to
-[#1280](https://github.com/mr-exception/salimon/issues/1280). Admission respects
+posture and each visible Scout's door state. A pilot stays seated when the power ends, and
+the client then closes the cockpit view. Admission respects
 committed pod loss and death, and the [live pod](#live-stasis-pod) wears at every tick.
 
 ### Live health, hunger and tiredness
@@ -324,8 +323,9 @@ The [crash](../../../core/src/online/crashes.ts) settles before any other lifecy
 - The ship's live progress is committed, and its custody becomes a wreck that keeps the cargo, fuel and machine contents.
 - A restart cannot repeat or undo it. After a crash during downtime it settles at the first tick.
 
-The Scout has no approved parts list, so its wreck is one salvageable part of 100 t without a yield. Players cannot see
-a wreck yet ([#1280](https://github.com/mr-exception/salimon/issues/1280)). A starter site with a wreck on it is not given out.
+The Scout has no approved parts list, so its wreck is one salvageable part of 100 t without a yield. Everyone within
+the normal sight of 100 m sees it as an object with `wreck`, where the ship hit the ground. It does not block walking, and nobody can board it yet
+([#1282](https://github.com/mr-exception/salimon/issues/1282)). A starter site with a wreck on it is not given out.
 
 ### Ground outside the starting zone
 
@@ -335,6 +335,26 @@ the flat axes for walking anywhere: the planet is divided into cells of 2 km, ea
 its published axes. Core and every client compute the same axes from a position alone, so snapshots keep sending positions from the
 planet's centre. `walk-to` names the chart after the region, as in `planet:<region>:<chart>`. At the twelve lines where the axes turn
 no Scout can land.
+
+### Live scanner
+
+The [scanner](../../../core/src/online/scanner.ts) of every Scout follows the
+[approved values](../../specifications/universe/universe-scanner.md#approved-live-scanner-values-2026-12-24). It is one more load of the
+[ship machines](#live-ship-machines), after all others, and never uses the emergency reserve. It runs all the time, whoever is aboard.
+
+All scanners send their pulse at the same ticks, every 300 ticks. A pulse goes out only when its tick is paid in full. The region then keeps one list of all
+ships and wrecks as they are at that tick, and for each ship the tick of its latest pulse. That answers for every scanner, because
+the range holds everything that flies around the planet. A list is dropped three hours after its pulse, or when no ship refers to it any more.
+Planets and stars that were ever in range stay with the ship. The checkpoint holds all of this. Downtime pays for no pulse, but counts for the three hours.
+
+Only the owner in the pilot seat gets the result:
+
+- `self.scanner` names the planets and stars that were found, and says whether the latest pulse had power. Their motion is published, so the client places them.
+- Each ship or wreck in range is a `scanner-contact` entity, at the place where the latest pulse found it. Its revision is the tick of that
+  pulse. Beyond 1,000 km it is only `unknown`. Otherwise it is a `ship` or a `wreck`, and a flying ship has a velocity.
+- The identity of a contact stays the same between pulses, also when the ship becomes a wreck. It is a keyed digest, so it does not match the
+  ship that someone sees up close, or the contact of another scanner.
+- One snapshot shows at most the 32 nearest contacts. That bounds the message and is no rule of the game.
 
 ### Live gathering
 
@@ -403,7 +423,7 @@ suit it is installed in. An empty container disappears. Exhausted characters can
 
 Loot stays until someone takes it. The [approved lifetimes](../../specifications/characters/loot-wreck-recovery-d2.md#d22--valuation-and-retention)
 need grades, and no scoring formula or grade thresholds are approved ([#1282](https://github.com/mr-exception/salimon/issues/1282)). A crash moves the loot aboard into the
-wreck, which players cannot see or reach yet ([#1282](https://github.com/mr-exception/salimon/issues/1282)). A new Scout can be placed over loot on a free
+wreck, which nobody can reach yet ([#1282](https://github.com/mr-exception/salimon/issues/1282)). A new Scout can be placed over loot on a free
 site. The loot is kept, but nobody can reach the part of the ground under a hull.
 
 ### Live field journals
@@ -470,6 +490,7 @@ The region owner runs the Energy Core, Fabricator and Gear Bench of every ship a
 [shared machine rules](../../../core/src/ship/machines.ts) and the
 [approved Core and fuel values](../../specifications/navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23).
 The cockpit and artificial gravity draw 5 kW together all the time, before any other load.
+The [scanner](#live-scanner) draws 300 W and 1 kJ for each pulse, after them.
 They and the machines never use the 3 GJ emergency reserve. Loads draw from stored charge first. Loaded fuel then converts into the free capacity and pauses while the Core is full.
 Machines keep running while their players are away. Each tick changes memory only, so an
 idle or working ship writes nothing to the database.

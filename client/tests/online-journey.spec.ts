@@ -384,6 +384,9 @@ test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async 
 
 test('AC-1 AC-2 a pilot lands on another site and walks there', async ({ browser }, info) => {
   const player = await join(browser, 'Settler', { width: 1280, height: 800 })
+  // Someone else's Scout stands in the starting area.
+  const neighbour = await join(browser, 'Neighbour', { width: 900, height: 600 })
+  await neighbour.page.context().close()
   const { page } = player, cockpit = dialog(player, 'Scout cockpit'), answer = cockpit.getByLabel('Server feedback')
   const inside = (point: Point2): Point2 => { const [x, y] = ownScout(player).at!; return [x + point[0], y + point[1]] }
   const board = async () => {
@@ -398,6 +401,9 @@ test('AC-1 AC-2 a pilot lands on another site and walks there', async ({ browser
   const start = player.view().scouts.get(scoutId)!.at!
   await travel(player, [start[0], start[1] + 4.6])
   await board()
+  // The scanner finds the planet, the star and the other Scout. From far away nobody can tell what stands there.
+  const inView = cockpit.getByRole('region', { name: 'In view' })
+  for (const name of ['Planet', 'Star', /^Landed Scout/]) await expect(inView.getByRole('button', { name }).first()).toBeVisible()
   await cockpit.getByRole('button', { name: 'Plan takeoff' }).click()
   await cockpit.getByRole('button', { name: 'Start takeoff' }).click()
   await expect(answer).toHaveText(/The takeoff has started/)
@@ -427,7 +433,13 @@ test('AC-1 AC-2 a pilot lands on another site and walks there', async ({ browser
   expect(Math.asin(positionM[2] / length) * 180 / Math.PI).toBeCloseTo(30, 3)
   expect(Math.atan2(positionM[0], positionM[1]) * 180 / Math.PI).toBeCloseTo(60, 3)
   expect(chart.id).not.toBe('')
-  await page.keyboard.press('Escape')
+  // The other Scout is more than 1,000 km away now. The outage freed the chair.
+  await page.keyboard.press('e')
+  await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+  await expect(inView.getByRole('button', { name: /^Unknown object/ }).first()).toBeVisible()
+  await expect(inView.getByRole('button', { name: /^Landed Scout/ })).toHaveCount(0)
+  await cockpit.getByRole('button', { name: 'Leave the pilot chair' }).click()
+  await expect.poll(() => player.view().characters.get(ownId(player))!.posture).toBe('standing')
   await travel(player, inside([0, 4.6]))
   await page.getByRole('button', { name: 'Open door' }).click()
   await travel(player, inside([0, 14]))

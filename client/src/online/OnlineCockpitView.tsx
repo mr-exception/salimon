@@ -7,6 +7,7 @@ import { focusView, initialView, moveView, reconcileView, telemetry, visibleObje
 import type { SiteSelection } from '../worldView/navigation.ts'
 import type { WorldViewport } from '../worldView/WorldViewport.tsx'
 import { coastingPath, coasts, cockpitWorld, planetPath, PLANET_ID, SHIP_ID, siteMark } from './cockpitWorld.ts'
+import { duration } from './time.ts'
 import type { AboardScout } from './world.ts'
 import './onlineCockpit.css'
 
@@ -26,7 +27,9 @@ const cameraMoves = [
 
 /** The first look is from beside the star, so that what it shows is lit. */
 function sunnySide({ contacts }: VisibleWorld) {
-  const [x, y, z] = normal(contacts.find(({ kind }) => kind === 'star')!.positionM)
+  const star = contacts.find(({ kind }) => kind === 'star')
+  if (!star) return {}
+  const [x, y, z] = normal(star.positionM)
   return { yaw: Math.atan2(x, z) + .8, pitch: Math.max(.25, Math.min(.8, Math.asin(y))) }
 }
 
@@ -58,8 +61,9 @@ export function OnlineCockpitView({ title, eyebrow, scout, status, programs, pic
   const site = useMemo(() => picking?.direction && siteMark(world, picking.direction), [world, picking?.direction?.join()])
   // Choosing starts with a look at the whole planet.
   useEffect(() => { if (choosing) setCamera(current => focusView(world, reconcileView(world, current), PLANET_ID)) }, [choosing])
-  const { flight } = scout, coasting = coasts(flight)
-  const trails = useMemo(() => [...paths.ship && coasts(flight) ? [coastingPath(flight)] : [], ...paths.planet ? [planetPath(world)] : []], [paths, flight, world])
+  const { flight, scanner } = scout, contact = scanner?.contacts.find(({ id }) => id === selected.id), mapped = !!visibleObject(world, PLANET_ID)
+  const coasting = coasts(flight)
+  const trails = useMemo(() => [...paths.ship && coasts(flight) ? [coastingPath(flight)] : [], ...paths.planet && mapped ? [planetPath(world)] : []], [paths, flight, world, mapped])
   const { distanceKm, relativeSpeedMps } = telemetry(world, selected)
   const select = (id: string) => setCamera(current => ({ ...reconcileView(world, current), selectedId: id }))
   const focus = (id: string) => setCamera(current => focusView(world, reconcileView(world, current), id))
@@ -87,17 +91,19 @@ export function OnlineCockpitView({ title, eyebrow, scout, status, programs, pic
     <section aria-label="Flight">{status}{programs}</section>
     <section aria-label="In view">
       <h3>{cockpitText.inView}</h3>
+      {scanner && !scanner.powered && <p>{cockpitText.noPulse}</p>}
       <div className="online-cockpit__contacts">{visibleObjects(world).map(({ id, label }) =>
         <Button key={id} variant="secondary" active={selected.id === id} onClick={() => select(id)} onDoubleClick={() => focus(id)}>{label}</Button>)}</div>
       {selected.id !== SHIP_ID && <dl className="flight-plan">
-        <div><dt>Distance to its surface</dt><dd>{formatDistance(Math.max(0, distanceKm * 1000 - selected.radiusM))}</dd></div>
-        <div><dt>Relative speed</dt><dd>{formatSpeed(relativeSpeedMps)}</dd></div>
+        <div><dt>{contact ? 'Distance' : 'Distance to its surface'}</dt><dd>{formatDistance(Math.max(0, distanceKm * 1000 - (contact ? 0 : selected.radiusM)))}</dd></div>
+        {contact?.as !== 'unknown' && <div><dt>Relative speed</dt><dd>{formatSpeed(relativeSpeedMps)}</dd></div>}
+        {contact && <div><dt>Last found</dt><dd>{contact.ageS < 60 ? 'less than a minute ago' : duration(contact.ageS) + ' ago'}</dd></div>}
       </dl>}
       <div className="online-cockpit__tools">
         <Button variant="secondary" onClick={() => focus(selected.id)}>Focus selection</Button>
         <Button variant="secondary" active={paths.ship && coasting} disabledReason={coasting ? undefined : cockpitText.noShipPath}
           onClick={() => setPaths(({ ship, planet }) => ({ ship: !ship, planet }))}><span className="trail-swatch" aria-hidden="true" />Coasting path</Button>
-        <Button variant="secondary" active={paths.planet} onClick={() => setPaths(({ ship, planet }) => ({ ship, planet: !planet }))}>
+        <Button variant="secondary" active={paths.planet && mapped} disabledReason={mapped ? undefined : cockpitText.noPlanet} onClick={() => setPaths(({ ship, planet }) => ({ ship, planet: !planet }))}>
           <span className="trail-swatch trail-swatch--body" aria-hidden="true" />Planet's orbit</Button>
       </div>
       <p className="online-cockpit__help" id="camera-input">{choosing && cockpitText.pick + ' '}{cockpitText.camera}</p>

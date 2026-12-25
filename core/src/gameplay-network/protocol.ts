@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 3
-export const gameplaySubprotocol = 'salimon.gameplay.v3'
+export const gameplayVersion = 4
+export const gameplaySubprotocol = 'salimon.gameplay.v4'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -170,6 +170,13 @@ const flightStatuses = ['takeoff', 'orbit', 'landing', 'drifting', 'down'] as co
 /** A drifting ship only follows gravity. A ship that is down hit the ground away from its site. */
 export type FlightStatus = typeof flightStatuses[number]
 
+/** What a pulse found. A thing beyond the detail range is `unknown`. */
+export interface ScannerContact {
+  readonly as: 'ship' | 'wreck' | 'unknown'
+  /** Flying ships only, in m/s along the planet's axes. */
+  readonly velocity?: Direction
+}
+
 export interface VisibleEntity {
   readonly id: string
   readonly kind: 'character' | 'ship' | 'object' | 'scanner-contact'
@@ -191,6 +198,10 @@ export interface VisibleEntity {
   readonly loot?: true
   /** Field markers in the ground. Whose they are and what they are called is not public. */
   readonly marker?: true
+  /** What is left of a crashed ship. */
+  readonly wreck?: true
+  /** Scanner contacts only, for the owner in the pilot seat. The revision is the tick of the pulse that found it there. */
+  readonly contact?: ScannerContact
 }
 
 /** Committed contents. Usage includes loose gear, and worn gear adds nothing to it. */
@@ -293,6 +304,8 @@ export interface VisibleSnapshot {
     readonly climate?: ClimateView
     /** Present while hazards still act on the character. Buildup goes from 0 to 100, and `harm` names what takes health now. */
     readonly exposure?: ExposureView
+    /** Present for the owner in the pilot seat: the planets and stars that the scanner ever found, and whether its latest pulse had power. */
+    readonly scanner?: { readonly bodies: readonly string[]; readonly powered: boolean }
     /** Read the sections with `read-notebook`. */
     readonly notebook?: NotebookView
     /** Present while this connection follows a marker. */
@@ -315,6 +328,8 @@ type Fields = Record<string, unknown>
 /** Text that a player wrote. Half of a surrogate pair is no text and would not survive storage. */
 const written = (name: unknown, note: unknown) => validMarkText(name, note) && !/\p{Surrogate}/u.test(`${name as string}\n${note as string}`)
 const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9:_-]{1,128}$/.test(value)
+/** Published bodies are named with dots. */
+const bodyId = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9:._-]{1,128}$/.test(value)
 const counter = (value: unknown) => typeof value === 'string' && /^(0|[1-9][0-9]{0,39})$/.test(value)
 const cell = (value: unknown) => typeof value === 'string' && /^-?(0|[1-9][0-9]{0,39})$/.test(value) && value !== '-0'
 const coordinate = (value: unknown) => typeof value === 'string' &&
@@ -545,7 +560,7 @@ function validExposure(value: unknown) {
 }
 
 const oneOf = (...values: unknown[]) => (value: unknown) => values.includes(value)
-const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('open', 'closed'), deposit: validDeposit, loot: oneOf(true), marker: oneOf(true) }
+const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('open', 'closed'), deposit: validDeposit, loot: oneOf(true), marker: oneOf(true), wreck: oneOf(true), contact: validContact }
 
 function validFlight(value: unknown) {
   const flight = fields(value)
@@ -553,10 +568,18 @@ function validFlight(value: unknown) {
     [flight.velocity, flight.heading].every(vector => triple(vector, Number.isFinite))
 }
 
+function validContact(value: unknown) {
+  const contact = fields(value)
+  const moving = contact !== null && Object.hasOwn(contact, 'velocity')
+  return contact !== null && exact(contact, ['as', ...(moving ? ['velocity'] : [])]) && ['ship', 'wreck', 'unknown'].includes(contact.as as string) &&
+    (!moving || contact.as === 'ship' && triple(contact.velocity, Number.isFinite))
+}
+
 function validEntity(value: unknown) {
   const entity = fields(value)
   const detail = entity?.kind === 'character' ? 'posture' : entity?.kind === 'ship' ? 'door' :
-    entity?.kind === 'object' ? (['loot', 'marker'] as const).find(name => Object.hasOwn(entity, name)) ?? 'deposit' : undefined
+    entity?.kind === 'object' ? (['loot', 'marker', 'wreck'] as const).find(name => Object.hasOwn(entity, name)) ?? 'deposit' :
+    entity?.kind === 'scanner-contact' ? 'contact' : undefined
   const described = detail !== undefined && entity !== null && Object.hasOwn(entity, detail)
   const flying = entity?.kind === 'ship' && Object.hasOwn(entity, 'flight')
   if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position', ...(described ? [detail] : []), ...(flying ? ['flight'] : [])]) ||
@@ -566,6 +589,11 @@ function validEntity(value: unknown) {
   const position = fields(entity.position)
   return position && exact(position, ['frameId', 'cells', 'offsets']) && id(position.frameId) &&
     triple(position.cells, cell) && triple(position.offsets, coordinate)
+}
+
+function validScanner(value: unknown) {
+  const scanner = fields(value)
+  return scanner !== null && exact(scanner, ['bodies', 'powered']) && Array.isArray(scanner.bodies) && scanner.bodies.every(bodyId) && typeof scanner.powered === 'boolean'
 }
 
 function validNotebook(value: unknown) {
@@ -589,7 +617,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['notebook', validNotebook], ['guidance', validGuidance]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

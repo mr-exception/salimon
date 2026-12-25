@@ -12,6 +12,7 @@ import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, en
 import { describeMark, recordMark } from '../../../core/src/exploration/field-marks.ts'
 import { LANDMARK_LABELS, type FieldMark, type RegionVisit } from '../../../core/src/exploration/surface-field.ts'
 import { MARKER_KIT_ID } from '../../../core/src/crafting/scoutFabricator.ts'
+import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
 import { validatePowerLedger } from '../../../core/src/power/powerLedger.ts'
 import { SCOUT_FUEL_CATALOG_VERSION, scoutFuelCatalog } from '../../../core/src/power/scoutFuelCatalog.ts'
 import { installedPod, podView } from '../../../core/src/ship/live-pod.ts'
@@ -44,7 +45,8 @@ function cargoView(inventory: ResourceInventory, revision: number): CargoView {
 export class SampleServer implements PanelServer, NotebookServer {
   live = true
   self: OwnState | undefined
-  scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: false }
+  scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: false,
+    scanner: { bodies: [publication.planet.id, publication.star.id], powered: true, contacts: [] } }
   ground: Ground | undefined = { positionM: [31, 2_741_085, 18], landmarks: [{ id: 'west:mineral', label: LANDMARK_LABELS.mineral! }] }
   marks: { revision: number; entries: readonly FieldMark[] } = { revision: 0, entries: [] }
   visits: { revision: number; entries: readonly RegionVisit[] } = { revision: 1, entries: [{ regionId: 'site:surface:v1:planet:1:1:0:0', position: [31, 2_741_085, 18] }] }
@@ -94,7 +96,7 @@ export class SampleServer implements PanelServer, NotebookServer {
 
   async request(intent: PlayerIntent, operationId: string): Promise<Answer> {
     const sequence = String(this.requests.length + 1)
-    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 3, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
+    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 4, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
     this.requests.push({ intent: sent, operationId })
     const { network } = this
     if (network === 'busy') return { status: 'unavailable' }
@@ -104,7 +106,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     const answer = this.#answers.get(operationId) ?? this.#settle(sent)
     this.#answers.set(operationId, answer)
     if (network === 'lose') { this.disconnect(); throw Error('Connection lost') }
-    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 3, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
+    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 4, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
     // Core sends the receipt first and the new snapshot right after it.
     setTimeout(() => this.publish())
     return { status, ...(result && { result }) }
@@ -153,7 +155,7 @@ export class SampleServer implements PanelServer, NotebookServer {
       notebook: { marks: String(this.marks.revision), visits: String(this.visits.revision), markers: String(this.markers.revision) },
       ...(this.followed && { guidance: { markerId: this.followed, distanceM: 0, direction: [0, 0] } }), ship: this.#ship(),
       ...(this.inReach && { storage: [{ id: storeId, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) }] }) }
-    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 3, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
+    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 4, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
     this.#notify()
   }

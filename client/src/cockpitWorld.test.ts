@@ -9,6 +9,8 @@ import { homePlanet, type OnlineFlight } from './online/world.ts'
 import { telemetry, visibleObject } from './worldView/model.ts'
 
 const { radiusM, muM3PerS2 } = homePlanet
+const [planetBody, starBody] = ['salimon-fiction:awakening.s000007.p00', 'salimon-fiction:awakening.s000007.star'] as const
+const scanner = { bodies: [planetBody, starBody], powered: true, contacts: [] }
 const nowMs = Date.UTC(2027, 1, 3, 4, 5, 6)
 const near = (a: Vec3, b: Vec3, withinM: number) => assert.ok(length(sub(a, b)) <= withinM, `${a} is not ${b}`)
 const flight = (positionM: Vec3, velocityMps: Vec3, status: OnlineFlight['status'] = 'orbit', heading: Vec3 = [0, 1, 0]): OnlineFlight =>
@@ -19,7 +21,7 @@ test('the planet, its ridges and its star stand where Core has them', async () =
     readFileSync(new URL(`../../core/src/world/publications/${name}.json`, import.meta.url), 'utf8')) as [string, string]
   const digest = (text: string) => createHash('sha256').update(text.trimEnd()).digest('hex')
   const core = await openVesperMotionSource(world, motion, { worldDigest: digest(world), motionDigest: digest(motion) })
-  const shown = cockpitWorld({ positionM: [4, radiusM, -7] }, nowMs)
+  const shown = cockpitWorld({ positionM: [4, radiusM, -7], scanner }, nowMs)
   const seconds = nowMs / 1000 + 69.184
   const sample = core.sample({ day: Math.floor(seconds / 86_400), nanos: Math.round(seconds % 86_400 * 1e9), scale: 'tt' })
   const planet = visibleObject(shown, PLANET_ID)!, star = visibleObject(shown, STAR_ID)!
@@ -36,7 +38,7 @@ test('the planet, its ridges and its star stand where Core has them', async () =
 })
 
 test('a Scout is shown at its site, or where Core flies it', () => {
-  const parked = cockpitWorld({ positionM: [4, radiusM, -7] }, nowMs)
+  const parked = cockpitWorld({ positionM: [4, radiusM, -7], scanner }, nowMs)
   assert.deepEqual(parked.ship.positionM, [4, radiusM, -7])
   near(parked.ship.attitude!.ahead, [0, 0, -1], 1e-12)
   // Anywhere else its roof points away from the planet and its bow along the axes of that ground.
@@ -86,4 +88,14 @@ test('no path is promised while a program or the ground holds the Scout', () => 
   assert.deepEqual((['takeoff', 'orbit', 'landing', 'drifting', 'down'] as const).map(status => coasts(flight([0, radiusM, 0], [0, 0, 0], status))),
     [false, true, false, true, false])
   assert.equal(coasts(undefined), false)
+})
+
+test('the cockpit shows nothing that the scanner has not found, and does not name unknown objects', () => {
+  const at: Vec3 = [0, radiusM, 0], contact = (id: string, rest: object) => ({ id: 'contact:' + id, positionM: [30, radiusM, 0] as Vec3, ageS: 5, as: 'ship' as const, ...rest })
+  assert.deepEqual(cockpitWorld({ positionM: at }, nowMs).contacts, [])
+  assert.deepEqual(cockpitWorld({ positionM: at, scanner: { ...scanner, bodies: [starBody] } }, nowMs).contacts.map(({ id }) => id), [STAR_ID])
+  const { contacts } = cockpitWorld({ positionM: at, scanner: { ...scanner, contacts: [contact('0a1b', {}), contact('0a1c', { velocity: [0, 0, 9] }),
+    contact('0a1d', { as: 'wreck' }), contact('0a1e', { as: 'unknown' })] } }, nowMs)
+  assert.deepEqual(contacts.slice(2).map(({ label }) => label), ['Landed Scout A1B', 'Flying Scout A1C', 'Wreck A1D', 'Unknown object A1E'])
+  assert.deepEqual(contacts.slice(2).map(({ attitude, velocityMps: [, , z] }) => [!!attitude, z]), [[true, 0], [false, 9], [true, 0], [false, 0]])
 })

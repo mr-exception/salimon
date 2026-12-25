@@ -6,7 +6,7 @@ import {
 
 test('browser and Core use the same lossless gameplay wire codec', () => {
   const snapshot = {
-    version: 3, kind: 'snapshot', tick: '90071992547409931234', catalogRevision: 'world-v1',
+    version: 4, kind: 'snapshot', tick: '90071992547409931234', catalogRevision: 'world-v1',
     entities: [{
       id: 'moving-scout', kind: 'ship', revision: '90071992547409931221',
       position: { frameId: 'inertial', cells: ['9900000000000000123', '-9007199254740998', '0'],
@@ -15,7 +15,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   } as const
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(snapshot)), snapshot)
   const command = {
-    version: 3, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
+    version: 4, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
     intent: { kind: 'interact', action: 'open', targetId: 'target-1' },
   } as const
   assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(command)), command)
@@ -47,8 +47,18 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   for (const value of [{ kind: 'ship', marker: true }, { kind: 'object', marker: 'Camp' }, { kind: 'object', marker: true, name: 'Camp' }]) {
     assert.throws(() => decodeGameplayMessage(seen(value)), /Invalid/)
   }
+  for (const contact of [{ as: 'unknown' }, { as: 'wreck' }, { as: 'ship', velocity: [0, 3, 0] }]) {
+    assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'scanner-contact', contact })))
+  }
+  // Nothing can tell more about a contact than the scanner does.
+  for (const contact of [{ as: 'character' }, { as: 'unknown', velocity: [0, 3, 0] }, { as: 'ship', owner: 'someone' }]) {
+    assert.throws(() => decodeGameplayMessage(seen({ kind: 'scanner-contact', contact })), /Invalid/)
+  }
+  assert.throws(() => decodeGameplayMessage(seen({ kind: 'ship', contact: { as: 'ship' } })), /Invalid/)
   const cargo = { revision: '4', items: { mineral: 2 }, grams: 2000, slots: 1, capacityGrams: 10_000, capacitySlots: 12 }
   const own = (value: object) => JSON.stringify({ ...entered, self: { ...entered.self, ...value } })
+  assert.doesNotThrow(() => decodeGameplayMessage(own({ scanner: { bodies: ['fiction:a.s1.p00'], powered: true } })))
+  assert.throws(() => decodeGameplayMessage(own({ scanner: { bodies: ['fiction:a.s1.p00'] } })), /Invalid/)
   const stored = { ...cargo, id: 'cargo:1' }
   const ship = { id: 'scout', revision: '4', chargeJ: 500_000, capacityJ: 2_000_000, fuel: [null, { itemId: 'mineral', remaining: .25 }],
     stock: { mineral: 2 }, fabricator: {}, bench: { job: { id: 1, recipeId: 'module:poison:t1', progress: .5, paused: false } },
@@ -86,7 +96,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { guidance: { markerId: 'marker:1', distanceM: -1, direction: [0, 1] } }, { guidance: { markerId: 'marker:1', distanceM: 1, direction: [0, 1, 0] } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
-  const envelope = { version: 3, kind: 'command', sequence: '1' } as const
+  const envelope = { version: 4, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',
     intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const

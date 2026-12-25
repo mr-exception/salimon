@@ -38,7 +38,7 @@ interface OnlineGameplayOptions {
   readonly clock?: Clock
 }
 
-const frameId = (frame: Frame) => (frame.kind === 'ship-local' ? 'ship:' : 'planet:') +
+const frameId = (frame: Pick<Frame, 'kind' | 'regionId' | 'supportId'>) => (frame.kind === 'ship-local' ? 'ship:' : 'planet:') +
   (frame.kind === 'ship-local' ? frame.supportId : frame.regionId)
 
 /** Most markers that one snapshot shows, nearest first. It bounds the message where many stand together. */
@@ -83,7 +83,7 @@ function shipView(stores: readonly StoredCargo[], { power, fuel, fabricator, ben
     modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) } }
 }
 
-function visible(kind: 'character' | 'ship' | 'object', id: string, revision: number, frame: Frame): VisibleEntity {
+function visible(kind: VisibleEntity['kind'], id: string, revision: number | string, frame: Pick<Frame, 'kind' | 'regionId' | 'supportId' | 'position'>): VisibleEntity {
   const [x, y, z] = frame.position.map(metres => String(metres === 0 ? 0 : metres)) as [string, string, string]
   // Support-local positions stay inside the origin cell of their frame.
   return { id, kind, revision: String(revision), position: { frameId: frameId(frame), cells: ['0', '0', '0'], offsets: [x, y, z] } }
@@ -121,6 +121,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     },
   })
   const simulation = await open(region)
+  const onPlanet = (position: Frame['position']) => ({ kind: 'planet-fixed' as const, regionId: region.id, supportId: '', position })
 
   /** A connection end must reach the owner even if admission is briefly full. */
   function reportEnded() {
@@ -209,11 +210,13 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
       // Each position stays in its own support frame. The snapshot holds every ship that a frame names.
       const { gathering, fieldwork } = region
-      const { avatars, ships, fixed } = region.nearby(world, fence, own, distanceM, [...gathering.deposits, ...Object.values(world.loot)])
+      const { avatars, ships, fixed } = region.nearby(world, fence, own, distanceM, [...gathering.deposits, ...Object.values(world.loot), ...Object.values(world.wrecks)])
       const markers = region.nearest(world, own, distanceM, Object.values(world.markers), maxVisibleMarkers)
       const held = world.walks[own.runId]
       const walk = held?.connectionId === connectionId ? held : undefined
-      const entities = [
+      const scanning = region.scannerInUse(own)
+      const { pulsedAt = '0', contacts = [] } = scanning === undefined ? {} : region.scanner.contacts(world, scanning) ?? {}
+      const seen = [
         ...avatars.map(avatar => ({ ...visible('character', avatar.runId, avatar.presenceRevision, avatar.frame), posture: posture(avatar) })),
         // The planet does not turn, so flight uses the same axes as the ground, from the planet's centre.
         ...ships.map(({ shipId, frame, door = 'open' as const, flight }) => ({
@@ -221,11 +224,13 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           ...(flight && { flight: { status: flightStatus(flight), velocity: flight.motion.velocityMps, heading: flight.heading } }) })),
         ...fixed.map(deposit => {
           if ('lootId' in deposit) return { ...visible('object', deposit.lootId, deposit.revision, deposit.frame), loot: true as const }
+          if ('wreckId' in deposit) return { ...visible('object', deposit.wreckId, 0, deposit.frame), wreck: true as const }
           const remaining = gathering.remaining(world, deposit)
           return { ...visible('object', deposit.id, depositItems(deposit) - remaining, deposit.frame), deposit: { itemId: deposit.itemId, remaining } }
         }),
         ...markers.map(({ markerId, frame }) => ({ ...visible('object', markerId, 0, frame), marker: true as const })),
       ]
+      const found = contacts.map(({ id, positionM, contact }) => ({ ...visible('scanner-contact', id, pulsedAt, onPlanet(positionM)), contact }))
       const committed = world.cargo[own.runId]
       const cargo = committed && { ...committed, inventory: wornInventory(committed.inventory, own.exposure?.wear) }
       const climate = region.outside(world, own.frame)
@@ -235,16 +240,17 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const ship = region.shipInUse(world, own)
       const loot = region.lootInReach(world, own)
       const tool = gathering.progress(world, own.runId)
-      return { snapshot: { ...snapshot, entities, self: { characterId: own.runId,
+      return { snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
           storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines) }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
         ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),
         ...(climate && { climate }), ...(own.exposure && (own.exposure.meters || own.exposure.harm) && { exposure: exposureView(own.exposure) }),
+        ...(scanning !== undefined && { scanner: region.scanner.chart(world, scanning) }),
         ...(journal && { notebook: fieldwork.notebook(world, journal, own.runId) }),
         ...(marker && fieldwork.owns(world, own.runId, marker) && { guidance: fieldwork.guidance(world, own, marker) }),
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
-      interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }
+      interest: new Set(seen.map(({ id }) => id)), scanner: new Set(found.map(({ id }) => id)) }
     },
 
     onPublished(listener) {

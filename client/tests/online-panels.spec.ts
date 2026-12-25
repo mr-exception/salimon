@@ -406,6 +406,40 @@ test('the pilot chooses where to land on the globe or by coordinates, and learns
   await expect(dialog.getByRole('group', { name: 'Landing site' })).toHaveCount(0)
 })
 
+test('the pilot sees what the scanner found, and what it cannot tell from far away', async ({ page }, info) => {
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  const view = dialog.getByRole('region', { name: 'In view' })
+  const found = (contacts: object[], powered = true) => page.evaluate(([contacts, powered]) => {
+    const { server } = window
+    server.scout = { ...server.scout, scanner: { ...server.scout.scanner!, contacts: contacts as never, powered } }
+    server.publish()
+  }, [contacts, powered] as const)
+  const contact = (id: string, x: number, rest: object = {}) => ({ id: 'contact:' + id, as: 'ship', positionM: [x, 2_741_085, 0], ageS: 4, ...rest })
+  const contacts = [contact('a01', 40), contact('a02', 90, { as: 'wreck' }), contact('a03', 200, { velocity: [0, 60, 0] }), contact('a04', 2_000_000, { as: 'unknown', ageS: 7300 })]
+  await found(contacts)
+  await button('Take the pilot chair').click()
+  await expect(view.getByRole('button', { name: 'Unknown object A04' })).toBeVisible()
+  await button('Unknown object A04').click()
+  await expect(view).toContainText('2 h 1 min ago')
+  await expect(view).not.toContainText('Relative speed')
+  await button('Flying Scout A03').click()
+  await expect(view).toContainText('60 m/s')
+  await button('Landed Scout A01').click()
+  await expect(view).toContainText('40 m')
+  await expect(view).toContainText('less than a minute ago')
+  // Close to the ground the view tells the ships apart, and their labels do not cover each other.
+  await button('Focus selection').click()
+  for (let count = 0; count < 4; count++) await button('Zoom out').click()
+  await expect(dialog.getByRole('button', { name: 'Select Landed Scout A01 in view' })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('contacts.png') })
+  // What was found before stays while the scanner has no power, and a contact can be forgotten while it is selected.
+  await found(contacts.slice(1), false)
+  await expect(view).toContainText('The scanner waits for power.')
+  await expect(view.getByRole('button', { name: 'Landed Scout A01' })).toHaveCount(0)
+  await expect(view.getByRole('button', { name: 'Your Scout' })).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('the flight controls work without the picture', async ({ page }) => {
   // The renderer cannot load at first, and this browser has no WebGL.
   let missing = true

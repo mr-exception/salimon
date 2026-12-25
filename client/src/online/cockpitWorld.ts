@@ -3,7 +3,7 @@ import motion from '../../../core/src/world/publications/starter-zone-s000007-mo
 import { add, cross, dot, length, normal, scale, sub, type Vec3 } from '../math.ts'
 import type { VisibleObject, VisibleWorld } from '../worldView/model.ts'
 import { selectSite, type Trajectory } from '../worldView/navigation.ts'
-import { ground, homePlanet, onlineCatalog, type AboardScout, type OnlineFlight } from './world.ts'
+import { ground, homePlanet, onlineCatalog, type AboardScout, type OnlineContact, type OnlineFlight } from './world.ts'
 
 export const SHIP_ID = 'scout', PLANET_ID = 'planet', STAR_ID = 'star'
 
@@ -23,31 +23,47 @@ function square(vector: Vec3, ahead: Vec3): Vec3 | undefined {
   return length(rest) > 1e-3 ? normal(rest) : undefined
 }
 
-function shipOf({ positionM, flight }: Pick<AboardScout, 'positionM' | 'flight'>): VisibleObject {
+/** A landed Scout stands upright, with its bow along the axes of the ground. */
+function standing(positionM: Vec3) {
   const { up, down } = ground.chartAt(positionM)
-  const parked = { velocityMps: [0, 0, 0] as Vec3, attitude: { ahead: scale(down, -1), up } }
+  return { velocityMps: [0, 0, 0] as Vec3, attitude: { ahead: scale(down, -1), up } }
+}
+
+function shipOf({ positionM, flight }: Pick<AboardScout, 'positionM' | 'flight'>): VisibleObject {
+  const { down } = ground.chartAt(positionM)
   const flying = flight && { velocityMps: flight.velocityMps,
     // The roof looks away from the planet. A climbing Scout has raised its bow, so its roof looks where its tail was.
     attitude: { ahead: flight.heading, up: square(normal(positionM), flight.heading) ?? square(down, flight.heading) ?? [1, 0, 0] as Vec3 } }
-  return { id: SHIP_ID, label: 'Your Scout', kind: 'ship', radiusM: 8, positionM, ...flying ?? parked }
+  return { id: SHIP_ID, label: 'Your Scout', kind: 'ship', radiusM: 8, positionM, ...flying ?? standing(positionM) }
+}
+
+/** The last digits of its own identity tell a contact from others of its kind. How a flying ship is turned stays unknown. */
+function contactOf({ id, as, positionM, velocity }: OnlineContact): VisibleObject {
+  const name = as === 'unknown' ? 'Unknown object' : as === 'wreck' ? 'Wreck' : velocity ? 'Flying Scout' : 'Landed Scout'
+  return { id, label: `${name} ${id.slice(-3).toUpperCase()}`, kind: 'ship', radiusM: 8, positionM,
+    ...as === 'unknown' || velocity ? { velocityMps: velocity ?? [0, 0, 0] } : standing(positionM), ...as === 'wreck' && { wreck: true } }
 }
 
 /** The planet does not turn, so a place on it keeps its direction. */
 const surface = { reference: { bodyId: PLANET_ID, version: 1, digest: onlineCatalog.revision }, spinRad: 0 }
 
 /** The mark of a place on the globe. */
-export const siteMark = ({ contacts }: VisibleWorld, direction: Vec3) => selectSite(contacts.find(({ id }) => id === PLANET_ID)!, direction)
+export function siteMark({ contacts }: VisibleWorld, direction: Vec3) {
+  const planet = contacts.find(({ id }) => id === PLANET_ID)
+  return planet && selectSite(planet, direction)
+}
 
-/** What the cockpit shows: the Scout as Core reports it, with the published planet and star. Core reports no other contacts yet. */
-export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight'>, nowMs: number): VisibleWorld {
+/** What the cockpit shows: the Scout as Core reports it, with everything that its scanner found. The published motion places
+ * the planet and the star as they are now. Ships and wrecks stay where the last pulse found them. */
+export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight' | 'scanner'>, nowMs: number): VisibleWorld {
   const epochS = nowMs / 1000 - motion.reference_unix_seconds, phase = phaseAt(epochS), speed = 2 * Math.PI * orbitM / periodS
+  const { bodies = [], contacts = [] } = scout.scanner ?? {}
+  const planet: VisibleObject = { id: PLANET_ID, label: 'Planet', kind: 'planet', radiusM, positionM: [0, 0, 0], velocityMps: [0, 0, 0], ridges, surface }
+  const star: VisibleObject = { id: STAR_ID, label: 'Star', kind: 'star', radiusM: motion.star_radius_meters, positionM: scale(planetAt(phase), -1),
+    velocityMps: sub(scale(axisX, speed * Math.sin(phase)), scale(axisZ, speed * Math.cos(phase))) }
   return {
     epochS, ship: shipOf(scout),
-    contacts: [
-      { id: PLANET_ID, label: 'Planet', kind: 'planet', radiusM, positionM: [0, 0, 0], velocityMps: [0, 0, 0], ridges, surface },
-      { id: STAR_ID, label: 'Star', kind: 'star', radiusM: motion.star_radius_meters, positionM: scale(planetAt(phase), -1),
-        velocityMps: sub(scale(axisX, speed * Math.sin(phase)), scale(axisZ, speed * Math.cos(phase))) },
-    ],
+    contacts: [...bodies.includes(publication.planet.id) ? [planet] : [], ...bodies.includes(publication.star.id) ? [star] : [], ...contacts.map(contactOf)],
   }
 }
 

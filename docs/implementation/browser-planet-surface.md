@@ -370,6 +370,23 @@ keyboard discovery, focus, non-color marker originals/repeats/negative compariso
 and a bounded multi-region out/back route. Evidence stays in ignored test output
 and existing CI uploads; no approved visual references are silently replaced.
 
+### Shared exploration rules
+
+The limits, text rules, mark identity, record update and visit order live in
+[`core/src/exploration/field-marks.ts`](../../core/src/exploration/field-marks.ts). This game and Core use the same
+code. Core's [surface field](../../core/src/exploration/surface-field.ts) applies them to the live starting zone
+([#1298](https://github.com/mr-exception/salimon/issues/1298)):
+
+- `placeId` identifies the spot where a character stands, in tenths of a metre. It is bound to the body and to the
+  recipe digest of the published geography, so it survives a publication that leaves the terrain alone.
+- `mark` records that spot, or a published feature within 12 m. The flat live zone has no published ridges or
+  boulders, so its outcrops are its only features. Core invents none.
+- `visit` names the `surface:v1` region around a character. `guidance` gives distance and direction up to 384 m.
+
+Every position comes from the region owner. A cabin, a pod, another body or region, an unknown feature and an
+impossible position are refused. The caller checks that the character is alive and in the world. Listing features
+records nothing.
+
 ## Deterministic planetary environment (#916)
 
 `planetEnvironment.ts` publishes supplemental environmental v1, digest

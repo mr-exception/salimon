@@ -8,7 +8,7 @@ import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { addCountItem, removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
 import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage,
-  NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type MeetingRefusal, type ShipView, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+  NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type MeetingRefusal, type ShipView, type StabilizerProgram, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
 import { describeMark, recordMark } from '../../../core/src/exploration/field-marks.ts'
 import { LANDMARK_LABELS, type FieldMark, type RegionVisit } from '../../../core/src/exploration/surface-field.ts'
 import { MARKER_KIT_ID } from '../../../core/src/crafting/scoutFabricator.ts'
@@ -66,6 +66,7 @@ export class SampleServer implements PanelServer, NotebookServer {
   siteRefusal: SiteRefusal | undefined
   meetingRefusal: MeetingRefusal | undefined
   docking: ShipView['docking'] = 'refused'
+  stabilizers: ShipView['stabilizers'] = { allowed: false, stored: [], hull: [] }
   /** Someone stands where the locker will be. */
   mountBlocked = false
   /** What happens to the next answers: `hold` keeps them, `lose` drops the connection after settling, `drop` before it. */
@@ -101,7 +102,7 @@ export class SampleServer implements PanelServer, NotebookServer {
 
   async request(intent: PlayerIntent, operationId: string): Promise<Answer> {
     const sequence = String(this.requests.length + 1)
-    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 9, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
+    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 10, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
     this.requests.push({ intent: sent, operationId })
     const { network } = this
     if (network === 'busy') return { status: 'unavailable' }
@@ -111,7 +112,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     const answer = this.#answers.get(operationId) ?? this.#settle(sent)
     this.#answers.set(operationId, answer)
     if (network === 'lose') { this.disconnect(); throw Error('Connection lost') }
-    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 9, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
+    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 10, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
     // Core sends the receipt first and the new snapshot right after it.
     setTimeout(() => this.publish())
     return { status, ...(result && { result }) }
@@ -165,7 +166,7 @@ export class SampleServer implements PanelServer, NotebookServer {
       ...(this.followed && { guidance: { markerId: this.followed, distanceM: 0, direction: [0, 0] } }), ship: this.#ship(),
       ...(this.inReach && { storage: opened.map(({ id, items = {}, equipment, capacityGrams, capacitySlots = 0 }) =>
         ({ id, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) })) }) }
-    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 9, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
+    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 10, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
     this.#notify()
   }
@@ -181,7 +182,7 @@ export class SampleServer implements PanelServer, NotebookServer {
         remaining: 1 - Number(slot.generatedJ60) / (60 * scoutFuelCatalog(fuel.catalogVersion).get(slot.itemId).yieldJoules) }),
       fabricator: machine(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
       bench: machine(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray && { jobId: bench.tray.jobId, recipeId: bench.tray.recipeId }),
-      modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) }, docking: this.docking,
+      modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) }, docking: this.docking, stabilizers: this.stabilizers,
       ...(locker && { locker: { items: locker.items, progress: locker.completedTicks / UTILITY_LOCKER.ticks } }) }
   }
 
@@ -198,7 +199,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     try {
       const told = !('carriedRevision' in intent) && this.told.shift()
       if (told) return { status: 'accepted', result: told }
-      const answer = this.#fly(intent) ?? this.#write(intent)
+      const answer = this.#fly(intent) ?? this.#stabilize(intent) ?? this.#write(intent)
       if (answer) return answer
       if (!('carriedRevision' in intent) || intent.carriedRevision !== String(this.carriedRevision) || this.fatigue === 0) return { status: 'rejected' }
       const shipSide = 'shipRevision' in intent ? intent.shipRevision : 'storedRevision' in intent ? intent.storedRevision : undefined
@@ -213,6 +214,30 @@ export class SampleServer implements PanelServer, NotebookServer {
       this.toolUpgrades = tool
       return { status: 'rejected' }
     }
+  }
+
+  /** Units have no energy or wear here. Only their places change. */
+  #stabilize(intent: PlayerIntent): Answer | undefined {
+    const { stabilizers } = this, { beside } = stabilizers
+    if (intent.kind === 'interact' && intent.action.includes('stabilizers')) {
+      const program = intent.action.replace('stabilizers-', '')
+      if (intent.action === 'allow-stabilizers' || intent.action === 'refuse-stabilizers') this.stabilizers = { ...stabilizers, allowed: intent.action === 'allow-stabilizers' }
+      else if (!beside?.allowed) return { status: 'rejected' }
+      else {
+        const { program: _, ...idle } = beside
+        this.stabilizers = { ...stabilizers, beside: { ...idle, ...(program !== 'idle' && { program: program as StabilizerProgram }) } }
+      }
+      return { status: 'accepted' }
+    }
+    if (intent.kind !== 'send-stabilizer' && intent.kind !== 'take-stabilizer') return
+    const { gearId } = intent, unit = [...stabilizers.stored, ...stabilizers.hull, ...beside?.hull ?? []].find(({ id }) => id === gearId)
+    if (!unit || intent.shipRevision !== String(this.shipRevision)) return { status: 'rejected' }
+    const others = <T extends { readonly id: string }>(units: readonly T[]) => units.filter(({ id }) => id !== gearId), { id, remaining } = unit
+    this.stabilizers = intent.kind === 'take-stabilizer'
+      ? { ...stabilizers, stored: [...stabilizers.stored, { id, remaining }], hull: others(stabilizers.hull), ...(beside && { beside: { ...beside, hull: others(beside.hull) } }) }
+      : { ...stabilizers, stored: others(stabilizers.stored), beside: { ...beside!, hull: [...beside!.hull, { id, remaining, mount: intent.mount, own: true }] } }
+    this.shipRevision++
+    return { status: 'accepted', result: { kind: intent.kind, shipRevision: String(this.shipRevision) } }
   }
 
   /** Core quotes flights with its own flight rules. These numbers only have the right shape. */

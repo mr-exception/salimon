@@ -21,7 +21,7 @@ Fresh **New Journey** expeditions enable this provisional catalog under [#1101](
 | Playtest recipe | Carried inputs | Effect and rationale |
 | --- | --- | --- |
 | Utility locker | 2 mineral + 1 biomass (2,500 g) | Five seconds of foreground mechanical assembly at one existing-cabin wall mount. The material mix takes 150 rested gathering ticks before travel. The completed locker holds up to 5 kg in two count-item slots. |
-| Basic suit repair | 1 mineral per up to 1,000 requested HP | Preserves the existing full-repair material mass, suit identity, exact requested HP and exact power cost. Partial repairs also spend a whole unit, so small repairs have a material tradeoff during the playtest. |
+| Basic suit repair, also for a [stabilizer](../navigation/flight-physics-and-power.md#stabilizers-approved-2026-12-25) | 1 mineral per up to 1,000 requested HP | Preserves the existing full-repair material mass, suit identity, exact requested HP and exact power cost. Partial repairs also spend a whole unit, so small repairs have a material tradeoff during the playtest. |
 | Gathering tool upgrade | 2 mineral | Increases rested work from 16 to 24 units per tick. A mineral cycle falls from 60 to 40 ticks and biomass from 30 to 20. The earlier 120 ticks of mineral gathering are recovered in six subsequent mineral cycles at the rested pace. Existing partial work remains source-bound. |
 
 See the [locker build contract](../spaceships/scout-and-modular-construction.md#browser-utility-locker-playtest). Recipes in production still reference stable IDs for saved receipts. All three interactions use carried counts and the same expedition revision as the inventory and deposit ledgers.

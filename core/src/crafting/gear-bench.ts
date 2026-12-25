@@ -2,7 +2,7 @@ import { WHOLE_ITEM_CATALOG } from './catalog.ts'
 import { ingredientGrams, type Ingredients } from './counted-maintenance.ts'
 import { GEAR_DEFINITIONS, type GearInstance } from './equipment.ts'
 import * as q from './exact.ts'
-import { benchTickCost, COUNTED_GEAR_INGREDIENTS, GEAR_RECIPES, repairTicks, suitRepairIngredients, validateRepairAmount } from './gear-recipes.ts'
+import { benchTickCost, COUNTED_GEAR_INGREDIENTS, GEAR_RECIPES, isRepairable, repairTicks, suitRepairIngredients, validateRepairAmount } from './gear-recipes.ts'
 
 export const SUIT_REPAIR_ID = 'repair'
 
@@ -12,7 +12,7 @@ export interface GearJob {
   readonly reservedGrams: number
   readonly remainingTicks: number
   readonly powerPaused: boolean
-  /** The suit under repair and its modules, unchanged until the whole job is paid. */
+  /** The suit or stabilizer under repair, with a suit's modules, unchanged until the whole job is paid. */
   readonly repair?: { readonly amount: string; readonly gear: readonly GearInstance[] }
 }
 
@@ -34,7 +34,7 @@ export const benchGrams = ({ job, tray }: GearBench) =>
 export const gearJobTicks = ({ recipeId, repair }: Pick<GearJob, 'recipeId' | 'repair'>) =>
   repair ? repairTicks(repair) : GEAR_RECIPES[recipeId]!.ticks
 const known = (recipeId: string, gear: readonly GearInstance[] | undefined) => recipeId === SUIT_REPAIR_ID
-  ? gear?.[0] !== undefined && GEAR_DEFINITIONS[gear[0].definitionId]?.kind === 'suit' : Object.hasOwn(GEAR_RECIPES, recipeId)
+  ? gear?.[0] !== undefined && isRepairable(gear[0].definitionId) : Object.hasOwn(GEAR_RECIPES, recipeId)
 
 export function validateGearBench(bench: GearBench): GearBench {
   const { started, completed, claimed, job, tray } = bench

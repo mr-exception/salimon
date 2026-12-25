@@ -40,6 +40,8 @@ const restfulKinds: ReadonlySet<PlayerIntent['kind']> = new Set(['eat', 'prepare
   'revoke-transfer-code', 'submit-transfer', 'review-transfer', 'confirm-transfer-death', 'commit-transfer', 'record-mark', 'rename-marker'])
 const restful = (intent: PlayerIntent) => intent.kind === 'interact' ? !['sit', 'gather'].includes(intent.action) : restfulKinds.has(intent.kind)
 
+const stabilizersRest = 'The stabilizers did not start. The other owner has to allow it, and nobody else may be turning that Scout.'
+
 /** Actions at a spot say what to check. */
 const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerIntent, { kind: 'interact' }>['action'], string>>> = {
   open: 'The door did not move. Step clear of the doorway and try again.',
@@ -55,6 +57,11 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'cancel-flight': 'This flight cannot stop safely now. It goes on.',
   'allow-docking': 'Nothing changed. Only the owner in the pilot chair decides about docking.',
   'refuse-docking': 'Nothing changed. Only the owner in the pilot chair decides about docking.',
+  'allow-stabilizers': 'Nothing changed. Only the owner in the pilot chair decides about stabilizers.',
+  'refuse-stabilizers': 'Nothing changed. Only the owner in the pilot chair decides about stabilizers.',
+  'send-stabilizer': 'The stabilizer was not sent. Check that the other Scout is still beside yours, and that your Scout has energy.',
+  'take-stabilizer': 'The stabilizer stays where it is. Check that there is room in Scout Storage and that the other Scout is still beside yours.',
+  'stabilizers-stop': stabilizersRest, 'stabilizers-match': stabilizersRest, 'stabilizers-align': stabilizersRest, 'stabilizers-maintain': stabilizersRest,
   'record-mark': 'Nothing was recorded. Stand outdoors, and within 12 m of a feature to inspect it.',
   'deploy-marker': 'Nothing was deployed and you keep the kit. You may have moved, or a marker already stands here.',
   'rename-marker': 'The marker keeps its name, because it changed meanwhile. Try again.',

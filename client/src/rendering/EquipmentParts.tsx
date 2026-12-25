@@ -10,6 +10,7 @@ export function ModuleArtwork({ definitionId, condition }: {
   condition: ReturnType<typeof gearCondition>
 }) {
   const definition = GEAR_DEFINITIONS[definitionId]
+  if (definition?.kind === 'stabilizer') return <StabilizerArtwork worn={condition !== 'maintained'} />
   if (!definition?.hazard) return null
   const { hazard, tier = 1 } = definition
   const housing = condition === 'deteriorated' ? '#847866' : metal
@@ -36,6 +37,16 @@ export function ModuleArtwork({ definitionId, condition }: {
     {condition !== 'maintained' && <path d="M.57 .34l.17 -.23" stroke="#e4c5a0" />}
     {(condition === 'deteriorated' || condition === 'broken') && <path d="M-.73 .33l.20 -.18 .16 .2" fill="none" />}
     {condition === 'broken' && <path d="M-.43 -.63 -.16 -.31 -.29 -.10 .12 .16 .07 .60" fill="none" />}
+  </g>
+}
+
+/** A boom with two opposed nozzles at each end, on the clamp that holds it to a hull. */
+function StabilizerArtwork({ worn }: { worn: boolean }) {
+  return <g stroke={shadow} strokeWidth=".1" strokeLinejoin="round" strokeLinecap="round">
+    <path d="M-.98 -.1H.98V.1H-.98Z" fill={worn ? '#847866' : metal} />
+    <path d="M-.3 -.24H.3V.3L.16 .56H-.16L-.3 .3Z" fill={edge} />
+    <path d="M-.12 -.06H.12V.16H-.12Z" fill="#c5c6b6" />
+    {[-.84, .84].map(x => <path key={x} d={`M${x - .1} -.1 ${x - .2} -.46H${x + .2}L${x + .1} -.1M${x - .1} .1 ${x - .2} .46H${x + .2}L${x + .1} .1`} fill="#728184" />)}
   </g>
 }
 

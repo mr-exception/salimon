@@ -2,7 +2,7 @@ import { EquipmentTransferDialog } from './ui/EquipmentTransferDialog.tsx'
 import * as q from './exact.ts'
 import { countedRepairIngredients } from './countedMaintenance.ts'
 import { gearName } from './equipment.ts'
-import { GEAR_RECIPES, BENCH_WATTS, COUNTED_GEAR_INGREDIENTS, repairCost } from './gearBench.ts'
+import { GEAR_RECIPES, BENCH_WATTS, COUNTED_GEAR_INGREDIENTS, localRecipe, repairCost } from './gearBench.ts'
 import { useState } from 'react'
 import { RESOURCE_CATALOG } from './resourceSession.ts'
 import { resourceInventoryUsage } from './resourceInventory.ts'
@@ -75,7 +75,7 @@ function BenchTelemetry({interaction,report}:{interaction:ResourceContainerInter
    ? 'Insufficient carried and stored ingredients.' : undefined
  const reason=interaction.machineBlocked||(job?'One bench job is active.':b.tray?'Claim the output tray first.':undefined)
  return <section aria-label="Gear bench job and output">
-  <label>Equipment recipe<select value={recipe} onChange={e=>setRecipe(e.target.value)}>{Object.keys(GEAR_RECIPES).map(id=><option key={id} value={id}>{gearName(id)}</option>)}</select></label>
+  <label>Equipment recipe<select value={recipe} onChange={e=>setRecipe(e.target.value)}>{Object.keys(GEAR_RECIPES).filter(localRecipe).map(id=><option key={id} value={id}>{gearName(id)}</option>)}</select></label>
   {direct ? <><ul>{counts.map(([id, count]) => <li key={id}>
     {session.itemCatalog[id]?.name ?? id}: {count} required, {session.availableCraftingItems(id)} available
   </li>)}</ul><p>{r.ticks/60} s at {BENCH_WATTS / 1000} kW</p></> : <p>{r.mineral} g mineral + {r.biomass} g biomass · {r.ticks/60} s at {BENCH_WATTS} W</p>}

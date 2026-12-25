@@ -1,5 +1,5 @@
 import { takeIngredients } from './countedMaintenance.ts'
-import { BENCH_ID, BENCH_INPUT_ID, BENCH_WATTS, COUNTED_GEAR_INGREDIENTS, claimBenchOutput, repairCost, repairGrams, repairIngredients, validateRepair, GEAR_RECIPES } from './gearBench.ts'
+import { BENCH_ID, BENCH_INPUT_ID, BENCH_WATTS, COUNTED_GEAR_INGREDIENTS, claimBenchOutput, localRecipe, repairCost, repairGrams, repairIngredients, validateRepair, GEAR_RECIPES } from './gearBench.ts'
 import { GEAR_DEFINITIONS, validateEquipment } from './equipment.ts'
 import { FABRICATOR_INPUT_ID, FABRICATOR_RECIPE_ID, FABRICATOR_GRAMS, FABRICATOR_TICKS, MARKER_KIT_ID, claimFabricatorOutput, startCountedFabricator } from './scoutFabricator.ts'
 import { survivalPolicy } from './survival.ts'
@@ -28,7 +28,7 @@ export function withdrawBenchInput(session: SessionState, resourceId:string, gra
 export function startBench(session: SessionState, commit: CommitResourceSave, recipeId:string, revision:number): boolean {
   try{
     benchAdmission(session, revision)
-    const b=session.snapshot.bench,r=Object.hasOwn(GEAR_RECIPES,recipeId)?GEAR_RECIPES[recipeId]:null,input=session.snapshot.stores[BENCH_INPUT_ID]!
+    const b=session.snapshot.bench,r=localRecipe(recipeId)?GEAR_RECIPES[recipeId]:null,input=session.snapshot.stores[BENCH_INPUT_ID]!
     if(!r)throw Error('Unknown bench recipe')
     if(b.job||b.tray)throw Error('Bench job or output tray occupied')
     if (session.usesDirectCrafting) {

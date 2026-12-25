@@ -3,14 +3,15 @@ import assert from 'node:assert/strict'
 import { ResourceSession, decodeResourceSave } from './resourceSession.ts'
 import { createTopDownState, PLAYER_ID } from './topDownRuntime.ts'
 import { point2 } from './topDownFrames.ts'
-import { BENCH_INPUT_ID, GEAR_RECIPES, benchSpentJ60 } from './gearBench.ts'
+import { BENCH_INPUT_ID, GEAR_RECIPES, benchSpentJ60, localRecipe } from './gearBench.ts'
 import { FABRICATOR_RECIPE_ID } from './scoutFabricator.ts'
 class Storage { raw:string|null=null;fail=false;getItem(){return this.raw}setItem(_:string,v:string){if(this.fail)throw Error('quota');this.raw=v} }
 const world=()=>{const w=createTopDownState('exterior',true);return {...w,entities:w.entities.map(e=>e.id===PLAYER_ID?{...e,anchor:{frame:'ship:scout' as const,point:point2(.8,1.1)}}:e)}}
 const make=(storage=new Storage())=>new ResourceSession(storage,world(),undefined,undefined,()=>0)
 function input(s:ResourceSession,mineral:number,biomass:number){for(const [id,n] of [['mineral',mineral],['biomass',biomass]] as const){if(!n)continue;assert.equal(s.transfer({revision:s.snapshot.revision,from:{kind:'source',id:id==='mineral'?'source:landing:mineral:01':'source:landing:biology:01'},to:{kind:'player'},resourceId:id,grams:n}),true);assert.equal(s.depositBenchInput(id,n,s.snapshot.revision),true,s.feedback)}}
 test('all recipes reserve exactly, pay ticks, conserve declared loss and claim fresh unique gear once',()=>{
- for(const r of Object.values(GEAR_RECIPES)){
+ assert.deepEqual(Object.keys(GEAR_RECIPES).filter(id=>!localRecipe(id)),['stabilizer:basic'])
+ for(const r of Object.values(GEAR_RECIPES).filter(({definitionId})=>localRecipe(definitionId))){
   const storage=new Storage(),s=make(storage);input(s,r.mineral,r.biomass)
   assert.equal(s.startBench(r.definitionId,s.snapshot.revision),true,s.feedback)
   assert.equal(s.withdrawBenchInput('mineral',1,s.snapshot.revision),false)

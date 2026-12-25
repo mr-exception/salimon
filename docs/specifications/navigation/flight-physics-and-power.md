@@ -206,6 +206,27 @@ with engines that deliver 90, 100 and 110 % of what was asked. At 0.5 and 1° ea
 up to 3.4 GJ, docking 3 to 4 minutes and up to 2.1 MJ, and leaving 1 to 1.5 minutes and 1 MJ. At 2 and 3° no ship could dock. Collisions with other ships remain unqualified. Run
 `node --experimental-strip-types test/ship-balance/station-report.mts` in `core/` for the full table.
 
+### Stabilizers (approved 2026-12-25)
+
+The owner approved these values for [#1332](https://github.com/mr-exception/salimon/issues/1332).
+[Live stabilizers](../../architecture/backend/backend-architecture.md#live-stabilizers) use them.
+
+| Value | Approved |
+| --- | --- |
+| Unit | One kind, 5 kg, without upgrades |
+| Recipe | 4 minerals and 2 biomass, 60 s at the Gear Crafting Bench |
+| Power | 500 W from the Core of the ship that sent it, for up to 1,000 N·m |
+| Sending one | 10 kJ from the same Core. Taking it back is free |
+| Range | 60 m from the centre of that ship to the place on the other hull, for sending, running and taking back |
+| Places on a Scout | 4 on the roof, so at most 4 units: bow and stern, port and starboard |
+| Wear | 1,000 points last for 2 MJ. The Gear Crafting Bench repairs a unit like a suit |
+| Where | On a Scout that circles the planet without a flight program, sent from another one that waits 50 m beside it |
+
+The [study](../../../core/test/ship-balance/stabilizers.mts) turns loaded Scouts about different axes, with units that deliver 90 and 110 % of what was asked. One unit
+stops 1° each second in 0.2 to 1 minute, with 6 to 31 kJ and up to 15 points of wear. It stops 5° in at most 4.2 minutes, 138 kJ and 63 points. Four are about four times
+as fast. Pointing a Scout like another one takes 4 to 14 minutes and up to 174 kJ. Run `node --experimental-strip-types test/ship-balance/stabilizers-report.mts` in `core/`
+for the full table. The mass of units on a hull does not change its flight, because a Scout with units on it starts no flight.
+
 ### Internal D2.6 relative-flight qualification
 
 The [relative flight kernel](../../../core/src/flight/relative-flight.ts)

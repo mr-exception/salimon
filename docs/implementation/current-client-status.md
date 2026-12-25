@@ -122,7 +122,7 @@ opens the online versions. The local panels and saves exist only in the developm
 | [Gear Crafting Bench](../../client/src/online/OnlineBenchPanel.tsx) | `start-job`, `repair-suit`, `claim-output`, `upgrade-tool` |
 | [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit` |
 | [Dropped belongings](../../client/src/online/OnlineLootPanel.tsx) | `take-loot`, `take-loot-gear` |
-| [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `interact` for the pilot chair, and `repair-module` and `upgrade-module` for the thrusters |
+| [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `interact` for the pilot chair, consent and stabilizer programs, `send-stabilizer`, `take-stabilizer`, and `repair-module` and `upgrade-module` for the thrusters |
 | [Stasis pod](../../client/src/online/OnlinePodPanel.tsx) | `interact` to enter, `prepare-logout`, `confirm-logout`, `cancel-logout`, `submit-transfer`, `confirm-transfer-death`, and `repair-module` and `upgrade-module` for the pod |
 | [Stasis transfer](../../client/src/online/OnlineTransferPanel.tsx) | `issue-transfer-code`, `revoke-transfer-code`, `review-transfer`, `commit-transfer` |
 | [Field notebook](../../client/src/online/OnlineNotebookPanel.tsx) | `record-mark`, `deploy-marker`, `rename-marker`, `read-notebook`, `follow-marker` |
@@ -162,6 +162,9 @@ From the waiting place beside it the pilot can dock, once the other owner has pr
 interior. Beside the aft opening the prompts offer both doors, and with both open the character walks across. The cockpit view shows
 the pair aft to aft, without a drawn port. In free flight it still draws the bow along the main thrust, so a Scout seems to turn when it docks. Either owner can undock when both doors are closed. The station is a target like another ship and is drawn as a
 turning square hall. Docked there, its hall and all Scouts at its ports are drawn as one interior, and the character walks from one Scout through the hall into another. A port without a Scout is shut. A Scout that turns freely only offers to stop that first.
+
+The [stabilizer controls](../../client/src/online/StabilizerControls.tsx) stand below the flight programs. They hold the consent for the own hull, and beside another
+Scout they send units, choose what these do and take them back. The unit in the best condition goes first, to the first free place. The world view does not draw the units.
 
 ### Online cockpit view
 

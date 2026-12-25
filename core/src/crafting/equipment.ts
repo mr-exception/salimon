@@ -3,10 +3,12 @@ import { cmp, decode, decimal, ZERO } from './exact.ts'
 export type GearLocation = { readonly kind: 'inventory' | 'equipped' | 'drawer' | 'bench' | 'module-storage' | 'destroyed' } | { readonly kind: 'installed'; readonly suitId: string; readonly slot: 0 | 1 }
 export interface GearInstance { readonly id: string; readonly definitionId: string; readonly remaining: string; readonly location: GearLocation }
 export interface EquipmentState { readonly version: 1; readonly sharedStorage?: true; readonly generation: number; readonly instances: readonly GearInstance[] }
-export interface GearDefinition { readonly kind: 'suit' | 'module'; readonly grams: number; readonly protection: number; readonly hazard?: 'temperature' | 'radiation' | 'poison'; readonly tier?: number }
+export interface GearDefinition { readonly kind: 'suit' | 'module' | 'stabilizer'; readonly grams: number; readonly protection: number; readonly hazard?: 'temperature' | 'radiation' | 'poison'; readonly tier?: number }
 export const SUIT_ID = 'suit:basic'
+export const STABILIZER_ID = 'stabilizer:basic'
 export const GEAR_DEFINITIONS: Readonly<Record<string, GearDefinition>> = Object.freeze(Object.fromEntries([
   [SUIT_ID, Object.freeze({ kind: 'suit', grams: 3000, protection: 0 })],
+  [STABILIZER_ID, Object.freeze({ kind: 'stabilizer', grams: 5000, protection: 0 })],
   ...(['temperature', 'radiation', 'poison'] as const).flatMap(hazard => [1, 2, 3].map(tier => [`module:${hazard}:t${tier}`, Object.freeze({ kind: 'module', hazard, tier, grams: tier * 500, protection: [2, 5, 10][tier - 1]! })])),
 ]))
 export function freshEquipment(generation = 0): EquipmentState {
@@ -40,6 +42,8 @@ export function validateEquipment(value: unknown): EquipmentState {
     if (definition.kind === 'suit') {
       if (!['inventory', 'equipped', 'drawer', 'bench'].includes(kind)) throw Error('Invalid suit owner')
       if (kind === 'equipped') { if (occupied.has('equipped')) throw Error('Duplicate equipped suit'); occupied.add('equipped') }
+    } else if (definition.kind === 'stabilizer') {
+      if (kind !== 'inventory') throw Error('Invalid stabilizer owner')
     } else {
       if (!['inventory', 'module-storage', 'installed', 'destroyed'].includes(kind) || (cmp(hp, ZERO) === 0) !== (kind === 'destroyed')) throw Error('Invalid module owner/durability')
       if (kind === 'installed') {
@@ -86,5 +90,6 @@ export function functioningEquipment(value: EquipmentState): readonly GearInstan
 
 export function gearName(definitionId: string): string {
   const d=GEAR_DEFINITIONS[definitionId]!
+  if (d.kind === 'stabilizer') return 'Stabilizer'
   return d.kind==='suit'?'Basic spacesuit':`${d.hazard![0]!.toUpperCase()}${d.hazard!.slice(1)} module · Tier ${d.tier}`
 }

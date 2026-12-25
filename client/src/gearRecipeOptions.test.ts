@@ -24,7 +24,7 @@ test('every fresh Gear Bench recipe reserves its counted catalog cost and retain
     assert.throws(() => reserveCraftingIngredients({ ...ledger, inventory: { ...inventory, items: {} } },
       1, {}, access, counts, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG), /Insufficient/)
     assert.deepEqual(benchMaterialGrams(id, WHOLE_ITEM_CATALOG), { mineral: mineralGrams, biomass: biomassGrams }, id)
-    const [seconds, loss] = id.startsWith('suit:') ? [60, 0] : id.endsWith(':t3') ? [60, 2500]
+    const [seconds, loss] = id.startsWith('suit:') || id.startsWith('stabilizer:') ? [60, 0] : id.endsWith(':t3') ? [60, 2500]
       : id.endsWith(':t2') ? [30, 1500] : [15, id === 'module:radiation:t1' ? 500 : 1000]
     assert.equal(recipe.ticks, seconds! * 60, id)
     assert.equal(recipe.ticks * BENCH_WATTS / 60, seconds! * 2000, id)

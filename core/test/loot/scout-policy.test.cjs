@@ -39,5 +39,5 @@ test('more contents never shorten a lifetime', () => {
 })
 
 test('a changed policy needs a new version, because records name the one that graded them', () => {
-  assert.deepEqual([policy.version, policy.digest], ['live-loot:v1', 'c472af4b897b6120d22ecf1488923ab16d81e7e96adf6151941c4b9639562835'])
+  assert.deepEqual([policy.version, policy.digest], ['live-loot:v2', '6c194ec22fa36a60315f80dcbb583bcec2fe37c678e1b41b2736e1c3cc017201'])
 })

@@ -4,6 +4,8 @@ import { countedRepairIngredients, ingredientGrams, type CountedRepairRecipe, ty
 import { resourceInventoryUsage, type CountItemCatalog, type ResourceCatalog, type ResourceInventory } from './resourceInventory.ts'
 import { GEAR_DEFINITIONS, validateEquipment, type EquipmentState } from './equipment.ts'
 import type { ResourceStoreCatalog } from './resourceLedger.ts'
+/** What the predecessor game can make. It has no other ship to stabilize. */
+export const localRecipe = (id: string) => Object.hasOwn(GEAR_RECIPES, id) && GEAR_DEFINITIONS[id]!.kind !== 'stabilizer'
 export { BENCH_WATTS, benchTickCost, COUNTED_GEAR_INGREDIENTS, GEAR_RECIPES, repairCost, type GearRecipe } from '../../core/src/crafting/gear-recipes.ts'
 export const BENCH_ID = 'scout:gear-bench'
 export const BENCH_INPUT_ID = 'scout:gear-bench:input'

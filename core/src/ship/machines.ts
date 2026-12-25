@@ -4,9 +4,8 @@ import * as q from '../crafting/exact.ts'
 import { exactCraftingCounts, reserveCraftingStock, type CraftingStore } from '../crafting/craftingSources.ts'
 import { SUIT_REPAIR_ID, benchGrams, claimGear, gearIngredients, startGearJob, stepGearBench, validateGearBench,
   type GearBench } from '../crafting/gear-bench.ts'
-import { GEAR_DEFINITIONS } from '../crafting/equipment.ts'
 import { depositGear, withdrawGear } from '../crafting/gear-custody.ts'
-import { benchTickCost, BENCH_WATTS, suitRepairIngredients } from '../crafting/gear-recipes.ts'
+import { benchTickCost, BENCH_WATTS, isRepairable, suitRepairIngredients } from '../crafting/gear-recipes.ts'
 import { resourceInventoryUsage, type ResourceInventory } from '../crafting/resourceInventory.ts'
 import { claimFabricatorOutput, fabricatorGrams, fabricatorRecipe, FABRICATOR_WATTS, startCountedFabricator,
   stepFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator.ts'
@@ -192,7 +191,7 @@ function transition(goods: MachineGoods, request: MachineRequest, shipId: string
     case 'repair': {
       const { gearId, amount } = request
       const withdrawn = withdrawGear(inventory, gearId)
-      if (GEAR_DEFINITIONS[withdrawn.gear[0]!.definitionId]!.kind !== 'suit') throw Error('Only a suit can be repaired')
+      if (!isRepairable(withdrawn.gear[0]!.definitionId)) throw Error('This gear cannot be repaired')
       const reserved = reserve(withdrawn.inventory, suitRepairIngredients({ amount }))
       return { inventory: reserved.inventory, stores: reserved.stores, machines: { ...machines,
         bench: startGearJob(machines.bench, SUIT_REPAIR_ID, reserved.reservedGrams, { amount, gear: withdrawn.gear }) } }

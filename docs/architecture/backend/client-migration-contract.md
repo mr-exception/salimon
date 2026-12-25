@@ -27,7 +27,7 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v9`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v10`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
@@ -69,7 +69,8 @@ an older client. Only the contents of a receipt's `result` are open.
 
 *Journey* is the [two-player check](../../../core/test/online/readiness.test.cjs) through the public protocol of the
 compiled Core. *Limits* is its [second part](../../../core/test/online/readiness-limits.test.cjs). *Ships* takes
-two players through [meeting, docking, a visit and a wreck](../../../core/test/online/readiness-ships.test.cjs) with kills of Core. Other names are tests in
+two players through [meeting, docking, a visit and a wreck](../../../core/test/online/readiness-ships.test.cjs) with kills of Core.
+*Station* covers [stabilizers and the station](../../../core/test/online/readiness-station.test.cjs) in the same way. Other names are tests in
 [`core/test/online`](../../../core/test/online).
 
 The last column names the browser checks of the online game. `world` and `journey` play the built page against the
@@ -101,8 +102,8 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Wrecks | Yes. Everyone can walk in and take what lies there | `flying`, `scanner`, `wrecks` | `journey`, unit tests and `world-view` |
 | Lifetimes of loot and wrecks | Yes, by grade | `scout-policy`, `loot`, `wrecks` | Nothing shows the time left |
 | Docking and walking across | New online, between two Scouts and with the other owner's consent | Ships, `flights`, `walking`, `docking` | `journey`, `panels` |
-| Docking with a station and walking through it | New online | `flights`, `station`, `walking` | `panels`, `journey`, unit tests |
-| Stabilizers | **Not tested** and not live | [#1332](https://github.com/mr-exception/salimon/issues/1332) | Not offered |
+| Docking with a station and walking through it | New online | Station, `flights`, `station`, `walking` | `panels`, `journey`, unit tests |
+| Stabilizers | New online, on another Scout in orbit with its owner's consent | Station, `stabilizing`, `stabilizers` | `panels` |
 | Field markers in the ground | Yes | `notebook`, `marker-custody` | `journey`, `panels` |
 | Building the utility locker | Yes | `ship-machines`, `machine-crash`, `walking`, `flying` | `journey`, `panels` |
 | Marks, notes and visit history | Yes | `notebook`, `fieldwork`, `journal-custody` | `journey`, `panels` |

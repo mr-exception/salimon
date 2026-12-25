@@ -1,0 +1,175 @@
+---
+title: "Hosting guide for the private launch"
+domain: "architecture/backend"
+status: implementation-record
+---
+
+# Hosting guide for the private launch
+
+Steps for the owner to put Core and the online client on the existing Coolify server ([#1220](https://github.com/mr-exception/salimon/issues/1220)).
+The guide assumes `https://core.salimon.net` for Core and `https://salimon.net` for the client. Replace them if yours differ, but
+keep both under one domain, or browsers will not send the sign-in cookie.
+
+[What was tested](#what-was-tested) lists what ran before this was written. No hosted server was part of that.
+
+## 1. Prepare
+
+- **Database.** Use a new, empty database on the current MongoDB server, for example `salimon_private`. Core's database user needs
+  `readWrite` on it. A new database needs no `migrate:starter-world`, the one migration that only a backup undoes.
+- **Time.** On the server, `timedatectl` must show `System clock synchronized: yes`. Outgoing UDP port 123 must be open.
+  Core refuses to start the world without a trustworthy clock.
+- **Proxy address.** Find the address of Coolify's proxy in the network that it shares with Core:
+
+  ```sh
+  docker inspect coolify-proxy --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.IPAddress}}{{"\n"}}{{end}}'
+  ```
+
+- **Secrets.** Run this in a private folder. It prints seven variables and writes `jwt-private.pem`. Keep a copy in your password manager.
+
+  ```sh
+  for name in AUTH_ABUSE_KEY AUTH_CSRF_KEY AUTH_OIDC_FLOW_KEY MAIL_PAYLOAD_KEY MAIL_SUPPRESSION_KEY GAMEPLAY_TRANSFER_KEY; do
+    echo "$name=$(openssl rand -base64 32)"
+  done
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-private.pem
+  echo "AUTH_JWT_PUBLIC_KEYS=[[\"key-1\",\"$(openssl pkey -in jwt-private.pem -pubout | awk '{printf "%s\\n", $0}')\"]]"
+  ```
+
+- **Game settings.** From the repository root, print the value of `GAMEPLAY_SETTINGS` on one line, with today as the first day of the universe:
+
+  ```sh
+  tr -d '\n' < core/gameplay-settings.example.json | sed "s/\"day\": [0-9]*/\"day\": $(( $(date +%s) / 86400 ))/"
+  ```
+
+  Save the printed value. The first start stores that day in the database, and Core refuses any other day afterwards.
+
+## 2. Deploy Core without the game
+
+Core is one Coolify application with the Dockerfile build pack, base directory `/core` and exposed port `3000`.
+
+1. In its settings choose **Consistent name (no rolling updates)**. Only one Core may own the world, so a second one started next to
+   it during an update cannot become ready.
+2. Set the health check path to `/api/v1/health/ready` and the stop grace period to 60 seconds.
+3. Set the variables of the first table and deploy. Mark `AUTH_JWT_PRIVATE_KEY` as **Multiline** and the other values as **Literal**.
+4. Open the application's terminal and create the indexes. Both commands print nothing on success and can run again:
+
+   ```sh
+   node dist/accounts/migrate.js
+   node dist/characters/migrate.js
+   ```
+
+| Variable | Value |
+| --- | --- |
+| `API_PUBLIC_URL` | `https://core.salimon.net` |
+| `CLIENT_PUBLIC_URL`, `CORS_ALLOWED_ORIGINS` | `https://salimon.net` |
+| `MONGODB_URI` | The current one. It must use TLS and a password |
+| `MONGODB_DATABASE` | `salimon_private` |
+
+If Core runs from [`compose.staging.yml`](../../../core/compose.staging.yml) instead, the first four values are named `CORE_STAGING_API_URL`, `CORE_STAGING_CLIENT_URL`,
+`CORE_STAGING_MONGODB_URI` and `CORE_STAGING_MONGODB_DATABASE`. The file also needs `CORE_STAGING_IMAGE`. All other names are the same.
+
+## 3. Turn on sign-in and the game
+
+Add these variables and deploy again.
+
+| Variable | Value |
+| --- | --- |
+| `AUTH_ENABLED`, `GAMEPLAY_ENABLED` | `true` |
+| `GAMEPLAY_SETTINGS`, `GAMEPLAY_TRANSFER_KEY`, the five other generated keys, `AUTH_JWT_PUBLIC_KEYS` | From step 1 |
+| `AUTH_JWT_KEY_ID` | `key-1` |
+| `AUTH_JWT_PRIVATE_KEY` | The contents of `jwt-private.pem` |
+| `AUTH_TRUSTED_PROXY_IPS` | The proxy address from step 1 |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From Google Cloud |
+| `GOOGLE_REDIRECT_URI` | `https://core.salimon.net/api/v1/auth/google/callback`, the same in Google Cloud |
+| `TURNSTILE_SECRET_KEY` | From Cloudflare. The widget must allow `salimon.net` |
+| `TERMS_VERSION`, `PRIVACY_POLICY_VERSION` | Your version names, for example `private-1` |
+| `MAIL_PROVIDER`, `AWS_REGION` | `ses`, `us-east-1` |
+| `GAMEPLAY_TIME_SERVERS` | Optional. Your time servers, separated by spaces. The default is `pool.ntp.org` |
+
+Core needs about ten seconds to trust its clock. Then this must answer `{"status":"ready","database":"ready"}`:
+
+```sh
+curl https://core.salimon.net/api/v1/health/ready
+```
+
+**Mail.** Core only queues mail. Without the [mail worker](../../../core/B1-validation.md#operations-and-staging-handoff-1064) nobody receives a
+verification or password reset message. An account with an unverified address can play for seven days. Google accounts whose address Google vouches for
+need no verification. So testers can start with Google, and the worker can follow.
+
+## 4. Deploy the client
+
+Deploy the client from the same commit as Core. Set these as build variables, because they are built into the page:
+
+| Variable | Value |
+| --- | --- |
+| `VITE_ONLINE_API_ORIGIN` | `https://core.salimon.net`. The build stops without it |
+| `VITE_B1_TURNSTILE_SITE_KEY` | The public key of the Turnstile widget |
+| `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION` | The same as in Core |
+| `VITE_B1_TERMS_URL`, `VITE_B1_PRIVACY_URL` | The pages with your texts |
+
+**Keep it private.** Core has no invitation list. Anyone who opens the client can register, and the world has room for 16 characters in all.
+Put a password on the client's address in the proxy until the public launch. Do not put one on Core, because it would block the game's own requests.
+
+## 5. Check it
+
+1. Two people sign in on two computers, meet, and see each other move.
+2. One closes the browser and returns. The character is where it was.
+3. Restart the database for half a minute while someone plays. The game reports the loss. When the database is back,
+   `/api/v1/health/ready` shows `"simulation":"unavailable"` and then `ready` again, without your help.
+4. Restore a backup of the database into a second, disposable database.
+
+Record the commit and the results in [#1220](https://github.com/mr-exception/salimon/issues/1220).
+
+## Automatic restart
+
+The image starts [`hosting.js`](../../../core/src/hosting.ts), which runs Core together with its clock daemon. Core never resumes a stopped world by itself. Once the
+database answers again and Core still reports `simulation: unavailable` three times in 15 seconds, or stops answering, `hosting.js` ends the container.
+Docker's restart policy starts it again. Coolify needs no extra service for this. On another host, use `restart: unless-stopped`.
+
+| Event in a test | Ready again |
+| --- | --- |
+| Database back after a short outage | About 20 s after its return |
+| Core process killed | 31 s |
+| Stopped for 2.9 days, 16 characters | On the first start |
+
+After a kill the log shows a few `core.startup_failed` lines, until the dead process's claim on the world runs out.
+
+## When it does not start
+
+Core names the reason in its log, never a secret.
+
+| Log or symptom | What to do |
+| --- | --- |
+| `core.invalid_configuration` with a variable | Correct that variable. `AUTH_JWT_KEYRING` means that the private and public key do not match |
+| `core.clock_unsynchronized` | Check the server's clock and outgoing UDP port 123 |
+| `downtime_exceeds_recovery_bound` | Core was off for longer than three days. Raise `simulation.tickDebt` to the downtime in seconds times 60 |
+| `core.startup_failed` in phase `gameplay_setup` for more than two minutes | Another Core still runs on this database, the first day in `GAMEPLAY_SETTINGS` changed, or the indexes are missing |
+| `HTTPS required.` when signing in | The proxy's address changed. Update `AUTH_TRUSTED_PROXY_IPS`. This can happen when the proxy is recreated |
+
+## Later
+
+- **Rebuild Core without the build cache before 2027-06-28.** The image holds the official list of leap seconds, which expires. The game stops when it does.
+  A list published in early 2027 carries the next date.
+- **Updates.** Take a backup, deploy Core, then the client from the same commit.
+- **Going back.** Follow the [rollback steps](client-migration-contract.md#rollback).
+
+## Proposed limits
+
+[`gameplay-settings.example.json`](../../../core/gameplay-settings.example.json) is a proposal for the first private server, not a measured production limit.
+The values that matter most:
+
+| Setting | Value | Reason |
+| --- | --- | --- |
+| `simulation.tickDebt` | 15,552,000 | Core can be off for three days |
+| `simulation.leaseMs`, `clockGapMs` | 30 s, 20 s | A shorter lease recovers faster after a crash, but both must outlast the start of a full world |
+| `transport.connections` | 32 | Twice the 16 characters, so that reconnecting players find room |
+| `simulation.queuedCommands` | 128 | Eight commands for each of 16 players |
+| `clock.maxUncertaintyMs` | 500 | More than a healthy server needs, and still within one second |
+
+## What was tested
+
+On 2026-12-24 on one cloud machine, with Core in a container behind Traefik over HTTPS, an authenticated MongoDB with TLS and a local time server: both
+migrations, signed-in play over the public WebSocket route, a lost database, a killed Core, a killed clock daemon and an orderly stop. With the proposed limits 16 moving players
+kept 59.6 of 60 ticks per second. The client image was built and served. The crash tests used the same code on another base image. The unchanged Core image passed the
+start, play and lost database checks.
+
+Not tested: Coolify itself, public time servers, real Google sign-in, Turnstile, SES, and a public network.

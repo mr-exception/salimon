@@ -11,6 +11,8 @@ export interface VisibleObject {
   readonly surface?: PublishedSurface
   /** Unit directions of the bow and the roof. An object without them is drawn as a plain sphere. */
   readonly attitude?: { readonly ahead: Vec3; readonly up: Vec3 }
+  /** A burnt hull. */
+  readonly wreck?: true
   /** Published ridges, for shading the globe. */
   readonly ridges?: { readonly frequency: number; readonly phase: number }
 }

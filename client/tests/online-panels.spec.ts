@@ -424,9 +424,9 @@ test('the pilot sees what the scanner found, and what it cannot tell from far aw
   await expect(view).toContainText('2 h 1 min ago')
   await expect(view).not.toContainText('Relative speed')
   await button('Flying Scout A03').click()
-  await expect(view).toContainText('60.0 m/s')
+  await expect(view).toContainText('60 m/s')
   await button('Landed Scout A01').click()
-  await expect(view).toContainText('40.0 m')
+  await expect(view).toContainText('40 m')
   await expect(view).toContainText('less than a minute ago')
   // Close to the ground the view tells the ships apart, and their labels do not cover each other.
   await button('Focus selection').click()

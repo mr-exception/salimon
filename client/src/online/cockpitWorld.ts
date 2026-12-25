@@ -37,11 +37,11 @@ function shipOf({ positionM, flight }: Pick<AboardScout, 'positionM' | 'flight'>
   return { id: SHIP_ID, label: 'Your Scout', kind: 'ship', radiusM: 8, positionM, ...flying ?? standing(positionM) }
 }
 
-/** The last digits of its own identity tell a contact from others of its kind. */
+/** The last digits of its own identity tell a contact from others of its kind. How a flying ship is turned stays unknown. */
 function contactOf({ id, as, positionM, velocity }: OnlineContact): VisibleObject {
   const name = as === 'unknown' ? 'Unknown object' : as === 'wreck' ? 'Wreck' : velocity ? 'Flying Scout' : 'Landed Scout'
   return { id, label: `${name} ${id.slice(-3).toUpperCase()}`, kind: 'ship', radiusM: 8, positionM,
-    ...as === 'ship' && !velocity ? standing(positionM) : { velocityMps: velocity ?? [0, 0, 0] } }
+    ...as === 'unknown' || velocity ? { velocityMps: velocity ?? [0, 0, 0] } : standing(positionM), ...as === 'wreck' && { wreck: true } }
 }
 
 /** The planet does not turn, so a place on it keeps its direction. */

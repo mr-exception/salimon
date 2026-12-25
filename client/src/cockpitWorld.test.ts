@@ -97,5 +97,5 @@ test('the cockpit shows nothing that the scanner has not found, and does not nam
   const { contacts } = cockpitWorld({ positionM: at, scanner: { ...scanner, contacts: [contact('0a1b', {}), contact('0a1c', { velocity: [0, 0, 9] }),
     contact('0a1d', { as: 'wreck' }), contact('0a1e', { as: 'unknown' })] } }, nowMs)
   assert.deepEqual(contacts.slice(2).map(({ label }) => label), ['Landed Scout A1B', 'Flying Scout A1C', 'Wreck A1D', 'Unknown object A1E'])
-  assert.deepEqual(contacts.slice(2).map(({ attitude, velocityMps: [, , z] }) => [!!attitude, z]), [[true, 0], [false, 9], [false, 0], [false, 0]])
+  assert.deepEqual(contacts.slice(2).map(({ attitude, velocityMps: [, , z] }) => [!!attitude, z]), [[true, 0], [false, 9], [true, 0], [false, 0]])
 })

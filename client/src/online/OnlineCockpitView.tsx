@@ -95,7 +95,7 @@ export function OnlineCockpitView({ title, eyebrow, scout, status, programs, pic
       <div className="online-cockpit__contacts">{visibleObjects(world).map(({ id, label }) =>
         <Button key={id} variant="secondary" active={selected.id === id} onClick={() => select(id)} onDoubleClick={() => focus(id)}>{label}</Button>)}</div>
       {selected.id !== SHIP_ID && <dl className="flight-plan">
-        <div><dt>{contact ? 'Distance' : 'Distance to its surface'}</dt><dd>{formatDistance(Math.max(0, distanceKm * 1000 - selected.radiusM))}</dd></div>
+        <div><dt>{contact ? 'Distance' : 'Distance to its surface'}</dt><dd>{formatDistance(Math.max(0, distanceKm * 1000 - (contact ? 0 : selected.radiusM)))}</dd></div>
         {contact?.as !== 'unknown' && <div><dt>Relative speed</dt><dd>{formatSpeed(relativeSpeedMps)}</dd></div>}
         {contact && <div><dt>Last found</dt><dd>{contact.ageS < 60 ? 'less than a minute ago' : duration(contact.ageS) + ' ago'}</dd></div>}
       </dl>}

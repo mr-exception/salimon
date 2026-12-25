@@ -11,7 +11,8 @@ const send = (page: Page, intent: GameplayIntent) => page.evaluate(value => wind
 const act = async ({ page }: Player, action: 'open' | 'close' | 'sit' | 'stand' | 'enter-pod', targetId: string) =>
   (await send(page, { kind: 'interact', action, targetId })).status
 const journal = (page: Page): Promise<Frame[]> => page.evaluate(() => [...window.harness.journal])
-const latest = async (page: Page) => (await journal(page)).at(-1)!
+/** The journal holds the whole test, so only its end is copied out of the page. */
+const latest = (page: Page): Promise<Frame> => page.evaluate(() => window.harness.journal.at(-1)!)
 const seen = async (page: Page, id: string) => (await latest(page)).entities[id]
 const network = (page: Page, name: string, value: Partial<typeof slow>) => page.request.post('/network/' + name, { data: value })
 

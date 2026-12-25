@@ -40,7 +40,12 @@ export function WorldViewport({ world, view, select, focus, move, close, site, o
     resize.observe(box)
     return () => { resize.disconnect(); scene.current?.dispose(); scene.current = null; if (facing) facing.current = null }
   }, [facing])
-  useLayoutEffect(() => { draw.current() }, [world, view, site, trails])
+  // Reports can arrive faster than a slow device draws. One picture per frame, of the latest state, keeps the page responsive.
+  const requested = useRef(0)
+  useEffect(() => {
+    requested.current ||= requestAnimationFrame(() => { requested.current = 0; draw.current() })
+  }, [world, view, site, trails])
+  useEffect(() => () => { cancelAnimationFrame(requested.current); requested.current = 0 }, [])
   useEffect(() => {
     const surface = canvas.current!
     const wheel = (event: WheelEvent) => {

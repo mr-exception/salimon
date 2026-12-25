@@ -1,7 +1,7 @@
-import { createFlightKernel, type Source, type SourceRef } from '../../src/flightPhysics/kernel.ts'
-import { length, normal, rotateVector, scale, type Vec3 } from '../../src/math.ts'
-import type { PlanetReference } from '../../src/planetDefinition.ts'
-import { isAuthoredInset, surfaceCell, surfaceCellId, SURFACE_SHELL_MARGIN_M, type AuthoredSurfaceInset } from '../../src/surfaceCell.ts'
+import { createFlightKernel, type Source, type SourceRef } from '../flightPhysics/kernel.ts'
+import { length, normal, rotateVector, scale, type Vec3 } from '../math.ts'
+import type { PlanetReference } from '../planetDefinition.ts'
+import { isAuthoredInset, surfaceCell, surfaceCellId, SURFACE_SHELL_MARGIN_M, type AuthoredSurfaceInset } from '../surfaceCell.ts'
 import { visibleObject, type VisibleObject, type VisibleWorld } from './model.ts'
 
 const north: Vec3 = [0, 1, 0]

@@ -36,6 +36,8 @@ export interface OnlineFlight {
   /** From the planet's centre, in the axes of the ground. The planet does not turn. */
   readonly positionM: Vec3
   readonly velocityMps: Vec3
+  /** Where the bow points, in the same axes. */
+  readonly heading: Vec3
 }
 
 export interface OnlineScout {
@@ -48,7 +50,7 @@ export interface OnlineScout {
 }
 
 /** The Scout that the character is in, as far as its panels need it. */
-export interface AboardScout extends Pick<OnlineScout, 'closed' | 'flight'> {
+export interface AboardScout extends Pick<OnlineScout, 'at' | 'closed' | 'flight'> {
   readonly owned: boolean
   readonly posture: OnlineCharacter['posture']
 }
@@ -85,7 +87,7 @@ function flying({ position: { cells, offsets }, flight }: VisibleEntity): Online
   if (cells.some(cell => cell !== '0')) throw Error('Unsupported flight position')
   const [x, y, z] = offsets
   const positionM: Vec3 = [Number(x), Number(y), Number(z)]
-  return { status: flight.status, speedMps: Math.hypot(...flight.velocity), positionM, velocityMps: flight.velocity,
+  return { status: flight.status, speedMps: Math.hypot(...flight.velocity), positionM, velocityMps: flight.velocity, heading: flight.heading,
     altitudeM: Math.max(0, Math.hypot(...positionM) - publication.physical.radius_meters) }
 }
 
@@ -93,7 +95,7 @@ function flying({ position: { cells, offsets }, flight }: VisibleEntity): Online
 export function aboardScout({ self, characters, scouts }: OnlineView, ownedId: string | undefined): AboardScout | undefined {
   const own = self && characters.get(self.characterId)
   const scout = own && own.place.shipId !== null ? scouts.get(own.place.shipId) : undefined
-  return scout && { closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId, posture: own!.posture }
+  return scout && { at: scout.at, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId, posture: own!.posture }
 }
 
 /** Read a decoded snapshot. Throws when this build cannot represent it. */

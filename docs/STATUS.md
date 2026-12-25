@@ -18,7 +18,7 @@ The shipped client is the online game and requires a sign-in ([#1219](https://gi
 | --- | --- | --- |
 | 2D Scout/planet traversal, exploration, hazards and survival | Browser-local, including local persistence and cockpit presentation | Authority migration B4/B8 |
 | R1 inventory, gathering, storage, Core and crafting | Fresh browser journeys use counted items and direct machine sourcing; earlier saves retain predecessor paths | Authoritative transactions B4.3–4.4 and client migration; approved fresh-start cutover, no local-save import |
-| N1–N4 | World-view and site selection previews; funded shared physics, flight programs, takeoff/landing and offline qualification slices | Production flight/power/survival composition B4.5, shared restart B5.2, B8 |
+| N1–N4 | The [world view](implementation/current-client-status.md#online-cockpit-view) in the online cockpit; site selection previews; funded shared physics, flight programs, takeoff/landing and offline qualification slices | Production flight/power/survival composition B4.5, shared restart B5.2, B8 |
 | J1–J4 | Jump Drive domain and construction/panel integration, module upgrade/wear/repair, energy economy and reserve/emergency/journal slices | Live funded programs, balance and B4.5/B8 migration |
 | Art, experience and audio | Browser deliveries and reference-scene validation | Product-specific future visual work and actual online acceptance |
 | Account UI | Sign-in, registration and account actions on the start screen, and an opt-in private account preview ([#1203](https://github.com/mr-exception/salimon/issues/1203)) | Live provider checks B9 |

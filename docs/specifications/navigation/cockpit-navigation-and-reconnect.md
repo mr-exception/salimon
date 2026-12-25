@@ -29,6 +29,8 @@ multiplayer/reconnect/death rules below are future contracts.
 
 **Future reconnect precedence (2026-11-06):** [Stasis Pod, logout, transfer and death](../characters/stasis-pod-and-transfer.md) supersedes exact-last-location reconnect and blanket offline-passenger death below. The browser's existing site-bound local save remains unaffected until a backend feature is implemented.
 
+**Online delivery ([#1308](https://github.com/mr-exception/salimon/issues/1308)):** the online game follows the transition table below with the world view of the navigation redesign. See the [online cockpit view](../../implementation/current-client-status.md#online-cockpit-view).
+
 Companion contracts: [2D art direction](../experience/top-down-art-direction.md), [navigation-only radar prototype](../../implementation/radar-navigation-prototype.md), [multiplayer](../multiplayer/multiplayer-and-npc-interaction.md), [spaceship and survival](../spaceships/spaceship-building-and-survival.md), and [legacy save contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/save-contract.md).
 
 ## Player view, chair and navigation authority

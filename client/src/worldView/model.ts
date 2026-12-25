@@ -1,4 +1,4 @@
-import { length, sub, type Vec3 } from '../../src/math.ts'
+import { length, sub, type Vec3 } from '../math.ts'
 import type { PublishedSurface, PublishedForecast } from './navigation.ts'
 
 export interface VisibleObject {
@@ -9,6 +9,10 @@ export interface VisibleObject {
   readonly velocityMps: Vec3
   readonly radiusM: number
   readonly surface?: PublishedSurface
+  /** Unit directions of the bow and the roof. An object without them is drawn as a plain sphere. */
+  readonly attitude?: { readonly ahead: Vec3; readonly up: Vec3 }
+  /** Published ridges, for shading the globe. */
+  readonly ridges?: { readonly frequency: number; readonly phase: number }
 }
 
 export interface VisibleWorld {

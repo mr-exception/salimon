@@ -60,7 +60,7 @@ test('steps follow the drawn walk and skip relocations, corrections and flights'
 
 const { radiusM, muM3PerS2 } = homePlanet
 const flight = (heightM: number, up: number, status: OnlineFlight['status'] = 'takeoff'): OnlineFlight =>
-  ({ status, altitudeM: heightM, speedMps: Math.abs(up), positionM: [0, radiusM + heightM, 0], velocityMps: [0, up, 0] })
+  ({ status, altitudeM: heightM, speedMps: Math.abs(up), positionM: [0, radiusM + heightM, 0], velocityMps: [0, up, 0], heading: [0, 1, 0] })
 
 test('thrust is what gravity does not explain', () => {
   const gravity = muM3PerS2 / radiusM ** 2, seconds = 1 / 30

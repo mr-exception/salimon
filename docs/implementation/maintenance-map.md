@@ -58,6 +58,10 @@ and camera pointer input. `TopDownHud.tsx`, `TopDownHelp.tsx` and
 These adapters do not create a second simulation clock or persistence writer.
 The existing `TopDownScene` export through `TopDownView.tsx` remains available.
 
+`worldView/` owns the approved N1 camera, scene and viewport. The online cockpit
+(`online/OnlineCockpitView.tsx`, `online/cockpitWorld.ts`) and the isolated
+`tests/world-view` and `tests/landing-preview` pages use it.
+
 
 Adaptive metric UI (#910): `client/src/metricFormat.ts` owns display-only distance
 and speed formatting, including the deliberate Bm (SI Gm) convention. Navigation

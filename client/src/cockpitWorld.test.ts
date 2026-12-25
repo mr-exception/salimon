@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { openVesperMotionSource } from '../../core/src/world/vesper-motion-source.ts'
+import { add, cross, dot, length, scale, sub, type Vec3 } from './math.ts'
+import { coastingPath, coasts, cockpitWorld, planetPath, PLANET_ID, SHIP_ID, STAR_ID } from './online/cockpitWorld.ts'
+import { homePlanet, type OnlineFlight } from './online/world.ts'
+import { telemetry, visibleObject } from './worldView/model.ts'
+
+const { radiusM, muM3PerS2 } = homePlanet
+const nowMs = Date.UTC(2027, 1, 3, 4, 5, 6)
+const near = (a: Vec3, b: Vec3, withinM: number) => assert.ok(length(sub(a, b)) <= withinM, `${a} is not ${b}`)
+const flight = (positionM: Vec3, velocityMps: Vec3, status: OnlineFlight['status'] = 'orbit', heading: Vec3 = [0, 1, 0]): OnlineFlight =>
+  ({ status, positionM, velocityMps, heading, altitudeM: length(positionM) - radiusM, speedMps: length(velocityMps) })
+
+test('the planet, its ridges and its star stand where Core has them', async () => {
+  const [world, motion] = ['starter-zone-s000007-v4', 'starter-zone-s000007-motion-v4'].map(name =>
+    readFileSync(new URL(`../../core/src/world/publications/${name}.json`, import.meta.url), 'utf8')) as [string, string]
+  const digest = (text: string) => createHash('sha256').update(text.trimEnd()).digest('hex')
+  const core = await openVesperMotionSource(world, motion, { worldDigest: digest(world), motionDigest: digest(motion) })
+  const shown = cockpitWorld({ at: [4, -7] }, nowMs)
+  const seconds = nowMs / 1000 + 69.184
+  const sample = core.sample({ day: Math.floor(seconds / 86_400), nanos: Math.round(seconds % 86_400 * 1e9), scale: 'tt' })
+  const planet = visibleObject(shown, PLANET_ID)!, star = visibleObject(shown, STAR_ID)!
+  assert.equal(planet.radiusM, sample.bodies[0]!.radiusM)
+  assert.equal(star.radiusM, sample.bodies[1]!.radiusM)
+  near(star.positionM, sample.bodies[1]!.centerM, 1000)
+  near(star.velocityMps, scale(sample.originVelocityMps, -1), .01)
+  assert.equal(planet.ridges!.phase, Number(core.terrain.seed >> 32n) / 2 ** 32)
+  // The planet's path closes and keeps its published distance to the star.
+  const { positionsM } = planetPath(shown)
+  near(positionsM[0]!, [0, 0, 0], 1)
+  near(positionsM.at(-1)!, [0, 0, 0], 1000)
+  for (const position of positionsM) assert.ok(Math.abs(length(sub(position, star.positionM)) / length(star.positionM) - 1) < 1e-9)
+})
+
+test('a Scout is shown at its site, or where Core flies it', () => {
+  const parked = cockpitWorld({ at: [4, -7] }, nowMs)
+  assert.deepEqual(parked.ship.positionM, [4, radiusM, -7])
+  assert.equal(telemetry(parked, visibleObject(parked, PLANET_ID)!).relativeSpeedMps, 0)
+  for (const heading of [[0, 1, 0], [1, 0, 0], [0, 0, 1], [0, -1, 0]] as const) {
+    const state = flight([0, radiusM + 5000, 0], [30, 0, 0], 'takeoff', heading), { ship } = cockpitWorld({ at: null, flight: state }, nowMs)
+    assert.deepEqual([ship.positionM, ship.velocityMps, ship.attitude!.ahead], [state.positionM, state.velocityMps, heading])
+    assert.ok(Math.abs(length(ship.attitude!.up) - 1) < 1e-12 && Math.abs(dot(ship.attitude!.up, heading)) < 1e-12)
+  }
+})
+
+test('the coasting path is the one that gravity gives', () => {
+  const at: Vec3 = [0, radiusM + 200_000, 0], round = Math.sqrt(muM3PerS2 / length(at))
+  const follow = (start: Vec3, velocity: Vec3) => {
+    // A small-step integration of the same gravity must stay on the drawn conic.
+    const path = coastingPath({ positionM: start, velocityMps: velocity }).positionsM
+    let position = start, speed = velocity
+    const pull = (from: Vec3) => scale(from, -muM3PerS2 / length(from) ** 3)
+    for (let step = 0; step < 4000 && length(position) >= radiusM; step++) {
+      speed = add(speed, scale(pull(position), .25)); position = add(position, scale(speed, .5)); speed = add(speed, scale(pull(position), .25))
+      if (step % 500) continue
+      const nearest = Math.min(...path.slice(1).map((end, index) => {
+        const from = path[index]!, leg = sub(end, from)
+        const share = Math.max(0, Math.min(1, dot(sub(position, from), leg) / dot(leg, leg)))
+        return length(sub(position, add(from, scale(leg, share))))
+      }))
+      assert.ok(nearest < 1000, `${nearest} m off after ${step} steps`)
+    }
+    return path
+  }
+  const circle = follow(at, [round, 0, 0])
+  for (const point of circle) assert.ok(Math.abs(length(point) - length(at)) < 1)
+  near(circle.at(-1)!, at, 1)
+  const ellipse = follow(at, [round * 1.1, 40, 0])
+  near(ellipse.at(-1)!, at, 1)
+  assert.ok(Math.abs(dot(ellipse[90]!, cross(at, [round, 0, 0]))) < 1e6, 'stays in its plane')
+  const falling = follow(at, [round * .5, 0, 0])
+  assert.ok(falling.length < 300 && Math.abs(length(falling.at(-1)!) - radiusM) < 1, 'ends on the ground')
+  const leaving = follow(at, [round * 2, 0, 0])
+  assert.ok(leaving.length < 300 && length(leaving.at(-1)!) < radiusM * 51)
+  assert.deepEqual(coastingPath({ positionM: at, velocityMps: [0, -30, 0] }), { id: SHIP_ID, kind: 'ship', positionsM: [] })
+})
+
+test('no path is promised while a program or the ground holds the Scout', () => {
+  assert.deepEqual((['takeoff', 'orbit', 'landing', 'drifting', 'down'] as const).map(status => coasts(flight([0, radiusM, 0], [0, 0, 0], status))),
+    [false, true, false, true, false])
+  assert.equal(coasts(undefined), false)
+})

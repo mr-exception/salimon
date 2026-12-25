@@ -40,7 +40,7 @@ function cargoView(inventory: ResourceInventory, revision: number): CargoView {
 export class SampleServer implements PanelServer {
   live = true
   self: OwnState | undefined
-  scout: AboardScout = { owned: true, posture: 'standing', closed: false }
+  scout: AboardScout = { at: [0, 0], owned: true, posture: 'standing', closed: false }
   /** What Core would answer to the next requests about pods and logging out. */
   told: Record<string, unknown>[] = []
   binding: PodBinding = { podId: 'pod-1' }
@@ -179,7 +179,7 @@ export class SampleServer implements PanelServer {
     const quote = { seconds: 552, energyJ: 6e9, reserveJ: 7.5e9, thrusterWear: 30 }
     if (intent.kind === 'forecast-flight') return answer({ kind: 'flight-forecast', program: intent.program, ...quote, freeJ: Math.floor(this.goods.machines.power.freeQ / 60) })
     this.shipRevision++
-    this.scout = { ...scout, flight: { status: intent.kind === 'cancel-flight' ? 'orbit' : intent.program, altitudeM: 1200, speedMps: 90, positionM: [0, 2_742_285, 0], velocityMps: [90, 0, 0] } }
+    this.scout = { ...scout, at: null, flight: { status: intent.kind === 'cancel-flight' ? 'orbit' : intent.program, altitudeM: 1200, speedMps: 90, positionM: [0, 2_742_285, 0], velocityMps: [90, 0, 0], heading: [0, 1, 0] } }
     return answer({ kind: intent.kind === 'cancel-flight' ? 'flight-cancelled' : 'flight-started', shipRevision: String(this.shipRevision) })
   }
 

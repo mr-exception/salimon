@@ -2,7 +2,9 @@
 
 This separate entry implements the camera slice of
 [approved N1](../../../docs/navigation-design.md#approved-n1--interactive-world-view).
-It is outside the browser game entry and normal production bundle.
+It is outside the browser game entry and normal production bundle. The camera,
+scene and viewport live in [`src/worldView`](../../src/worldView), which the
+online cockpit uses too.
 
 From `client/`, run `npx playwright test -c playwright.world-view.config.ts`
 to build the isolated preview and test it in Chromium. To inspect it locally,

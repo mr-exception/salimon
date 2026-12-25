@@ -49,6 +49,14 @@ export const artworkText = {
   navigationRetry: 'Retry navigation',
 }
 
+export const cockpitText = {
+  leave: 'Leave the pilot chair',
+  open: 'Look outside',
+  inView: 'In view',
+  noShipPath: 'Shown while the Scout coasts without a program.',
+  camera: 'Drag or use the arrow keys to orbit. Drag with the middle button or hold Shift to pan. Use the wheel, a pinch, + or − to zoom. Double-click something to focus it, and press Home to return to your Scout.',
+}
+
 export const onlineText = {
   title: 'Play Salimon',
   notConfigured: 'This build has no game server, so nobody can play here.',

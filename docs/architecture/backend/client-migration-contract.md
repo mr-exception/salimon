@@ -99,7 +99,8 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Marks, notes and visit history | **No** | [#1299](https://github.com/mr-exception/salimon/issues/1299), [#1302](https://github.com/mr-exception/salimon/issues/1302) | Not offered |
 | Jump Drive | **No** | [#1308](https://github.com/mr-exception/salimon/issues/1308) | Not offered |
 | Sound and music | Client only | [Online sound](../../specifications/experience/audio-and-atmosphere.md#online-sound) | `journey`, unit tests |
-| 3D cockpit view, first-use tips and help | Client only | [#1308](https://github.com/mr-exception/salimon/issues/1308) | Not offered |
+| 3D cockpit view | Client only | [Online cockpit view](../../implementation/current-client-status.md#online-cockpit-view) | `journey`, `panels`, unit tests |
+| First-use tips and help | Client only | [#1308](https://github.com/mr-exception/salimon/issues/1308) | Not offered |
 
 The online page hides what the server does not offer. It never runs a local version of it.
 

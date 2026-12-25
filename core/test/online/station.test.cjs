@@ -5,6 +5,8 @@ const { act } = require('./cargo-fixture.cjs')
 const { cancel, crew, entity, frameOf, plan, start, status, walkTo } = require('./crew-fixture.cjs')
 
 const stationOf = ({ client }) => client.last().entities.find(({ contact }) => contact?.as === 'station')
+/** The station, once this person's scanner has found it. */
+const findStation = person => person.client.see(() => stationOf(person)).then(() => stationOf(person))
 const flight = ({ client, shipId }) => entity(client, shipId).flight
 const port = person => flight(person).port
 
@@ -13,7 +15,7 @@ test('a Scout finds the station, docks with its turning port and leaves again th
   const { station } = await openStarterCatalog()
   await elapse(6)
   // Everybody finds it from the ground on, but only a ship in orbit can fly there.
-  await first.client.see(() => stationOf(first))
+  await Promise.all(people.map(findStation))
   assert.ok(stationOf(first).contact.velocity.some(Boolean))
   assert.notEqual(stationOf(first).id, stationOf(second).id)
   assert.equal((await start(first, 'meeting', stationOf(first).id)).status, 'rejected')
@@ -22,7 +24,7 @@ test('a Scout finds the station, docks with its turning port and leaves again th
   await start(second, 'takeoff')
   await restart(up.result.seconds)
   await elapse(10)
-  await first.client.see(() => stationOf(first))
+  await Promise.all(people.map(findStation))
 
   const trips = await Promise.all(people.map(person => start(person, 'meeting', stationOf(person).id)))
   assert.deepEqual(trips.map(({ status }) => status), ['accepted', 'accepted'])

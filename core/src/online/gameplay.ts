@@ -17,6 +17,8 @@ import { podView } from '../ship/live-pod'
 import { moduleView, upgradeView } from '../ship/scout-modules'
 import { METER } from '../survival/survival'
 import { starterWorldPublication } from '../world/catalog'
+import { number, decode } from '../crafting/exact'
+import { wornInventory, type Exposure } from './exposure'
 import { flightStatus } from './flights'
 import { openOnlineRegion } from './region'
 import { posture } from './walking'
@@ -45,6 +47,9 @@ const supportOf = (id: string, regionId: string) =>
 
 const lootView = ({ lootId, revision, contents: { items, equipment, grams } }: LiveLoot): LootView =>
   ({ id: lootId, revision: String(revision), items, grams, ...(equipment.length && { gear: equipment as readonly GearView[] }) })
+
+const exposureView = ({ meters, harm = [] }: Exposure) =>
+  ({ radiation: meters ? number(decode(meters.radiation)) : 0, poison: meters ? number(decode(meters.poison)) : 0, harm })
 
 function contents({ revision, inventory }: Cargo): CargoView {
   const { items, capacityGrams, capacitySlots, equipment } = inventory
@@ -192,7 +197,9 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           return { ...visible('object', deposit.id, depositItems(deposit) - remaining, deposit.frame), deposit: { itemId: deposit.itemId, remaining } }
         }),
       ]
-      const cargo = world.cargo[own.runId]
+      const committed = world.cargo[own.runId]
+      const cargo = committed && { ...committed, inventory: wornInventory(committed.inventory, own.exposure?.wear) }
+      const climate = region.outside(world, own.frame)
       const storage = region.storageInReach(world, own)
       const ship = region.shipInUse(world, own)
       const loot = region.lootInReach(world, own)
@@ -202,6 +209,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
           storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines) }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
         ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),
+        ...(climate && { climate }), ...(own.exposure && (own.exposure.meters || own.exposure.harm) && { exposure: exposureView(own.exposure) }),
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
       interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }
     },

@@ -12,6 +12,7 @@ import { podFailed, type LivePod } from '../ship/live-pod'
 import { runMachines, type LiveMachines } from '../ship/machine-custody'
 import { freshSurvival, type SurvivalState } from '../survival/survival'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
+import { unsettled, type Exposure } from './exposure'
 import { crashed, repay } from './flights'
 import { fed } from './vitals'
 
@@ -31,6 +32,8 @@ export interface Avatar {
   readonly seated?: true
   /** Health and tiredness. Absent until the first live tick. */
   readonly vitals?: SurvivalState
+  /** Absent while no hazard has left a trace. */
+  readonly exposure?: Exposure
   readonly grace?: { readonly expiresAtTick: string }
   readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
 }
@@ -304,7 +307,9 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     const { runId, fence } = changed
     const present = avatars[runId]
     // The character stayed awake while the outcome settled. During recovery the outcome is the later one.
-    const avatar = present?.vitals && present.vitals.activeTicks > (changed.vitals?.activeTicks ?? 0) ? { ...changed, vitals: present.vitals } : changed
+    const { exposure, ...others } = changed
+    const avatar = present?.vitals && present.vitals.activeTicks > (changed.vitals?.activeTicks ?? 0)
+      ? { ...others, vitals: present.vitals, ...(present.exposure && { exposure: present.exposure }) } : changed
     if (present?.fence === fence && change.inPlace?.includes(runId)) {
       const { seated, ...rest } = avatar
       avatars[runId] = { ...rest, frame: present.frame, ...(present.seated && { seated: true }) }
@@ -326,7 +331,11 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   const { machineTick } = state
   const recovering = machineTick === undefined
   for (const ship of [...change.ships ?? [], ...(recovering ? change.flown ?? [] : [])]) ships[ship.shipId] = ship
-  for (const { runId, ...carried } of change.cargo ?? []) cargo[runId] = carried
+  for (const { runId, ...carried } of change.cargo ?? []) {
+    cargo[runId] = carried
+    const avatar = avatars[runId]
+    if (avatar?.exposure?.wear) avatars[runId] = { ...avatar, exposure: unsettled(avatar.exposure, carried.inventory) }
+  }
   if (change.access) storage[change.access.runId] = change.access.storage
   if (change.journal) {
     const { runId, ...journal } = change.journal

@@ -77,6 +77,10 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
       return cargoOf(await characters.read(binding, session))
     },
 
+    /** Commit wear of a character's gear without a new revision. */
+    wear: (binding: CharacterBinding, change: (inventory: ResourceInventory) => ResourceInventory, session: ClientSession) =>
+      characters.wear(binding, change, session),
+
     /** Every container in one region that this actor may use. */
     async stored(regionId: string, actorId: string, session: ClientSession) {
       const usable = await ships.find({ regionId, 'craftingGrants.actorId': actorId }, { session }).sort({ _id: 1 }).toArray()

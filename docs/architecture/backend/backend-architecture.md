@@ -251,6 +251,28 @@ Hunger waits while a character is out of the world. An empty stomach costs 1 HP 
 so a healthy character starves in about 33 minutes. Its death settles as a server event that no pod
 prevents: it ends the run with the cause `starvation` and leaves the carried items where it died.
 
+### Live hazards
+
+The [environmental publication](../../../core/src/world/environment.ts) holds the
+[approved conditions](../../specifications/characters/spacesuit-and-hazards.md#approved-conditions-on-the-live-starting-planet-2026-12-24)
+of the starting planet. It is pinned by digest and supplements the world publication without changing it.
+The region applies it to every character on the ground at the fixed tick, by the
+[shared hazard rules](../../../core/src/survival/hazards.ts). The inside of every Scout is a safe place, on the ground
+and in flight, whatever its door and power do.
+
+- The functioning modules of the worn suit absorb what they can and wear. A module with nothing left is gone.
+- Radiation and poison build up to 100 and then take health. Temperature takes health at once.
+- `self.climate` shows the conditions outside, also to someone inside a Scout on the ground. `self.exposure` shows the buildup and names what takes health now,
+  while a hazard still acts. `self.cargo.gear` shows the live condition of the modules. Wear does not change the cargo revision,
+  so it never refuses a player's request.
+- Wear and buildup live in the checkpointed character. The next committed change of the character, and every way out of the
+  world, stores them. A crash can take back up to the newest five seconds.
+- A death in a hazard ends the run with the cause `hazard`, once, and leaves the belongings where it happened.
+- No hazard acts on a character that is out of the world, and downtime of Core adds none.
+
+Walking and landing still end inside the starting zone, which has no hazards. Players meet them once a Scout can land
+elsewhere ([#1280](https://github.com/mr-exception/salimon/issues/1280)).
+
 ### Live flight
 
 The seated owner of a Scout can fly it to orbit and back. `forecast-flight` returns the duration, the energy,
@@ -316,9 +338,9 @@ outcrop stays visible with nothing remaining. `self.cargo` shows the character's
 committed load.
 
 Recovery compares every outcrop balance with its depletion record and refuses to start
-on a difference. The starter zone is published free of exposure hazards, so gathering
-has no hazard check there. Hunger and tiredness slow gathering, and `exhausted` stops it. Hazard
-limits on work wait for live hazards in [#1280](https://github.com/mr-exception/salimon/issues/1280).
+on a difference. Every published outcrop lies in the starting zone, which has no
+[hazards](#live-hazards), so gathering has no hazard check. Hunger and tiredness slow gathering,
+and `exhausted` stops it.
 
 `upgrade-tool` improves the character's own gathering tool once, for 2 carried mineral, at the
 Gear Bench of a ship it may use. The [playtest recipe](../../../core/src/crafting/gear-recipes.ts)
@@ -398,7 +420,7 @@ an item transfer, against the revisions the player saw.
   requested durability. It uses 1 mineral for up to 1,000 HP, sourced like a crafting recipe, and
   its result is collected with `claim-output`.
 
-No live hazard damages suits or their modules yet ([#1280](https://github.com/mr-exception/salimon/issues/1280)).
+[Live hazards](#live-hazards) wear the modules of the worn suit. Nothing damages suits yet.
 Ship modules are described under [live ship modules](#live-ship-modules).
 
 ### Live ship machines

@@ -7,6 +7,7 @@ import type { Use } from './uses.ts'
 /** What the online game offers, in the order in which a new player needs it. Progress is separate from the local game's guide. */
 const topics = {
   needs: { category: 'Survival', title: 'Hunger and tiredness', text: 'Make a ration at the Fabricator and eat it from your inventory. Log out in your Stasis pod to rest. A starving character loses health, and an exhausted one cannot work.' },
+  hazards: { category: 'Survival', title: 'Conditions outside', text: 'Radiation, heat and cold act on you away from the starting area. The modules in your suit absorb them and wear out. Radiation builds up to 100 and then harms you. Every Scout is a safe place.' },
   movement: { category: 'Surface', title: 'Movement', text: 'Walk with W A S D or right-click the ground. Escape stops you.' },
   gathering: { category: 'Surface', title: 'Gathering', text: 'Stand next to an outcrop and press E. Your character keeps working and takes one whole item at a time. Walking away or choosing Stop gathering ends the work.' },
   door: { category: 'Surface', title: 'The entry door', text: 'Every Scout has one door at its stern. Stand next to it and press E to open or close it. Other travelers can walk in through an open door.' },
@@ -36,12 +37,13 @@ type Signals = Record<OnlineTopic, boolean>
 export function guideSignals({ frame: { view: { self }, own }, state: { phase, intent, scout }, uses, open, help }: GuideScene): { readonly eligible: Signals; readonly observed: Signals } {
   const near = (...names: string[]) => uses.some(use => names.includes(use.kind === 'fixture' ? use.fixture : use.kind))
   const did = (kind: string) => phase === 'done' && !!intent && (intent.kind === 'interact' ? intent.action : intent.kind) === kind
-  const needy = !!self?.vitals && conditionsOf(self.vitals).some(({ id }) => id === 'hunger' || id === 'fatigue')
+  const needy = !!self && conditionsOf(self).some(({ id }) => id === 'hunger' || id === 'fatigue')
+  const { climate, exposure } = self ?? {}, exposed = !!exposure || !!climate && (climate.radiation > 0 || climate.toxicity > 0 || climate.temperatureC !== 24)
   const pilot = !!scout?.owned && near('cockpit')
   return {
-    eligible: { needs: needy, movement: true, gathering: near('outcrop'), door: near('door'), pod: near('pod'), crafting: near('fabricator', 'bench'),
+    eligible: { needs: needy, hazards: exposed, movement: true, gathering: near('outcrop'), door: near('door'), pod: near('pod'), crafting: near('fabricator', 'bench'),
       core: near('core', 'storage'), cockpit: pilot, flight: pilot, inventory: !!self?.cargo?.grams },
-    observed: { needs: did('eat') || needy && help, movement: own.walking, gathering: !!self?.gathering?.targetId, door: did('open') || did('close'),
+    observed: { needs: did('eat') || needy && help, hazards: exposed && help, movement: own.walking, gathering: !!self?.gathering?.targetId, door: did('open') || did('close'),
       pod: open === 'pod', crafting: open === 'fabricator' || open === 'bench', core: open === 'core' || open === 'storage',
       cockpit: own.posture === 'seated', flight: did('start-flight'), inventory: open === 'equipment' },
   }

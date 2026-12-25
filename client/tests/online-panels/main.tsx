@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { OnlineBenchPanel } from '../../src/online/OnlineBenchPanel.tsx'
 import { OnlineCockpitPanel } from '../../src/online/OnlineCockpitPanel.tsx'
 import { OnlineCorePanel } from '../../src/online/OnlineCorePanel.tsx'
 import { OnlineEquipmentPanel } from '../../src/online/OnlineEquipmentPanel.tsx'
 import { OnlineFabricatorPanel } from '../../src/online/OnlineFabricatorPanel.tsx'
+import { OnlineVitals } from '../../src/online/OnlineHud.tsx'
 import { OnlineLootPanel } from '../../src/online/OnlineLootPanel.tsx'
 import { OnlinePodPanel } from '../../src/online/OnlinePodPanel.tsx'
 import { OnlineStoragePanel } from '../../src/online/OnlineStoragePanel.tsx'
@@ -26,10 +27,12 @@ type Name = keyof typeof panels
 
 function Page() {
   const [open, setOpen] = useState<Name | null>(null)
+  const self = useSyncExternalStore(listener => server.subscribe(listener), () => server.self)
   const Panel = open && panels[open]
   return <main className="expedition-ui">
     {(Object.keys(panels) as Name[]).map(name => <button key={name} onClick={() => setOpen(name)}>Open {name}</button>)}
     {Panel && <Panel requests={requests} onClose={() => setOpen(null)} onCue={cue => window.cues.push(cue)} />}
+    {self?.climate && <div className="top-down-hud"><OnlineVitals self={self} darkCockpit={false} /></div>}
   </main>
 }
 

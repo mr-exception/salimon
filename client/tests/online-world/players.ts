@@ -124,7 +124,8 @@ export async function travel(player: Player, goal: Point2) {
     const from = canonical(player, id)
     const left = distance(from, goal)
     if (left < .1) return
-    const share = Math.min(1, 9 / left)
+    // In the smallest window, 9 m to the east would click the inventory.
+    const share = Math.min(1, 8 / left)
     let to: Point2 = [from[0] + (goal[0] - from[0]) * share, from[1] + (goal[1] - from[1]) * share]
     // A leg must not end on a Scout.
     if (share < 1) for (const { at } of scouts.values()) {

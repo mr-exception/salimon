@@ -35,6 +35,7 @@ import type { SimulationTick } from '../simulation/scheduler'
 import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
 import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
 import { openCrashes } from './crashes'
+import { hazardous, wornInventory } from './exposure'
 import { openFieldwork } from './fieldwork'
 import { openFlights } from './flights'
 import { openGathering, type PlacedDeposit } from './gathering'
@@ -83,7 +84,7 @@ const occupies = (avatar: Avatar, pod: PodModule) =>
 /** Compose the durable character lifecycle with the starter zone's fenced region owner. */
 export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const catalog = await openStarterCatalog()
-  const { source, world: publication, flight: kernel } = catalog
+  const { source, environment, world: publication, flight: kernel } = catalog
   const { starter: { regionId }, resources } = publication as { starter: { regionId: string };
     resources: { outcrops: readonly { id: string }[] } }
   const planetId = source.arrival.bodyId
@@ -127,13 +128,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const avatarOf = (run: Run) => current().effect.world.avatars[run._id]
   const occupantOf = (pod: PodModule) => Object.values(current().effect.world.avatars).find(avatar => occupies(avatar, pod))
 
+  /** People, ships and their things can rest anywhere on the published ground. */
   function onSurface(position: Point) {
     const radius = Math.hypot(...position)
-    if (!radius) return false
-    const elevation = source.terrain.elevationM(position)
-    const [x, y, z] = position
-    return y > 0 && Math.hypot(x, z) <= source.arrival.authoredCapRadiusM &&
-      Math.abs(radius - source.terrain.radiusM - elevation) <= surfaceToleranceM
+    return radius > 0 && Math.abs(radius - source.terrain.radiusM - source.terrain.elevationM(position)) <= surfaceToleranceM
   }
 
   /** The place where the ship that this outcome destroys came to rest. It can be anywhere on the planet. */
@@ -141,6 +139,19 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const { effect: { request, world } } = current()
     const flight = request.kind === 'crash' ? world.ships[request.shipId]?.flight : undefined
     return flight?.down !== undefined && distance(flight.motion.positionM, position) === 0
+  }
+
+  /** Conditions where a character is. A hull shelters everyone inside it. */
+  const climateOf = ({ frame }: Avatar) => frame.kind === 'planet-fixed' ? environment.climateAt(frame.position) : environment.shelter
+  /** Conditions outside the hull of a ship on the ground, or at a place on the ground. Nothing is published for space. */
+  function outside({ ships }: World, { kind, position, supportId }: LifecycleFrame) {
+    if (kind === 'planet-fixed') return environment.climateAt(position)
+    const ship = ships[supportId]
+    return ship && !ship.flight ? environment.climateAt(ship.frame.position) : undefined
+  }
+  const unsafeOutside = (pod: PodModule) => {
+    const climate = outside(current().effect.world, pod.frame)
+    return !climate || hazardous(climate)
   }
 
   /** An ended connection frees the chair. The character stays in it only while every spot beside it is taken. */
@@ -239,12 +250,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     // No live system can start combat or deal damage yet. Its owner must supply these facts when it is composed.
     async combat() { return { active: false, lastDamageTick: null } },
     async arrival(_run, pod, tick) {
-      // Provisioning only admits starter sites whose published exterior is free of exposure hazards. Space is not.
       return { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick.tick, ready: !occupantOf(pod),
-        habitable: operationalPod(pod), outsideUnsafe: Boolean(current().effect.world.ships[pod.shipId]?.flight) }
+        habitable: operationalPod(pod), outsideUnsafe: unsafeOutside(pod) }
     },
     async offlineLootAnchor(_run, pod, tick) { return { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick.tick } },
-    async exitHazard() { return false },
+    async exitHazard(_run, pod) { return unsafeOutside(pod) },
     async equipmentGift() { return false },
   }
 
@@ -320,12 +330,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (entered.kind === 'terminal') throw Error('Living run has a terminal outcome')
     const { presenceRevision, frame } = entered
     const binding = await bindings.findOne({ runId: run._id, active: true }, { session })
+    const meters = avatar ? avatar.exposure?.meters : run.exposure
     return { result: { ...entered, shipId: run.ownedShipId, podId: binding?.podId ?? null },
       change: { ...await resting(run._id, session), cargo: [{ runId: run._id, ...await items.carried(carrier(run), session) }],
         access: { runId: run._id, storage: await items.stored(regionId, run.actorId, session) },
         journal: { runId: run._id, ...await journals.read(run, session) },
         avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
-          fence: context.tick.fence, frame, ownedShipId: run.ownedShipId, vitals: rested(avatar ?? run, context.tick.tick) }] } }
+          fence: context.tick.fence, frame, ownedShipId: run.ownedShipId, vitals: rested(avatar ?? run, context.tick.tick), ...(meters && { exposure: { meters } }) }] } }
   }
 
   async function perform(request: Intent, context: GameplayContext, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
@@ -532,8 +543,19 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** Keep the condition of a character that leaves the world alive, so that its time away counts as rest. */
-  async function retire({ runId, vitals }: Avatar, session: ClientSession) {
-    if (vitals) await runs.updateOne({ _id: runId, version: 1, status: 'alive' }, { $set: { vitals } }, { session })
+  async function retire({ runId, vitals, exposure: { meters } = {} }: Avatar, session: ClientSession) {
+    if (vitals) await runs.updateOne({ _id: runId, version: 1, status: 'alive' },
+      { $set: { vitals, ...(meters && { exposure: meters }) }, ...(!meters && { $unset: { exposure: '' } }) }, { session })
+  }
+
+  /** Commit the module wear of everyone whose inventory this outcome can move, before it does. */
+  async function settleWear({ request, world }: LifecycleEffect, session: ClientSession) {
+    for (const { runId, actorId, accountId, ownedShipId, frame, exposure } of Object.values(world.avatars)) {
+      const involved = request.kind === 'crash' ? frame.supportId === request.shipId
+        : request.kind !== 'pod-failure' && accountId === ('avatar' in request ? request.avatar : request).accountId
+      if (!involved || !exposure?.wear || !ownedShipId) continue
+      await items.wear({ characterId: runId, actorId, regionId, shipId: ownedShipId }, inventory => wornInventory(inventory, exposure.wear), session)
+    }
   }
 
   /** Settle one change that only concerns the character's own load. */
@@ -636,7 +658,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     Promise<{ result: Result; change: WorldChange }> {
     const { runId, presenceRevision } = avatar
     if (kind === 'die') {
-      const result = await die(context, { runId, presenceRevision }, 'starvation')
+      const result = await die(context, { runId, presenceRevision }, avatar.exposure?.harm ? 'hazard' : 'starvation')
       return { result, change: { removed: [runId], ...await loot.read([result.lootId], session) } }
     }
     if (kind === 'expire') {
@@ -688,6 +710,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (active) throw Error('Overlapping lifecycle settlement')
     active = { session, tick: live, epoch: tick.epoch, effect }
     try {
+      await settleWear(effect, session)
       const { result, change = {} } = request.kind === 'intent' ? await perform(request, context, active) :
         request.kind === 'crash' ? await crash(request.shipId, effect, context, session) :
         request.kind === 'pod-failure' ? await failPod(request, context, session) :
@@ -716,7 +739,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       step(state, tick, commands, blocked) {
         // Machines run first, so a request at this tick builds on the work that this tick paid for.
         const flown = flights.step(stepMachines(state, tick.tick), tick)
-        const next = stepOnline(stepVitals(flown, tick.fence, tick.tick), tick, commands, blocked, (state, at) => {
+        const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, climateOf), tick, commands, blocked, (state, at) => {
           const work = gathering.complete(state, at)
           return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) }
         })
@@ -798,5 +821,5 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return stores.length && live ? { stores, machines: live.machines } : undefined
   }
   const lootInReach = (state: OnlineState, avatar: Avatar) => Object.values(state.loot).filter(container => loot.reaches(avatar, container))
-  return { ...region, gathering, lootInReach, storageInReach, shipInUse, nearby: walking.nearby }
+  return { ...region, gathering, lootInReach, storageInReach, shipInUse, outside, nearby: walking.nearby }
 }

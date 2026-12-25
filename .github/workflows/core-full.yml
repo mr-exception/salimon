@@ -30,7 +30,8 @@ jobs:
   gameplay-browsers:
     name: Two browsers on live gameplay
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The journeys draw 3D without a graphics card, so they take most of 15 minutes.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: client

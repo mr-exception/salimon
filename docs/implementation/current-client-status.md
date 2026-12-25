@@ -180,6 +180,8 @@ never commands the Scout. The flight programs stand beside it.
 - **The way in and out:** one action leaves the view and the chair. Without energy the view closes, the pilot stays seated,
   and only the player can open it again. A lost connection frees the chair in Core, so the view closes on return.
   The cockpit still opens its panel first, because that is where the thrusters are repaired and upgraded.
+- **Drawing:** reports from Core can arrive faster than a slow device draws, so the view draws at most one picture per
+  frame, of the latest report.
 - **Loading:** the renderer is a separate download that starts when an owner opens the cockpit. If it fails, or without
   WebGL, the flight programs and readings stay usable.
 

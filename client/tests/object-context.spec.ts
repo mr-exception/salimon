@@ -78,8 +78,8 @@ test('MENU-892 built transformed edge clamp, repeated pixels and HUD isolation',
   const scale = await scene(page).getAttribute('data-camera-scale')
   await menu(page).hover(); await page.mouse.wheel(0, 300); await page.clock.runFor(64)
   expect(await scene(page).getAttribute('data-camera-scale')).toBe(scale)
-  // Restore the keyboard-focused row after hover before deterministic capture.
-  await page.keyboard.press('Home')
+  // Both captures need the same focused row and the same pointer position, because the row under the pointer is highlighted.
+  await page.keyboard.press('Home'); await page.mouse.move(915, 660)
   const original = await page.screenshot({ path: info.outputPath('edge-menu.png') })
   await page.keyboard.press('Escape')
   const closed = await page.screenshot({ path: info.outputPath('edge-closed.png') })

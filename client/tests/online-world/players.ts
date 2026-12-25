@@ -4,7 +4,7 @@ import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import { RESOURCE_SAVE_KEY } from '../../src/resourceCatalog.ts'
 import { observeAudio } from '../audioCapture.ts'
-import { GROUND, readSnapshot, spotOf, type OnlineView } from '../../src/online/world.ts'
+import { GROUND, onlineCatalog, readSnapshot, spotOf, type OnlineView } from '../../src/online/world.ts'
 
 export const localSave = 'a local expedition that online play must not touch'
 
@@ -121,10 +121,11 @@ function aroundPeople(player: Player, from: Point2, to: Point2): Point2 {
   return to
 }
 
-/** Whether a route can end here: neither at a Scout nor at an outcrop. */
+/** Whether a route can end here: neither at a Scout, nor at an outcrop, nor beyond the edge of the starting zone. */
 export function free(player: Player, spot: Point2): boolean {
-  const { scouts, objects } = player.view()
-  return [...scouts.values()].every(({ at }) => !at || Math.abs(spot[0] - at[0]) >= 5 || Math.abs(spot[1] - at[1]) >= 9) &&
+  const { chart, scouts, objects } = player.view()
+  return (chart.id !== '' || Math.hypot(...spot) < onlineCatalog.walkLimitM) &&
+    [...scouts.values()].every(({ at }) => !at || Math.abs(spot[0] - at[0]) >= 5 || Math.abs(spot[1] - at[1]) >= 9) &&
     [...objects.values()].every(({ deposit, place }) => !deposit || distance(place.point, spot) >= 2)
 }
 

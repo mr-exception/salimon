@@ -212,7 +212,8 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   await loser.page.getByRole('button', { name: 'Leave world' }).click()
   await dialog(loser, 'Leave the world?').getByRole('button', { name: 'Leave world' }).click()
   await expect(loser.page.locator('.online-notice')).toContainText('You left the world')
-  await travel(finder, [spot[0], spot[1] + 1])
+  // Some places lie near the edge of the starting zone, so step towards its middle.
+  await travel(finder, [spot[0] + (spot[0] > 0 ? -1 : 1), spot[1]])
   await finder.page.getByRole('button', { name: 'Search dropped belongings' }).click()
   const loot = dialog(finder, 'Dropped belongings'), answer = loot.getByLabel('Server feedback')
   await loot.getByRole('button', { name: `Take ${dropped} Banded mineral` }).click()

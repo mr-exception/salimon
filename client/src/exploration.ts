@@ -1,6 +1,7 @@
+import { coordinateIdentity, describeMark, INSPECTION_RANGE_M, recordMark, type MarkProvenance } from '../../core/src/exploration/field-marks.ts'
 import { AUTHORED_SURFACE } from './authoredSurface.ts'
 import { ORIGIN, relativeM } from './coordinates.ts'
-import { definitionDigest, planetDefinition, type PlanetReference } from './planetDefinition.ts'
+import { planetDefinition, type PlanetReference } from './planetDefinition.ts'
 import { sampleGeology } from './planetGeology.ts'
 import { depositNeighborhood } from './planetDeposits.ts'
 import { localToSurface, surfaceRegion, surfaceToLocal, validateSurfaceLocation, type SurfaceLocation, type SurfaceRegion } from './surfaceCoordinates.ts'
@@ -21,12 +22,11 @@ export interface FieldMark {
   readonly location: SurfaceLocation
   readonly definition: PlanetReference
   readonly landmarkId: string | null
-  readonly provenance: 'known-physical-source' | 'personally-observed-estimate' | 'user-note'
+  readonly provenance: MarkProvenance
   readonly name: string
   readonly note: string
 }
-export const MAX_FIELD_MARKS = 256
-export const INSPECTION_RANGE_M = 12
+export { INSPECTION_RANGE_M, MAX_FIELD_MARKS } from '../../core/src/exploration/field-marks.ts'
 export const LOCAL_FIX_RANGE_M = 384
 
 /** A sparse interpretation of existing physical relief, never extra obstacles or
@@ -79,21 +79,15 @@ export function surfaceAnchor(location: SurfaceLocation, state: TopDownState): A
 export function createFieldMark(state: TopDownState, name: string, note: string, landmarkId?: string): FieldMark {
   const location = playerSurface(state)
   if (!location || state.scoutLocation.ship.mode === 'destroyed') throw Error('Field marking requires a living surface expedition.')
-  if (typeof name !== 'string' || typeof note !== 'string' || name.length > 48 || note.length > 160 || /[\u0000-\u001f]/.test(name + note)) throw Error('Use a name up to 48 characters and a note up to 160 characters.')
   const landmark = landmarkId ? localLandmarks(state).find(l => l.id === landmarkId) : undefined
   if (landmarkId && !landmark) throw Error('Landmark is outside local inspection range.')
   const definition = planetDefinition(location.bodyId, state.scoutLocation.surface.definition)
   validateSurfaceLocation(location, definition)
   const target = landmark?.location ?? location
-  const identity = landmark?.id ?? definitionDigest({definition: definition.digest, bodyId: target.bodyId, coordinateDm: target.radialM.map(n => Math.round(n * 10))})
-  return { version: 1, id: `mark:v1:${identity}`, location: target, definition: {bodyId:definition.bodyId,version:definition.version,digest:definition.digest},
-    landmarkId: landmark?.id ?? null, provenance: landmark ? 'known-physical-source' : note.trim() ? 'user-note' : 'personally-observed-estimate',
-    name: name.trim() || landmark?.label || 'Field location', note: note.trim() }
+  return { version: 1, ...describeMark(coordinateIdentity(target.bodyId, definition.digest, target.radialM), landmark, name, note),
+    location: target, definition: {bodyId:definition.bodyId,version:definition.version,digest:definition.digest} }
 }
-export function recordFieldMark(marks: readonly FieldMark[], mark: FieldMark): readonly FieldMark[] {
-  if (!marks.some(m => m.id === mark.id) && marks.length >= MAX_FIELD_MARKS) throw Error('Field notebook full (256 marks).')
-  return [...marks.filter(m => m.id !== mark.id), structuredClone(mark)].sort((a, b) => a.id.localeCompare(b.id))
-}
+export const recordFieldMark = (marks: readonly FieldMark[], mark: FieldMark) => recordMark(marks, structuredClone(mark))
 export interface WalkingFix { readonly home: string; readonly travelledM: number }
 const homeKey = (state: TopDownState) => `${state.scoutLocation.siteId}:${JSON.stringify(state.scoutLocation.surface)}`
 /** Visual reacquisition near the hull starts a new local dead-reckoning budget.

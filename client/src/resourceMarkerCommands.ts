@@ -1,3 +1,4 @@
+import { validMarkerName } from '../../core/src/exploration/field-marks.ts'
 import { MARKER_KIT_ID } from './scoutFabricator.ts'
 import { createFieldMark, recordFieldMark } from './exploration.ts'
 import { survivalPolicy } from './survival.ts'
@@ -47,7 +48,7 @@ export function renameMarker(session: SessionState, commit: CommitResourceSave, 
   if (session.error || session.survival.health === 0) return false
   try {
     if (!Number.isSafeInteger(revision) || revision !== session.snapshot.revision) throw Error('Stale marker revision')
-    if (typeof name !== 'string' || !name.trim() || name.length > 48 || /[\u0000-\u001f]/.test(name)) throw Error('Use a marker name of 1–48 characters.')
+    if (!validMarkerName(name)) throw Error('Use a marker name of 1–48 characters.')
     if (!session.snapshot.deployedMarkers.some(m => m.id === id)) throw Error('Unknown deployed marker')
     return commit({ ...session.snapshot, deployedMarkers: session.snapshot.deployedMarkers.map(m => m.id === id ? { ...m, name: name.trim() } : m) })
   } catch (error) { session.feedback = (error as Error).message; return false }

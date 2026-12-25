@@ -1,11 +1,12 @@
-import { definitionDigest, planetDefinition, type PlanetReference } from './planetDefinition.ts'
+import { coordinateIdentity, MAX_VISITS, recordRegionVisit, validMarkerName, validMarkText } from '../../core/src/exploration/field-marks.ts'
+import { planetDefinition, type PlanetReference } from './planetDefinition.ts'
 import { surfaceRegion, validateSurfaceLocation, type SurfaceLocation } from './surfaceCoordinates.ts'
 import { MAX_FIELD_MARKS, playerSurface, regionLandmarks, type FieldMark } from './exploration.ts'
 import { AUTHORED_SURFACE } from './authoredSurface.ts'
 import type { TopDownState } from './topDownRuntime.ts'
 import type { SiteStates } from './surfaceSite.ts'
 
-export const MAX_VISITS = 128
+export { MAX_VISITS } from '../../core/src/exploration/field-marks.ts'
 export interface RegionVisit {
   readonly regionId: string
   readonly location: SurfaceLocation
@@ -22,9 +23,8 @@ export function recordVisit(journal: ExpeditionJournal, world: TopDownState): Ex
   const location = playerSurface(world)
   if (!location) return journal
   const region = surfaceRegion(location, world.scoutLocation.surface.definition)
-  if (journal.visits.at(-1)?.regionId === region.id) return journal
-  return { ...journal, visits: [...journal.visits.filter(v => v.regionId !== region.id),
-    { regionId: region.id, location, definition: region.definition }].slice(-MAX_VISITS) }
+  const visits = recordRegionVisit(journal.visits, { regionId: region.id, location, definition: region.definition })
+  return visits === journal.visits ? journal : { ...journal, visits }
 }
 function fields(value: unknown, expected: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join() !== expected) throw Error('Invalid expedition journal fields')
@@ -46,10 +46,10 @@ export function validateJournal(value: unknown, sites: SiteStates): ExpeditionJo
   const marks = raw.marks.map(value => {
     const mark = fields(value, 'definition,id,landmarkId,location,name,note,provenance,version') as unknown as FieldMark
     const region = physical(mark.location, mark.definition)
-    if (mark.version !== 1 || typeof mark.name !== 'string' || !mark.name.trim() || mark.name.length > 48 || typeof mark.note !== 'string' || mark.note.length > 160 || /[\u0000-\u001f]/.test(mark.name + mark.note)) throw Error('Invalid field note')
+    if (mark.version !== 1 || !validMarkerName(mark.name) || !validMarkText(mark.name, mark.note)) throw Error('Invalid field note')
     let identity: string
     if (mark.landmarkId === null) {
-      identity = definitionDigest({ definition: mark.definition.digest, bodyId: mark.location.bodyId, coordinateDm: mark.location.radialM.map(n => Math.round(n * 10)) })
+      identity = coordinateIdentity(mark.location.bodyId, mark.definition.digest, mark.location.radialM)
       if (mark.provenance !== (mark.note.trim() ? 'user-note' : 'personally-observed-estimate')) throw Error('Invalid field provenance')
     } else {
       if (typeof mark.landmarkId !== 'string' || mark.provenance !== 'known-physical-source') throw Error('Invalid landmark observation')

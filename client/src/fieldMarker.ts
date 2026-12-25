@@ -1,3 +1,4 @@
+import { MARKER_GUIDANCE_RANGE_M } from '../../core/src/exploration/field-marks.ts'
 import { planetDefinition } from './planetDefinition.ts'
 import { validateJournal } from './expeditionJournal.ts'
 import { MAX_FIELD_MARKS, playerSurface, surfaceAnchor, surfaceDistance, type FieldMark } from './exploration.ts'
@@ -5,7 +6,7 @@ import { relativeAnchor, worldToView } from './topDownFrames.ts'
 import { PLAYER_ID, type TopDownState } from './topDownRuntime.ts'
 import type { SiteStates } from './surfaceSite.ts'
 
-export const MARKER_GUIDANCE_RANGE_M = 384
+export { MARKER_GUIDANCE_RANGE_M } from '../../core/src/exploration/field-marks.ts'
 /** Deployed kits are separate from free notebook observations. Their count is
  * the durable manufactured-item receipt; they cannot be reclaimed or deleted. */
 export function validateDeployedMarkers(value: unknown, sites: SiteStates): readonly FieldMark[] {

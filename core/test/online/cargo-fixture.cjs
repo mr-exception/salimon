@@ -26,6 +26,14 @@ async function beside(id, metres) {
 /** A place in a Scout's cargo bay, within reach of its storage. */
 const inBay = (shipId, z = 4.25) => ({ kind: 'ship-local', supportId: shipId, position: [.7, 0, z] })
 
+/** Walk on a route of Core and tell how it ended. A late snapshot can still show the end of the walk before this one. */
+async function walkRoute(client, frameId, [x, y]) {
+  const { status, sequence } = await client.ask({ kind: 'walk-to', frameId, x, y })
+  assert.equal(status, 'accepted')
+  await client.see(({ self }) => self?.lastProcessedInputSequence === sequence && ['arrived', 'failed'].includes(self.route))
+  return client.last().self.route
+}
+
 async function gather(client, id) {
   assert.equal((await act(client, 'equip-tool', 'gathering-tool')).status, 'accepted')
   assert.equal((await act(client, 'gather', id)).status, 'accepted')
@@ -60,4 +68,4 @@ const drawnBetween = (before, after) => {
   return (to - from) * 5300 / 60 + 1000 * (Math.floor(to / 300) - Math.floor(from / 300))
 }
 
-module.exports = { act, atMachine, beside, biomass, drawnBetween, gather, inBay, itemJ, machine, mineral, move, newCharacter, prepare, removed, reserveJ, run, systemsJ }
+module.exports = { act, atMachine, beside, biomass, drawnBetween, gather, inBay, itemJ, machine, mineral, move, newCharacter, prepare, removed, reserveJ, run, systemsJ, walkRoute }

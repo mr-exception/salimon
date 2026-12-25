@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { act, newCharacter, prepare } = require('./cargo-fixture.cjs')
+const { act, newCharacter, prepare, walkRoute } = require('./cargo-fixture.cjs')
 const { online, rewriteCheckpoint, wholeZone } = require('./fixture.cjs')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 const { openGround } = require('../../dist/world/ground')
@@ -96,11 +96,7 @@ test('a Scout lands on a chosen site, its pilot walks there, and it returns to i
   // Only the pilot seat shows what the scanner found.
   await landed.see(({ self }) => !self.scanner)
   assert.deepEqual(contacts(landed), [])
-  const walk = async (frameId, [x, y]) => {
-    const before = landed.last().tick
-    await landed.ask({ kind: 'walk-to', frameId, x, y })
-    await landed.see(({ tick, self }) => BigInt(tick) > BigInt(before) + 10n && self.route === 'arrived')
-  }
+  const walk = async (frameId, spot) => assert.equal(await walkRoute(landed, frameId, spot), 'arrived')
   await walk('ship:' + shipId, [0, 4.4])
   assert.equal((await act(landed, 'open', shipId + ':entry')).status, 'accepted')
   await walk('planet:starter-s000007:' + chart.id, [centre[0] + 4, centre[1] + 9])

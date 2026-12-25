@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { randomUUID } = require('node:crypto')
-const { act, inBay, move, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
+const { act, inBay, move, newCharacter, prepare, run, walkRoute } = require('./cargo-fixture.cjs')
 const { editEntries, online, rewriteCheckpoint, until } = require('./fixture.cjs')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 const { openGround } = require('../../dist/world/ground')
@@ -60,11 +60,7 @@ test('two people board a wreck, share exactly what it holds and leave again, als
   assert.deepEqual(inside(first.client, wreckId).sort(), records.map(({ _id }) => 'loot:' + _id).sort())
   assert.equal(first.client.last().self.loot, undefined)
 
-  const walk = async ({ client }, frameId, [x, y], route = 'arrived') => {
-    const before = client.last().tick
-    await client.ask({ kind: 'walk-to', frameId, x, y })
-    await client.see(({ tick, self }) => BigInt(tick) > BigInt(before) + 10n && self.route === route)
-  }
+  const walk = async ({ client }, frameId, spot, route = 'arrived') => assert.equal(await walkRoute(client, frameId, spot), route)
   // Standing close outside the hull reaches nothing.
   await walk(first, 'planet:starter-s000007:' + chart.id, [x + 3.4, y + 4.25])
   assert.equal(first.client.last().self.loot, undefined)

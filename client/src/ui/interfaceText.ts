@@ -89,6 +89,7 @@ export const onlineText = {
   newCharacter: 'Create your character',
   died: 'Your character has died',
   diedOutside: 'It was exposed to the conditions outside for too long. You start with a new character and a new Scout.',
+  diedInPod: 'Another traveler took the pod that it slept in. You start with a new character and a new Scout.',
   newCharacterDetail: 'You start with a new character and a new Scout.',
   create: 'Create character',
   createRefused: 'The character could not be created. Try again later.',

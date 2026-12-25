@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 11
-export const gameplaySubprotocol = 'salimon.gameplay.v11'
+export const gameplayVersion = 12
+export const gameplaySubprotocol = 'salimon.gameplay.v12'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -16,6 +16,9 @@ export const gameplayPath = '/api/v1/gameplay'
 export type LifecycleIntent =
   | { readonly kind: 'provision' | 'leave' | 'prepare-logout' | 'issue-transfer-code' | 'revoke-transfer-code' }
   | { readonly kind: 'confirm-logout' | 'cancel-logout'; readonly confirmationId: string }
+  /** Answer the warning that entering a pod kills the character asleep in it. Confirming claims the pod and enters it. */
+  | { readonly kind: 'confirm-claim'; readonly podId: string; readonly confirmationId: string }
+  | { readonly kind: 'cancel-claim'; readonly confirmationId: string }
   | { readonly kind: 'submit-transfer'; readonly podId: string; readonly code: string }
   | { readonly kind: 'review-transfer'; readonly proposalId: string; readonly decision: 'read' | 'approve' | 'reject' }
   | { readonly kind: 'confirm-transfer-death'; readonly runId: string; readonly proposalId: string;
@@ -134,6 +137,7 @@ export type GameplayIntent =
   /** Walk around obstacles to a spot, given by its x and z offsets in a visible frame. */
   | { readonly kind: 'walk-to'; readonly frameId: string; readonly x: number; readonly y: number }
   /** `open` and `close` use `<shipId>:entry`, `sit`, `stand`, `allow-docking`, `refuse-docking` and everything about stabilizers use `<shipId>:cockpit`, `enter-pod` uses the pod ID.
+   * Entering a pod that is not the character's own claims it, or asks first with `confirm-claim` when that would kill someone.
    * `equip-tool` and `stow-tool` use `gathering-tool`, `gather` and `stop-gathering` use the outcrop's entity ID.
    * Actions name the wanted state, so a repeated request never undoes itself. */
   | { readonly kind: 'interact'; readonly action: PhysicalAction | 'sit' | 'enter-pod'; readonly targetId: string }
@@ -325,6 +329,13 @@ export interface ShipView {
   readonly locker?: { readonly items: Readonly<Record<string, number>>; readonly progress: number }
 }
 
+/** The pod within reach. Entering a `foreign` one claims it. A `broken` one has no power or no condition left. */
+export interface PodView {
+  readonly id: string
+  readonly state: typeof podStates[number]
+}
+const podStates = ['own', 'foreign', 'occupied', 'broken'] as const
+
 export type ClimateView = Climate
 export interface ExposureView {
   readonly radiation: number
@@ -349,6 +360,10 @@ export interface VisibleSnapshot {
     readonly storage?: readonly StorageView[]
     readonly loot?: readonly LootView[]
     readonly ship?: ShipView
+    /** The pod that the character is assigned to, anywhere. Absent without one. */
+    readonly podId?: string
+    /** Present while the character stands next to a pod. */
+    readonly pod?: PodView
     /** Present while the gathering tool is in hand. Work that ends by itself says why. */
     readonly gathering?: { readonly targetId?: string; readonly progress?: number;
       readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' | 'exhausted' }
@@ -414,6 +429,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ...['provision', 'leave', 'prepare-logout', 'issue-transfer-code', 'revoke-transfer-code'].map(kind => [kind, {}] as const),
   ['confirm-logout', { confirmationId: id }],
   ['cancel-logout', { confirmationId: id }],
+  ['confirm-claim', { podId: id, confirmationId: id }],
+  ['cancel-claim', { confirmationId: id }],
   ['submit-transfer', { podId: id, code: value => typeof value === 'string' && value.length <= 64 }],
   ['review-transfer', { proposalId: id, decision: value => ['read', 'approve', 'reject'].includes(value as string) }],
   ['confirm-transfer-death', { runId: id, proposalId: id, offlineRunId: id }],
@@ -696,6 +713,11 @@ function validGuidance(value: unknown) {
       Array.isArray(guidance.direction) && guidance.direction.length === 2 && guidance.direction.every(axis))
 }
 
+function validPod(value: unknown) {
+  const pod = fields(value)
+  return pod !== null && exact(pod, ['id', 'state']) && id(pod.id) && podStates.includes(pod.state as PodView['state'])
+}
+
 function validSelf(value: unknown) {
   const self = fields(value)
   if (!self || !id(self.characterId) || !counter(self.lastProcessedInputSequence)) return false
@@ -704,7 +726,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

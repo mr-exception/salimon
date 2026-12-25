@@ -27,7 +27,7 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v11`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v12`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
@@ -74,7 +74,8 @@ two players through [meeting, docking, a visit and a wreck](../../../core/test/o
 [`core/test/online`](../../../core/test/online).
 
 The last column names the browser checks of the online game. `world` and `journey` play the built page against the
-compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](../../../client/tests/online-journey.spec.ts)).
+compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](../../../client/tests/online-journey.spec.ts)), and so does
+[`pod-claim`](../../../client/tests/online-pod-claim.spec.ts).
 `panels` uses a [sample server](../../../client/tests/online-panels.spec.ts) with Core's rules.
 
 | Former browser game | Live server | Evidence | Online page |
@@ -95,6 +96,7 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Crash | Yes, kills everyone aboard and leaves a wreck | `flying`, `wrecks` | `journey` |
 | Reconnect, 60 s grace, sleep in the pod | New online | Journey, `gameplay`, `pods` | `world`, `journey` |
 | Pod transfer by code | New online | `gameplay` | `journey`, `panels` |
+| Claiming another pod by entering it | New online | `pod-claims` | `pod-claim`, `panels` |
 | Dropped loot, also dropped on purpose | New online | Journey, `loot`, `wrecks` | `journey`, `panels` |
 | Manual flight and speed-gated landing | **No.** Replaced by flight programs. Free manoeuvres have open decisions | None | Not offered |
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |

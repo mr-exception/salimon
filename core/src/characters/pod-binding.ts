@@ -155,6 +155,8 @@ export function openPodBinding(db: Db, ports: BindingPorts) {
       return runs.execute({ ...context, intent: { phase: 'prepare', action } }, async records => {
         const target = await readTarget(records, action, ports)
         if (!target.fatal) throw Error('No offline death to confirm')
+        // Only the latest warning can be confirmed.
+        await confirmations.deleteMany({ accountId: context.accountId, actorId: context.actorId }, { session: records.session })
         await confirmations.insertOne({ ...scope, fingerprint: fingerprint(action, target) },
           { session: records.session })
         return { confirmationId: id, offlineRunId: target.assigned!._id, outcome: 'permanent-death' as const }

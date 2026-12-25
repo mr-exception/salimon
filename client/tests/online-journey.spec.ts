@@ -788,7 +788,7 @@ test('AC-1 AC-2 a traveler moves into the pod of another Scout and logs out ther
   await pod.getByRole('button', { name: 'Close Stasis pod' }).click()
   await host.page.getByRole('button', { name: 'Leave world' }).click()
   const leave = dialog(host, 'Leave the world?')
-  await expect(leave).toContainText('If they took it, your character dies for good')
+  await expect(leave).toContainText('You have no pod. Your character dies for good if you leave.')
   await leave.getByRole('button', { name: 'Leave world' }).click()
   await expect(host.page.locator('.online-notice')).toContainText('Your character has died')
 })

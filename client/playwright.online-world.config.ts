@@ -4,7 +4,7 @@ import { defineConfig } from '@playwright/test'
 const origin = 'https://127.0.0.1:4492'
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['online-cutover.spec.ts', 'online-world.spec.ts', 'online-journey.spec.ts'],
+  testMatch: ['online-cutover.spec.ts', 'online-world.spec.ts', 'online-journey.spec.ts', 'online-pod-claim.spec.ts'],
   timeout: 180_000,
   expect: { timeout: 20_000 },
   outputDir: process.env.SALIMON_EVIDENCE_DIR ?? 'test-results/online-world',

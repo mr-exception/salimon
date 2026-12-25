@@ -39,6 +39,7 @@ export function conditionsOf(self: OwnState, darkCockpit = false): readonly Cond
       : hunger < .2 ? [{ id: 'hunger', level: 'advisory', text: 'Very hungry. You move and mine more slowly.' } as const] : [],
     ...fatigue === 0 ? [{ id: 'fatigue', level: 'warning', text: 'Exhausted. You cannot work until you have rested. Log out in your pod to rest.' } as const]
       : fatigue <= .2 ? [{ id: 'fatigue', level: 'advisory', text: 'Very tired. You move and mine more slowly.' } as const] : [],
+    ...self.podId === undefined ? [{ id: 'no-pod', level: 'advisory', text: 'You have no pod. If you leave the world, your character dies for good.' } as const] : [],
     ...health <= MAX_HEALTH / 4 ? [{ id: 'health', level: 'critical', text: 'Low health.' } as const] : [],
   ]
 }

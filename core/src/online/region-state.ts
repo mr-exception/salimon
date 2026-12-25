@@ -247,9 +247,13 @@ export interface OnlineState extends World {
   readonly cargo: Readonly<Record<string, Cargo>>
   /** Committed ship storage that each of those characters may use, read again on entering. */
   readonly storage: Readonly<Record<string, readonly StoredCargo[]>>
+  /** The pod that each of those characters is assigned to, and the ship it is in, read again on entering. */
+  readonly assigned: Readonly<Record<string, AssignedPod>>
   /** Committed private journals of those characters, read again on entering. */
   readonly journals: Readonly<Record<string, FieldJournal>>
 }
+
+export interface AssignedPod { readonly podId: string; readonly shipId: string }
 
 /** Durable recovery overlay for one lifecycle outcome. */
 export interface WorldChange {
@@ -272,6 +276,8 @@ export interface WorldChange {
   readonly powered?: readonly LiveMachines[]
   /** What the hull of a ship carries now. Everything else about that ship went on meanwhile. */
   readonly hulls?: readonly { readonly shipId: string; readonly units: readonly LiveStabilizer[] }[]
+  /** The pod that a character has from now on, or null without one. Whoever had it before lost it. */
+  readonly assigned?: { readonly runId: string; readonly pod: AssignedPod | null }
   /** Pods whose offline occupant or condition this outcome set, beside the machines above. */
   readonly pods?: readonly { readonly shipId: string; readonly sleeper: string | null; readonly power?: LivePod['power'] }[]
   /** A character that ate one ration. */
@@ -293,7 +299,7 @@ export interface WorldChange {
 
 /** Lifecycle outcomes settle one at a time, so every effect sees the preceding one. */
 export const lifecycleScope = 'character-lifecycle'
-export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, markers: {}, wrecks: {}, scans: {}, sightings: {}, cargo: {}, storage: {}, journals: {} }
+export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, markers: {}, wrecks: {}, scans: {}, sightings: {}, cargo: {}, storage: {}, assigned: {}, journals: {} }
 
 export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Avatar => avatar?.fence === fence
 
@@ -396,6 +402,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   const deposits = { ...state.deposits }
   const cargo = { ...state.cargo }
   let storage = { ...state.storage }
+  let assigned = { ...state.assigned }
   const journals = { ...state.journals }
   let loot = { ...state.loot }
   for (const changed of change.avatars ?? []) {
@@ -421,6 +428,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     delete tools[runId]
     delete cargo[runId]
     delete storage[runId]
+    delete assigned[runId]
     delete journals[runId]
   }
   const { machineTick } = state
@@ -436,6 +444,11 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     if (avatar?.exposure?.wear) avatars[runId] = { ...avatar, exposure: unsettled(avatar.exposure, carried.inventory) }
   }
   if (change.access) storage[change.access.runId] = change.access.storage
+  if (change.assigned) {
+    const { runId, pod } = change.assigned
+    assigned = Object.fromEntries(Object.entries(assigned).filter(([holder, { podId }]) => holder !== runId && podId !== pod?.podId))
+    if (pod) assigned[runId] = pod
+  }
   if (change.journal) {
     const { runId, ...journal } = change.journal
     journals[runId] = journal
@@ -479,6 +492,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     delete ships[shipId]
     delete machines[shipId]
     delete scans[shipId]
+    assigned = Object.fromEntries(Object.entries(assigned).filter(([, pod]) => pod.shipId !== shipId))
     storage = Object.fromEntries(Object.entries(storage).map(([runId, stores]) => [runId, stores.filter(store => store.shipId !== shipId)]))
   }
   // Recovery records from before live machines hold one container without a list.
@@ -505,7 +519,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
       tools[runId] = rest
     }
   }
-  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, markers, wrecks, scans, cargo, storage, journals }
+  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, markers, wrecks, scans, cargo, storage, assigned, journals }
 }
 
 const codecVersion = 1

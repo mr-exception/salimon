@@ -123,7 +123,7 @@ opens the online versions. The local panels and saves exist only in the developm
 | [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit`, `drop-items`, `drop-gear` |
 | [Dropped belongings](../../client/src/online/OnlineLootPanel.tsx) | `take-loot`, `take-loot-gear` |
 | [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `interact` for the pilot chair, consent and stabilizer programs, `send-stabilizer`, `take-stabilizer`, and `repair-module` and `upgrade-module` for the thrusters |
-| [Stasis pod](../../client/src/online/OnlinePodPanel.tsx) | `interact` to enter, `prepare-logout`, `confirm-logout`, `cancel-logout`, `submit-transfer`, `confirm-transfer-death`, and `repair-module` and `upgrade-module` for the pod |
+| [Stasis pod](../../client/src/online/OnlinePodPanel.tsx) | `interact` to enter, `confirm-claim` and `cancel-claim` for someone else's pod, `prepare-logout`, `confirm-logout`, `cancel-logout`, `submit-transfer`, `confirm-transfer-death`, and `repair-module` and `upgrade-module` for the pod |
 | [Stasis transfer](../../client/src/online/OnlineTransferPanel.tsx) | `issue-transfer-code`, `revoke-transfer-code`, `review-transfer`, `commit-transfer` |
 | [Field notebook](../../client/src/online/OnlineNotebookPanel.tsx) | `record-mark`, `deploy-marker`, `rename-marker`, `read-notebook`, `follow-marker` |
 | World and inventory | `interact` for doors and gathering, `eat`, `leave` |
@@ -194,9 +194,12 @@ never commands the Scout. The flight programs stand beside it.
 
 A safe logout shows Core's estimate of how long the pod lasts before the player confirms it. If the answer to a logout
 is lost, the page asks for its outcome before it enters the world again, so a logout is never undone by reconnecting.
-Snapshots do not say which pod belongs to the character. The [connection](../../client/src/online/connection.ts) keeps
-that from Core's answers, together with the transfer code, which stays in memory only. An owner who offered the pod is
-not told whether the other traveler took it until the next entry, so the page warns before leaving.
+Snapshots say which pod belongs to the character, and the condition panel warns while it has none. The
+[connection](../../client/src/online/connection.ts) keeps the transfer code, which stays in memory only. An owner who offered
+the pod is warned before leaving, because the other traveler can take it at any moment.
+
+At [someone else's pod](../architecture/backend/backend-architecture.md#claiming-another-pod) the panel says what taking it means.
+If a character sleeps in it, a second warning asks for its death. A player whose character died that way learns why on return.
 
 The [browser checks](../../client/tests/online-panels.spec.ts) run with `npm run test:browser:panels`. They use a
 [sample server](../../client/tests/online-panels/sampleServer.ts) that settles requests with Core's own rules and the

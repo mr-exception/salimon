@@ -715,6 +715,34 @@ test('the pod warns before a logout that ends in death, and before another chara
   expect((await requests(page)).map(({ kind }) => kind)).not.toContain('confirm-logout')
 })
 
+test('a pod of someone else says what taking it means, and asks again before a sleeper dies', async ({ page }, info) => {
+  await open(page, 'pod')
+  const dialog = page.getByRole('dialog', { name: 'Stasis pod' }), button = (name: string) => dialog.getByRole('button', { name })
+  const reach = (state: 'foreign' | 'occupied' | 'broken') => page.evaluate(state => { window.server.pod = { id: 'pod-2', state }; window.server.publish() }, state)
+  await reach('occupied')
+  await expect(dialog).toContainText('Someone is inside this pod.')
+  await expect(button('Offer my pod')).toHaveCount(0)
+  await reach('broken')
+  await expect(dialog).toContainText('This pod does not work.')
+  await reach('foreign')
+  await expect(dialog).toContainText('it becomes yours, and you give up the one that you have now')
+  await page.evaluate(() => { window.server.told = [{ kind: 'confirm-claim', podId: 'pod-2', confirmationId: 'c' }, { cancelled: true }, { kind: 'confirm-claim', podId: 'pod-2', confirmationId: 'd' }] })
+  await button('Enter and take this pod').click()
+  await expect(dialog).toContainText('that character dies for good')
+  await expect(feedback(page)).toHaveText('Nothing has changed yet. Read the warning first.')
+  await dialog.evaluate(element => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+  await page.screenshot({ path: info.outputPath('pod-claim-warning.png') })
+  await button('Leave the pod alone').click()
+  await expect(feedback(page)).toHaveText('You left the pod alone.')
+  await button('Enter and take this pod').click()
+  await button('Take the pod and let the character die').click()
+  // The server says that something changed meanwhile, so the old warning is gone.
+  await expect(feedback(page)).toHaveText(/You did not take the pod, because something changed/)
+  await expect(button('Enter and take this pod')).toBeVisible()
+  expect(await requests(page)).toEqual([{ kind: 'interact', action: 'enter-pod', targetId: 'pod-2' }, { kind: 'cancel-claim', confirmationId: 'c' },
+    { kind: 'interact', action: 'enter-pod', targetId: 'pod-2' }, { kind: 'confirm-claim', podId: 'pod-2', confirmationId: 'd' }])
+})
+
 test('the vitals show the conditions outside and what the suit does against them', async ({ page }, info) => {
   await page.goto(url)
   const meet = (surroundings: object, remaining: string) => page.evaluate(([surroundings, remaining]) => {

@@ -9,25 +9,43 @@ import '../equipmentUi.css'
 
 const title = 'Stasis pod', eyebrow = 'Safe logout and recovery'
 
-/** Rest and log out in the pod, keep it working, or give it to another traveler. */
+/** Rest and log out in the pod, claim someone else's, keep it working, or give it to another traveler. */
 export function OnlinePodPanel({ requests, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
   const { self, scout, binding, closed } = state
   if (!self || !scout) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
-  const inside = scout.posture === 'in-pod', podId = binding?.podId
+  const inside = scout.posture === 'in-pod', here = self.pod
   const pod = self.ship?.modules.pod
   return <div className="expedition-ui online-panel equipment-panel"><EquipmentDialog open title={title} eyebrow={eyebrow} onDismiss={onClose}
     feedback={<PanelFeedback state={state} />} actions={<RetryAction requests={requests} state={state} />}>
     {inside ? <Logout state={state} requests={requests} /> : <section aria-label="Enter">
-      {podId ? <>
-        <p>You can only log out safely inside the pod that is assigned to you. Your character keeps everything and rests there.</p>
-        <Button unavailable={!!closed} disabledReason={pod?.status === 'broken' ? 'The pod is worn out. Repair it first.' : undefined}
-          onClick={() => requests.send({ kind: 'interact', action: 'enter-pod', targetId: podId }, 'You are in the pod.')}>Enter the pod</Button>
-      </> : <p>No pod is assigned to you. If you leave the world without one, your character dies for good.</p>}
+      <p>{binding?.podId ? 'You can only log out safely inside the pod that is assigned to you. Your character keeps everything and rests there.'
+        : 'No pod is assigned to you. If you leave the world without one, your character dies for good.'}</p>
+      {here?.state === 'own' && <Button unavailable={!!closed} onClick={() => requests.send({ kind: 'interact', action: 'enter-pod', targetId: here.id }, 'You are in the pod.')}>Enter the pod</Button>}
+      {here?.state === 'foreign' && <Claim podId={here.id} replaces={!!binding?.podId} state={state} requests={requests} />}
+      {here?.state === 'occupied' && <p>Someone is inside this pod.</p>}
+      {here?.state === 'broken' && <p>This pod does not work. {pod?.status === 'broken' ? 'It is worn out. Repair it first.' : 'It has no energy or is worn out.'}</p>}
     </section>}
     {!inside && pod && <ModuleService module="pod" view={pod} requests={requests} state={state} />}
-    {!inside && podId && scout.owned && <GiveAway podId={podId} state={state} requests={requests} />}
+    {!inside && here && here.id === binding?.podId && scout.owned && <GiveAway podId={here.id} state={state} requests={requests} />}
   </EquipmentDialog></div>
+}
+
+/** Take over a pod by entering it. Core asks again before that kills a character asleep in it. */
+function Claim({ podId, replaces, state: { answer, closed }, requests }: { podId: string; replaces: boolean; state: PanelState; requests: ShipRequests }) {
+  const done = 'You are in the pod. It is yours now.'
+  const confirmationId = answer?.kind === 'confirm-claim' && answer.podId === podId ? String(answer.confirmationId) : undefined
+  if (confirmationId !== undefined) return <>
+    <StatusMessage priority="critical">Another character sleeps in this pod while its player is away. If you take the pod, that character dies for good, and everything it carries stays here.</StatusMessage>
+    <div className="gear-actions">
+      <Button variant="danger" unavailable={!!closed} onClick={() => requests.send({ kind: 'confirm-claim', podId, confirmationId }, done)}>Take the pod and let the character die</Button>
+      <Button variant="secondary" unavailable={!!closed} onClick={() => requests.send({ kind: 'cancel-claim', confirmationId }, 'You left the pod alone.')}>Leave the pod alone</Button>
+    </div>
+  </>
+  return <>
+    <p>This pod is not yours. If you enter it, it becomes yours{replaces && ', and you give up the one that you have now'}. Whoever had it loses it. The Scout stays with its owner.</p>
+    <Button unavailable={!!closed} onClick={() => requests.send({ kind: 'interact', action: 'enter-pod', targetId: podId }, done)}>Enter and take this pod</Button>
+  </>
 }
 
 interface Estimate {

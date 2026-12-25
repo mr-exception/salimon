@@ -282,6 +282,9 @@ export class OnlineConnection {
     this.view = view
     if (view.self) {
       this.lastSeen = view
+      const { binding } = this, { podId = null } = view.self
+      // Another traveler can take the pod at any time. What was offered or accepted belonged to the old one.
+      if (binding && binding.podId !== podId) this.binding = { podId, ...(binding.code && { code: binding.code }) }
       this.failures = 0
       this.returning = true
       if (this.live) this.changed()

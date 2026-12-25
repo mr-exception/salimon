@@ -46,7 +46,8 @@ contents. Avoid embedding credentials in command arguments or version control.
 
 When composing a gameplay region, use `openChronyCheckpointedSimulation` with
 its fixed TT origin and owner-configured clock limits. Core's image includes
-`chronyc`. Run the time daemon in the deployment and expose its read-only
+`chronyc`, and its [entry point](src/hosting.ts) runs a daemon that only measures, from the
+servers in `GAMEPLAY_TIME_SERVERS`. Without that entry point, run the time daemon in the deployment and expose its read-only
 monitor on `127.0.0.1` in the same network namespace as Core. Supply the
 monitoring port, the absolute path to `chronyc`, and the path to a maintained
 read-only IERS-format `leap-seconds.list`. Configure the daemon to use the
@@ -75,7 +76,8 @@ default is `false`. Supply:
   `simulation`, `transport`, `visibility`, `chrony` and `clock`. The accepted fields are listed
   in the [parser](src/online/runtime-config.ts). There are no defaults. The
   [entry point test](test/online/main.test.cjs) contains a complete fixture, which
-  is not a production recommendation.
+  is not a production recommendation. The [proposed private settings](gameplay-settings.example.json) belong to the
+  [hosting guide](../docs/architecture/backend/private-launch-hosting.md).
 
 `epoch` is the universe's TT origin. The first activation pins it to the database.
 `simulation.tickDebt` also bounds how much downtime a restart can recover, at 60
@@ -90,7 +92,8 @@ The whole zone shares one command queue. `simulation.queuedCommands` needs room 
 command from every player at once, or Core answers some of them with `unavailable`.
 When the database is lost, Core stops the game at once and stays closed, also after the
 database returns. `/api/v1/health/ready` then reports `simulation: unavailable` until
-Core is restarted. Docker does not restart an unhealthy container by itself.
+Core is restarted. The image's [entry point](src/hosting.ts) ends the container when only a restart helps, so that its restart
+policy brings the world back. `npm start` runs Core without that.
 `visibility.distanceM` is how far a player sees other characters and Scouts. The
 approved value is 100.
 

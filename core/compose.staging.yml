@@ -37,15 +37,20 @@ services:
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       TERMS_VERSION: ${TERMS_VERSION:-}
       PRIVACY_POLICY_VERSION: ${PRIVACY_POLICY_VERSION:-}
+      GAMEPLAY_ENABLED: ${GAMEPLAY_ENABLED:-false}
+      GAMEPLAY_TRANSFER_KEY: ${GAMEPLAY_TRANSFER_KEY:-}
+      GAMEPLAY_SETTINGS: ${GAMEPLAY_SETTINGS:-}
+      GAMEPLAY_TIME_SERVERS: ${GAMEPLAY_TIME_SERVERS:-pool.ntp.org}
     expose:
       - "3000"
     restart: unless-stopped
+    stop_grace_period: 60s
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 15s
+      start_period: 60s
 
   mail-worker:
     <<: *staging-image
@@ -88,6 +93,23 @@ services:
     <<: *staging-image
     profiles: [operations]
     command: ["node", "dist/accounts/migrate.js"]
+    environment:
+      <<: *staging-database
+      MONGODB_URI: ${CORE_STAGING_MIGRATION_URI:-}
+
+  character-migrate:
+    <<: *staging-image
+    profiles: [operations]
+    command: ["node", "dist/characters/migrate.js"]
+    environment:
+      <<: *staging-database
+      MONGODB_URI: ${CORE_STAGING_MIGRATION_URI:-}
+
+  # Only for a database that was activated with an earlier world. Only a backup undoes it.
+  starter-world-migrate:
+    <<: *staging-image
+    profiles: [operations]
+    command: ["node", "dist/world/migrate-starter.js"]
     environment:
       <<: *staging-database
       MONGODB_URI: ${CORE_STAGING_MIGRATION_URI:-}

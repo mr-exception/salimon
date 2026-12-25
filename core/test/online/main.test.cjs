@@ -36,6 +36,10 @@ test('the compiled entry point serves the live world and restarts it', { timeout
     const provisioned = (await other.ask({ kind: 'provision' })).result
     assert.equal((await other.ask({ kind: 'enter' })).result.runId, provisioned.runId)
   }
+  // Traefik names an upgrade over TLS `wss` and one without TLS `ws`.
+  const traefik = await connect(url, await (await env.account('Traefik')).login(), 'wss')
+  traefik.ws.close()
+  await assert.rejects(connect(url, await (await env.account('Plain')).login(), 'ws'), /not accepted/)
   first.child.kill('SIGTERM')
   await first.exited
   assert.equal(await client.closed, 1001)

@@ -72,7 +72,7 @@ expedition or the preference to show prompts.
 
 The online game follows the same rules with its own topics: movement, gathering,
 the entry door, safe logout in the pod, crafting, the Energy Core and storage, the
-cockpit, flight, equipment, and hunger and tiredness. It teaches only what the
+cockpit, flight, equipment, the notebook, and hunger and tiredness. It teaches only what the
 online game offers. A tip appears where its action is possible, one at a time,
 and stays away while a window or a connection notice is open. Its progress is a
 browser preference, separate from the local game's, and Core never learns of it.

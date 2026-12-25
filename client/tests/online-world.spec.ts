@@ -102,7 +102,7 @@ test('AC-1 AC-3 two built clients walk one world, meet at a door and collide', a
   for (const { page, sent } of [pilot, guest]) {
     expect(await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)).toBe(localSave)
     const kinds = new Set(sent.map(text => decodeGameplayCommand(text).intent.kind))
-    expect([...kinds].filter(kind => !['enter', 'provision', 'move', 'walk-to', 'interact'].includes(kind))).toEqual([])
+    expect([...kinds].filter(kind => !['enter', 'provision', 'move', 'walk-to', 'interact', 'read-notebook'].includes(kind))).toEqual([])
   }
 })
 

@@ -26,6 +26,8 @@ export interface OnlineCharacter {
   readonly id: string
   readonly place: Place
   readonly posture: NonNullable<VisibleEntity['posture']>
+  /** On the ground only: from the planet's centre, in the axes of the ground. */
+  readonly positionM?: Vec3
 }
 
 export interface OnlineFlight {
@@ -59,6 +61,8 @@ export interface OnlineObject {
   readonly id: string
   readonly place: Place
   readonly deposit?: VisibleEntity['deposit']
+  /** A field marker. Nothing public tells whose it is. */
+  readonly marker?: true
 }
 
 /** One authoritative snapshot in the axes of the overhead view. A landed Scout's bow points up. */
@@ -117,9 +121,12 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
     return { shipId, point: planar(entity) }
   }
   for (const entity of entities) {
-    const { id, kind, posture = 'standing', deposit } = entity
-    if (kind === 'character') characters.set(id, { id, place: placed(entity), posture })
-    else if (kind === 'object') objects.set(id, { id, place: placed(entity), ...(deposit && { deposit }) })
+    const { id, kind, posture = 'standing', deposit, marker } = entity
+    if (kind === 'character') {
+      const place = placed(entity), [x, y, z] = entity.position.offsets
+      characters.set(id, { id, place, posture, ...(place.shipId === null && { positionM: [Number(x), Number(y), Number(z)] as const }) })
+    }
+    else if (kind === 'object') objects.set(id, { id, place: placed(entity), ...(deposit && { deposit }), ...(marker && { marker }) })
   }
   if (self && !characters.has(self.characterId)) throw Error('Snapshot does not show its own character')
   return { tick: Number(tick), characters, scouts, objects, ...(self && { self }) }

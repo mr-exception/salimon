@@ -17,6 +17,7 @@ const topics = {
   cockpit: { category: 'Flight', title: 'Cockpit', text: 'Only the owner can take the pilot chair. It shows the Scout, its planet and its star. Drag to look around, and use the wheel to zoom. The camera never moves the Scout.' },
   flight: { category: 'Flight', title: 'Takeoff and landing', text: 'Close the entry door, take the pilot chair and plan the takeoff to see what it needs. Then start it. The Scout flies by itself, also while you are away. To return, plan the landing in the chair. It leads back to the Scout\'s own site.' },
   inventory: { category: 'Survival', title: 'Inventory and equipment', text: 'Your weight and slots are limited. Press I to see your suit and gear. You can change them inside a Scout.' },
+  notebook: { category: 'Surface', title: 'Field notebook', text: 'Press M outdoors to write down where you stand or to inspect a feature within 12 m. Only you can read your notes. A field marker kit from the Fabricator becomes a marker that everyone sees and that leads you back.' },
 } as const satisfies Guide<string>['topics']
 
 export type OnlineTopic = keyof typeof topics
@@ -42,9 +43,9 @@ export function guideSignals({ frame: { view: { self }, own }, state: { phase, i
   const pilot = !!scout?.owned && near('cockpit')
   return {
     eligible: { needs: needy, hazards: exposed, movement: true, gathering: near('outcrop'), door: near('door'), pod: near('pod'), crafting: near('fabricator', 'bench'),
-      core: near('core', 'storage'), cockpit: pilot, flight: pilot, inventory: !!self?.cargo?.grams },
+      core: near('core', 'storage'), cockpit: pilot, flight: pilot, inventory: !!self?.cargo?.grams, notebook: !!self?.notebook && near('outcrop') },
     observed: { needs: did('eat') || needy && help, hazards: exposed && help, movement: own.walking, gathering: !!self?.gathering?.targetId, door: did('open') || did('close'),
       pod: open === 'pod', crafting: open === 'fabricator' || open === 'bench', core: open === 'core' || open === 'storage',
-      cockpit: own.posture === 'seated', flight: did('start-flight'), inventory: open === 'equipment' },
+      cockpit: own.posture === 'seated', flight: did('start-flight'), inventory: open === 'equipment', notebook: open === 'notebook' },
   }
 }

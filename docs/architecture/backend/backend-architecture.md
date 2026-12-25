@@ -138,7 +138,7 @@ Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gatewa
 to its existing HTTP server only when B1 sessions and a live simulation are
 supplied. Reverse-proxied upgrades must arrive through the configured immediate
 trusted ingress with HTTPS asserted. The gateway requires the exact configured
-client Origin, the B1 access cookie and the `salimon.gameplay.v7` subprotocol on
+client Origin, the B1 access cookie and the `salimon.gameplay.v8` subprotocol on
 `/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
 requests and visible replies and closes idle peers on revocation. A new approved
 connection replaces the old connection for that account. The live owner verifies
@@ -284,6 +284,7 @@ emergency reserve, and a flight whose forecast does not end safely.
 - `landing` starts from that orbit. It turns the orbit over the site where the two planes cross, waits for the right
   place in it, brakes with Reverse and touches down.
 - `meeting` starts from that orbit too. It flies to another ship and waits 50 m behind it.
+- `docking` starts from that waiting place, and `undocking` returns to it.
 
 A landing without a `site` returns to the site that the ship left. `site` is `home`, the ship's own place in the starting
 zone, or the direction of any other place from the planet's centre. That ground has to meet the
@@ -308,6 +309,23 @@ Every tick steers by where the other ship was before that tick, so the order of 
 both through the downtime together. A ship that an outcome left at an earlier tick catches up first, and the other coasts
 until then.
 
+Two Scouts [dock](../../../core/src/online/flights.ts) with their aft openings, which are their ports. `docking` needs the consent
+of the other owner, who gives it with `allow-docking` and takes it back with `refuse-docking` from the pilot chair of their own ship.
+The consent is part of the region's checkpointed state. `self.ship.docking` shows it, and a restart keeps it. Without it the forecast
+answers `not-allowed`. The ship flies around the other one, turns its aft to it and closes in on side thrusters. The ports join
+only within the proposed distance, speed and angles, with both doors closed. A withdrawn consent or a cancelled program makes the ship back off to
+its waiting place, and it does not join.
+
+A docked pair drifts as one body around its common centre of mass, without cost. Both snapshots carry the status `docked`
+and the other ship in `dockedTo`. No other program can start. Either owner can start `undocking`
+once both doors are closed. That ship backs straight out and waits, and the other one is in orbit again. It cannot be cancelled,
+because it would then drift beside the other hull. Everyone stays in the ship they stand in.
+
+With both doors open, people [walk across](../../../core/src/movement/step.ts) like through any other opening. Each door of a pair can be used from
+its own ship, and from the other one through that ship's own open door. Being aboard grants nothing: only its owner flies a ship, and only those who could
+use its machines and storage before can use them. Input that someone holds keeps the same direction across both ships. For that, a pair uses the axes of
+the ship whose ID comes first.
+
 The [flight programs](../../../core/src/flight/scout-flight.ts) steer, also [beside another ship](../../../core/src/flight/meeting.ts), and the shared
 [flight kernel](../../../core/src/flight/README.md) moves the ship with the planet's and star's gravity and the
 published terrain. The [region owner](../../../core/src/online/flights.ts) runs both at the fixed tick with the
@@ -320,11 +338,11 @@ People aboard keep walking and working, and the door stays shut. A flight does n
 after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
 its position from the planet's centre, with its `flight` status, velocity and heading.
 
-Not live yet: free manoeuvres, energy for turning and collisions between ships. A ship that touches
+Not live yet: free manoeuvres, energy for turning, collisions between ships other than at their ports, and stations and stabilizers ([#1332](https://github.com/mr-exception/salimon/issues/1332)). A ship that touches
 the ground slowly away from its site would rest there with the status `down`. No live program leads there.
 
 `cancel-flight` ends the running program and returns the energy that is left, in one durable outcome. The ship keeps
-its momentum. It is accepted while a landing still waits in orbit, for a meeting, and near the site where the ship would fall back
+its momentum. It is accepted while a landing still waits in orbit, for a meeting or docking, and near the site where the ship would fall back
 unharmed. Everywhere else it is refused, because the running program is itself the way to a safe orbit or landing.
 
 A contact at 20 m/s or less on its site is a landing. A faster one anywhere destroys the ship, as

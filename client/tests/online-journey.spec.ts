@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
+import { outOf } from '../../core/src/movement/step.ts'
 import { onlineGuide } from '../src/online/guide.ts'
+import { spotOf } from '../src/online/world.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
-import { agrees, canonical, distance, free, freshWorld, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
+import { agrees, canonical, clickGround, distance, free, freshWorld, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
 const self = (player: Player) => player.view().self!
 const carried = (player: Player, itemId: string) => self(player).cargo!.items[itemId] ?? 0
@@ -529,7 +531,17 @@ async function takeOff(player: Player) {
   await expect(cockpit.getByLabel('Server feedback')).toHaveText(/The takeoff has started/)
 }
 
-test('AC-2 a pilot meets another Scout in orbit and waits beside it', async ({ browser }, info) => {
+/** Walk aboard ships in flight, to a spot in the space that the page draws. */
+async function stepTo(player: Player, goal: Point2) {
+  const place = () => {
+    const { characters, scouts } = player.view()
+    return spotOf(characters.get(ownId(player))!.place, scouts)!.point
+  }
+  await clickGround(player, goal)
+  await expect.poll(() => distance(place(), goal)).toBeLessThan(.12)
+}
+
+test('AC-2 a pilot meets another Scout in orbit, docks with it and walks across', async ({ browser }, info) => {
   const [host, visitor] = await Promise.all([join(browser, 'Host', { width: 900, height: 700 }), join(browser, 'Visitor', { width: 1280, height: 800 })])
   const { page } = visitor, cockpit = dialog(visitor, 'Scout cockpit'), answer = cockpit.getByLabel('Server feedback')
   await Promise.all([takeControls(host), takeControls(visitor)])
@@ -552,12 +564,58 @@ test('AC-2 a pilot meets another Scout in orbit and waits beside it', async ({ b
   await expect.poll(() => ownScout(visitor).flight?.status).toBe('holding')
   const [mine, other] = [ownScout(visitor), [...visitor.view().scouts.values()].find(({ id }) => id !== ownScout(visitor).id)!]
   expect(Math.abs(Math.hypot(...mine.positionM.map((value, axis) => value - other.positionM[axis]!)) - 50)).toBeLessThan(1)
+  // The other owner allows docking first. Only one of the pages looks outside at a time, because both draw without a graphics card.
+  const hostCockpit = dialog(host, 'Scout cockpit'), hostSits = async () => {
+    await host.page.keyboard.press('e')
+    await hostCockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+  }
+  await hostSits()
+  await hostCockpit.getByRole('button', { name: 'Allow docking' }).click()
+  await expect(hostCockpit).toContainText('Other Scouts may dock with yours.')
+  await hostCockpit.getByRole('button', { name: 'Leave the pilot chair' }).click()
   await page.keyboard.press('e')
   await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
   await expect(cockpit).toContainText('Waiting 50 m behind another Scout')
   await cockpit.getByRole('button', { name: 'Scout beside you' }).click()
   await cockpit.getByRole('button', { name: 'Focus selection' }).click()
   await page.screenshot({ path: info.outputPath('beside-another-scout-1280x800.png') })
+
+  await cockpit.getByRole('button', { name: 'Plan docking' }).click()
+  await cockpit.getByRole('button', { name: 'Start docking' }).click()
+  await expect(answer).toHaveText(/The docking has started/)
+  for (let waited = 0; ownScout(visitor).flight?.status !== 'docked' && waited < 600; waited += 60) await time(visitor, { advanceS: 60 })
+  await expect.poll(() => ownScout(visitor).flight?.dockedTo).toBe(other.id)
+  await expect(cockpit).toContainText('Docked with another Scout')
+  await page.screenshot({ path: info.outputPath('docked-cockpit-1280x800.png') })
+
+  // Both Scouts are one picture now. The visitor opens both doors, walks across and comes back.
+  await cockpit.getByRole('button', { name: 'Leave the pilot chair' }).click()
+  await expect(page.locator('[data-scout]')).toHaveCount(2)
+  const aboard = (id: string) => (point: Point2) => outOf(visitor.view().scouts.get(id)!, point)
+  await expect.poll(() => visitor.view().characters.get(ownId(visitor))!.posture).toBe('standing')
+  // The help covers the bottom of the picture.
+  for (const y of [1, 4.8]) await stepTo(visitor, aboard(mine.id)([0, y]))
+  await page.getByRole('button', { name: 'Open door', exact: true }).click()
+  await page.getByRole('button', { name: 'Open the other door' }).click()
+  await expect(page.getByRole('button', { name: 'Close the other door' })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('docked-doors-1280x800.png') })
+  await stepTo(visitor, aboard(other.id)([0, 1]))
+  expect(visitor.view().characters.get(ownId(visitor))!.place.shipId).toBe(other.id)
+  await expect.poll(() => host.view().characters.get(ownId(visitor))!.place.shipId).toBe(other.id)
+  await expect(host.page.locator(`[data-character="${ownId(visitor)}"]`)).toHaveCount(1)
+  await page.screenshot({ path: info.outputPath('aboard-another-scout-1280x800.png') })
+  await stepTo(visitor, aboard(mine.id)([0, 4.8]))
+  await page.getByRole('button', { name: 'Close the other door' }).click()
+  await page.getByRole('button', { name: 'Close door', exact: true }).click()
+
+  // Either owner can part the ships again.
+  await hostSits()
+  await hostCockpit.getByRole('button', { name: 'Plan undocking' }).click()
+  await hostCockpit.getByRole('button', { name: 'Start undocking' }).click()
+  await expect(hostCockpit.getByLabel('Server feedback')).toHaveText(/The undocking has started/)
+  for (let waited = 0; ownScout(host).flight?.status !== 'holding' && waited < 600; waited += 60) await time(host, { advanceS: 60 })
+  await expect.poll(() => ownScout(host).flight?.status).toBe('holding')
+  await expect(page.locator('[data-scout]')).toHaveCount(1)
 })
 
 test('AC-1 a finder walks into the wreck of a crashed Scout and takes what lies there', async ({ browser }, info) => {

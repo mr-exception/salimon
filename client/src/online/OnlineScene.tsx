@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { FieldMarkCue, MarkerFlag } from '../FieldGlyphs.tsx'
 import { SCOUT_LOCKER, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
-import { minus } from '../../../core/src/movement/step.ts'
+import { into, minus } from '../../../core/src/movement/step.ts'
 import { BOARDING_DOOR_HALF_DEPTH_M, BOARDING_DOOR_ID } from '../scoutDoor.ts'
 import { SCOUT_ENTRY_HALF_WIDTH_M, scoutEntities } from '../scoutLayout.ts'
 import { CAMERA_MAX_SCALE, CAMERA_MIN_SCALE } from '../topDownCamera.ts'
@@ -63,6 +63,7 @@ function objectEntity({ id, deposit }: OnlineObject): Entity2D {
 }
 
 const at = ([x, y]: Point2) => `translate(${x} ${y})`
+const hullAt = ({ at: origin, turned }: OnlineScout) => at(origin) + (turned ? ' rotate(180)' : '')
 
 const ScoutFloor = memo(function ScoutFloor({ closed }: { closed: boolean }) {
   return <>
@@ -141,8 +142,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
     Math.abs(x - camera[0]) < width / scale / 2 + marginM && Math.abs(y - camera[1]) < height / scale / 2 + marginM
   const cells = grounded ? stoneCells(camera, width / scale / 2, height / scale / 2) : undefined
   const stones = useMemo(() => cells ? groundStones(view.chart, cells) : [], [view.chart, cells?.join()])
-  const scouts = [...view.scouts.values()].flatMap((scout): (OnlineScout & { origin: Point2 })[] =>
-    grounded ? scout.at && near(scout.at, 8) ? [{ ...scout, origin: scout.at }] : [] : scout.id === space ? [{ ...scout, origin: [0, 0] }] : [])
+  const scouts = [...view.scouts.values()].filter(scout => scout.space === space && near(scout.at, 8))
   const objects = [...view.objects.values()].flatMap(object => {
     if (object.marker) return []
     const spot = spotOf(object.place, view.scouts)
@@ -166,18 +166,20 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
   // The hook answers with a new object every time, but its images change only with its counts.
   const steadyArtwork = useMemo(() => artwork, [artwork.ready, artwork.error, artwork.stats.count, artwork.stats.decodedBytes])
 
-  const fadedIn = ({ origin }: { origin: Point2 }) => {
-    const relative = minus(camera, origin)
+  const fadedIn = (scout: OnlineScout) => {
+    const relative = into(scout, camera)
     if (Math.abs(relative[0]) > 4 || Math.abs(relative[1]) > 9) return ''
     return fixtures.filter(fixture => scoutArtObstructs(fixture, minus(relative, local(fixture)))).map(({ id }) => id).join(' ')
   }
   const occupied = ({ id }: OnlineScout) => [...view.characters.values()].some(({ place, posture }) => posture === 'seated' && place.shipId === id)
+  /** The chair and the pod of a turned Scout point the other way. */
+  const turned = ({ id }: ShownCharacter) => view.scouts.get(view.characters.get(id)?.place.shipId ?? '')?.turned
   const drawPeople = (list: readonly ShownCharacter[]) => list.map(person => {
     const request = characterRequest(person, dynamicShadow)
     const stride = person.walking && !reducedMotion ? .13 * Math.sin(nowMs * Math.PI / 200) : 0
     return <g key={person.id} data-character={person.id} data-own={person.own || undefined} data-posture={person.posture}
       data-position={person.spot.point.map(value => value.toFixed(3)).join(',')}
-      transform={`${at(person.spot.point)} rotate(${person.facing * 180 / Math.PI})`}>
+      transform={`${at(person.spot.point)} rotate(${person.facing * 180 / Math.PI + (person.posture !== 'standing' && turned(person) ? 180 : 0)})`}>
       {stride !== 0 ? <ScoutCharacter art={request.character} stride={stride} />
         : <WorldSprite request={request} outcome={artwork.get(request)} pending={<ScoutCharacter art={request.character} />} />}
     </g>
@@ -194,7 +196,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
     <svg ref={viewport} className="top-down-scene" tabIndex={0} role="img" data-tick={view.tick} data-space={space}
       data-render-ready={String(artwork.ready)} viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`}
       shapeRendering="geometricPrecision" textRendering="geometricPrecision"
-      aria-label={grounded ? view.chart.id ? 'Overhead view of the ground' : 'Overhead view of the shared landing zone' : 'Overhead Scout interior in flight'}
+      aria-label={grounded ? view.chart.id ? 'Overhead view of the ground' : 'Overhead view of the shared landing zone' : scouts.length > 1 ? 'Overhead interior of two docked Scouts' : 'Overhead Scout interior in flight'}
       onContextMenu={event => {
         event.preventDefault()
         const matrix = world.current?.getScreenCTM()
@@ -209,23 +211,25 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
             {stones.map(({ id, x, y, sizeM, angle, dark }) =>
               <g key={id} transform={`${at([x, y])} rotate(${angle}) scale(${sizeM})`}><ScatterStone dark={dark} /></g>)}
           </g>
-          <ExteriorShadows items={[...scouts.map(({ id, origin }) => placed({ ...hull, id }, origin)), ...objects.flatMap(({ item, deposit }) => deposit ? [item] : [])]}
+          <ExteriorShadows items={[...scouts.map(({ id, at }) => placed({ ...hull, id }, at)), ...objects.flatMap(({ item, deposit }) => deposit ? [item] : [])]}
             scale={1} shadows={quality.shadows} daylight={undefined} />
         </g>}
         {objects.map(({ item, request, deposit }) => deposit && <g key={item.entity.id} data-object={item.entity.id}
           data-remaining={deposit.remaining} transform={at(item.positionM)}><WorldSprite request={request} outcome={artwork.get(request)} /></g>)}
-        {scouts.map(({ id, origin, closed, locker, wreck }) => wreck
-          ? <g key={id} className="online-wreck" data-wreck={id} transform={at(origin)}>
+        {scouts.map(scout => {
+          const { id, closed, locker, wreck } = scout
+          return wreck ? <g key={id} className="online-wreck" data-wreck={id} transform={hullAt(scout)}>
               <title>Wreck of a Scout</title>
               <ScoutFloor closed={false} />
               <path d="M-2.4-3.1L-.9-2.2L-1.3-.6L.4.3L-.2 1.9L1.6 2.8L1.1 4.6M.4.3L2.5-.7M-1.3-.6L-2.6.4" />
             </g>
-          : <g key={id} data-scout={id} transform={at(origin)}><ScoutFloor closed={closed} />
+          : <g key={id} data-scout={id} data-turned={scout.turned} transform={hullAt(scout)}><ScoutFloor closed={closed} />
               {locker && <g data-locker={locker} opacity={locker === 'planned' ? .56 : undefined} transform={at(local(lockers[locker].drawn))}>
                 {locker === 'built' && <InteriorContactShadow item={placed(lockers.built.drawn)} />}
                 <WorldSprite request={lockers[locker].request} outcome={artwork.get(lockers[locker].request)} />
               </g>}
-            </g>)}
+            </g>
+        })}
         {objects.map(({ item, request, deposit }) => !deposit && <g key={item.entity.id} data-object={item.entity.id}
           transform={at(item.positionM)}><WorldSprite request={request} outcome={artwork.get(request)} /></g>)}
         <g data-layer="field" pointerEvents="none">
@@ -237,7 +241,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
           </g>)}
         </g>
         {drawPeople(standing)}
-        {scouts.map(scout => <g key={scout.id} className={scout.wreck && 'online-wreck'} transform={at(scout.origin)}>
+        {scouts.map(scout => <g key={scout.id} className={scout.wreck && 'online-wreck'} transform={hullAt(scout)}>
           <ScoutFittings artwork={steadyArtwork} faded={fadedIn(scout)} occupied={occupied(scout)} powered={!scout.wreck} lighting={quality.lighting} />
         </g>)}
         {drawPeople(resting)}

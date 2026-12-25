@@ -300,3 +300,56 @@ test('a built locker stops walking, and a planned one does not', () => {
   near(reached(299), [-2.5 + .46, -1.5])
   near(reached(300), [-2.18 + .29 + .46, -1.5])
 })
+
+test('two docked Scouts are one floor: people walk, collide and use doors across, and undocked ones are apart', () => {
+  const ship = (shipId, other, door) => ({ shipId, frame: outside(shipId === 'scout' ? [-30, 0] : [30, 0]), ...(door && { door }),
+    flight: { docked: other, motion: { positionM: [0, 3e6, 0] } } })
+  const docked = (avatars, walks, { scout, other } = {}) => ({ ...world(avatars, walks), ships: { scout: ship('scout', 'other', scout), other: ship('other', 'scout', other) } })
+  // Aft in one ship is towards the bow in the other, and left and right change places. Held input keeps its direction
+  // in the axes of the ship whose ID comes first, here the other one.
+  let state = steps(docked([avatar('a', aboard([.3, 4.6]))], held('a', [0, -1])), 60)
+  assert.equal(state.avatars.a.frame.supportId, 'other')
+  near(local(state.avatars.a.frame), [-.3, 11.3 - 7])
+  state = steps({ ...state, walks: held('a', [0, 1]) }, 60)
+  assert.equal(state.avatars.a.frame.supportId, 'scout')
+  near(local(state.avatars.a.frame), [.3, 4.6])
+
+  // Someone at the other side of the threshold is in the way.
+  const met = steps(docked([avatar('a', aboard([0, 4.6])), avatar('b', aboard([0, 5], 'other'))], held('a', [0, -1])), 60)
+  near(local(met.avatars.a.frame), [0, 11.3 - 5 - .92])
+
+  // A chosen spot in the other ship is reached around everything on the way, and the walk goes on after a turn of axes.
+  let routed = docked([avatar('a', aboard([0, -3]))], { a: { connectionId: 'a', sequence: '1', destination: { shipId: 'other', point: [0, -3] }, route: 'planning' } })
+  for (let step = 0; step < 900 && routed.walks.a.route !== 'arrived'; step++) routed = walk(routed, fence, String(step))
+  assert.deepEqual([routed.walks.a.route, routed.avatars.a.frame.supportId], ['arrived', 'other'])
+  near(local(routed.avatars.a.frame), [0, -3])
+
+  // Either closed door ends the floor.
+  for (const doors of [{ scout: 'closed' }, { other: 'closed' }]) {
+    const stopped = steps(docked([avatar('a', aboard([0, 4]))], held('a', [0, -1]), doors), 120).avatars.a.frame
+    assert.equal(stopped.supportId, 'scout')
+    assert.ok(local(stopped)[1] < 5.65)
+  }
+  const act = (state, action, shipId) => walking.act(state, fence, { kind: 'act', connectionId: 'a', token: 't', action, targetId: shipId + ':entry' })
+  const inside = [avatar('a', aboard([0, 4.8]))]
+  assert.equal(act(docked(inside), 'close', 'other').ships.other.door, 'closed')
+  assert.equal(act(docked(inside, {}, { other: 'closed' }), 'open', 'other').ships.other.door, undefined)
+  // Nobody reaches the other door through a closed one.
+  assert.equal(act(docked(inside, {}, { scout: 'closed', other: 'closed' }), 'open', 'other'), null)
+  assert.equal(act(docked(inside, {}, { scout: 'closed', other: 'closed' }), 'open', 'scout').ships.scout.door, undefined)
+  assert.equal(act(docked([...inside, avatar('b', aboard([0, 5.4], 'other'))]), 'close', 'scout'), null)
+
+  // In flight without the other ship no door opens.
+  const alone = docked(inside, {}, { scout: 'closed' })
+  const { docked: _, ...flight } = alone.ships.scout.flight
+  assert.equal(act({ ...alone, ships: { scout: { ...alone.ships.scout, flight } } }, 'open', 'scout'), null)
+})
+
+test('only the seated owner lets ships dock, and the choice survives a checkpoint', () => {
+  const state = world([avatar('a', aboard([0, -3.95]), { ownedShipId: 'scout', seated: true }), avatar('b', aboard([0, -3.1]))])
+  const act = (connectionId, action, state) => walking.act(state, fence, { kind: 'act', connectionId, token: 't', action, targetId: 'scout:cockpit' })
+  assert.equal(act('b', 'allow-docking', state), null)
+  const allowed = act('a', 'allow-docking', state)
+  assert.equal(restoreOnline(captureOnline(allowed)).ships.scout.docking, 'allowed')
+  assert.equal(act('a', 'refuse-docking', allowed).ships.scout.docking, undefined)
+})

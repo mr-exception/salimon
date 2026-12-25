@@ -101,7 +101,7 @@ const onScreen = ({ page }: Player, spot: Point2) => page.evaluate(([x, y]) => {
   return { left, top, open: !!document.elementFromPoint(left, top)?.closest('.top-down-scene') }
 }, spot)
 
-/** Right-click a spot of the shared ground. */
+/** Right-click a spot of the ground, or of the Scouts in flight. */
 export async function clickGround(player: Player, spot: Point2) {
   const { left, top } = await onScreen(player, spot)
   await player.page.mouse.click(left, top, { button: 'right' })
@@ -130,7 +130,7 @@ export function free(player: Player, spot: Point2): boolean {
     const other = id === ownId(player) ? undefined : spotOf(place, scouts)
     if (other?.space === GROUND && distance(other.point, spot) < 1.2) return false
   }
-  return [...scouts.values()].every(({ at }) => !at || Math.abs(spot[0] - at[0]) >= 5 || Math.abs(spot[1] - at[1]) >= 9) &&
+  return [...scouts.values()].every(({ space, at }) => space !== GROUND || Math.abs(spot[0] - at[0]) >= 5 || Math.abs(spot[1] - at[1]) >= 9) &&
     [...objects.values()].every(({ deposit, place }) => !deposit || distance(place.point, spot) >= 2)
 }
 
@@ -149,8 +149,8 @@ export async function travel(player: Player, goal: Point2) {
     let to: Point2 = [from[0] + (goal[0] - from[0]) * share, from[1] + (goal[1] - from[1]) * share]
     // A leg must not end on a Scout or an outcrop.
     if (share < 1) {
-      for (const { at } of scouts.values()) {
-        if (at && Math.abs(to[0] - at[0]) < 5 && Math.abs(to[1] - at[1]) < 9) to = [at[0] + (to[0] < at[0] ? -5.5 : 5.5), to[1]]
+      for (const { space, at } of scouts.values()) {
+        if (space === GROUND && Math.abs(to[0] - at[0]) < 5 && Math.abs(to[1] - at[1]) < 9) to = [at[0] + (to[0] < at[0] ? -5.5 : 5.5), to[1]]
       }
       if (!free(player, to)) to = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].map(([x, y]): Point2 => [to[0] + x!, to[1] + y!]).find(spot => free(player, spot)) ?? to
     }

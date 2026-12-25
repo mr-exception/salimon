@@ -53,6 +53,8 @@ export interface LiveFlight extends Omit<ShipFlight, 'program'> {
   readonly aft?: Vec3
   /** The other site that it is landing on. That site is taken from the start of the landing. */
   readonly site?: Vec3
+  /** The ship that it is docked to. Both name each other and drift as one body. */
+  readonly docked?: string
   /** It hit the ground away from its site, or too fast to stay whole. */
   readonly down?: { readonly speedMps: number }
 }
@@ -65,6 +67,8 @@ export interface LandedShip {
   readonly flight?: LiveFlight
   /** The aft door is open unless closed. */
   readonly door?: 'closed'
+  /** Its owner lets other ships dock. */
+  readonly docking?: 'allowed'
 }
 
 interface Admission {
@@ -248,7 +252,7 @@ export interface WorldChange {
   readonly access?: { readonly runId: string; readonly storage: readonly StoredCargo[] }
   readonly stored?: readonly StoredCargo[]
   readonly machines?: readonly LiveMachines[]
-  /** Ships in flight at the causal tick, for the machines above. Live ships have flown on since then. */
+  /** Ships in flight at the causal tick, for the machines above, each with the one it is docked to. Live ships have flown on since then. */
   readonly flown?: readonly LandedShip[]
   /** Pods whose offline occupant or condition this outcome set, beside the machines above. */
   readonly pods?: readonly { readonly shipId: string; readonly sleeper: string | null; readonly power?: LivePod['power'] }[]

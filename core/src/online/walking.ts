@@ -2,7 +2,7 @@ import type { LifecycleFrame } from '../characters/run-persistence'
 import type { Machine } from '../gameplay-network/protocol'
 import { planRoute } from '../movement/routing'
 import { SCOUT_CHAIR_EXITS, SCOUT_ENTRY_REACH_M, SCOUT_LOCKER, SCOUT_POD_BERTH, SCOUT_POD_EXITS, SCOUT_POINTS, type Point2 } from '../movement/scout-geometry'
-import { CONTACT_GAP_M, minus, personObstacle, plus, scoutSolids, stepWalk, touching, type PlacedScout } from '../movement/step'
+import { CONTACT_GAP_M, DOCKED, facesBack, into, minus, outOf, personObstacle, plus, scoutSolids, stepWalk, touching, type PlacedScout } from '../movement/step'
 import type { SurfaceObstacle } from '../movement/surface-physics'
 import { lockerBuilt } from '../ship/utility-locker'
 import type { Ground, GroundChart } from '../world/ground'
@@ -73,18 +73,20 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
     const here = ground.pointOn(chart, at)
     if (!here) return null
     const origin: Point2 = onShip ? here : [0, 0]
+    const docked = onShip?.flight?.docked === undefined ? undefined : world.ships[onShip.flight.docked]
     const inFrame = (other: LifecycleFrame): Point2 | undefined => {
       if (onShip && other.kind === frame.kind && other.supportId === onShip.shipId) return local(other)
+      if (docked && other.kind === 'ship-local' && other.supportId === docked.shipId) return outOf(DOCKED, local(other))
       const point = groundPoint(world, other, chart)
       return point && minus(point, origin)
     }
     // A character in a pod or chair is within that fixture's own footprint.
     const people = Object.values(world.avatars).flatMap((other): SurfaceObstacle[] => {
       const at = other.runId === runId || !inWorld(other, fence) || posture(other) !== 'standing' ||
-        onShip?.flight && other.frame.supportId !== onShip.shipId ? undefined : inFrame(other.frame)
+        onShip?.flight && other.frame.supportId !== onShip.shipId && other.frame.supportId !== docked?.shipId ? undefined : inFrame(other.frame)
       return at ? [personObstacle(other.runId, at)] : []
     })
-    return { onShip, chart, origin, inFrame, people, start: onShip ? local(frame) : here }
+    return { onShip, docked, chart, origin, inFrame, people, start: onShip ? local(frame) : here }
   }
 
   /** The character's frame out of its chair, unless every spot beside it is taken. */
@@ -105,7 +107,7 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
     if (!following && !walk.direction?.some(Boolean)) return idle
     const around = surroundings(world, avatar, following ? walk.chart : undefined)
     if (!around || avatar.seated) return following ? end('failed') : idle
-    const { onShip, chart, origin, inFrame, people, start } = around
+    const { onShip, docked, chart, origin, inFrame, people, start } = around
     const { movement } = abilities(avatar)
     const stepM = WALK_SPEED_MPS * WALK_STEP_S * movement
     if (onShip && inBerth(frame)) {
@@ -113,7 +115,7 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
       if (exit) return { frame: aboard(onShip.shipId, exit), walk }
       return following ? end('failed') : idle
     }
-    // A ship in flight has only itself around. Its site stays closed on the ground, as if it still stood there.
+    // A ship in flight has only itself and the one it is docked to around. Its site stays closed on the ground, as if it still stood there.
     const scouts = Object.keys(world.ships).sort().map(id => world.ships[id]!).filter(ship => !onShip?.flight || ship === onShip)
       .flatMap(({ shipId, frame, door, flight }) => [{ frame, closed: door === 'closed', locker: lockerBuilt(world.machines[shipId]?.machines.locker) },
         // The site that a ship is landing on is taken too.
@@ -122,6 +124,8 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
           const at = inFrame(frame)
           return at ? [{ shipId, at, ...solid }] : []
         }))
+    if (docked) scouts.push({ shipId: docked.shipId, ...DOCKED, closed: docked.door === 'closed',
+      locker: lockerBuilt(world.machines[docked.shipId]?.machines.locker) })
     if (!onShip?.flight) for (const { wreckId, frame } of Object.values(world.wrecks)) {
       const at = inFrame(frame)
       if (at) scouts.push({ shipId: wreckId, at, closed: false })
@@ -134,9 +138,9 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
     if (walk.route === 'planning') {
       if (!mayPlan()) return idle
       const { shipId, chart: id = '', point } = walk.destination!
-      const support = shipId === null ? undefined : hullById(world, shipId), base = support && inFrame(support.frame)
+      const support = shipId === null ? undefined : hullById(world, shipId), base = support && support !== docked ? inFrame(support.frame) : undefined
       const chosen = shipId === null ? ground.chartOf(id) : undefined, spot = chosen && ground.pointOn(chart, ground.directionOf(chosen, point))
-      const goal = spot ? minus(spot, origin) : base && plus(base, point)
+      const goal = spot ? minus(spot, origin) : support && support === docked ? outOf(DOCKED, point) : base && plus(base, point)
       const waypoints = goal && planRoute(start, goal, scouts.flatMap(scoutSolids), point => beyond(point) <= 0)
       if (!waypoints) return end('failed')
       // Waypoints stay valid across the aft opening because they use the axes of the ground.
@@ -150,13 +154,21 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
       // A routed step sweeps the planned edge itself. Sliding could clip a corner that the edge clears.
       const remaining = minus(waypoints[0]!, start)
       sweeps = [Math.hypot(...remaining) < stepM ? remaining : walkDisplacement([remaining[0] / stepM, remaining[1] / stepM], movement)]
-    } else sweeps = slidingSweeps(walkDisplacement(walk.direction!, movement))
+    } else {
+      const [x, y] = walk.direction!
+      sweeps = slidingSweeps(walkDisplacement(onShip && facesBack(onShip.shipId, docked?.shipId) ? [-x, -y] : [x, y], movement))
+    }
 
     const { point, stopped, crossed } = stepWalk(start, sweeps, { scouts, people, beyond, ...(onShip && { aboardId: onShip.shipId }) })
     let moved = frame
     if (point !== start) {
       const inside = (id: string, point: Point2) => aboard(id, point, Object.hasOwn(world.wrecks, id) ? 'wreck-local' : 'ship-local')
-      if (onShip) moved = crossed ? onGround(chart, plus(origin, point)) : inside(onShip.shipId, point)
+      if (docked && crossed) {
+        moved = inside(docked.shipId, into(DOCKED, point))
+        // The rest of a planned way goes on in the axes of the other ship.
+        const there = ground.chartAt(docked.frame.position), base = ground.pointOn(there, docked.frame.position)!
+        if (next.waypoints) next = { ...next, chart: there.id, waypoints: next.waypoints.map(waypoint => plus(base, into(DOCKED, minus(waypoint, origin)))) }
+      } else if (onShip) moved = crossed ? onGround(chart, plus(origin, point)) : inside(onShip.shipId, point)
       else moved = crossed ? inside(crossed.shipId, minus(point, crossed.at)) : onGround(chart, point)
     }
     return following && stopped ? end('failed', moved) : { frame: moved, walk: next }
@@ -245,17 +257,27 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
         const { seated, ...rest } = avatar
         return frame && { ...state, avatars: { ...state.avatars, [avatar.runId]: { ...rest, frame } } }
       }
+      if (action === 'allow-docking' || action === 'refuse-docking') {
+        const own = avatar.ownedShipId === undefined ? undefined : state.ships[avatar.ownedShipId]
+        if (!own || !avatar.seated || own.shipId + ':cockpit' !== targetId) return null
+        const { docking, ...ship } = own
+        return { ...state, ships: { ...state.ships, [own.shipId]: action === 'allow-docking' ? { ...ship, docking: 'allowed' } : ship } }
+      }
       const ship = Object.values(state.ships).find(entry => entry.shipId + ':entry' === targetId)
-      if (!ship || ship.flight || posture(avatar) !== 'standing') return null
-      const at = around.inFrame(ship.frame)
-      if (!at) return null
-      const position = minus(around.start, at)
+      const { onShip, docked } = around
+      if (!ship || posture(avatar) !== 'standing') return null
+      // In flight only two docked ships have doors that lead somewhere. The other one is within reach through one's own.
+      if (ship.flight && !(docked && (ship === onShip || ship === docked && onShip!.door !== 'closed'))) return null
+      const at = ship.flight ? undefined : around.inFrame(ship.frame)
+      if (!ship.flight && !at) return null
+      const placing = at ? { at } : ship === docked ? DOCKED : { at: [0, 0] as const }
+      const position = into(placing, around.start)
       if (Math.hypot(...minus(position, SCOUT_POINTS.entry)) > SCOUT_ENTRY_REACH_M + 1e-9) return null
       const { door, ...rest } = ship
       const opened = action === 'open'
       if (opened === (door !== 'closed')) return state
       if (!opened && [around.start, ...around.people.map(({ x, y }): Point2 => [x, y])]
-        .some(point => occupiesScoutEntry(minus(point, at)))) return null
+        .some(point => occupiesScoutEntry(into(placing, point)))) return null
       return { ...state, ships: { ...state.ships, [ship.shipId]: opened ? rest : { ...rest, door: 'closed' } } }
     },
   }

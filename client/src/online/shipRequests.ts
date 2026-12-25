@@ -53,6 +53,8 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'forecast-flight': 'No safe flight was found from here. Nothing has started.',
   'start-flight': 'The flight did not start. Plan it again to see what it needs.',
   'cancel-flight': 'This flight cannot stop safely now. It goes on.',
+  'allow-docking': 'Nothing changed. Only the owner in the pilot chair decides about docking.',
+  'refuse-docking': 'Nothing changed. Only the owner in the pilot chair decides about docking.',
   'record-mark': 'Nothing was recorded. Stand outdoors, and within 12 m of a feature to inspect it.',
   'deploy-marker': 'Nothing was deployed and you keep the kit. You may have moved, or a marker already stands here.',
   'rename-marker': 'The marker keeps its name, because it changed meanwhile. Try again.',
@@ -63,6 +65,7 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
 const meetingRefusals: Readonly<Record<MeetingRefusal, string>> = {
   unavailable: 'This ship cannot be met now. Only a ship that circles the planet without a flight program can.',
   occupied: 'Another ship is already on its way to this one. Only one can wait beside it.',
+  'not-allowed': 'The other owner does not allow docking. They can allow it from their pilot chair.',
 }
 
 /** Some answers to transfer requests and flight plans are accepted and still say no. */

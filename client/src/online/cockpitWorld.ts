@@ -73,13 +73,18 @@ export function siteMark({ contacts }: VisibleWorld, direction: Vec3) {
 export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight' | 'scanner' | 'beside'>, nowMs: number): VisibleWorld {
   const epochS = nowMs / 1000 - motion.reference_unix_seconds, phase = phaseAt(epochS), speed = 2 * Math.PI * orbitM / periodS
   const { bodies = [], contacts = [] } = scout.scanner ?? {}, { beside = [] } = scout
+  const docked = beside.find(({ id }) => id === scout.flight?.dockedTo)
+  /** Docked ships are joined at their openings, so both bows point away from the other ship. */
+  const joined = (ship: VisibleObject, from: Vec3): VisibleObject => ({ ...ship, attitude: { ahead: normal(sub(ship.positionM, from)), up: scout.flight!.heading } })
+  const shown = beside.map(other => other === docked ? joined(shipOf(other, other.id, 'Docked Scout'), scout.positionM) : shipOf(other, other.id, 'Scout beside you'))
+  const own = docked ? joined(shipOf(scout), docked.positionM) : shipOf(scout)
   const farther = contacts.filter(contact => !beside.some(({ positionM }) => length(sub(coastedM(contact), positionM)) < seenAgainM))
   const planet: VisibleObject = { id: PLANET_ID, label: 'Planet', kind: 'planet', radiusM, positionM: [0, 0, 0], velocityMps: [0, 0, 0], ridges, surface }
   const star: VisibleObject = { id: STAR_ID, label: 'Star', kind: 'star', radiusM: motion.star_radius_meters, positionM: scale(planetAt(phase), -1),
     velocityMps: sub(scale(axisX, speed * Math.sin(phase)), scale(axisZ, speed * Math.cos(phase))) }
   return {
-    epochS, ship: shipOf(scout),
-    contacts: [...bodies.includes(publication.planet.id) ? [planet] : [], ...bodies.includes(publication.star.id) ? [star] : [], ...beside.map(other => shipOf(other, other.id, 'Scout beside you')),
+    epochS, ship: own,
+    contacts: [...bodies.includes(publication.planet.id) ? [planet] : [], ...bodies.includes(publication.star.id) ? [star] : [], ...shown,
       ...farther.map(contactOf)],
   }
 }

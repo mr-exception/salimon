@@ -164,7 +164,7 @@ a hull that follows every small error starts to swing. A forecast that does not 
 ### Meeting and docking in orbit (proposed 2026-12-25)
 
 These values for [#1282](https://github.com/mr-exception/salimon/issues/1282) wait for the owner's approval.
-[Live flight](../../architecture/backend/backend-architecture.md#live-flight) uses those for meeting.
+[Live flight](../../architecture/backend/backend-architecture.md#live-flight) uses them.
 
 | Value | Proposed |
 | --- | --- |
@@ -174,6 +174,7 @@ These values for [#1282](https://github.com/mr-exception/salimon/issues/1282) wa
 | Energy set aside | Forecast plus 25%, as for takeoff and landing, and 10 W for one day in the waiting place |
 | The other ship leaves | The program ends, and the ship returns to a round orbit |
 | Final approach | 0.3 m/s |
+| Port | The aft opening of a Scout, 5.65 m from its centre. A docked pair is 11.3 m apart |
 | Ports join | At most 0.3 m apart, at 0.5 m/s, and 3° off in direction and roll |
 
 The program waits for the place where both orbits cross, turns into the orbit of the other ship there and flies along it. Main

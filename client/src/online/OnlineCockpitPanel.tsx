@@ -17,14 +17,17 @@ import type { OnlineFlight } from './world.ts'
 import '../equipmentUi.css'
 
 const title = 'Scout cockpit', eyebrow = 'Scout / Programmed flight'
-const programNames = { takeoff: 'takeoff', landing: 'landing', meeting: 'meeting' } as const satisfies Record<FlightProgramKind, string>
+const programNames = { takeoff: 'takeoff', landing: 'landing', meeting: 'meeting', docking: 'docking', undocking: 'undocking' } as const satisfies Record<FlightProgramKind, string>
 const situations = {
   takeoff: 'Taking off into orbit', orbit: 'In orbit', landing: 'On its way to a landing',
-  meeting: 'On its way to another Scout', holding: 'Waiting 50 m behind another Scout', docking: 'Docking with another Scout', settling: 'Returning to a round orbit',
+  meeting: 'On its way to another Scout', holding: 'Waiting 50 m behind another Scout', docking: 'Docking with another Scout', docked: 'Docked with another Scout', undocking: 'Backing away from another Scout', settling: 'Returning to a round orbit',
   drifting: 'Drifting without thrust', down: 'Down away from its site',
 } as const satisfies Record<FlightStatus, string>
 
-const programmed = (flight: OnlineFlight | undefined) => !!flight && !['orbit', 'drifting', 'down'].includes(flight.status)
+const programmed = (flight: OnlineFlight | undefined) => !!flight && !['orbit', 'docked', 'drifting', 'down'].includes(flight.status)
+
+/** What stopping a program does, where the ship does not simply drift on. */
+const stopped: Readonly<Partial<Record<FlightStatus, string>>> = { meeting: 'The Scout returns to a round orbit.', docking: 'The Scout backs off to its waiting place.' }
 
 /** Only what Core reports about a ship that is away from its site. */
 export function OnlineFlightStatus({ flight }: { flight: OnlineFlight }) {
@@ -37,11 +40,11 @@ type Forecast = Readonly<Record<'seconds' | 'energyJ' | 'reserveJ' | 'thrusterWe
 const forecastOf = (answer: PanelState['answer']) => answer?.kind === 'flight-forecast' ? answer as unknown as Forecast : undefined
 
 /** From orbit the pilot lands or meets another ship. */
-type Goal = Exclude<FlightProgramKind, 'takeoff'>
+type Goal = 'landing' | 'meeting'
 /** Which program can start from here. */
 function nextProgram(flight: OnlineFlight | undefined, goal: Goal): FlightProgramKind | undefined {
   if (!flight) return 'takeoff'
-  return flight.status === 'orbit' ? goal : undefined
+  return flight.status === 'orbit' ? goal : flight.status === 'holding' ? 'docking' : flight.status === 'docked' ? 'undocking' : undefined
 }
 const goals = [['landing', 'Land'], ['meeting', 'Meet another ship']] as const
 
@@ -84,7 +87,13 @@ export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProp
     {flight ? <OnlineFlightStatus flight={flight} /> : <p>Landed · Entry door {scout.closed ? 'closed' : 'open'}</p>}
     <p>Energy reserve: {formatEnergy(ship.chargeJ)} / {formatEnergy(ship.capacityJ)} · Thrusters: {thruster.condition} / {thruster.maximum} points</p>
   </>
-  const programs = seated && <Programs state={state} flight={flight} requests={requests} choice={choice} onChoice={choose} aim={aim} />
+  const docking = ship.docking === 'allowed'
+  const consent = seated && <div className="module-service-row">
+    <p>{docking ? 'Other Scouts may dock with yours.' : 'Other Scouts may not dock with yours.'}</p>
+    <Button variant="secondary" unavailable={!!closed} onClick={() => requests.send({ kind: 'interact', action: docking ? 'refuse-docking' : 'allow-docking', targetId: ship.id + ':cockpit' },
+      docking ? 'Nobody may dock now.' : 'Another Scout that waits beside yours may dock now.')}>{docking ? 'Refuse docking' : 'Allow docking'}</Button>
+  </div>
+  const programs = seated && <><Programs state={state} flight={flight} requests={requests} choice={choice} onChoice={choose} aim={aim} />{consent}</>
   const place = choice.kind === 'place' ? coordinatesOf(choice) : undefined
   const picking = choice.kind === 'place' && nextProgram(flight, goal) === 'landing'
     ? { direction: place && directionAt(place), choose: (direction: Vec3) => choose(choiceAt(direction)) } : undefined
@@ -115,12 +124,14 @@ function Programs({ state: { self, scout, blocked, answer }, flight, requests, c
 } & Pick<OnlinePanelProps, 'requests'>) {
   const { revision: shipRevision, modules: { thruster } } = self!.ship!
   const program = nextProgram(flight, goal)
-  if (!program) return programmed(flight)
-    ? <div className="flight-program"><p>The flight goes on by itself, also while you are away or disconnected.{flight!.status === 'holding' && ' It ends when the other Scout leaves.'}</p>
-        {flight!.status !== 'settling' && <Button variant="danger" unavailable={!!blocked} onClick={() => requests.send({ kind: 'cancel-flight', shipRevision }, flight!.status === 'meeting' ? 'The Scout returns to a round orbit.' : 'The flight program was stopped.')}>Stop the flight program</Button>}</div>
-    : <p>No flight program can start from here.</p>
+  const running = programmed(flight) && <div className="flight-program">
+    <p>The flight goes on by itself, also while you are away or disconnected.{flight!.status === 'holding' && ' It ends when the other Scout leaves.'}</p>
+    {!['settling', 'undocking'].includes(flight!.status) && <Button variant="danger" unavailable={!!blocked} onClick={() => requests.send({ kind: 'cancel-flight', shipRevision },
+      stopped[flight!.status] ?? 'The flight program was stopped.')}>Stop the flight program</Button>}</div>
+  if (!program) return running || <p>No flight program can start from here.</p>
   const name = programNames[program]
-  const denial = !scout!.closed ? 'Close the entry door first.' : thruster.upgrading ? 'The thrusters are being upgraded.'
+  const other = flight?.dockedTo === undefined ? undefined : scout!.beside?.find(({ id }) => id === flight.dockedTo)
+  const denial = !scout!.closed ? 'Close the entry door first.' : other && !other.closed ? 'Close the entry door of the other Scout too.' : thruster.upgrading ? 'The thrusters are being upgraded.'
     : thruster.status === 'broken' ? 'The thrusters are worn out. Repair them first.' : undefined
   const landing = program === 'landing', site = landing ? siteOf(choice) : undefined, meeting = program === 'meeting'
   const target = meeting ? meetable(scout!).find(({ id }) => id === targetId)?.id : undefined
@@ -128,8 +139,10 @@ function Programs({ state: { self, scout, blocked, answer }, flight, requests, c
   const nowhere = landing && choice.kind === 'place' && !site ? 'Choose a place on the planet, or type its coordinates.'
     : meeting && !target ? 'Choose a ship first.' : undefined
   const forecast = forecastOf(answer), current = forecast?.program === program && !nowhere && String(forecast.site) === String(site) && forecast.targetId === target ? forecast : undefined
-  return <div className="flight-program">
-    {flight && <div role="group" aria-label="Next flight" className="module-service-row">{goals.map(([kind, label]) =>
+  return <>{running}<div className="flight-program">
+    {program === 'docking' && <p>From here the Scout can dock with the other one, if its owner allows it. Then you can walk across.</p>}
+    {program === 'undocking' && <p>Both Scouts drift as one. With both doors open, people walk across. Before you undock, everyone has to be in the Scout where they want to stay.</p>}
+    {(program === 'landing' || program === 'meeting') && <div role="group" aria-label="Next flight" className="module-service-row">{goals.map(([kind, label]) =>
       <Button key={kind} variant="secondary" active={goal === kind} onClick={() => setGoal(kind)}>{label}</Button>)}</div>}
     {landing && <LandingSites choice={choice} onChoice={onChoice} />}
     {meeting && <MeetingTargets scout={scout!} chosen={target} onChoice={setTarget} />}
@@ -137,7 +150,7 @@ function Programs({ state: { self, scout, blocked, answer }, flight, requests, c
       onClick={() => requests.send({ kind: 'forecast-flight', program, ...chosen }, `The ${name} is planned. Nothing has started yet.`)}>Plan {name}</Button>
     {current && <Plan forecast={current} name={name} condition={thruster.condition} blocked={blocked} denial={denial}
       onStart={() => requests.send({ kind: 'start-flight', program, ...chosen, shipRevision }, `The ${name} has started. It takes about ${duration(current.seconds)}.`)} />}
-  </div>
+  </div></>
 }
 
 function Plan({ forecast: { seconds, energyJ, reserveJ, thrusterWear, freeJ, touchdownMps }, name, condition, blocked, denial, onStart }: {
@@ -153,7 +166,7 @@ function Plan({ forecast: { seconds, energyJ, reserveJ, thrusterWear, freeJ, tou
       <div><dt>Thruster wear</dt><dd>{Math.ceil(thrusterWear)} points</dd></div>
       {touchdownMps !== undefined && <div><dt>Touchdown speed</dt><dd>{formatSpeed(touchdownMps)}</dd></div>}
     </dl>
-    <StatusMessage priority="status">Everyone aboard flies along. The door stays closed until the Scout has landed.</StatusMessage>
+    <StatusMessage priority="status">Everyone aboard flies along. The door stays closed until the Scout has landed or docked.</StatusMessage>
     <Button unavailable={!!blocked} disabledReason={denial ?? shortage} onClick={onStart}>Start {name}</Button>
   </section>
 }

@@ -477,6 +477,48 @@ test('the pilot chooses a ship to meet, learns why one is refused and calls the 
   await expect(feedback(page)).toHaveText('The Scout returns to a round orbit.')
 })
 
+test('a waiting pilot docks once the other owner allows it, and undocks behind closed doors', async ({ page }, info) => {
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  const away = (status: 'holding' | 'docked', otherClosed = true) => page.evaluate(({ status, otherClosed }) => {
+    const { server } = window, positionM = [0, 2_841_085, 0] as const, docked = status === 'docked'
+    const flight = { status, altitudeM: 100_000, speedMps: 3500, positionM, velocityMps: [3500, 0, 0], heading: [1, 0, 0], ...(docked && { dockedTo: 'other' }) } as const
+    const other = { ...flight, status: docked ? 'docked' : 'orbit', positionM: [50, 2_841_085, 0] } as const
+    server.scout = { ...server.scout, closed: true, positionM, flight,
+      beside: [{ id: 'other', space: 'other', at: [0, 0], positionM: other.positionM, closed: otherClosed, flight: other }] }
+    server.publish()
+  }, { status, otherClosed })
+  await away('holding')
+  await button('Take the pilot chair').click()
+  await expect(dialog).toContainText('Waiting 50 m behind another Scout')
+  await page.evaluate(() => { window.server.meetingRefusal = 'not-allowed' })
+  await button('Plan docking').click()
+  await expect(feedback(page)).toHaveText('Error: The other owner does not allow docking. They can allow it from their pilot chair.')
+  await page.evaluate(() => { window.server.meetingRefusal = undefined })
+  await button('Plan docking').click()
+  await page.screenshot({ path: info.outputPath('docking.png') })
+  await button('Start docking').click()
+  expect((await requests(page)).at(-1)).toMatchObject({ kind: 'start-flight', program: 'docking' })
+  await expect(dialog).toContainText('Docking with another Scout')
+  await expect(button('Plan docking')).toHaveCount(0)
+
+  await away('docked', false)
+  await expect(dialog).toContainText('Docked with another Scout')
+  await expect(dialog).toContainText('Close the entry door of the other Scout too.')
+  await expect(button('Stop the flight program')).toHaveCount(0)
+  await away('docked')
+  await button('Plan undocking').click()
+  await button('Start undocking').click()
+  await expect(dialog).toContainText('Backing away from another Scout')
+
+  await button('Allow docking').click()
+  await expect(feedback(page)).toHaveText('Another Scout that waits beside yours may dock now.')
+  expect((await requests(page)).at(-1)).toMatchObject({ kind: 'interact', action: 'allow-docking' })
+  await expect(dialog).toContainText('Other Scouts may dock with yours.')
+  await button('Refuse docking').click()
+  await expect(dialog).toContainText('Other Scouts may not dock with yours.')
+})
+
 test('the flight controls work without the picture', async ({ page }) => {
   // The renderer cannot load at first, and this browser has no WebGL.
   let missing = true

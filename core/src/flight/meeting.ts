@@ -1,4 +1,5 @@
 import { add, cross, dot, length, normal, rotateVector, scale, sub, type Vec3 } from '../world/vector.ts'
+import { SCOUT_PORT_M } from '../movement/scout-geometry.ts'
 import type { FlightState } from './kernel.ts'
 import { angleBetween, inOrbit, orbitPlane, orbitRange, SCOUT_FLIGHT, SCOUT_TURN_RAD_PER_S, stepFlight, turn,
   type FlightForecast, type FlightWorld, type FundThrust, type ShipFlight } from './scout-flight.ts'
@@ -10,7 +11,7 @@ export const SCOUT_MEETING = {
   /** Where a ship waits beside another one, from centre to centre. */
   holdM: 50,
   /** The docking port is the aft opening. This is its distance from the ship's centre. */
-  portM: 5.65,
+  portM: SCOUT_PORT_M,
   /** Speed of the last metres to the port. */
   dockingMps: 0.3,
   contact: { separationM: 0.3, relativeSpeedMps: 0.5, relativeRotationRadS: 0.01, axisErrorRad: 3 * Math.PI / 180, rollErrorRad: 3 * Math.PI / 180 },
@@ -49,6 +50,8 @@ export type MeetingProgram =
   /** Waits for the place where both orbits cross, and flies along the target's orbit from there. */
   | { readonly kind: 'meeting'; readonly targetId: string; readonly stage: 'wait' | 'chase' | 'hold' }
   | { readonly kind: 'docking'; readonly targetId: string; readonly stage: 'around' | 'in' }
+  /** Backs straight away from the other port, and goes on to the waiting place. */
+  | { readonly kind: 'undocking'; readonly targetId: string }
   /** Goes back to a round orbit after its target was lost. */
   | { readonly kind: 'settling' }
 
@@ -106,6 +109,21 @@ export function portErrors(flight: Pick<MeetingFlight, 'motion' | 'aft' | 'headi
 export function portsMeet(flight: Pick<MeetingFlight, 'motion' | 'aft' | 'heading'>, target: Neighbour) {
   const errors = portErrors(flight, target)
   return (Object.keys(errors) as (keyof typeof errors)[]).every(key => errors[key] <= contact[key])
+}
+
+/** The common centre of mass of two ships and its motion. */
+export function centreOf({ motion: a }: Pick<ShipFlight, 'motion'>, { motion: b }: Pick<ShipFlight, 'motion'>): FlightState {
+  const massKg = a.massKg + b.massKg
+  const mean = (one: Vec3, two: Vec3) => scale(add(scale(one, a.massKg), scale(two, b.massKg)), 1 / massKg)
+  return { ...a, massKg, positionM: mean(a.positionM, b.positionM), velocityMps: mean(a.velocityMps, b.velocityMps) }
+}
+/** Two ships joined at their ports around a common centre of mass. The first one keeps the way it is turned. */
+export function join<A extends MeetingFlight, B extends MeetingFlight>(one: A, two: B, centre = centreOf(one, two)): readonly [A, B] {
+  const placed = ({ motion: { massKg } }: MeetingFlight, alongM: number) =>
+    ({ ...centre, massKg, positionM: add(centre.positionM, scale(one.aft, alongM)) })
+  const apartM = 2 * portM / centre.massKg
+  return [{ ...one, motion: placed(one, -apartM * two.motion.massKg) },
+    { ...two, heading: one.heading, aft: scale(one.aft, -1), motion: placed(two, apartM * one.motion.massKg) }]
 }
 
 /** Whether a ship circles the planet where a takeoff would have left it. A landing starts from there. */
@@ -168,6 +186,12 @@ export function stepMeeting(flight: MeetingFlight, target: Neighbour | undefined
     if (program.stage === 'hold') push = beside(detour(off), drift)
   }
 
+  if (program?.kind === 'undocking' && target) {
+    const { motion: other, aft: out } = target, outM = 2 * portM + lineupM
+    if (length(sub(positionM, other.positionM)) > outM) program = { kind: 'meeting', targetId: program.targetId, stage: 'hold' }
+    else push = beside(sub(add(other.positionM, scale(out, outM + 2)), positionM), sub(other.velocityMps, velocityMps))
+  }
+
   if (program?.kind === 'docking' && target) {
     const { motion: other } = target, drift = sub(other.velocityMps, velocityMps)
     const from = sub(positionM, other.positionM), away = normal(from), aside = angleBetween(away, target.aft)
@@ -203,7 +227,7 @@ export function stepMeeting(flight: MeetingFlight, target: Neighbour | undefined
     const tide = sub(kernel.gravity(target!.motion.positionM, epochS), kernel.gravity(positionM, epochS))
     return scale(add(scale(add(drift, length(off) > 1e-9 ? wanted : [0, 0, 0]), 1 / 2), tide), massKg)
   }
-  if (push && (program?.kind === 'docking' || program?.kind === 'meeting' && program.stage === 'hold')) push = limited(push, sideW)
+  if (push && (program?.kind === 'docking' || program?.kind === 'undocking' || program?.kind === 'meeting' && program.stage === 'hold')) push = limited(push, sideW)
 
   let watts = push ? Math.round(length(push)) : 0
   if (watts && !fund(watts * ticks)) { watts = 0; program = undefined }
@@ -219,13 +243,16 @@ export function stepMeeting(flight: MeetingFlight, target: Neighbour | undefined
 export const inPlace = ({ program, motion }: MeetingFlight, { motion: other }: Pick<Neighbour, 'motion'>) => program?.kind === 'meeting' && program.stage === 'hold' &&
   Math.abs(length(sub(motion.positionM, other.positionM)) - holdM) < 0.5 && length(sub(motion.velocityMps, other.velocityMps)) < 0.1
 
-/** Fly a meeting ahead of time, like `forecastFlight`. The target only coasts. */
-export async function forecastMeeting(start: MeetingFlight, other: ShipFlight, world: FlightWorld, pause: () => Promise<unknown>): Promise<FlightForecast | null> {
-  let flight = start, target = other, thrustQ = 0, ticks = 0
+/** Whether a ship has reached the port that its program docks with. */
+export const atPort = (flight: MeetingFlight, target: Neighbour) => flight.program?.kind === 'docking' && flight.program.stage === 'in' && portsMeet(flight, target)
+
+/** Fly a program beside another ship ahead of time, like `forecastFlight`. The target only coasts. */
+export async function forecastMeeting(start: MeetingFlight, { aft, ...other }: ShipFlight & Pick<Neighbour, 'aft'>, world: FlightWorld, pause: () => Promise<unknown>): Promise<FlightForecast | null> {
+  let flight = start, target: ShipFlight = other, thrustQ = 0, ticks = 0
   for (let steps = 1; ticks < longestS * 60; steps++) {
-    if (inPlace(flight, target)) return { seconds: ticks / 60, thrustQ, reserveQ: Math.ceil(thrustQ * SCOUT_FLIGHT.budget) + waitingQ }
+    if (inPlace(flight, target) || atPort(flight, { ...target, aft })) return { seconds: ticks / 60, thrustQ, reserveQ: Math.ceil(thrustQ * SCOUT_FLIGHT.budget) + waitingQ }
     const step = meetingStepTicks(flight.program!)
-    const next = stepMeeting(flight, { ...target, aft: flight.aft }, world, step, quanta => { thrustQ += quanta; return true })
+    const next = stepMeeting(flight, { ...target, aft }, world, step, quanta => { thrustQ += quanta; return true })
     const coasted = stepFlight(target, world, step, () => false)
     if (next.kind !== 'flying' || !next.flight.program || coasted.kind !== 'flying') return null
     flight = next.flight

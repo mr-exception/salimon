@@ -5,7 +5,7 @@ import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { Gait } from './online/gait.ts'
 import { INTERPOLATION_TICKS, SnapshotHistory } from './online/interpolation.ts'
 import { MovementPrediction, predictStep } from './online/prediction.ts'
-import { atEdge, doorInReach, ground, GROUND, groundFrameOf, homePlanet, onlineCatalog, placeAt, readSnapshot, spotOf, type OnlineView, type Place } from './online/world.ts'
+import { atEdge, doorsInReach, ground, GROUND, groundFrameOf, homePlanet, onlineCatalog, placeAt, readSnapshot, spotOf, type OnlineView, type Place } from './online/world.ts'
 
 const step = 2.4 / 60
 type Extra = Partial<Pick<VisibleEntity, 'posture' | 'door' | 'flight' | 'locker'>>
@@ -174,9 +174,9 @@ test('a drawn spot leads to the Scout floor under it, and a door answers only in
   assert.deepEqual(placeAt({ space: GROUND, point: [-30, 2] }, scouts), { shipId: 'scout', point: [0, 2] })
   assert.deepEqual(placeAt({ space: GROUND, point: [-30, 6] }, scouts), { shipId: null, point: [-30, 6] })
   assert.deepEqual(placeAt({ space: 'scout', point: [0, 2] }, scouts), { shipId: 'scout', point: [0, 2] })
-  assert.equal(doorInReach({ space: GROUND, point: [-30, 6.7] }, scouts)?.closed, true)
-  assert.equal(doorInReach({ space: GROUND, point: [-30, 7] }, scouts), undefined)
-  assert.equal(doorInReach({ space: 'scout', point: [0, 5] }, scouts), undefined)
+  assert.deepEqual(doorsInReach({ space: GROUND, point: [-30, 6.7] }, scouts).map(({ closed }) => closed), [true])
+  assert.deepEqual(doorsInReach({ space: GROUND, point: [-30, 7] }, scouts), [])
+  assert.deepEqual(doorsInReach({ space: 'scout', point: [0, 5] }, scouts), [])
 })
 
 test('a character faces where it walks, keeps walking through a late snapshot, and faces the bow at rest', () => {
@@ -214,4 +214,31 @@ test('the ground is flat around the character wherever it is, and its axes stay 
   assert.notEqual(look([x + 1500, y]).chart.id, view.chart.id)
   assert.equal(next.chart, view.chart)
   assert.notEqual(look([x + 3500, y], view).chart.id, view.chart.id)
+})
+
+test('two docked Scouts share one picture, and a held direction leads across without turning', () => {
+  const flying = (dockedTo: string) => ({ status: 'docked', velocity: [0, 0, 0], heading: [0, 1, 0], dockedTo } as const)
+  const pair = (point: Point2, ship: string, door: 'open' | 'closed' = 'open') => snapshot(1, [entity('alpha', 'ship', [0, 0], { door: 'open', flight: flying('scout') }),
+    entity('scout', 'ship', [11.3, 0], { door, flight: flying('alpha') }), me(point, 'ship:' + ship)])
+  // The one whose ID comes first gives both their axes.
+  const { scouts } = pair([0, 4.6], 'scout')
+  assert.deepEqual([...scouts.values()].map(({ id, space, turned }) => [id, space, turned]), [['alpha', 'alpha', undefined], ['scout', 'alpha', true]])
+  near(spotOf({ shipId: 'scout', point: [1, 4] }, scouts)!.point, [-1, 7.3])
+  assert.deepEqual([placeAt({ space: 'alpha', point: [0, 5.6] }, scouts).shipId, placeAt({ space: 'alpha', point: [0, 5.7] }, scouts).shipId], ['alpha', 'scout'])
+  let place: Place = { shipId: 'scout', point: [.2, 4.6] }
+  const drawn = [spotOf(place, scouts)!.point[1]]
+  for (let count = 0; count < 60; count++) {
+    place = predictStep(pair(place.point, place.shipId!), place, [0, -1])
+    drawn.push(spotOf(place, scouts)!.point[1])
+  }
+  assert.equal(place.shipId, 'alpha')
+  near(place.point, [-.2, 11.3 - 4.6 - 60 * step])
+  drawn.slice(1).forEach((y, index) => assert.ok(Math.abs(drawn[index]! - y - step) < 1e-9))
+  // A closed door on the other side stops the walk.
+  let stopped: Place = { shipId: 'alpha', point: [0, 4.6] }
+  for (let count = 0; count < 60; count++) stopped = predictStep(pair(stopped.point, 'alpha', 'closed'), stopped, [0, 1])
+  assert.equal(stopped.shipId, 'alpha')
+  // The other door is reached through one's own.
+  assert.deepEqual(doorsInReach({ space: 'alpha', point: [0, 4.8] }, pair([0, 4.8], 'alpha').scouts).map(({ id }) => id), ['alpha', 'scout'])
+  assert.deepEqual(doorsInReach({ space: 'alpha', point: [0, 6.6] }, pair([0, 4.7], 'scout', 'closed').scouts).map(({ id }) => id), ['scout'])
 })

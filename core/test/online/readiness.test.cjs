@@ -3,7 +3,7 @@ const { test } = require('node:test')
 const { WHOLE_ITEM_CATALOG } = require('../../dist/crafting/catalog')
 const { gather, machine, move, removed, run } = require('./cargo-fixture.cjs')
 const { settings } = require('./fixture.cjs')
-const { act, begin, deployment, entity, place } = require('./readiness-fixture.cjs')
+const { accepted, act, begin, deployment, entity, place, walk: walkOn } = require('./readiness-fixture.cjs')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 
 const ground = 'planet:starter-s000007'
@@ -16,18 +16,7 @@ test('two signed-in players share one world through mining, crafting, flight, cr
     clock: { ...settings.clock, maxSampleAgeMs: 30_000, maxUncertaintyMs: 30_000 } }, { advancing: true })
   let core = await world.start()
 
-  async function walk(client, frameId, [x, y]) {
-    const { status, sequence } = await client.ask({ kind: 'walk-to', frameId, x, y })
-    assert.equal(status, 'accepted')
-    const ended = () => client.last().self.lastProcessedInputSequence === sequence && ['arrived', 'failed'].includes(client.last().self.route)
-    while (!ended()) await core.advance(2)
-    assert.equal(client.last().self.route, 'arrived')
-  }
-  const accepted = async (client, intent, operationId) => {
-    const answer = await client.ask(intent, operationId)
-    assert.equal(answer.status, 'accepted', JSON.stringify([intent, answer]))
-    return answer.result
-  }
+  const walk = (...args) => walkOn(core, ...args)
 
   // Sites are assigned per account, so take players until two of them can walk to each other.
   const people = []
@@ -89,21 +78,7 @@ test('two signed-in players share one world through mining, crafting, flight, cr
   // Continuous progress may be lost back to the newest checkpoint, and outcomes may not.
   const load = structuredClone(pilot.client.last().self.cargo)
   async function restart(signal, downtimeS) {
-    const { child, exited } = core
-    child.kill(signal)
-    await exited
-    await Promise.all(people.map(person => person.client.closed))
-    world.skip(downtimeS)
-    if (signal === 'SIGKILL') {
-      await world.endAbandonedTransactions()
-      // MongoDB's clock did not move, so its lease has to age by the same downtime.
-      const { matchedCount } = await world.db.collection('simulation_metadata').updateOne(
-        { _id: 'universe', expiresAt: { $lt: new Date(Date.now() + downtimeS * 1000) } }, { $set: { expiresAt: new Date(0) } })
-      assert.equal(matchedCount, 1)
-    }
-    core = await world.start()
-    // The browser session outlives Core.
-    for (const person of people) person.client = await world.join(person.session)
+    core = await world.relaunch(core, people, signal, downtimeS)
     for (const person of people) {
       const { result } = await person.client.ask({ kind: 'enter' })
       assert.equal(result.kind, 'reconnected')

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { VisibleEntity, VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
-import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
+import { SCOUT_CHAIR_EXITS, type Point2 } from '../../core/src/movement/scout-geometry.ts'
 import type { OnlineFrame } from './online/session.ts'
 import { usesInReach } from './online/uses.ts'
 import { aboardScout, onlineCatalog, readSnapshot, spotOf } from './online/world.ts'
@@ -66,4 +66,12 @@ test('a wreck has no door and no machines, only the things that lie in it', () =
   assert.equal(aboardScout(berth, 'wreck:1'), undefined)
   assert.deepEqual(spotOf(berth.characters.get('me')!.place, berth.scouts), { space: 'ground', point: [6.8, 40.5] })
   assert.throws(() => view([me([0, 0])]), /snapshot frame/)
+})
+
+test('a pilot who stood up reaches the chair again, on both sides of a docked pair', () => {
+  const docked = (id: string, dockedTo: string) => entity(id, 'ship', [0, 0], { door: 'closed', flight: { status: 'docked', velocity: [0, 0, 0], heading: [0, 1, 0], dockedTo } })
+  for (const id of ['alpha', 'scout']) {
+    const seen = view([docked('alpha', 'scout'), docked('scout', 'alpha'), entity('me', 'character', SCOUT_CHAIR_EXITS[0]!, { posture: 'standing' }, 'ship:' + id)], { ship: { id } })
+    assert.deepEqual(names(seen), ['cockpit'], id)
+  }
 })

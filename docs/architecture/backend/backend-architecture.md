@@ -301,8 +301,8 @@ program can be met, and only by one other ship at a time, because both would wai
 `meeting-refused` with its reason. The other owner need not agree, because nobody comes closer than the waiting place. The ship waits
 with the status `holding` until its pilot stops the program or the other ship starts one of its own or is gone. A ship that is still
 on its way then returns to a round orbit with the status `settling`, also when its pilot calls the meeting off. The
-[proposed values](../../specifications/navigation/flight-physics-and-power.md#meeting-and-docking-in-orbit-proposed-2026-12-25)
-wait for the owner's approval.
+[approved values](../../specifications/navigation/flight-physics-and-power.md#meeting-and-docking-in-orbit-approved-2026-12-25)
+apply.
 
 Every tick steers by where the other ship was before that tick, so the order of ships never matters. After a restart Core flies
 both through the downtime together. A ship that an outcome left at an earlier tick catches up first, and the other coasts

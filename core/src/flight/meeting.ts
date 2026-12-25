@@ -3,7 +3,7 @@ import type { FlightState } from './kernel.ts'
 import { angleBetween, inOrbit, orbitPlane, orbitRange, SCOUT_FLIGHT, SCOUT_TURN_RAD_PER_S, stepFlight, turn,
   type FlightForecast, type FlightWorld, type FundThrust, type ShipFlight } from './scout-flight.ts'
 
-/** Values for meeting and docking, proposed in #1282. */
+/** Approved values for meeting and docking, from #1282. */
 export const SCOUT_MEETING = {
   /** Small thrusters that push the ship in any direction without turning it. */
   sideW: 20_000,

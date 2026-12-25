@@ -8,7 +8,7 @@ const starter = await openStarterWorld(), world = { ...starter, muM3PerS2: start
 /** Near, late, crossing and opposite orbits. The report flies all of them. */
 const pairs = orbitPairs(world, terrain).filter((_, index) => index % 5 === 0)
 
-test('ships from any two orbits meet and dock within the proposed values, also with engines that are a little off', () => {
+test('ships from any two orbits meet and dock within the approved values, also with engines that are a little off', () => {
   const { contact } = SCOUT_MEETING
   for (const { name, me, target } of pairs) for (const delivered of [0.9, 1, 1.1]) {
     const { meeting, docking, errors } = meetAndDock(world, me, target, delivered), label = `${name} at ${delivered}`

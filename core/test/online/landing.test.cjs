@@ -42,7 +42,7 @@ test('a Scout lands on a chosen site, its pilot walks there, and it returns to i
   for (const person of both) await board(person)
   // Pulses found the planet, the star and the other Scout, whose identity they do not tell.
   await world.elapse(core, 6)
-  await settler.client.see(({ self }) => self.scanner?.powered)
+  for (const { client } of both) await client.see(({ self }) => self.scanner?.powered && contacts(client).length)
   assert.deepEqual(settler.client.last().self.scanner.bodies.map(id => id.split('.').at(-1)).sort(), ['p00', 'star'])
   const [parked, ...others] = contacts(settler.client)
   assert.deepEqual([parked.contact, others], [{ as: 'ship' }, []])

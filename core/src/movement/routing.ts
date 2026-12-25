@@ -2,7 +2,7 @@ import type { Point2 } from './scout-geometry.ts'
 import { samplePhysicalSurface, WALK_RADIUS_M, type SurfaceObstacle } from './surface-physics.ts'
 
 export const ROUTE_RANGE_M = 48
-const maxSweeps = 2048
+const maxSweeps = 4096
 const cornerGapM = .04
 const clearanceM = .025
 const detourM = 8

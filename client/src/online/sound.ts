@@ -8,7 +8,7 @@ import { add, length, scale, sub, type Vec3 } from '../math.ts'
 import { scoutEntities } from '../scoutLayout.ts'
 import { cockpitDark, conditionsOf } from './condition.ts'
 import type { OnlineFrame } from './session.ts'
-import { doorsInReach, homePlanet, placeAt, type OnlineFlight, type OnlineScout, type Spot } from './world.ts'
+import { doorsInReach, homePlanet, placeAt, station, type OnlineFlight, type OnlineScout, type Spot } from './world.ts'
 
 /** How the player's character moves on the screen, where its steps are heard. */
 interface HeardWorld {
@@ -91,7 +91,7 @@ export class OnlineSound {
   hear({ view, own }: OnlineFrame, nowMs: number): OnlineAudio {
     const { self, scouts, objects, tick } = view
     const { shipId, point } = placeAt(own.spot, scouts)
-    const inside = shipId !== null
+    const inside = shipId !== null && shipId !== station.id
     const scout = inside ? scouts.get(shipId) : doorsInReach(own.spot, scouts)[0]
     const ship = inside && self?.ship?.id === shipId ? self.ship : undefined
     const powered = !!ship && ship.chargeJ > 0
@@ -100,7 +100,7 @@ export class OnlineSound {
     const targetId = self?.gathering?.targetId
     const conditions = self ? conditionsOf(self, cockpitDark(self, own.posture)) : []
     return {
-      world: { tick, nowMs, spot: own.spot, walking: own.walking, indoors: inside }, footfall: onlineFootfall,
+      world: { tick, nowMs, spot: own.spot, walking: own.walking, indoors: shipId !== null }, footfall: onlineFootfall,
       ...(scout ? cabinAcoustics(listener, inside, walls, running) : { inside, loops: {}, doorPosition: undefined }),
       door: scout?.closed ? 'closed' : 'open', ...(scout && { doorId: scout.id }),
       warnings: conditions,

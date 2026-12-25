@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 const { act } = require('./cargo-fixture.cjs')
-const { cancel, crew, entity, plan, start, status } = require('./crew-fixture.cjs')
+const { cancel, crew, entity, frameOf, plan, start, status, walkTo } = require('./crew-fixture.cjs')
 
 const stationOf = ({ client }) => client.last().entities.find(({ contact }) => contact?.as === 'station')
 /** The station, once this person's scanner has found it. */
@@ -64,5 +64,66 @@ test('a Scout finds the station, docks with its turning port and leaves again th
   assert.equal((await cancel(first)).status, 'accepted')
   const landing = await plan(first, 'landing')
   assert.equal(landing.result.kind, 'flight-forecast')
+  assert.equal(ready(), true)
+})
+
+test('people walk from one docked Scout through the station into another, and whoever stays behind stays on its deck', { timeout: 180_000 }, async t => {
+  const { people, restart, elapse, ready } = await crew(t, ['First', 'Second']), [first, second] = people
+  const { station } = await openStarterCatalog(), hall = 'station:' + station.id
+  const door = ({ client }, ship, action) => act(client, action, ship.shipId + ':entry')
+  const inside = ({ shipId }) => 'ship:' + shipId
+  await elapse(6)
+  const up = await start(first, 'takeoff')
+  await elapse(60)
+  await start(second, 'takeoff')
+  await restart(up.result.seconds)
+  await elapse(10)
+  for (const person of people) await person.client.see(() => stationOf(person))
+  const trips = await Promise.all(people.map(person => start(person, 'meeting', stationOf(person).id)))
+  await restart(Math.max(...trips.map(({ result }) => result.seconds)) + 20)
+  const dockings = await Promise.all(people.map(person => start(person, 'docking')))
+  await restart(Math.max(...dockings.map(({ result }) => result.seconds)) + 20)
+  assert.deepEqual(people.map(status), ['docked', 'docked'])
+
+  // One's own door opens from inside. The other one is out of reach until one stands in front of it.
+  assert.equal((await act(first.client, 'stand', first.shipId + ':cockpit')).status, 'accepted')
+  await walkTo(first, inside(first), [0, 4.8])
+  assert.equal((await door(first, second, 'open')).status, 'rejected')
+  assert.equal((await door(first, first, 'open')).status, 'accepted')
+  await walkTo(first, hall, [0, 0])
+  await restart(60, { seated: person => person === second })
+  assert.deepEqual([frameOf(first), status(first)], [hall, 'docked'])
+  assert.equal(first.client.last().self.ship, undefined)
+  // The door of the first Scout is open, so it cannot leave, and the second one still flies its own way.
+  const [x, y] = station.ports.find(({ id }) => id === port(second)).side
+  await walkTo(first, hall, [x * 5.5, y * 5.5])
+  assert.equal((await door(first, second, 'open')).status, 'accepted')
+  await walkTo(first, inside(second), [0, 1])
+  assert.equal((await act(first.client, 'sit', second.shipId + ':cockpit')).status, 'rejected')
+  assert.equal((await start(second, 'undocking')).status, 'rejected')
+
+  // It leaves with its door closed, and the station stays with everyone on it.
+  await walkTo(first, hall, [x * 5.5, y * 5.5])
+  assert.equal((await door(first, second, 'close')).status, 'accepted')
+  const leaving = await start(second, 'undocking')
+  assert.equal(leaving.status, 'accepted')
+  await restart(leaving.result.seconds + 20, { seated: person => person === second })
+  assert.deepEqual([status(second), frameOf(first), status(first)], ['holding', hall, 'docked'])
+  // Its opening is shut now.
+  await first.client.ask({ kind: 'walk-to', frameId: inside(second), x: 0, y: 1 })
+  await first.client.see(({ self }) => self.route === 'failed')
+  await walkTo(first, hall, [0, 0])
+  await walkTo(first, inside(first), [0, 4.8])
+  assert.equal((await door(first, first, 'close')).status, 'accepted')
+
+  // What someone drops on the deck lies there for everyone, also after a restart.
+  assert.equal((await door(first, first, 'open')).status, 'accepted')
+  await walkTo(first, hall, [0, 0])
+  const { result: { lootId } } = await first.client.ask({ kind: 'leave' })
+  const dropped = () => entity(second.client, 'loot:' + lootId)
+  await second.client.see(dropped)
+  await restart(5, { seated: person => person === second, entering: [second] })
+  await second.client.see(dropped)
+  assert.deepEqual([dropped().position.frameId, dropped().position.offsets.map(Number)], [hall, [0, 0, 0]])
   assert.equal(ready(), true)
 })

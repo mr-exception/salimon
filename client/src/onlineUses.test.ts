@@ -4,7 +4,7 @@ import type { VisibleEntity, VisibleSnapshot } from '../../core/src/gameplay-net
 import { SCOUT_CHAIR_EXITS, type Point2 } from '../../core/src/movement/scout-geometry.ts'
 import type { OnlineFrame } from './online/session.ts'
 import { usesInReach } from './online/uses.ts'
-import { aboardScout, onlineCatalog, readSnapshot, spotOf } from './online/world.ts'
+import { aboardScout, onlineCatalog, readSnapshot, spotOf, station } from './online/world.ts'
 
 type Extra = Partial<VisibleEntity>
 const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = onlineCatalog.groundFrame): VisibleEntity =>
@@ -74,4 +74,14 @@ test('a pilot who stood up reaches the chair again, on both sides of a docked pa
     const seen = view([docked('alpha', 'scout'), docked('scout', 'alpha'), entity('me', 'character', SCOUT_CHAIR_EXITS[0]!, { posture: 'standing' }, 'ship:' + id)], { ship: { id } })
     assert.deepEqual(names(seen), ['cockpit'], id)
   }
+})
+
+test('someone in the hall of the station uses the door of a docked Scout and nothing else of it', () => {
+  const ship = entity('scout', 'ship', [0, 0], { door: 'open', flight: { status: 'docked', velocity: [0, 0, 0], heading: [0, 1, 0], port: 'west' } })
+  const hall = 'station:' + station.id
+  assert.deepEqual(names(view([ship, entity('me', 'character', [-5.6, 0], { posture: 'standing' }, hall)], { ship: { id: 'scout' } })), ['door'])
+  // Where a Scout has its pod, the hall has nothing.
+  assert.deepEqual(names(view([ship, entity('me', 'character', [-2.2, .5], { posture: 'standing' }, hall)])), [])
+  // The chair, the core and the rest of the Scout are used from inside, however it is turned.
+  assert.deepEqual(names(view([ship, entity('me', 'character', SCOUT_CHAIR_EXITS[0]!, { posture: 'standing' }, 'ship:scout')], { ship: { id: 'scout' } })), ['cockpit'])
 })

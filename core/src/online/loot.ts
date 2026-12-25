@@ -13,10 +13,10 @@ export const lootEntityId = (id: string) => 'loot:' + id
 /** The record behind an entity ID. */
 export const lootRecordId = (lootId: string) => lootId.slice(lootEntityId('').length)
 
-/** Read the public loot of one region that lies on the ground, aboard a ship or in a wreck. Its records are canonical. */
+/** Read the public loot of one region that lies on the ground, aboard a ship, in a wreck or in the station. Its records are canonical. */
 export function openLiveLoot(db: Db, regionId: string, retention: LootRetention) {
   const records = db.collection<LootOutcome>('character_loot_outcomes')
-  const placed = { version: 1, 'frame.regionId': regionId, 'frame.kind': { $in: ['planet-fixed', 'ship-local', 'wreck-local'] } } as const
+  const placed = { version: 1, 'frame.regionId': regionId, 'frame.kind': { $in: ['planet-fixed', 'ship-local', 'wreck-local', 'station-local'] } } as const
   /** What lies in a wreck shares the lifetime of the wreck. */
   function live({ _id, frame, recovery, items, equipment, tick }: LootOutcome): LiveLoot {
     const contents = recovery ? exactLoot(recovery.remaining.items, recovery.remaining.equipment) : exactLoot(items, equipment)

@@ -147,8 +147,8 @@ function Programs({ state: { self, scout, blocked, answer }, flight, requests, c
   const forecast = forecastOf(answer), current = forecast?.program === program && !nowhere && String(forecast.site) === String(site) && forecast.targetId === target ? forecast : undefined
   return <>{running}<div className="flight-program">
     {program === 'steadying' && <p>The Scout turns and nothing slows it. Stop its turn before it can fly anywhere else.</p>}
-    {program === 'docking' && flight!.port !== undefined && <p>This port is kept for your Scout. The station lets everybody dock.</p>}
-    {program === 'undocking' && flight!.port !== undefined && <p>The Scout turns along with the station until it has backed away from the port.</p>}
+    {program === 'docking' && flight!.port !== undefined && <p>This port is kept for your Scout. The station lets everybody dock. Then you can walk into its hall, and into every other Scout there with an open door.</p>}
+    {program === 'undocking' && flight!.port !== undefined && <p>The Scout turns along with the station until it has backed away from the port. Before you undock, everyone has to be where they want to stay.</p>}
     {program === 'docking' && flight!.port === undefined && <p>From here the Scout can dock with the other one, if its owner allows it. Then you can walk across.</p>}
     {program === 'undocking' && flight!.port === undefined && <p>Both Scouts drift as one. With both doors open, people walk across. Before you undock, everyone has to be in the Scout where they want to stay.</p>}
     {(program === 'landing' || program === 'meeting') && <div role="group" aria-label="Next flight" className="module-service-row">{goals.map(([kind, label]) =>

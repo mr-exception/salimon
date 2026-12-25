@@ -207,6 +207,8 @@ export interface LifecycleEffect {
 }
 
 export interface World {
+  /** Where the station is at this tick. It follows from the universe clock and is never stored. */
+  readonly stationM?: Vec3
   readonly avatars: Readonly<Record<string, Avatar>>
   readonly ships: Readonly<Record<string, LandedShip>>
   /** Wrecks on the ground. They are never checkpointed, because their records are canonical. */
@@ -336,7 +338,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   // No outcome is pending, so what thrust used is already part of these machines.
   next = { ...next, thrust: {} }
   return { state: next,
-    effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships, wrecks }, machines: state.machines, loot: state.loot } }] : [] }
+    effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships, wrecks, ...(state.stationM && { stationM: state.stationM }) }, machines: state.machines, loot: state.loot } }] : [] }
 }
 
 export const inBerth = ({ kind, position: [x, , z] }: LifecycleFrame) => kind === 'ship-local' && x === SCOUT_POD_BERTH[0] && z === SCOUT_POD_BERTH[1]

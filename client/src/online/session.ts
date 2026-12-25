@@ -6,7 +6,7 @@ import { SnapshotHistory } from './interpolation.ts'
 import { correction, MovementPrediction, settle } from './prediction.ts'
 import { plus } from '../../../core/src/movement/step.ts'
 import { Gait } from './gait.ts'
-import { ground, GROUND, groundFrameOf, placeAt, spotOf, type OnlineCharacter, type OnlineView, type Spot } from './world.ts'
+import { ground, GROUND, frameOf, placeAt, spotOf, type OnlineCharacter, type OnlineView, type Spot } from './world.ts'
 
 export interface ShownCharacter extends Pick<OnlineCharacter, 'id' | 'posture'> {
   readonly spot: Spot
@@ -94,8 +94,8 @@ export class OnlineSession {
 
   walkTo(spot: Spot) {
     if (!this.seen) return
-    const { chart, scouts } = this.seen, { shipId, point } = placeAt(spot, scouts)
-    const sequence = this.connection.walkTo(shipId === null ? groundFrameOf(chart) : (scouts.get(shipId)?.wreck ? 'wreck:' : 'ship:') + shipId, point)
+    const place = placeAt(spot, this.seen.scouts)
+    const sequence = this.connection.walkTo(frameOf(place, this.seen), place.point)
     if (sequence === undefined) return
     this.prediction.sent(sequence)
     this.target = { spot, sequence }

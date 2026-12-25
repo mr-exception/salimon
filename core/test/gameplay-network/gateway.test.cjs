@@ -19,7 +19,7 @@ const origin = 'https://client.example.test'
 const limits = { connections: 8, handshakeMs: 2000, revalidateMs: 100, ownerRequestMs: 1000, inboundBytes: 1024,
   queuedCommands: 4, commandsPerSecond: 8, outboundBytes: 8192 }
 const command = (sequence, intent = { kind: 'move', x: 1, y: 0 }) =>
-  JSON.stringify({ version: 1, kind: 'command', sequence, intent,
+  JSON.stringify({ version: 3, kind: 'command', sequence, intent,
     ...(intent.kind === 'interact' ? { operationId: 'interact-1' } : {}) })
 
 function entity(id, kind = 'ship') {
@@ -176,10 +176,10 @@ test('reconnect replaces pending work, revocation closes idle sockets and outage
 
 test('a page of another version is told so without replacing the current one', { timeout: 10_000 }, async t => {
   const { url, inputs } = await localGateway(t)
-  await reject(url, 'invalid', { protocol: 'salimon.gameplay.v2' }, 401)
+  await reject(url, 'invalid', { protocol: 'salimon.gameplay.v1' }, 401)
   const current = open(url)
   await until(() => current.messages.some(message => message.kind === 'snapshot'))
-  const outdated = open(url, 'session:one', { protocol: 'salimon.gameplay.v2' })
+  const outdated = open(url, 'session:one', { protocol: 'salimon.gameplay.v1' })
   outdated.ws.on('open', () => outdated.ws.send(command('1')))
   const [code, reason] = await once(outdated.ws, 'close')
   assert.deepEqual([code, reason.toString()], [1008, 'Unsupported version'])

@@ -1,10 +1,13 @@
 import { HAZARD_TYPES, type HazardType } from '../survival/hazards.ts'
+import { validMarkText } from '../exploration/field-marks.ts'
+import type { FieldMark, RegionVisit } from '../exploration/surface-field.ts'
+import type { Vec3 } from '../world/vector.ts'
 import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 1
-export const gameplaySubprotocol = 'salimon.gameplay.v1'
+export const gameplayVersion = 3
+export const gameplaySubprotocol = 'salimon.gameplay.v3'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -43,6 +46,12 @@ export type LifecycleIntent =
   | { readonly kind: 'forecast-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite }
   | { readonly kind: 'start-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite; readonly shipRevision: string }
   | { readonly kind: 'cancel-flight'; readonly shipRevision: string }
+  /** Write down the spot the character stands on, or a feature within 12 m of it. The same thing again updates its mark. */
+  | { readonly kind: 'record-mark'; readonly name: string; readonly note: string; readonly landmarkId: string | null }
+  /** Put one carried marker kit into the ground for good, at the spot that the player reviewed. */
+  | { readonly kind: 'deploy-marker'; readonly name: string; readonly placeId: string; readonly carriedRevision: string }
+  /** Rename one of the character's own markers. */
+  | { readonly kind: 'rename-marker'; readonly markerId: string; readonly name: string; readonly markerRevision: string }
   /** Eat one carried ration. What does not fit in the stomach is wasted. */
   | { readonly kind: 'eat'; readonly itemId: string; readonly carriedRevision: string }
   /** Move one loose suit, with its modules, or one loose module. */
@@ -109,10 +118,46 @@ export type GameplayIntent =
    * `equip-tool` and `stow-tool` use `gathering-tool`, `gather` and `stop-gathering` use the outcrop's entity ID.
    * Actions name the wanted state, so a repeated request never undoes itself. */
   | { readonly kind: 'interact'; readonly action: PhysicalAction | 'sit' | 'enter-pod'; readonly targetId: string }
+  /** Read part of the character's own notebook, starting at one entry. */
+  | { readonly kind: 'read-notebook'; readonly section: NotebookSection; readonly from: number }
+  /** Show the way to one of the character's own markers in every snapshot of this connection, or stop with null. */
+  | { readonly kind: 'follow-marker'; readonly markerId: string | null }
   | { readonly kind: 'sync' }
 
+const notebookSections = ['marks', 'visits', 'markers'] as const
+export type NotebookSection = typeof notebookSections[number]
+/** Most entries that one answer holds. A full notebook in one message would exceed what a slow connection may have waiting. */
+export const NOTEBOOK_PAGE = 32
+
+/** Revision of each section. A new one means that the section changed. */
+export type NotebookView = Readonly<Record<NotebookSection, string>>
+
+/** One of the character's own physical markers. Its position is from the centre of the planet, in the planet's axes. */
+export interface OwnMarker {
+  readonly id: string
+  readonly revision: string
+  readonly name: string
+  readonly position: Vec3
+}
+
+interface Page<Section extends NotebookSection, Entry> {
+  readonly kind: 'notebook'
+  readonly section: Section
+  readonly revision: string
+  readonly from: number
+  readonly total: number
+  readonly entries: readonly Entry[]
+}
+/** The result of `read-notebook`. Pages of different revisions do not belong together. */
+export type NotebookPage = Page<'marks', FieldMark> | Page<'visits', RegionVisit> | Page<'markers', OwnMarker>
+
+/** The way to the followed marker in a straight line, with a direction in ground axes that is zero right above or below it.
+ * There is none from aboard a ship or beyond 384 m. */
+export type GuidanceView = { readonly markerId: string } &
+  ({ readonly distanceM: number; readonly direction: readonly [number, number] } | { readonly unavailable: true })
+
 export interface GameplayCommand {
-  readonly version: 1
+  readonly version: typeof gameplayVersion
   readonly kind: 'command'
   readonly sequence: string
   readonly intent: GameplayIntent
@@ -144,6 +189,8 @@ export interface VisibleEntity {
   readonly deposit?: { readonly itemId: string; readonly remaining: number }
   /** Objects that hold what someone dropped. The contents show within reach. */
   readonly loot?: true
+  /** Field markers in the ground. Whose they are and what they are called is not public. */
+  readonly marker?: true
 }
 
 /** Committed contents. Usage includes loose gear, and worn gear adds nothing to it. */
@@ -246,6 +293,10 @@ export interface VisibleSnapshot {
     readonly climate?: ClimateView
     /** Present while hazards still act on the character. Buildup goes from 0 to 100, and `harm` names what takes health now. */
     readonly exposure?: ExposureView
+    /** Read the sections with `read-notebook`. */
+    readonly notebook?: NotebookView
+    /** Present while this connection follows a marker. */
+    readonly guidance?: GuidanceView
     readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
   }
 }
@@ -254,13 +305,15 @@ export type GameplayReceipt = 'accepted' | 'rejected' | 'unavailable'
 export type GameplayResult = Readonly<Record<string, unknown>>
 
 export type GameplayMessage =
-  | { readonly version: 1; readonly kind: 'connected'; readonly connectionId: string }
-  | ({ readonly version: 1; readonly kind: 'snapshot' } & VisibleSnapshot)
-  | { readonly version: 1; readonly kind: 'receipt'; readonly sequence: string;
+  | { readonly version: typeof gameplayVersion; readonly kind: 'connected'; readonly connectionId: string }
+  | ({ readonly version: typeof gameplayVersion; readonly kind: 'snapshot' } & VisibleSnapshot)
+  | { readonly version: typeof gameplayVersion; readonly kind: 'receipt'; readonly sequence: string;
       readonly status: GameplayReceipt; readonly operationId?: string; readonly result?: GameplayResult }
-  | { readonly version: 1; readonly kind: 'unavailable' }
+  | { readonly version: typeof gameplayVersion; readonly kind: 'unavailable' }
 
 type Fields = Record<string, unknown>
+/** Text that a player wrote. Half of a surrogate pair is no text and would not survive storage. */
+const written = (name: unknown, note: unknown) => validMarkText(name, note) && !/\p{Surrogate}/u.test(`${name as string}\n${note as string}`)
 const id = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9:_-]{1,128}$/.test(value)
 const counter = (value: unknown) => typeof value === 'string' && /^(0|[1-9][0-9]{0,39})$/.test(value)
 const cell = (value: unknown) => typeof value === 'string' && /^-?(0|[1-9][0-9]{0,39})$/.test(value) && value !== '-0'
@@ -306,6 +359,9 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite }],
   ['start-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite, shipRevision: counter }],
   ['cancel-flight', { shipRevision: counter }],
+  ['record-mark', { name: value => written(value, ''), note: value => written('', value), landmarkId: value => value === null || id(value) }],
+  ['deploy-marker', { name: value => written(value, ''), placeId: id, carriedRevision: counter }],
+  ['rename-marker', { markerId: id, name: value => written(value, ''), markerRevision: counter }],
   ['eat', { itemId: id, carriedRevision: counter }],
   ['upgrade-tool', { recipeId: id, carriedRevision: counter }],
   ['repair-suit', { gearId: id, amount: durability, ...machineRevisions }],
@@ -343,6 +399,13 @@ function readIntention(value: unknown): GameplayIntent {
   }
   if (intent?.kind === 'interact' && exact(intent, ['kind', 'action', 'targetId']) && id(intent.targetId) &&
       ['sit', 'enter-pod', ...physicalActions].includes(intent.action as string)) {
+    return intent as unknown as GameplayIntent
+  }
+  if (intent?.kind === 'read-notebook' && exact(intent, ['kind', 'section', 'from']) &&
+      notebookSections.includes(intent.section as NotebookSection) && amount(intent.from)) {
+    return intent as unknown as GameplayIntent
+  }
+  if (intent?.kind === 'follow-marker' && exact(intent, ['kind', 'markerId']) && (intent.markerId === null || id(intent.markerId))) {
     return intent as unknown as GameplayIntent
   }
   if (intent?.kind === 'sync' && exact(intent, ['kind'])) return { kind: 'sync' }
@@ -482,7 +545,7 @@ function validExposure(value: unknown) {
 }
 
 const oneOf = (...values: unknown[]) => (value: unknown) => values.includes(value)
-const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('open', 'closed'), deposit: validDeposit, loot: oneOf(true) }
+const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('open', 'closed'), deposit: validDeposit, loot: oneOf(true), marker: oneOf(true) }
 
 function validFlight(value: unknown) {
   const flight = fields(value)
@@ -493,7 +556,7 @@ function validFlight(value: unknown) {
 function validEntity(value: unknown) {
   const entity = fields(value)
   const detail = entity?.kind === 'character' ? 'posture' : entity?.kind === 'ship' ? 'door' :
-    entity?.kind === 'object' ? Object.hasOwn(entity, 'loot') ? 'loot' : 'deposit' : undefined
+    entity?.kind === 'object' ? (['loot', 'marker'] as const).find(name => Object.hasOwn(entity, name)) ?? 'deposit' : undefined
   const described = detail !== undefined && entity !== null && Object.hasOwn(entity, detail)
   const flying = entity?.kind === 'ship' && Object.hasOwn(entity, 'flight')
   if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position', ...(described ? [detail] : []), ...(flying ? ['flight'] : [])]) ||
@@ -505,6 +568,19 @@ function validEntity(value: unknown) {
     triple(position.cells, cell) && triple(position.offsets, coordinate)
 }
 
+function validNotebook(value: unknown) {
+  const notebook = fields(value)
+  return notebook !== null && exact(notebook, notebookSections) && notebookSections.every(section => counter(notebook[section]))
+}
+
+function validGuidance(value: unknown) {
+  const guidance = fields(value)
+  return guidance !== null && id(guidance.markerId) && (Object.hasOwn(guidance, 'unavailable')
+    ? exact(guidance, ['markerId', 'unavailable']) && guidance.unavailable === true
+    : exact(guidance, ['markerId', 'distanceM', 'direction']) && metres(guidance.distanceM) && (guidance.distanceM as number) >= 0 &&
+      Array.isArray(guidance.direction) && guidance.direction.length === 2 && guidance.direction.every(axis))
+}
+
 function validSelf(value: unknown) {
   const self = fields(value)
   if (!self || !id(self.characterId) || !counter(self.lastProcessedInputSequence)) return false
@@ -513,7 +589,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['notebook', validNotebook], ['guidance', validGuidance]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

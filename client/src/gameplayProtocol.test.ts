@@ -6,7 +6,7 @@ import {
 
 test('browser and Core use the same lossless gameplay wire codec', () => {
   const snapshot = {
-    version: 1, kind: 'snapshot', tick: '90071992547409931234', catalogRevision: 'world-v1',
+    version: 3, kind: 'snapshot', tick: '90071992547409931234', catalogRevision: 'world-v1',
     entities: [{
       id: 'moving-scout', kind: 'ship', revision: '90071992547409931221',
       position: { frameId: 'inertial', cells: ['9900000000000000123', '-9007199254740998', '0'],
@@ -15,11 +15,11 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   } as const
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(snapshot)), snapshot)
   const command = {
-    version: 1, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
+    version: 3, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
     intent: { kind: 'interact', action: 'open', targetId: 'target-1' },
   } as const
   assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(command)), command)
-  assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...snapshot, version: 2 })), /Unsupported/)
+  assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...snapshot, version: 1 })), /Unsupported/)
   assert.throws(() => decodeGameplayMessage(JSON.stringify({ ...snapshot, owner: 'server-only' })), /Invalid/)
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...command, sessionId: 'client-selected' })), /Invalid/)
   assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...command, intent: { ...command.intent, health: 1 } })), /Invalid/)
@@ -41,6 +41,10 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   }
   assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'object', loot: true })))
   for (const value of [{ kind: 'ship', loot: true }, { kind: 'object', loot: false }, { kind: 'object', loot: true, deposit: { itemId: 'mineral', remaining: 0 } }]) {
+    assert.throws(() => decodeGameplayMessage(seen(value)), /Invalid/)
+  }
+  assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'object', marker: true })))
+  for (const value of [{ kind: 'ship', marker: true }, { kind: 'object', marker: 'Camp' }, { kind: 'object', marker: true, name: 'Camp' }]) {
     assert.throws(() => decodeGameplayMessage(seen(value)), /Invalid/)
   }
   const cargo = { revision: '4', items: { mineral: 2 }, grams: 2000, slots: 1, capacityGrams: 10_000, capacitySlots: 12 }
@@ -74,7 +78,15 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { gathering: { targetId: 'ore' } }, { gathering: { targetId: 'ore', progress: 2 } }, { gathering: { stopped: 'tired' } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
-  const envelope = { version: 1, kind: 'command', sequence: '1' } as const
+  const notebook = { marks: '1', visits: '2', markers: '0' }
+  for (const value of [{ notebook }, { guidance: { markerId: 'marker:1', unavailable: true } }, { guidance: { markerId: 'marker:1', distanceM: 12.5, direction: [0, -1] } }]) {
+    assert.doesNotThrow(() => decodeGameplayMessage(own(value)))
+  }
+  for (const value of [{ notebook: { ...notebook, notes: [] } }, { notebook: { ...notebook, marks: 1 } }, { guidance: { markerId: 'marker:1' } },
+    { guidance: { markerId: 'marker:1', distanceM: -1, direction: [0, 1] } }, { guidance: { markerId: 'marker:1', distanceM: 1, direction: [0, 1, 0] } }]) {
+    assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
+  }
+  const envelope = { version: 3, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',
     intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const
@@ -103,6 +115,19 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const pick = { ...take, intent: { kind: 'take-loot-gear', lootId: 'loot:run-1', lootRevision: '0', gearId: suit.id, carriedRevision: '4' } } as const
   for (const intent of [{ ...grab.intent, count: 0 }, { ...grab.intent, lootRevision: 0 }, { ...grab.intent, gearId: suit.id }, { ...pick.intent, count: 1 }]) {
     assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)
+  }
+  const mark = { ...take, intent: { kind: 'record-mark', name: 'Camp ⛺', note: '"'.repeat(160), landmarkId: null } } as const
+  const deploy = { ...take, intent: { kind: 'deploy-marker', name: '', placeId: '0123456789abcdef', carriedRevision: '4' } } as const
+  const rename = { ...take, intent: { kind: 'rename-marker', markerId: 'marker:0123456789abcdef', name: 'North', markerRevision: '0' } } as const
+  const read = { ...envelope, intent: { kind: 'read-notebook', section: 'marks', from: 32 } } as const
+  const follow = { ...envelope, intent: { kind: 'follow-marker', markerId: null } } as const
+  for (const value of [mark, deploy, rename, read, follow]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
+  for (const intent of [{ ...mark.intent, name: 'x'.repeat(49) }, { ...mark.intent, note: 'x'.repeat(161) }, { ...mark.intent, note: 'a\nb' }, { ...mark.intent, note: '\ud83d' },
+    { ...mark.intent, position: [0, 1, 0] }, { ...deploy.intent, landmarkId: null }, { ...rename.intent, markerRevision: 0 }]) {
+    assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)
+  }
+  for (const intent of [{ ...read.intent, section: 'all' }, { ...read.intent, from: -1 }, { ...read.intent, runId: 'run-1' }, { ...follow.intent, markerId: 'no spaces' }]) {
+    assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...envelope, intent })), /Invalid/)
   }
   for (const value of [enter, review, walk, move, take, load, start, claim, grab, pick]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
   // Entry belongs to its connection; durable lifecycle operations always carry a retry identity.

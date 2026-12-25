@@ -164,6 +164,16 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
       return { avatars, fixed: things, ships: Object.values(world.ships).filter(ship => carriers.has(ship.shipId) || near(ship.flight?.motion.positionM ?? place(world, ship.frame))) }
     },
 
+    /** The nearest of many things that do not move, up to a number. */
+    nearest<Fixed extends { readonly frame: LifecycleFrame }>(world: World, viewer: Avatar, distanceM: number, fixed: readonly Fixed[], most: number) {
+      const centre = place(world, viewer.frame)
+      if (!centre) return []
+      return fixed.flatMap(thing => {
+        const at = place(world, thing.frame), away = at ? length(sub(at, centre)) : Infinity
+        return away <= distanceM ? [{ thing, away }] : []
+      }).sort((a, b) => a.away - b.away).slice(0, most).map(({ thing }) => thing)
+    },
+
     /** Characters move in a stable order, and each one sees the moves before it. */
     walk(state: OnlineState, fence: number, tick = '0'): OnlineState {
       let { avatars, walks } = state

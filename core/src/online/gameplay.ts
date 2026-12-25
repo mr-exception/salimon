@@ -41,6 +41,9 @@ interface OnlineGameplayOptions {
 const frameId = (frame: Frame) => (frame.kind === 'ship-local' ? 'ship:' : 'planet:') +
   (frame.kind === 'ship-local' ? frame.supportId : frame.regionId)
 
+/** Most markers that one snapshot shows, nearest first. It bounds the message where many stand together. */
+const maxVisibleMarkers = 64
+
 /** The ship or the ground chart that a walk names, or nothing for any other frame. */
 function supportOf(id: string, regionId: string): { readonly shipId: string | null; readonly chart?: string } | undefined {
   if (id.startsWith('ship:')) return { shipId: id.slice(5) }
@@ -96,6 +99,8 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   const attached = new Set<string>()
   /** Connections whose character is in the world. */
   const playing = new Set<string>()
+  /** The marker that each connection wants to be led to. */
+  const followed = new Map<string, string>()
   const listeners = new Set<() => void>()
   let view: { readonly tick: string; readonly fence: number; readonly world: OnlineState } | undefined
 
@@ -131,9 +136,16 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     signal.addEventListener('abort', () => {
       attached.delete(connectionId)
       playing.delete(connectionId)
+      followed.delete(connectionId)
       ended.set(connectionId, { kind: signal.reason as ConnectionEnd, connectionId })
       reportEnded()
     }, { once: true })
+  }
+
+  /** The character that a connection controls in the published world. */
+  function ownAvatar({ accountId, connectionId }: Pick<GameplayConnection, 'accountId' | 'connectionId'>) {
+    return view && Object.values(view.world.avatars).find(avatar =>
+      inWorld(avatar, view!.fence) && avatar.accountId === accountId && avatar.connectionId === connectionId && !avatar.grace)
   }
 
   const authority: GameplayAuthority = {
@@ -154,6 +166,18 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         return 'accepted'
       }
       if (intent.kind === 'sync') return 'rejected'
+      if (intent.kind === 'read-notebook' || intent.kind === 'follow-marker') {
+        const own = playing.has(connectionId) ? ownAvatar(connection) : undefined
+        if (!view || !own) return 'rejected'
+        if (intent.kind === 'read-notebook') {
+          const page = region.fieldwork.page(view.world, own.runId, intent.section, intent.from)
+          return page ? { status: 'accepted', result: { ...page } } : 'rejected'
+        }
+        if (intent.markerId === null) followed.delete(connectionId)
+        else if (region.fieldwork.owns(view.world, own.runId, intent.markerId)) followed.set(connectionId, intent.markerId)
+        else return 'rejected'
+        return 'accepted'
+      }
       const token = randomUUID()
       const reply = new Promise<Reply>(resolve => waiting.set(token, resolve))
       try {
@@ -180,12 +204,13 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     async observe({ accountId, connectionId }) {
       if (!view) throw Error('Online world has not been published')
       const { tick, fence, world } = view
-      const own = Object.values(world.avatars).find(avatar => inWorld(avatar, fence) && avatar.accountId === accountId && avatar.connectionId === connectionId && !avatar.grace)
+      const own = ownAvatar({ accountId, connectionId })
       const snapshot = { tick, catalogRevision: starterWorldPublication.revision }
       if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
       // Each position stays in its own support frame. The snapshot holds every ship that a frame names.
-      const { gathering } = region
+      const { gathering, fieldwork } = region
       const { avatars, ships, fixed } = region.nearby(world, fence, own, distanceM, [...gathering.deposits, ...Object.values(world.loot)])
+      const markers = region.nearest(world, own, distanceM, Object.values(world.markers), maxVisibleMarkers)
       const held = world.walks[own.runId]
       const walk = held?.connectionId === connectionId ? held : undefined
       const entities = [
@@ -199,10 +224,13 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           const remaining = gathering.remaining(world, deposit)
           return { ...visible('object', deposit.id, depositItems(deposit) - remaining, deposit.frame), deposit: { itemId: deposit.itemId, remaining } }
         }),
+        ...markers.map(({ markerId, frame }) => ({ ...visible('object', markerId, 0, frame), marker: true as const })),
       ]
       const committed = world.cargo[own.runId]
       const cargo = committed && { ...committed, inventory: wornInventory(committed.inventory, own.exposure?.wear) }
       const climate = region.outside(world, own.frame)
+      const journal = world.journals[own.runId]
+      const marker = followed.get(connectionId)
       const storage = region.storageInReach(world, own)
       const ship = region.shipInUse(world, own)
       const loot = region.lootInReach(world, own)
@@ -213,6 +241,8 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines) }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
         ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),
         ...(climate && { climate }), ...(own.exposure && (own.exposure.meters || own.exposure.harm) && { exposure: exposureView(own.exposure) }),
+        ...(journal && { notebook: fieldwork.notebook(world, journal, own.runId) }),
+        ...(marker && fieldwork.owns(world, own.runId, marker) && { guidance: fieldwork.guidance(world, own, marker) }),
         ...(own.transferRequest && { transferRequest: own.transferRequest }) } },
       interest: new Set(entities.map(entity => entity.id)), scanner: new Set() }
     },

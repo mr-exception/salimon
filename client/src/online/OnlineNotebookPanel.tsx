@@ -72,7 +72,7 @@ export function OnlineNotebookPanel({ requests, notebook, onClose, onCue }: Onli
     </section>
     <details>
       <summary>Visited regions ({visits.length})</summary>
-      <p>Each region is about 64 m wide. The numbers count right and down from the middle of the landing zone.</p>
+      <p>Each region is about 64 m wide. The numbers count right and down from the middle of the landing zone, or of another side of the planet.</p>
       <ol className="field-journal-records" aria-label="Visited regions, latest first">{[...visits].reverse().map(({ regionId }, index) =>
         <li key={regionId}>{regionName(regionId)}{index === 0 && ' · latest'}</li>)}</ol>
     </details>

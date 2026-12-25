@@ -2,7 +2,7 @@ import { SCOUT_POD_EXITS, type Point2 } from '../../../core/src/movement/scout-g
 import { minus, personObstacle, plus, stepWalk, touching, type PlacedScout } from '../../../core/src/movement/step.ts'
 import { slidingSweeps, walkDisplacement } from '../../../core/src/movement/walking.ts'
 import { freshSurvival, METER, survivalPolicy } from '../../../core/src/survival/survival.ts'
-import { GROUND, onlineCatalog, spotOf, type OnlineView, type Place, type Spot } from './world.ts'
+import { ground, GROUND, spotOf, type OnlineView, type Place, type Spot } from './world.ts'
 
 const still: Point2 = [0, 0]
 /** Without news for this long, predicted steps would only drift away from Core. */
@@ -51,8 +51,9 @@ export function predictStep(view: OnlineView, place: Place, direction: Point2): 
   const scouts = [...view.scouts.values()].flatMap((scout): PlacedScout[] =>
     flying ? scout === aboard ? [{ shipId: scout.id, at: still, closed: scout.closed }] : []
       : scout.at ? [{ shipId: scout.id, at: minus(scout.at, origin), closed: scout.closed }] : [])
+  const beyondGround = ground.beyondWalking(view.chart, plus(origin, point))
   const { point: next, crossed } = stepWalk(point, slidingSweeps(walkDisplacement(direction, pace(view))),
-    { scouts, people, origin, limitM: flying ? Infinity : onlineCatalog.walkLimitM, ...(aboard && { aboardId: aboard.id }) })
+    { scouts, people, beyond: spot => flying ? 0 : beyondGround(plus(origin, spot)), ...(aboard && { aboardId: aboard.id }) })
   if (!crossed) return { shipId, point: next }
   return aboard ? { shipId: null, point: plus(origin, next) } : { shipId: crossed.shipId, point: minus(next, crossed.at) }
 }

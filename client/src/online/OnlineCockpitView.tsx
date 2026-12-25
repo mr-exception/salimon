@@ -1,11 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatDistance, formatSpeed } from '../metricFormat.ts'
-import { normal } from '../math.ts'
+import { normal, type Vec3 } from '../math.ts'
 import { artworkText, cockpitText } from '../ui/interfaceText.ts'
 import { Button, Dialog } from '../ui/primitives.tsx'
 import { focusView, initialView, moveView, reconcileView, telemetry, visibleObject, visibleObjects, type VisibleWorld } from '../worldView/model.ts'
+import type { SiteSelection } from '../worldView/navigation.ts'
 import type { WorldViewport } from '../worldView/WorldViewport.tsx'
-import { coastingPath, coasts, cockpitWorld, planetPath, SHIP_ID } from './cockpitWorld.ts'
+import { coastingPath, coasts, cockpitWorld, planetPath, PLANET_ID, SHIP_ID, siteMark } from './cockpitWorld.ts'
 import type { AboardScout } from './world.ts'
 import './onlineCockpit.css'
 
@@ -30,8 +31,10 @@ function sunnySide({ contacts }: VisibleWorld) {
 }
 
 /** The world around the Scout, seen from its pilot chair. The camera never moves the Scout. */
-export function OnlineCockpitView({ title, eyebrow, scout, status, programs, feedback, actions, onExit }: {
+export function OnlineCockpitView({ title, eyebrow, scout, status, programs, picking, feedback, actions, onExit }: {
   title: string; eyebrow: string; scout: AboardScout
+  /** Present while the pilot chooses a place on the planet. */
+  picking: { readonly direction: Vec3 | undefined; choose(direction: Vec3): void } | undefined
   status: ReactNode; programs: ReactNode; feedback: ReactNode; actions: ReactNode
   onExit: () => void
 }) {
@@ -50,6 +53,11 @@ export function OnlineCockpitView({ title, eyebrow, scout, status, programs, fee
   }, [attempt])
 
   const view = reconcileView(world, camera), selected = visibleObject(world, view.selectedId)!
+  const facing = useRef<((id: string) => SiteSelection | undefined) | null>(null)
+  const choosing = !!picking, onPlanet = choosing && selected.id === PLANET_ID
+  const site = useMemo(() => picking?.direction && siteMark(world, picking.direction), [world, picking?.direction?.join()])
+  // Choosing starts with a look at the whole planet.
+  useEffect(() => { if (choosing) setCamera(current => focusView(world, reconcileView(world, current), PLANET_ID)) }, [choosing])
   const { flight } = scout, coasting = coasts(flight)
   const trails = useMemo(() => [...paths.ship && coasts(flight) ? [coastingPath(flight)] : [], ...paths.planet ? [planetPath(world)] : []], [paths, flight, world])
   const { distanceKm, relativeSpeedMps } = telemetry(world, selected)
@@ -61,7 +69,8 @@ export function OnlineCockpitView({ title, eyebrow, scout, status, programs, fee
     return moveView(next, kind, x, y, next.focusedId === SHIP_ID ? radiusM * 2.5 : radiusM)
   })
   const picture = Viewport
-    ? <Viewport world={world} view={view} select={select} focus={focus} move={move} close={onExit} trails={trails} />
+    ? <Viewport world={world} view={view} select={select} focus={focus} move={move} close={onExit} trails={trails}
+        facing={facing} siteMode={onPlanet} {...(site && { site })} {...(onPlanet && { onSite: ({ radialM }: SiteSelection) => picking.choose(radialM) })} />
     : <div className="world-frame online-cockpit__waiting"><p role={failed ? 'alert' : 'status'}>{failed ? artworkText.navigationUnavailable : artworkText.navigationLoading}</p>
         {failed && <Button onClick={() => { setPart({}); setAttempt(count => count + 1) }}>{artworkText.navigationRetry}</Button>}</div>
 
@@ -91,7 +100,7 @@ export function OnlineCockpitView({ title, eyebrow, scout, status, programs, fee
         <Button variant="secondary" active={paths.planet} onClick={() => setPaths(({ ship, planet }) => ({ ship, planet: !planet }))}>
           <span className="trail-swatch trail-swatch--body" aria-hidden="true" />Planet's orbit</Button>
       </div>
-      <p className="online-cockpit__help" id="camera-input">{cockpitText.camera}</p>
+      <p className="online-cockpit__help" id="camera-input">{choosing && cockpitText.pick + ' '}{cockpitText.camera}</p>
     </section>
   </Dialog>
 }

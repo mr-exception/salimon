@@ -8,7 +8,7 @@ import type { OnlineFrame } from './online/session.ts'
 import { OnlineSound, onlineFootfall, thrustEffort } from './online/sound.ts'
 import { homePlanet, onlineCatalog, readSnapshot, spotOf, type OnlineFlight } from './online/world.ts'
 
-const at = ([x, y]: Point2, frameId: string = onlineCatalog.groundFrame, height = '0'): Pick<VisibleEntity, 'position' | 'revision'> =>
+const at = ([x, y]: Point2, frameId: string = onlineCatalog.groundFrame, height = '2741085'): Pick<VisibleEntity, 'position' | 'revision'> =>
   ({ revision: '0', position: { frameId, cells: ['0', '0', '0'], offsets: [String(x), height, String(y)] } })
 const job = { id: 1, recipeId: 'ration', progress: .5, paused: false }
 const ship = { id: 'scout', chargeJ: 5, fabricator: { job }, bench: { job: { ...job, paused: true }, output: { jobId: 7, recipeId: 'x' } } }

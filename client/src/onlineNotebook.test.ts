@@ -121,4 +121,5 @@ test('guidance and regions read in the directions of the screen', () => {
   assert.match(guidanceText('Camp', { distanceM: .4, direction: [1, 0] }), /at the marker/)
   assert.match(guidanceText('Camp', { unavailable: true }), /no guidance here/)
   assert.equal(regionName('site:surface:v1:planet:1:1:-1:2'), 'Region 2 / -1')
+  assert.equal(regionName('site:surface:v1:planet:2:-1:-1:2'), 'Region 2 / -1 on side 6')
 })

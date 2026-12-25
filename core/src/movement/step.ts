@@ -24,9 +24,8 @@ export interface WalkSurroundings {
   readonly people: readonly SurfaceObstacle[]
   /** The Scout that the character is aboard. */
   readonly aboardId?: string
-  /** Where the frame's origin is from the zone centre, and how far from that centre walking is allowed. */
-  readonly origin: Point2
-  readonly limitM: number
+  /** How far a point is beyond the ground where people walk. Zero or less is allowed. */
+  beyond(point: Point2): number
 }
 
 export const personObstacle = (id: string, [x, y]: Point2): SurfaceObstacle =>
@@ -41,11 +40,10 @@ export const touching = ([x, y]: Point2, obstacles: readonly SurfaceObstacle[]) 
 
 /** Move one character through its sweeps. The region owner and the browser's prediction share this step.
  * `crossed` names the Scout whose open aft door the character passed, in either direction. */
-export function stepWalk(start: Point2, sweeps: readonly Point2[], { scouts, people, aboardId, origin, limitM }: WalkSurroundings):
+export function stepWalk(start: Point2, sweeps: readonly Point2[], { scouts, people, aboardId, beyond }: WalkSurroundings):
   { readonly point: Point2; readonly stopped: boolean; readonly crossed?: PlacedScout } {
   const nearby = scouts.filter(({ at }) => Math.hypot(...minus(at, start)) < scoutNearM)
   const obstacles = [...people, ...nearby.flatMap(scoutSolids)]
-  const fromCentre = (point: Point2) => Math.hypot(...plus(origin, point))
   let point = start
   let stopped = false
   for (const motion of sweeps) {
@@ -55,7 +53,7 @@ export function stepWalk(start: Point2, sweeps: readonly Point2[], { scouts, peo
     const fraction = moveFraction < 1 ? Math.max(0, moveFraction - CONTACT_GAP_M / length) : 1
     const target = plus(point, [motion[0] * fraction, motion[1] * fraction])
     stopped ||= fraction < 1
-    if (fromCentre(target) <= limitM || fromCentre(target) < fromCentre(point)) point = target
+    if (beyond(target) <= 0 || beyond(target) < beyond(point)) point = target
     else stopped = true
   }
   if (point[0] === start[0] && point[1] === start[1]) return { point: start, stopped }

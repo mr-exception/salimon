@@ -3,6 +3,7 @@ const { test } = require('node:test')
 const { MAX_FIELD_MARKS, MAX_VISITS, recordMark, recordRegionVisit } = require('../../dist/exploration/field-marks')
 const { openStarterField } = require('../../dist/exploration/starter-field')
 const { openStarterCatalog } = require('../../dist/world/catalog')
+const { openCharts } = require('../../dist/world/ground')
 
 const mineral = 'starter-s000007:west:mineral'
 async function zone() {
@@ -10,7 +11,7 @@ async function zone() {
   const { source } = catalog
   const ground = point => ({ version: 1, kind: 'planet-fixed', regionId: 'starter-s000007', supportId: source.arrival.bodyId,
     position: source.terrain.surfacePointM(point) })
-  return { field: openStarterField(catalog), ground }
+  return { field: openStarterField(catalog), ground, source }
 }
 
 test('a spot keeps its identity across queries and heights, and a decimetre away is another one', async () => {
@@ -75,11 +76,15 @@ test('visits hold each region once, newest last, and staying changes nothing', a
 })
 
 test('guidance gives distance and direction up to 384 m', async () => {
-  const { field, ground } = await zone()
+  const { field, ground, source } = await zone()
   const { distanceM, direction } = field.guidance(ground([0, 0]), ground([30, -40]))
   assert.ok(Math.abs(distanceM - 50) < .001)
   assert.deepEqual(direction.map(value => value.toFixed(3)), ['0.600', '-0.800'])
   assert.deepEqual(field.guidance(ground([0, 0]), ground([0, 0])).direction, [0, 0])
+  // On other ground the direction follows the axes in which people walk there.
+  const site = source.terrain.groundM([.6, .64, -.48]), chart = openCharts(source.terrain.radiusM).chartAt(site)
+  const from = { ...ground([0, 0]), position: site }, to = { ...from, position: site.map((value, axis) => value + 30 * chart.right[axis] - 40 * chart.down[axis]) }
+  assert.deepEqual(field.guidance(from, to).direction.map(value => value.toFixed(3)), ['0.600', '-0.800'])
   // Beyond the flat ground the terrain rises, so these points lie on the bare sphere.
   const pole = ground([0, 0]), radius = pole.position[1]
   const along = x => ({ ...pole, position: [x, Math.sqrt(radius ** 2 - x ** 2), 0] })

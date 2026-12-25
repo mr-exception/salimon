@@ -8,10 +8,11 @@ Online client (#1217): `client/src/online/connection.ts` owns the socket, entry,
 reconnect and requests. `world.ts` reads snapshots, `prediction.ts` and
 `interpolation.ts` place characters between them, and `session.ts` joins these for
 each display frame. `OnlineWorld.tsx` owns input and notices, `OnlineScene.tsx` the
-picture, `OnlinePlay.tsx` the start screen and sign-in. `main.tsx` opens it at every
+picture, `groundArt.ts` the stones, `landingSite.ts` and `LandingSites.tsx` the choice of a landing site,
+`OnlinePlay.tsx` the start screen and sign-in. `main.tsx` opens it at every
 address, and `vite.config.ts` keeps the local game out of the build (#1219).
 `online/notebook.ts` reads the private notebook and `OnlineNotebookPanel.tsx` shows it (#1302). Coverage:
-`onlineConnection.test.ts`, `onlinePrediction.test.ts`, `onlineNotebook.test.ts` and built
+`onlineConnection.test.ts`, `onlinePrediction.test.ts`, `onlineLandingSite.test.ts`, `onlineNotebook.test.ts` and built
 `tests/online-world.spec.ts` and `tests/online-cutover.spec.ts`.
 
 Equipment/storage and hazard presentation (#920): `EquipmentPanel.tsx` reuses the

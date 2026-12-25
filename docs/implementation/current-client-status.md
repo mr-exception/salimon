@@ -147,8 +147,14 @@ and the buildup. It warns while something takes health, while exposure builds up
 and says when one is used up. A death outside names its cause.
 
 The cockpit asks Core for a plan before each takeoff or landing and shows its duration, energy, wear and touchdown
-speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Landing
-elsewhere, manual flight and jumps have no server rules yet, so the page does not offer them.
+speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Manual flight and
+jumps have no server rules yet, so the page does not offer them.
+
+Before a landing the pilot chooses the site that the Scout left, its home site or another place. A click on the globe, the S key
+or typed coordinates name a place. The starting area lies at 0, 0, and the poles are the cold places of the planet. The panel shows
+the published conditions there, and Core says why it refuses unsuitable ground. The view of the ground follows the character to any site:
+[`world.ts`](../../client/src/online/world.ts) converts Core's positions into the axes of the
+[ground there](../architecture/backend/backend-architecture.md#ground-outside-the-starting-zone).
 
 ### Online cockpit view
 
@@ -158,8 +164,8 @@ never commands the Scout. The flight programs stand beside it.
 
 - **What it shows:** the Scout at the position and heading that Core reports, and the published planet and star. Other
   contacts wait for the online scanner ([#1280](https://github.com/mr-exception/salimon/issues/1280)). Core sends no world
-  time, so the star's place comes from the browser's clock. An hour of error would turn it by a tenth of a degree. Choosing a
-  landing site is not offered, because Core only lands a Scout at its own site.
+  time, so the star's place comes from the browser's clock. An hour of error would turn it by a tenth of a degree.
+- **Landing site:** while the pilot chooses another place, the camera shows the planet, and a mark stands on the chosen place.
 - **Paths:** the coasting path follows from the reported position and velocity under the planet's gravity. It is hidden
   while a program runs, because thrust would prove it wrong. The planet's orbit is the published one.
 - **The way in and out:** one action leaves the view and the chair. Without energy the view closes, the pilot stays seated,

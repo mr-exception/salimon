@@ -19,7 +19,7 @@ test('the planet, its ridges and its star stand where Core has them', async () =
     readFileSync(new URL(`../../core/src/world/publications/${name}.json`, import.meta.url), 'utf8')) as [string, string]
   const digest = (text: string) => createHash('sha256').update(text.trimEnd()).digest('hex')
   const core = await openVesperMotionSource(world, motion, { worldDigest: digest(world), motionDigest: digest(motion) })
-  const shown = cockpitWorld({ at: [4, -7] }, nowMs)
+  const shown = cockpitWorld({ positionM: [4, radiusM, -7] }, nowMs)
   const seconds = nowMs / 1000 + 69.184
   const sample = core.sample({ day: Math.floor(seconds / 86_400), nanos: Math.round(seconds % 86_400 * 1e9), scale: 'tt' })
   const planet = visibleObject(shown, PLANET_ID)!, star = visibleObject(shown, STAR_ID)!
@@ -36,11 +36,15 @@ test('the planet, its ridges and its star stand where Core has them', async () =
 })
 
 test('a Scout is shown at its site, or where Core flies it', () => {
-  const parked = cockpitWorld({ at: [4, -7] }, nowMs)
+  const parked = cockpitWorld({ positionM: [4, radiusM, -7] }, nowMs)
   assert.deepEqual(parked.ship.positionM, [4, radiusM, -7])
+  near(parked.ship.attitude!.ahead, [0, 0, -1], 1e-12)
+  // Anywhere else its roof points away from the planet and its bow along the axes of that ground.
+  const far = cockpitWorld({ positionM: scale([.6, 0, .8], radiusM) }, nowMs).ship.attitude!
+  assert.ok(dot(far.up, [.6, 0, .8]) > .999999 && Math.abs(dot(far.ahead, far.up)) < 1e-12)
   assert.equal(telemetry(parked, visibleObject(parked, PLANET_ID)!).relativeSpeedMps, 0)
   for (const heading of [[0, 1, 0], [1, 0, 0], [0, 0, 1], [0, -1, 0]] as const) {
-    const state = flight([0, radiusM + 5000, 0], [30, 0, 0], 'takeoff', heading), { ship } = cockpitWorld({ at: null, flight: state }, nowMs)
+    const state = flight([0, radiusM + 5000, 0], [30, 0, 0], 'takeoff', heading), { ship } = cockpitWorld({ positionM: state.positionM, flight: state }, nowMs)
     assert.deepEqual([ship.positionM, ship.velocityMps, ship.attitude!.ahead], [state.positionM, state.velocityMps, heading])
     assert.ok(Math.abs(length(ship.attitude!.up) - 1) < 1e-12 && Math.abs(dot(ship.attitude!.up, heading)) < 1e-12)
   }

@@ -138,7 +138,7 @@ Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gatewa
 to its existing HTTP server only when B1 sessions and a live simulation are
 supplied. Reverse-proxied upgrades must arrive through the configured immediate
 trusted ingress with HTTPS asserted. The gateway requires the exact configured
-client Origin, the B1 access cookie and the `salimon.gameplay.v2` subprotocol on
+client Origin, the B1 access cookie and the `salimon.gameplay.v3` subprotocol on
 `/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
 requests and visible replies and closes idle peers on revocation. A new approved
 connection replaces the old connection for that account. The live owner verifies
@@ -270,8 +270,7 @@ and in flight, whatever its door and power do.
 - A death in a hazard ends the run with the cause `hazard`, once, and leaves the belongings where it happened.
 - No hazard acts on a character that is out of the world, and downtime of Core adds none.
 
-Walking and landing still end inside the starting zone, which has no hazards. Players meet them once a Scout can land
-elsewhere ([#1280](https://github.com/mr-exception/salimon/issues/1280)).
+The starting zone has no hazards. Players meet them where a Scout [lands elsewhere](#live-flight).
 
 ### Live flight
 
@@ -283,9 +282,19 @@ emergency reserve, and a flight whose forecast does not end safely.
 
 - `takeoff` climbs from the site into the default 100 km orbit. It counts as an orbit only when its lowest and
   highest points are within 5% of that height. The ship then coasts without cost.
-- `landing` starts from that orbit. It waits for the right place in the orbit, brakes with Reverse and touches
-  down on the site that the ship left. The site is the only ground with a qualified shape for the hull, and it
-  stays closed to others while the ship is away.
+- `landing` starts from that orbit. It turns the orbit over the site where the two planes cross, waits for the right
+  place in it, brakes with Reverse and touches down.
+
+A landing without a `site` returns to the site that the ship left. `site` is `home`, the ship's own place in the starting
+zone, or the direction of any other place from the planet's centre. That ground has to meet the
+[approved limits](../../specifications/navigation/flight-physics-and-power.md#approved-landing-on-other-sites-2026-12-24)
+for slope, bumps and distance to other ships and wrecks, and nobody and nothing may be in the way. Core
+[checks it](../../../core/src/online/landing-sites.ts) at the forecast and again at the start. An unsuitable site answers the
+forecast with `site-refused` and its reason, and refuses the start. Nothing is spent. From the start on the site is reserved
+and solid to people walking. Everyone aboard touches down with the ship.
+
+The place in the starting zone always stays reserved for its ship. A chosen site is free again
+when its landing is called off in orbit, and a site that the ship left when it lands somewhere else.
 
 The [flight programs](../../../core/src/flight/scout-flight.ts) steer, and the shared
 [flight kernel](../../../core/src/flight/README.md) moves the ship with the planet's and star's gravity and the
@@ -299,7 +308,7 @@ People aboard keep walking and working, and the door stays shut. A flight does n
 after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
 its position from the planet's centre, with its `flight` status, velocity and heading.
 
-Not live yet: landing on another site ([#1280](https://github.com/mr-exception/salimon/issues/1280)), free manoeuvres, and energy for turning. A ship that touches
+Not live yet: free manoeuvres and energy for turning. A ship that touches
 the ground slowly away from its site would rest there with the status `down`. No live program leads there.
 
 `cancel-flight` ends the running program and returns the energy that is left, in one durable outcome. The ship keeps
@@ -316,7 +325,16 @@ The [crash](../../../core/src/online/crashes.ts) settles before any other lifecy
 - A restart cannot repeat or undo it. After a crash during downtime it settles at the first tick.
 
 The Scout has no approved parts list, so its wreck is one salvageable part of 100 t without a yield. Players cannot see
-or reach a wreck yet, because ships only land on their own site. A starter site with a wreck on it is not given out.
+a wreck yet ([#1280](https://github.com/mr-exception/salimon/issues/1280)). A starter site with a wreck on it is not given out.
+
+### Ground outside the starting zone
+
+People walk on any ground around a landed Scout by the same [walking rules](../../../core/src/online/walking.ts). Only the slopes
+between the starting zone and 600 m from its centre stay closed, from both sides. The [ground charts](../../../core/src/world/ground.ts) give
+the flat axes for walking anywhere: the planet is divided into cells of 2 km, each with its own axes. The starting zone keeps
+its published axes. Core and every client compute the same axes from a position alone, so snapshots keep sending positions from the
+planet's centre. `walk-to` names the chart after the region, as in `planet:<region>:<chart>`. At the twelve lines where the axes turn
+no Scout can land.
 
 ### Live gathering
 

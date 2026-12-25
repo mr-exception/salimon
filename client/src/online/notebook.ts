@@ -39,10 +39,12 @@ export function guidanceText(name: string, guidance: { readonly distanceM: numbe
   return `${name}: ${directions[(Math.round(Math.atan2(x, -y) / (Math.PI / 4)) + 8) % 8]} · ${Math.round(distanceM)} m`
 }
 
-/** The published grid cell of a region, counted from the zone centre: right and down. */
+/** The other five sides of the planet, by axis and sign. The landing zone is in the middle of the first one. */
+const sides = ['0:1', '0:-1', '1:-1', '2:1', '2:-1']
+/** The published grid cell of a region, counted from the middle of its side of the planet: right and down. */
 export function regionName(regionId: string) {
-  const [down, right] = regionId.split(':').slice(-2)
-  return `Region ${right} / ${down}`
+  const [axis, sign, down, right] = regionId.split(':').slice(-4), side = sides.indexOf(`${axis}:${sign}`)
+  return `Region ${right} / ${down}` + (side < 0 ? '' : ` on side ${side + 2}`)
 }
 
 export interface NotebookState {

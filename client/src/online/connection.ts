@@ -226,7 +226,7 @@ export class OnlineConnection {
       let view: OnlineView | undefined
       try {
         message = decodeGameplayMessage(String(data))
-        if (message.kind === 'snapshot') view = readSnapshot(message)
+        if (message.kind === 'snapshot') view = readSnapshot(message, this.view?.chart)
       } catch { this.end('incompatible'); return }
       if (message.kind === 'connected') this.resume(attempt).catch(() => {})
       else if (message.kind === 'receipt') this.answered(message)

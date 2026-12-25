@@ -4,6 +4,7 @@ const { applyChange, captureOnline, emptyWorld, restoreOnline, stepOnline } = re
 const { openGathering } = require('../../dist/online/gathering')
 const { abilities, rested, stepVitals } = require('../../dist/online/vitals')
 const { openWalking } = require('../../dist/online/walking')
+const { openGround } = require('../../dist/world/ground')
 const { freshSurvival, METER } = require('../../dist/survival/survival')
 
 const fence = 3
@@ -65,7 +66,8 @@ test('an outcome never takes a character back to an earlier condition', () => {
 })
 
 test('tiredness slows walking and gathering, and exhaustion ends work but not walking', () => {
-  const walking = openWalking({ regionId: 'zone', planetId: 'planet', radiusM: 100, limitM: 50, surfacePointM: ([x, z]) => [x, 100, z] })
+  const radiusM = 100, walking = openWalking({ regionId: 'zone', planetId: 'planet', groundM: ([x, y, z]) => [x / y * radiusM, radiusM, z / y * radiusM],
+    ground: openGround({ radiusM, zoneLimitM: 50, outerLimitM: 90 }) })
   const gathering = openGathering([{ id: 'ore', itemId: 'mineral', initialGrams: 60_000, frame }])
   function measure(fatigue) {
     const state = { ...world(avatar('a', { vitals: tired(fatigue) })), walks: { a: { connectionId: 'a', sequence: '1', direction: [1, 0] } } }

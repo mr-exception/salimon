@@ -1,8 +1,10 @@
 import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
 import motion from '../../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
 import type { FlightStatus, VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
-import type { Vec3 } from '../math.ts'
+import { dot, type Vec3 } from '../math.ts'
 import { minus, plus } from '../../../core/src/movement/step.ts'
+import { LANDING_SITE } from '../../../core/src/world/landing-pad.ts'
+import { openGround, type GroundChart } from '../../../core/src/world/ground.ts'
 import { SCOUT_ENTRY_REACH_M, SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 
 /** The world this build can draw and predict. Any other catalog needs another build. */
@@ -13,10 +15,17 @@ export const onlineCatalog = {
   walkLimitM: publication.terrain.landing_cap_radius_meters - .01,
 } as const
 
+/** The axes in which people walk anywhere on the planet, the same as in Core. */
+export const ground = openGround({ radiusM: publication.physical.radius_meters, zoneLimitM: onlineCatalog.walkLimitM, outerLimitM: LANDING_SITE.closedRadiusM })
+/** The frame of points on a chart, for commands. */
+export const groundFrameOf = ({ id }: GroundChart) => onlineCatalog.groundFrame + (id && ':' + id)
+/** A chart serves this far from its own spot. Neighbours differ by a small turn, so a change is rare. */
+const chartServesM = 2_500
+
 /** The planet of the landing zone, as Core flies ships around it. */
 export const homePlanet = { radiusM: publication.physical.radius_meters, muM3PerS2: 6.67430e-11 * motion.planet_mass_kg } as const
 
-/** A spot in its own support: a Scout, or the ground around the zone centre. */
+/** A spot in its own support: a Scout, or the ground in the axes of the view's chart. */
 export interface Place {
   readonly shipId: string | null
   readonly point: Point2
@@ -46,13 +55,15 @@ export interface OnlineScout {
   readonly id: string
   /** Its origin on the ground, or null while it is away from its site. */
   readonly at: Point2 | null
+  /** Where it stands or flies, from the planet's centre. */
+  readonly positionM: Vec3
   readonly closed: boolean
   /** Present while it is away from its site. */
   readonly flight?: OnlineFlight
 }
 
 /** The Scout that the character is in, as far as its panels need it. */
-export interface AboardScout extends Pick<OnlineScout, 'at' | 'closed' | 'flight'> {
+export interface AboardScout extends Pick<OnlineScout, 'positionM' | 'closed' | 'flight'> {
   readonly owned: boolean
   readonly posture: OnlineCharacter['posture']
 }
@@ -68,6 +79,8 @@ export interface OnlineObject {
 /** One authoritative snapshot in the axes of the overhead view. A landed Scout's bow points up. */
 export interface OnlineView {
   readonly tick: number
+  /** The axes of the ground in this view. */
+  readonly chart: GroundChart
   readonly characters: ReadonlyMap<string, OnlineCharacter>
   readonly scouts: ReadonlyMap<string, OnlineScout>
   readonly objects: ReadonlyMap<string, OnlineObject>
@@ -81,55 +94,64 @@ export interface Spot {
 }
 export const GROUND = 'ground'
 
-function planar({ position: { cells, offsets } }: VisibleEntity): Point2 {
+function offsetsOf({ position: { cells, offsets: [x, y, z] } }: VisibleEntity): Vec3 {
   if (cells.some(cell => cell !== '0')) throw Error('Unsupported snapshot position')
-  return [Number(offsets[0]), Number(offsets[2])]
+  return [Number(x), Number(y), Number(z)]
 }
 
-function flying({ position: { cells, offsets }, flight }: VisibleEntity): OnlineFlight | undefined {
-  if (!flight) return
-  if (cells.some(cell => cell !== '0')) throw Error('Unsupported flight position')
-  const [x, y, z] = offsets
-  const positionM: Vec3 = [Number(x), Number(y), Number(z)]
-  return { status: flight.status, speedMps: Math.hypot(...flight.velocity), positionM, velocityMps: flight.velocity, heading: flight.heading,
+function flying({ flight }: VisibleEntity, positionM: Vec3): OnlineFlight | undefined {
+  return flight && { status: flight.status, speedMps: Math.hypot(...flight.velocity), positionM, velocityMps: flight.velocity, heading: flight.heading,
     altitudeM: Math.max(0, Math.hypot(...positionM) - publication.physical.radius_meters) }
+}
+
+/** The chart for a view around `positionM`. The earlier one stays while it serves, so that nothing jumps. Core steers
+ * by the chart where the character is, and at a few lines on the planet the axes of the ground turn. */
+function chartFor(positionM: Vec3, earlier: GroundChart | undefined): GroundChart {
+  const here = ground.chartAt(positionM), point = earlier && ground.pointOn(earlier, positionM)
+  return point && Math.hypot(...point) < chartServesM && dot(earlier.right, here.right) > .99 ? earlier : here
 }
 
 /** The Scout around the player's own character. `ownedId` is the ship that Core assigned to it. */
 export function aboardScout({ self, characters, scouts }: OnlineView, ownedId: string | undefined): AboardScout | undefined {
   const own = self && characters.get(self.characterId)
   const scout = own && own.place.shipId !== null ? scouts.get(own.place.shipId) : undefined
-  return scout && { at: scout.at, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId, posture: own!.posture }
+  return scout && { positionM: scout.positionM, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId, posture: own!.posture }
 }
 
-/** Read a decoded snapshot. Throws when this build cannot represent it. */
-export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleSnapshot): OnlineView {
+/** Read a decoded snapshot. Throws when this build cannot represent it. `earlier` is the chart of the view before it. */
+export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleSnapshot, earlier?: GroundChart): OnlineView {
   if (catalogRevision !== onlineCatalog.revision) throw Error('Unsupported world catalog')
+  const ships = new Map(entities.filter(({ kind }) => kind === 'ship').map(entity => [entity.id, entity]))
+  const shipOf = ({ position: { frameId } }: VisibleEntity) => frameId.startsWith('ship:') ? frameId.slice(5) : null
+  const own = self && entities.find(({ id, kind }) => kind === 'character' && id === self.characterId)
+  if (self && !own) throw Error('Snapshot does not show its own character')
+  const around = own && (ships.get(shipOf(own) ?? '') ?? own)
+  // Nobody walks on the ground from a ship in flight, so its view keeps the chart of its takeoff.
+  const chart = around?.flight && earlier ? earlier : chartFor(around ? offsetsOf(around) : [0, homePlanet.radiusM, 0], earlier)
+
   const scouts = new Map<string, OnlineScout>()
   const characters = new Map<string, OnlineCharacter>()
   const objects = new Map<string, OnlineObject>()
-  for (const entity of entities) {
-    if (entity.kind !== 'ship') continue
+  for (const entity of ships.values()) {
     if (!entity.flight && entity.position.frameId !== onlineCatalog.groundFrame) throw Error('Unsupported ship frame')
-    const flight = flying(entity)
-    scouts.set(entity.id, { id: entity.id, at: flight ? null : planar(entity), closed: entity.door === 'closed', ...(flight && { flight }) })
+    const positionM = offsetsOf(entity), flight = flying(entity, positionM), at = flight ? null : ground.pointOn(chart, positionM)
+    // What stands beyond the chart is far out of sight.
+    if (at !== undefined) scouts.set(entity.id, { id: entity.id, at, positionM, closed: entity.door === 'closed', ...(flight && { flight }) })
   }
-  const placed = (entity: VisibleEntity): Place => {
-    const { frameId } = entity.position
-    const shipId = frameId.startsWith('ship:') ? frameId.slice(5) : null
-    if (shipId === null ? frameId !== onlineCatalog.groundFrame : !scouts.has(shipId)) throw Error('Unsupported snapshot frame')
-    return { shipId, point: planar(entity) }
+  const placed = (entity: VisibleEntity): Place | undefined => {
+    const shipId = shipOf(entity), offsets = offsetsOf(entity)
+    if (shipId === null ? entity.position.frameId !== onlineCatalog.groundFrame : !ships.has(shipId)) throw Error('Unsupported snapshot frame')
+    const point: Point2 | undefined = shipId === null ? ground.pointOn(chart, offsets) : scouts.has(shipId) ? [offsets[0], offsets[2]] : undefined
+    return point && { shipId, point }
   }
   for (const entity of entities) {
     const { id, kind, posture = 'standing', deposit, marker } = entity
-    if (kind === 'character') {
-      const place = placed(entity), [x, y, z] = entity.position.offsets
-      characters.set(id, { id, place, posture, ...(place.shipId === null && { positionM: [Number(x), Number(y), Number(z)] as const }) })
-    }
-    else if (kind === 'object') objects.set(id, { id, place: placed(entity), ...(deposit && { deposit }), ...(marker && { marker }) })
+    const place = kind === 'character' || kind === 'object' ? placed(entity) : undefined
+    if (!place) continue
+    if (kind === 'character') characters.set(id, { id, place, posture, ...(place.shipId === null && { positionM: offsetsOf(entity) }) })
+    else objects.set(id, { id, place, ...(deposit && { deposit }), ...(marker && { marker }) })
   }
-  if (self && !characters.has(self.characterId)) throw Error('Snapshot does not show its own character')
-  return { tick: Number(tick), characters, scouts, objects, ...(self && { self }) }
+  return { tick: Number(tick), chart, characters, scouts, objects, ...(self && { self }) }
 }
 
 /** Resolve a place for drawing, or nothing when its Scout is not in view. */
@@ -161,4 +183,4 @@ export function doorInReach({ space, point }: Spot, scouts: OnlineView['scouts']
 }
 
 /** Whether a spot lies at the end of the ground where Core lets a character walk. */
-export const atEdge = ({ space, point }: Spot) => space === GROUND && Math.hypot(...point) > onlineCatalog.walkLimitM - .3
+export const atEdge = ({ space, point }: Spot, chart: GroundChart) => space === GROUND && ground.beyondWalking(chart, point)(point) > -.3

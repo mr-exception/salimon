@@ -5,13 +5,14 @@ const { samplePhysicalSurface, WALK_RADIUS_M } = require('../../dist/movement/su
 const { applyChange, captureOnline, emptyWorld, lifecycleScope, restoreOnline, stepOnline } = require('../../dist/online/region-state')
 const { openWalking } = require('../../dist/online/walking')
 const { openStarterCatalog } = require('../../dist/world/catalog')
+const { openGround } = require('../../dist/world/ground')
 
 const regionId = 'zone', planetId = 'planet', fence = 3
 let ground, walking, walk
 before(async () => {
   const { terrain } = (await openStarterCatalog()).source
-  ground = { regionId, planetId, radiusM: terrain.radiusM, surfacePointM: terrain.surfacePointM, limitM: 79.99 }
-  walking = openWalking(ground)
+  ground = terrain
+  walking = openWalking({ regionId, planetId, groundM: terrain.groundM, ground: openGround({ radiusM: terrain.radiusM, zoneLimitM: 79.99, outerLimitM: 600 }) })
   walk = walking.walk
 })
 const outside = tangent => ({ version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: ground.surfacePointM(tangent) })
@@ -228,4 +229,42 @@ test('characters see each other within the set distance, inside or outside a hul
   // Something that lies aboard names the ship as well.
   const alone = walking.nearby(world([close]), fence, close, 9.5, [{ frame: aboard([0, 1]) }])
   assert.deepEqual([alone.fixed.length, alone.ships.map(({ shipId }) => shipId)], [1, ['scout']])
+})
+
+test('people board, walk and plan routes the same way anywhere on the planet, across the edge of a chart', async () => {
+  const charts = openGround({ radiusM: ground.radiusM, zoneLimitM: 79.99, outerLimitM: 600 })
+  // The ship stands three metres from the edge of its chart, and the door leads over that edge.
+  const chart = charts.chartOf('zn:40:-7'), site = [100, 997]
+  const on = point => ({ ...outside([0, 0]), position: ground.groundM(charts.directionOf(chart, point)) })
+  const at = frame => charts.pointOn(chart, frame.position)
+  const there = (avatars, walks) => ({ ...world(avatars, walks), ships: { scout: { shipId: 'scout', frame: on(site) } } })
+  let state = steps(there([avatar('a', on([100, 1013]))], held('a', [0, -1])), 300)
+  assert.equal(state.avatars.a.frame.supportId, 'scout')
+  state = steps({ ...state, walks: held('a', [0, 1]) }, 250)
+  const { frame } = state.avatars.a
+  assert.equal(frame.kind, 'planet-fixed')
+  assert.notEqual(charts.chartAt(frame.position).id, chart.id)
+  near([at(frame)[0]], [100], .05)
+
+  const planned = destination => ({ a: { connectionId: 'a', sequence: '1', route: 'planning', destination } })
+  const routed = (state, walk) => steps({ ...state, walks: walk }, 800)
+  // Round the hull to its bow, named on the other chart.
+  const bow = on([100, 985]), named = charts.chartAt(frame.position)
+  state = routed(state, planned({ shipId: null, chart: named.id, point: charts.pointOn(named, bow.position) }))
+  assert.equal(state.walks.a.route, 'arrived')
+  near(at(state.avatars.a.frame), [100, 985], .01)
+  state = routed(state, planned({ shipId: 'scout', point: [0, 4] }))
+  assert.equal(state.walks.a.route, 'arrived')
+  near(local(state.avatars.a.frame), [0, 4], .01)
+  // A spot on an unknown or a far chart is refused.
+  for (const chart of ['nowhere', 'xp:1:1', '']) assert.equal(steps({ ...state, walks: planned({ shipId: null, chart, point: [0, 0] }) }, 1).walks.a.route, 'failed')
+})
+
+test('nobody outside the starting zone walks into the slopes around it, and a site that a ship lands on is taken', () => {
+  const edge = steps({ ...world([avatar('a', outside([603, 0]))], held('a', [-1, 0])), ships: {} }, 200)
+  assert.ok(tangent(edge.avatars.a.frame)[0] >= 600 - 1e-6)
+  const site = ground.groundM([900, ground.radiusM, 0])
+  const state = { ...world([avatar('a', outside([890, 0]))], held('a', [1, 0])), ships: { scout: { shipId: 'scout', frame: outside([-30, 0]), flight: { site, motion: { positionM: [0, 0, 1] } } } } }
+  const stopped = tangent(steps(state, 400).avatars.a.frame)[0]
+  assert.ok(stopped > 895 && stopped < 898)
 })

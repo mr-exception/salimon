@@ -264,6 +264,17 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   await expect(answer).toHaveText('You took the Basic spacesuit.')
   await expect(loot).toContainText('Nothing is left here.')
   expect(carried(finder, 'mineral')).toBe(dropped)
+  await loot.getByRole('button', { name: 'Close Dropped belongings' }).click()
+
+  // One of them is put down again on purpose and stays there.
+  await finder.page.keyboard.press('i')
+  const equipment = dialog(finder, 'Equipment')
+  await equipment.getByRole('button', { name: 'Drop 1 Banded mineral' }).click()
+  await expect(equipment.getByLabel('Server feedback')).toHaveText('You dropped 1 Banded mineral.')
+  await equipment.getByRole('button', { name: 'Close Equipment' }).click()
+  await finder.page.getByRole('button', { name: 'Search dropped belongings' }).click()
+  await expect(loot).toContainText('Banded mineral × 1')
+  expect(carried(finder, 'mineral')).toBe(dropped - 1)
 
   // The loser comes back in its pod with nothing.
   await loser.page.getByRole('button', { name: 'Enter again' }).click()

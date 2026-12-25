@@ -102,7 +102,7 @@ export class SampleServer implements PanelServer, NotebookServer {
 
   async request(intent: PlayerIntent, operationId: string): Promise<Answer> {
     const sequence = String(this.requests.length + 1)
-    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 10, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
+    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 11, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
     this.requests.push({ intent: sent, operationId })
     const { network } = this
     if (network === 'busy') return { status: 'unavailable' }
@@ -112,7 +112,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     const answer = this.#answers.get(operationId) ?? this.#settle(sent)
     this.#answers.set(operationId, answer)
     if (network === 'lose') { this.disconnect(); throw Error('Connection lost') }
-    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 10, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
+    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 11, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
     // Core sends the receipt first and the new snapshot right after it.
     setTimeout(() => this.publish())
     return { status, ...(result && { result }) }
@@ -166,7 +166,7 @@ export class SampleServer implements PanelServer, NotebookServer {
       ...(this.followed && { guidance: { markerId: this.followed, distanceM: 0, direction: [0, 0] } }), ship: this.#ship(),
       ...(this.inReach && { storage: opened.map(({ id, items = {}, equipment, capacityGrams, capacitySlots = 0 }) =>
         ({ id, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) })) }) }
-    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 10, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
+    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 11, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
     this.#notify()
   }
@@ -331,6 +331,15 @@ export class SampleServer implements PanelServer, NotebookServer {
         this.loot = this.loot.flatMap(entry => entry !== found ? [entry] : Object.keys(items).length || entry.gear
           ? [{ ...entry, items, revision: String(Number(entry.revision) + 1), grams: entry.grams - intent.count * WHOLE_ITEM_CATALOG[intent.itemId]!.gramsPerItem }] : [])
         return { ...goods, inventory: taken }
+      }
+      case 'drop-items':
+      case 'drop-gear': {
+        const { gear, inventory: load } = intent.kind === 'drop-gear' ? withdrawGear(inventory, intent.gearId)
+          : { gear: [], inventory: removeCountItem(inventory, intent.itemId, intent.count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG) }
+        const [before, after] = [inventory, load].map(side => resourceInventoryUsage(side, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG).grams)
+        this.loot = [...this.loot, { id: 'loot:' + (this.loot.length + 1), revision: '0', items: intent.kind === 'drop-gear' ? {} : { [intent.itemId]: intent.count },
+          grams: before! - after!, ...(gear.length && { gear: gear as readonly GearView[] }) }]
+        return { ...goods, inventory: load }
       }
       case 'plan-locker':
       case 'cancel-locker': return machine({ kind: intent.kind })

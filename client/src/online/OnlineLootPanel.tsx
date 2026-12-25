@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../../core/src/crafting/catalog.ts'
 import { depositGear } from '../../../core/src/crafting/gear-custody.ts'
 import { addCountItem, resourceInventoryUsage } from '../../../core/src/crafting/resourceInventory.ts'
@@ -8,6 +7,7 @@ import { EquipmentIcon } from '../rendering/EquipmentIcon.tsx'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
 import { denialOf, durabilityText, gearName, inventoryOf, itemName } from './cargo.ts'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
+import { ItemQuantity } from './ItemQuantity.tsx'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 import '../equipmentUi.css'
 
@@ -46,9 +46,12 @@ function Container({ name, container, cargo, blocked, requests }: {
   const modulesOf = (suit: GearView) => gear.filter(({ location }) => location.kind === 'installed' && location.suitId === suit.id)
   return <section aria-label={name}>
     <h3>{name} · {formatCargoKilograms(grams)} kg</h3>
-    <ul className="online-stock">{Object.entries(items).map(([itemId, count]) =>
-      <LootItem key={itemId} itemId={itemId} count={count} cargo={cargo} blocked={blocked}
-        onTake={taken => requests.send({ kind: 'take-loot', ...seen, itemId, count: taken }, `You took ${taken} ${itemName(itemId)}.`)} />)}</ul>
+    <ul className="online-stock">{Object.entries(items).map(([itemId, count]) => {
+      const fits = fitting(cargo, itemId, count)
+      return <ItemQuantity key={itemId} itemId={itemId} count={count} most={fits} verb="Take" blocked={blocked}
+        denial={fits ? undefined : itemDenial(cargo, itemId, 1)}
+        onChoose={taken => requests.send({ kind: 'take-loot', ...seen, itemId, count: taken }, `You took ${taken} ${itemName(itemId)}.`)} />
+    })}</ul>
     <ul className="gear-list">{loose.map(piece => {
       const modules = modulesOf(piece), label = gearName(piece.definitionId)
       const denial = denialOf(() => resourceInventoryUsage(depositGear(inventoryOf(cargo),
@@ -61,20 +64,4 @@ function Container({ name, container, cargo, blocked, requests }: {
       </li>
     })}</ul>
   </section>
-}
-
-function LootItem({ itemId, count, cargo, blocked, onTake }: {
-  itemId: string; count: number; cargo: CargoView; blocked: PanelState['blocked']; onTake: (count: number) => void
-}) {
-  const [wanted, setWanted] = useState(Infinity)
-  const fits = fitting(cargo, itemId, count)
-  const taken = Math.min(wanted, fits)
-  return <li>
-    <span>{itemName(itemId)} × {count}</span>
-    {fits > 1 && <label>Quantity <select value={taken} aria-label={`${itemName(itemId)} quantity`} onChange={event => setWanted(Number(event.target.value))}>
-      {Array.from({ length: fits }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
-    </select></label>}
-    <Button unavailable={!!blocked} disabledReason={fits ? undefined : itemDenial(cargo, itemId, 1)}
-      onClick={() => onTake(taken)}>Take {taken || 1} {itemName(itemId)}</Button>
-  </li>
 }

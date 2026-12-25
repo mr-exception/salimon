@@ -138,7 +138,7 @@ Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gatewa
 to its existing HTTP server only when B1 sessions and a live simulation are
 supplied. Reverse-proxied upgrades must arrive through the configured immediate
 trusted ingress with HTTPS asserted. The gateway requires the exact configured
-client Origin, the B1 access cookie and the `salimon.gameplay.v10` subprotocol on
+client Origin, the B1 access cookie and the `salimon.gameplay.v11` subprotocol on
 `/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
 requests and visible replies and closes idle peers on revocation. A new approved
 connection replaces the old connection for that account. The live owner verifies
@@ -350,7 +350,7 @@ published terrain. The [region owner](../../../core/src/online/flights.ts) runs 
 [approved values](../../specifications/navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23).
 Every tick of thrust is paid in whole ledger quanta from the energy set aside. The same energy [wears the thrusters](#live-ship-modules). When it cannot be paid the program
 ends, the rest returns to the ship and the ship keeps its momentum. Ship mass is the dry mass plus everything
-stored aboard at the start of a program, without the people and what they carry.
+stored or lying aboard at the start of a program, without the people and what they carry.
 
 People aboard keep walking and working, and the door stays shut. A flight does not depend on its pilot. It continues
 after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
@@ -486,8 +486,8 @@ for the server's transaction lifetime, a minute by default, before it can start.
 
 ### Live loot
 
-Everything that a character drops lies in one public container, where the character stood or in the
-pod that it slept in. That covers unsafe logout, a lost connection, death and Stasis Transfer. The
+Everything that a character loses at once lies in one public container, where the character stood or in the
+pod that it slept in. That covers unsafe logout, a lost connection, death and Stasis Transfer. Players also [drop things on purpose](#dropping-on-purpose). The
 [live loot](../../../core/src/online/loot.ts) comes from the canonical loot records, so a restart
 reads them again and refuses to start on a difference. Loot aboard a ship moves with it, and stays in the [wreck](#live-wrecks) after a crash.
 
@@ -500,6 +500,20 @@ or one loose module. Each names the two revisions the player saw. It settles lik
 the [D2.1 recovery service](../../../core/src/loot/physical-recovery.ts), all or nothing with its receipt. Of two
 players who want the same thing, one gets it. What does not fit is refused, and so is a module without the
 suit it is installed in. An empty container disappears. Exhausted characters cannot take anything.
+
+One snapshot shows at most the 64 nearest containers, and the contents of those in reach. That bounds the message and is no
+rule of the game.
+
+#### Dropping on purpose
+
+By [D1.7](../../specifications/characters/character-lifecycle-d1.md#d17--primary-items) players may drop every physical item.
+`drop-items` puts whole carried items down, and `drop-gear` one loose suit with its modules, one loose module or one
+stabilizer. Each names the load that the player saw. The character must stand and be fit to work, on the ground, aboard a ship, in a
+wreck or in the hall of the station. Worn and installed gear is taken off first.
+
+Every drop makes [one new container](../../../core/src/loot/deliberate-drop.ts) at the character's own position. One transaction takes the
+things out of the load and creates it, with one receipt. From then on it is loot like any other: anyone may take it, and its
+grade gives it a lifetime that counts from the drop.
 
 Loot and wrecks have a lifetime by their [grade](../../specifications/characters/loot-wreck-recovery-d2.md#live-grades-approved-2026-12-25).
 Once a second the [region](../../../core/src/online/lifetimes.ts) looks for one that is over with nobody in the world within 100 m. It

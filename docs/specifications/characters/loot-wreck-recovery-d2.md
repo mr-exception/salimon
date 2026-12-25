@@ -10,7 +10,7 @@ The owner approved D2.1–D2.6.1 on 2026-12-14. [#1175](https://github.com/mr-ex
 
 ## D2.1 — Public physical loot
 
-A recoverable death, unsafe exit or Stasis Transfer produces one physical container for all dropped carried items, preserving counts, instances, equipped items and installed modules. The container can hold the entire drop, including unique, legendary and mission-critical items. [D1.7](character-lifecycle-d1.md#d17--primary-items) removes the former protected-item exception. Items still held in wreck storage are recovered from that wreck.
+A recoverable death, unsafe exit or Stasis Transfer produces one physical container for all dropped carried items, preserving counts, instances, equipped items and installed modules. An item that a player drops on purpose ([D1.7](character-lifecycle-d1.md#d17--primary-items)) becomes the same kind of container. The container can hold the entire drop, including unique, legendary and mission-critical items. [D1.7](character-lifecycle-d1.md#d17--primary-items) removes the former protected-item exception. Items still held in wreck storage are recovered from that wreck.
 
 The container is public immediately. Multiple actors can inspect and interact concurrently, subject to physical reach and eligibility. A recipient can take only what fits under their R1 slot, stack and mass limits. The authority validates current reach and custody and commits the withdrawal and recipient credit together. The container disappears when empty. Retries and recovery from checkpoints preserve committed custody.
 

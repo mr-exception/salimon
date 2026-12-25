@@ -117,8 +117,20 @@ test('people walk from one docked Scout through the station into another, and wh
   assert.equal((await door(first, first, 'close')).status, 'accepted')
 
   // What someone drops on the deck lies there for everyone, also after a restart.
+  const { gear: [suit], revision: carriedRevision } = first.client.last().self.cargo
+  const undressed = await first.client.ask({ kind: 'place-gear', gearId: suit.id, to: { kind: 'inventory' }, carriedRevision })
+  assert.equal(undressed.status, 'accepted')
   assert.equal((await door(first, first, 'open')).status, 'accepted')
+  await walkTo(first, hall, [1, 0])
+  const put = await first.client.ask({ kind: 'drop-gear', gearId: suit.id, carriedRevision: undressed.result.carriedRevision })
+  assert.equal(put.status, 'accepted')
+  await second.client.see(() => entity(second.client, put.result.lootId)?.position.frameId === hall)
+  await first.client.see(({ self }) => self.loot?.some(({ id, gear }) => id === put.result.lootId && gear[0].id === suit.id))
   await walkTo(first, hall, [0, 0])
+  // Picked up again, it is part of what falls when its owner leaves.
+  const pile = first.client.last().self.loot[0]
+  assert.equal((await first.client.ask({ kind: 'take-loot-gear', lootId: pile.id, lootRevision: pile.revision, gearId: suit.id,
+    carriedRevision: first.client.last().self.cargo.revision })).status, 'accepted')
   const { result: { lootId } } = await first.client.ask({ kind: 'leave' })
   const dropped = () => entity(second.client, 'loot:' + lootId)
   await second.client.see(dropped)

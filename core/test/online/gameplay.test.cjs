@@ -443,10 +443,11 @@ test('tiredness follows a character out of the world, turns into rest there and 
   const other = await newCharacter(core, await world.account('Insomniac'))
   const chair = other.shipId + ':cockpit'
   await place(world, other, [.9, 0, -3.6])
-  await world.collection('characters').updateOne({ _id: other.runId }, { $set: { vitals: { ...vitals, fatigue: 0, recoveryTicks: 0, offlineAtMs: 1e14 } } })
+  await world.collection('characters').updateOne({ _id: other.runId }, { $set: { vitals: { ...vitals, fatigue: 0, recoveryTicks: 0, offlineAtMs: 1e14 }, 'carried.inventory.items': { mineral: 1 } } })
   await other.client.ask({ kind: 'enter' })
   await other.client.see(({ self }) => self?.vitals?.fatigue === 0)
   assert.equal((await act(other.client, 'sit', chair)).status, 'rejected')
+  assert.equal((await other.client.ask({ kind: 'drop-items', itemId: 'mineral', count: 1, carriedRevision: other.client.last().self.cargo.revision })).status, 'rejected')
 })
 
 test('a player makes and eats a ration once, and someone who starves dies and leaves their load', options, async t => {

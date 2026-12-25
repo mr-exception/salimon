@@ -138,7 +138,7 @@ Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gatewa
 to its existing HTTP server only when B1 sessions and a live simulation are
 supplied. Reverse-proxied upgrades must arrive through the configured immediate
 trusted ingress with HTTPS asserted. The gateway requires the exact configured
-client Origin, the B1 access cookie and the `salimon.gameplay.v3` subprotocol on
+client Origin, the B1 access cookie and the `salimon.gameplay.v4` subprotocol on
 `/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
 requests and visible replies and closes idle peers on revocation. A new approved
 connection replaces the old connection for that account. The live owner verifies

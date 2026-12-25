@@ -114,6 +114,7 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
   }
 
   return {
+    secondsAt,
     /** One live tick for every ship away from its site. */
     step: (state: OnlineState, tick: SimulationTick) => flyAll(state, tick),
     /** Physical flight continues while Core is down. Only thrust needs every tick. */

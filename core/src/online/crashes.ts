@@ -78,7 +78,8 @@ export function openCrashes(db: Db, ports: Pick<SafeLogoutPorts, 'transaction' |
     })
     const { sessionId, ...command } = context
     const { wreckId, podOutcomes } = await wrecks.convert({ ...command, operationId: operationId + ':wreck' }, { shipId, eventId: operationId, shipRevision })
-    const change: WorldChange = { removed: dead, destroyed: [shipId] }
+    const change: WorldChange = { removed: dead, destroyed: [shipId],
+      wreck: { wreckId, shipId, frame: { ...ship.frame, position: ship.flight.motion.positionM } } }
     return { result: { kind: 'ship-destroyed', shipId, wreckId, speedMps: ship.flight.down.speedMps, dead, podOutcomes }, change }
   }
 }

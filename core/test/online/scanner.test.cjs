@@ -1,0 +1,77 @@
+const assert = require('node:assert/strict')
+const { test } = require('node:test')
+const { captureOnline, emptyWorld, restoreOnline } = require('../../dist/online/region-state')
+const { openScanner, SCANNER } = require('../../dist/online/scanner')
+
+const frame = position => ({ version: 1, kind: 'planet-fixed', regionId: 'zone', supportId: 'planet', position })
+const bodies = () => [{ id: 'planet', centerM: [0, 0, 0] }, { id: 'near', centerM: [5e11, 0, 0] }, { id: 'far', centerM: [5.1e11, 0, 0] }]
+const scanner = openScanner(Buffer.alloc(32, 7), bodies)
+const epoch = { day: 0, nanos: 0 }
+const machines = pulsed => ({ machines: { scanner: { pulsed } } })
+/** Ships at places on one line. Only the ones named by `funded` pay for their pulses. */
+const world = (places, funded, extra = {}) => ({ ...emptyWorld,
+  ships: Object.fromEntries(Object.entries(places).map(([shipId, x]) => [shipId, { shipId, frame: frame([x, 0, 0]) }])),
+  machines: Object.fromEntries(Object.keys(places).map(shipId => [shipId, machines(funded.includes(shipId))])), ...extra })
+const pulse = (state, tick) => scanner.pulse(state, { tick: String(tick), epoch })
+const found = (state, shipId) => scanner.contacts(state, shipId)?.contacts.map(({ positionM: [x], contact }) => [x, contact.as])
+
+test('a pulse finds ships and wrecks in range, and tells what they are only up close', () => {
+  const { detailRangeM, shipRangeM } = SCANNER
+  const wreck = { wreckId: 'w', shipId: 'gone', frame: frame([-50, 0, 0]) }
+  const flying = { shipId: 'flying', frame: frame([9, 0, 0]), flight: { motion: { positionM: [70, 0, 0], velocityMps: [0, 3, 0] } } }
+  const start = world({ own: 0, edge: detailRangeM, unknown: detailRangeM + 1, last: shipRangeM, beyond: shipRangeM + 1 }, ['own'], { wrecks: { w: wreck } })
+  const state = { ...start, ships: { ...start.ships, flying }, machines: { ...start.machines, flying: machines(false) } }
+  assert.equal(pulse(state, 299), state)
+  const after = pulse(state, 300)
+  assert.deepEqual(found(after, 'own'), [[-50, 'wreck'], [70, 'ship'], [detailRangeM, 'ship'], [detailRangeM + 1, 'unknown'], [shipRangeM, 'unknown']])
+  const { pulsedAt, contacts } = scanner.contacts(after, 'own')
+  assert.equal(pulsedAt, '300')
+  assert.deepEqual(contacts.map(({ contact }) => contact.velocity), [undefined, [0, 3, 0], undefined, undefined, undefined])
+  // A ship without power for its pulse finds nothing.
+  assert.equal(scanner.contacts(after, 'flying'), undefined)
+  assert.deepEqual(scanner.chart(after, 'flying'), { bodies: [], powered: false })
+})
+
+test('the identity of a contact stays the same between pulses and says nothing about the ship', () => {
+  const first = pulse(world({ a: 0, b: 10, c: 20 }, ['a', 'c']), 300)
+  const second = pulse({ ...first, ships: { ...first.ships, b: { shipId: 'b', frame: frame([12, 0, 0]) } } }, 600)
+  const idOf = (state, shipId, x) => scanner.contacts(state, shipId).contacts.find(({ positionM }) => positionM[0] === x).id
+  assert.equal(idOf(first, 'a', 10), idOf(second, 'a', 12))
+  assert.notEqual(idOf(first, 'a', 10), idOf(first, 'c', 10))
+  assert.match(idOf(first, 'a', 10), /^contact:[0-9a-f]{32}$/)
+  // Its wreck is the same contact.
+  const { b, ...ships } = second.ships
+  const crashed = pulse({ ...second, ships, wrecks: { w: { wreckId: 'w', shipId: 'b', frame: frame([13, 0, 0]) } } }, 900)
+  assert.deepEqual(found(crashed, 'a'), [[13, 'wreck'], [20, 'ship']])
+  assert.equal(idOf(crashed, 'a', 13), idOf(first, 'a', 10))
+})
+
+test('contacts stay where they were last found for three hours, and planets and stars for good', () => {
+  const seen = pulse(world({ own: 0, other: 10 }, ['own', 'other']), 300)
+  assert.deepEqual(scanner.chart(seen, 'own'), { bodies: ['planet', 'near'], powered: true })
+  const moved = { ...seen, ships: { ...seen.ships, other: { shipId: 'other', frame: frame([40, 0, 0]) } }, machines: { own: machines(false), other: machines(true) } }
+  const last = 300 + SCANNER.memoryTicks
+  let state = pulse(pulse(moved, 600), last - 300)
+  assert.deepEqual(found(state, 'own'), [[10, 'ship']])
+  assert.deepEqual(Object.keys(state.sightings), ['300', String(last - 300)])
+  // A restart keeps them, and the time that Core was down counts.
+  const restored = restoreOnline(captureOnline(state))
+  assert.deepEqual([restored.scans, restored.sightings], [state.scans, state.sightings])
+  assert.deepEqual(found(scanner.recover(restored, String(last - 1)), 'own'), [[10, 'ship']])
+  assert.equal(found(scanner.recover(restored, String(last)), 'own'), undefined)
+  state = pulse(state, last)
+  assert.equal(found(state, 'own'), undefined)
+  assert.deepEqual(scanner.chart(state, 'own'), { bodies: ['planet', 'near'], powered: false })
+  // Checkpoints from before the scanner hold nothing about it.
+  const old = captureOnline(state).map(chunk => {
+    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+  })
+  assert.deepEqual([restoreOnline(old).scans, restoreOnline(old).sightings], [{}, {}])
+})
+
+test('one snapshot shows at most the 32 nearest contacts', () => {
+  const places = Object.fromEntries(Array.from({ length: 40 }, (_, index) => ['ship' + index, index * 100]))
+  const contacts = found(pulse(world(places, ['ship0']), 300), 'ship0')
+  assert.deepEqual([contacts.length, contacts.at(-1)[0]], [32, 3200])
+})

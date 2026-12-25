@@ -47,6 +47,7 @@ import { openLandingSites } from './landing-sites'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
   type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
+import { openLiveWrecks, openScanner } from './scanner'
 import { abilities, rested, stepVitals } from './vitals'
 import { openWalking, posture } from './walking'
 
@@ -108,6 +109,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }))
   const sites = openLandingSites({ ground, terrain: source.terrain, fixed: gathering.deposits })
   const flights = openFlights(kernel, source.sampleTtOffsetS(0).bodies.find(({ id }) => id === planetId)!.muM3PerS2)
+  const wrecks = openLiveWrecks(db, regionId)
   const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
   const machinery = openMachineCustody(db)
   const loot = openLiveLoot(db, regionId)
@@ -117,6 +119,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const presence = openPresence(db)
   const { clock = utcClock } = options
   const key = Buffer.from(options.transferKey)
+  const scanner = openScanner(key, epoch => source.sampleTtOffsetS(flights.secondsAt(epoch)).bodies)
   const runs = db.collection<Run>('characters')
   const presences = db.collection<Presence>('presence_records')
   const pods = db.collection<PodModule>('stasis_pods')
@@ -638,8 +641,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       const home = committed.state.starter.landed.position, chosen = intent.site === 'home' ? home : source.terrain.groundM(intent.site)
       // The site that the ship left still belongs to it.
       if (distance(chosen, ship.frame.position) > 0) {
-        const wrecks = await db.collection<{ pose: LifecycleFrame }>('wreck_custody').find({ regionId, 'pose.kind': 'planet-fixed' }, { session, projection: { pose: 1 } }).toArray()
-        const reason = sites.refuse(effect.world, effect.loot, tick.fence, shipId, chosen, wrecks.map(({ pose }) => pose.position), intent.site === 'home')
+        const lying = Object.values(await wrecks(session)).map(({ frame }) => frame.position)
+        const reason = sites.refuse(effect.world, effect.loot, tick.fence, shipId, chosen, lying, intent.site === 'home')
         if (reason && intent.kind === 'forecast-flight') return { result: { kind: 'site-refused', reason, site: intent.site } }
         if (reason) throw Error('This site is not suitable for landing')
         site = chosen
@@ -778,7 +781,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     domain: {
       step(state, tick, commands, blocked) {
         // Machines run first, so a request at this tick builds on the work that this tick paid for.
-        const flown = flights.step(stepMachines(state, tick.tick), tick)
+        const flown = scanner.pulse(flights.step(stepMachines(state, tick.tick), tick), tick)
         const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, climateOf), tick, commands, blocked, (state, at) => {
           const work = gathering.complete(state, at)
           return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) }
@@ -811,7 +814,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         for (const [shipId, pod] of Object.entries(podless.length ? await committedPods(podless, session) : {})) {
           machines[shipId] = { ...machines[shipId]!, machines: { ...machines[shipId]!.machines, pod } }
         }
-        return flights.recover({ ...state, machines, loot: await loot.all(session), markers: await markers.all(session) }, through)
+        // Ships from before the live scanner have one from now on.
+        for (const [shipId, live] of Object.entries(machines)) {
+          if (!live.machines.scanner) machines[shipId] = { ...live, machines: { ...live.machines, scanner: { pulsed: false } } }
+        }
+        return scanner.recover(flights.recover({ ...state, machines, loot: await loot.all(session), markers: await markers.all(session),
+          wrecks: await wrecks(session) }, through), through.tick)
       },
       async validate(state, _tick, session) {
         const online = await presences.find({ regionId, state: 'online' }, { session }).toArray()
@@ -831,6 +839,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         if (Object.keys(standing).length !== Object.keys(state.markers).length ||
             Object.values(standing).some(({ markerId, revision }) => state.markers[markerId]?.revision !== revision)) {
           throw Error('Online region disagrees with canonical markers')
+        }
+        if (Object.keys(await wrecks(session)).sort().join() !== Object.keys(state.wrecks).sort().join()) {
+          throw Error('Online region disagrees with canonical wrecks')
         }
         for (const deposit of gathering.deposits) {
           if (await items.remaining(deposit, session) !== gathering.remaining(state, deposit)) {
@@ -866,5 +877,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return stores.length && live ? { stores, machines: live.machines } : undefined
   }
   const lootInReach = (state: OnlineState, avatar: Avatar) => Object.values(state.loot).filter(container => loot.reaches(avatar, container))
-  return { ...region, gathering, fieldwork, lootInReach, storageInReach, shipInUse, outside, nearby: walking.nearby, nearest: walking.nearest }
+  /** The ship whose scanner a character reads: its own, from the pilot seat. */
+  const scannerInUse = ({ ownedShipId, seated, frame }: Avatar) => seated && frame.supportId === ownedShipId ? ownedShipId : undefined
+  return { ...region, gathering, fieldwork, scanner, scannerInUse, lootInReach, storageInReach, shipInUse, outside, nearby: walking.nearby, nearest: walking.nearest }
 }

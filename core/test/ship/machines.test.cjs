@@ -318,3 +318,31 @@ test('a stored bench that disagrees with its own counters is refused', () => {
     assert.throws(() => validateGearBench({ ...bench, ...change }), /Invalid gear bench/, JSON.stringify(change))
   }
 })
+
+test('the scanner takes its power last, pays for a pulse as a whole and never uses the emergency reserve', () => {
+  const scanning = extra => ({ ...machines(), scanner: { pulsed: false }, ...extra })
+  const idle = state => assert.equal(stepShipMachines(state, shipId), state)
+  const once = (state, pulse) => stepShipMachines(state, shipId, pulse)
+  const power = { ...machines().power, freeQ: 60_600 }
+  let state = once(scanning({ power }), false)
+  assert.deepEqual([state.power.freeQ, state.scanner], [60_300, { pulsed: false }])
+  state = once(state, true)
+  assert.deepEqual([state.power.freeQ, state.scanner], [0, { pulsed: true }])
+  idle(state)
+  state = once(state, true)
+  assert.deepEqual(state.scanner, { pulsed: false })
+  assert.equal(once(state, true), state)
+
+  // Enough for the steady draw, but not for the pulse. Nothing is paid in part.
+  state = once(scanning({ power: { ...power, freeQ: 60_299 } }), true)
+  assert.deepEqual([state.power.freeQ, state.scanner], [60_299, { pulsed: false }])
+  // The reserve belongs to life support.
+  idle(scanning({ power: { ...power, freeQ: 299, safetyTargetQ: 1_000_000, safetyQ: 1_000_000 } }))
+
+  // A job draws first.
+  const job = ask(goods({ mineral: 1 }, {}, { machines: scanning({ power: { ...power, freeQ: 2200 } }) }), { kind: 'start', machine: 'bench', recipeId: 'module:radiation:t1' })
+  state = once(job.machines, false)
+  assert.deepEqual([state.power.freeQ, state.bench.job.powerPaused], [200, false])
+  assert.deepEqual(machineLoadPhases(job.machines, 5000).map(({ ticks, other }) => [ticks, other.map(load => [load.consumerId, load.watts])]),
+    [[900, [['gear-bench', 2000], ['scanner', 500]]], [4100, [['scanner', 500]]]])
+})

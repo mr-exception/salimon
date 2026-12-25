@@ -116,7 +116,7 @@ test('a Scout without the energy or the thruster life for a flight and its margi
   const chair = shipId + ':cockpit'
   await prepare(world, owner, { kind: 'ship-local', supportId: shipId, position: [.9, 0, -3.6] })
   assert.equal(await core.close(), undefined)
-  // Close the door and leave exactly one joule less than takeoff sets aside.
+  // Close the door and leave one joule less than takeoff sets aside, of which the scanner takes a little.
   let freeQ = 40e9 * 60, thruster = { durability: '1000/1' }
   const edit = chunks => chunks.map(chunk => {
     const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
@@ -139,7 +139,7 @@ test('a Scout without the energy or the thruster life for a flight and its margi
   assert.equal(await core.close(), undefined)
   freeQ = (reserveJ - 1) * 60
   const { result, start } = await board()
-  assert.equal(result.freeJ, reserveJ - 1)
+  assert.ok(result.freeJ < reserveJ && result.freeJ > reserveJ - 20_000)
   assert.equal((await start()).status, 'rejected')
   assert.equal(await core.close(), undefined)
   // Enough energy again, but the thrusters would last for the forecast and not for its margin.
@@ -239,6 +239,22 @@ test('a crash kills everyone aboard once and leaves a wreck that keeps the cargo
   assert.deepEqual([result.kind, result.outcome.cause], ['terminal', 'crash'])
   assert.equal((await again.ask({ kind: 'provision' })).status, 'accepted')
   assert.equal(await records('wreck_custody').countDocuments(), 1)
+
+  // Someone who comes to the place sees the wreck where it lies, also after a restart.
+  assert.equal(await core.close(), undefined)
+  const [x, y, z] = wreck.pose.position
+  await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
+    if (chunk.kind !== 'characters') return chunk
+    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    entries.find(({ runId }) => runId === bystander.runId).frame.position = [x, y + 20, z]
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+  }) })
+  core = await world.start()
+  const passer = await core.connect(await accounts[2].login())
+  await passer.ask({ kind: 'enter' })
+  await passer.see(({ entities }) => entities.some(entry => entry.wreck))
+  const { position, ...found } = entity(passer, wreck._id)
+  assert.deepEqual([found, position.offsets.map(Number)], [{ id: wreck._id, kind: 'object', revision: '0', wreck: true }, wreck.pose.position])
   assert.equal(core.simulation.ready(), true)
 })
 

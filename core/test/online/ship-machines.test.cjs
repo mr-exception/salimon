@@ -279,7 +279,7 @@ test('two people craft from shared stock on shared power and claim each result o
 
   // Finished work waits in its machine through a restart.
   assert.equal(await core.close(), undefined)
-  // Leave energy for a third of the next job, with ship systems off.
+  // Leave energy for less than a third of the next job and the scanner beside it, with ship systems off.
   await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
     if (chunk.kind !== 'scheduler') return chunk
     const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
@@ -309,13 +309,17 @@ test('two people craft from shared stock on shared power and claim each result o
   await world.elapse(core, 8)
   await back.see(({ self }) => self.ship.bench.job?.paused)
   const { progress } = back.last().self.ship.bench.job
-  assert.ok(Math.abs(progress - 1 / 3) < 1e-9)
+  assert.ok(progress > .2 && progress < 1 / 3)
   await world.elapse(core, 20)
-  assert.deepEqual([back.last().self.ship.bench.job.progress, back.last().self.ship.chargeJ], [progress, reserveJ])
+  const paused = back.last()
+  // Too little is left for one more tick of the scanner.
+  assert.ok(paused.self.ship.chargeJ - reserveJ <= 5)
+  assert.equal(paused.self.ship.bench.job.progress, progress)
   assert.equal((await back.ask(machine(back, 'load-fuel', { slot: 0, itemId: 'mineral' }))).status, 'accepted')
   await world.elapse(core, 11)
   await back.see(({ self }) => self.ship.bench.output?.jobId === 2)
   const { ship } = back.last().self
-  assert.ok(Math.abs(ship.chargeJ - reserveJ + 20_000 - itemJ.mineral * (1 - ship.fuel[0].remaining)) <= 1)
+  const scannerJ = paused.self.ship.chargeJ + 30_000 * (progress - 1) + itemJ.mineral * (1 - ship.fuel[0].remaining) - ship.chargeJ
+  assert.ok(scannerJ > 0 && scannerJ <= drawnBetween(paused, back.last()) * 300 / 5300 + 5000, String(scannerJ))
   assert.equal(core.simulation.ready(), true)
 })

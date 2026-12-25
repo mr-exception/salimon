@@ -427,3 +427,71 @@ test('the vitals show the conditions outside and what the suit does against them
   await expect(protection).toHaveCount(0)
   await expect(hud.getByText('is used up')).toBeHidden({ timeout: 8000 })
 })
+
+test('the notebook records, searches and names, and deploys only a reviewed spot', async ({ page }, info) => {
+  await page.goto(url)
+  await page.evaluate(() => {
+    const { server } = window
+    server.goods = { ...server.goods, inventory: { ...server.goods.inventory, items: { 'field-marker-kit:v1': 2 } } }
+    server.publish()
+  })
+  await page.getByRole('button', { name: 'Open notebook' }).click()
+  const notebook = page.getByRole('dialog', { name: 'Field notebook' }), notes = notebook.getByRole('list', { name: 'Notes and observations' })
+  await expect(notebook.getByText('Nothing recorded yet.')).toBeVisible()
+  await notebook.getByLabel('Name (optional)').fill('Quiet hollow')
+  await notebook.getByLabel('Short note (optional)').fill('Flat enough for a camp')
+  await notebook.getByRole('button', { name: 'Mark current location' }).click()
+  await expect(feedback(page)).toHaveText('Location recorded.')
+  await expect(notebook.getByLabel('Name (optional)')).toHaveValue('')
+  await notebook.getByRole('button', { name: 'Inspect Mineral outcrop' }).click()
+  await expect(notes.getByRole('listitem')).toHaveCount(2)
+  await notebook.getByLabel('Search notes').fill('camp')
+  await expect(notes.getByRole('listitem')).toHaveText([/Quiet hollow.*pilot note.*Flat enough/])
+  await notebook.getByText('Visited regions (1)').click()
+  await expect(notebook.getByText('Region 0 / 0 · latest')).toBeVisible()
+
+  // A step, a changed load, Escape and Cancel all end the review, and nothing was asked.
+  const deploy = notebook.getByRole('button', { name: 'Deploy field marker' }), confirm = notebook.getByRole('button', { name: 'Confirm deployment' })
+  const asked = (await requests(page)).length
+  for (const interrupt of [
+    () => page.evaluate(() => { const { server } = window; server.ground = { ...server.ground!, positionM: [31.4, 2_741_085, 18] }; server.publish() }),
+    () => page.evaluate(() => { window.server.carriedRevision++; window.server.publish() }),
+    () => page.keyboard.press('Escape'),
+    () => notebook.getByRole('button', { name: 'Cancel deployment' }).click(),
+  ]) {
+    await deploy.click()
+    await expect(confirm).toBeVisible()
+    await interrupt()
+    await expect(confirm).toHaveCount(0)
+    await expect(notebook).toBeVisible()
+  }
+  expect(await requests(page)).toHaveLength(asked)
+  await deploy.click()
+  await notebook.getByLabel('Marker name').fill('North camp')
+  await page.screenshot({ path: info.outputPath('notebook-review.png') })
+  await page.evaluate(() => { window.server.network = 'lose' })
+  await confirm.click()
+  await expect(feedback(page)).toHaveText(/Connection lost/)
+  await page.evaluate(() => window.server.reconnect())
+  await expect(feedback(page)).toHaveText('Field marker deployed.')
+  await expect(notebook.getByText('You carry 1 kit.')).toBeVisible()
+  await expect(notebook.getByText('One of your markers already stands here.')).toBeVisible()
+
+  const marker = notebook.getByRole('list', { name: 'Your field markers' }).getByRole('listitem')
+  await marker.getByRole('button', { name: 'Rename' }).click()
+  await marker.getByLabel('New name').fill('Base')
+  await marker.getByRole('button', { name: 'Save name' }).click()
+  await expect(marker).toContainText('Base')
+  await marker.getByRole('button', { name: 'Guide me' }).click()
+  await expect(marker.getByRole('button', { name: 'Stop guidance' })).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.server.followed)).toMatch(/^marker:/)
+
+  // Aboard there is nothing to mark, and the records stay readable.
+  await page.evaluate(() => { window.server.ground = undefined; window.server.publish() })
+  await expect(notebook.getByText('Stand outdoors to record where you are')).toBeVisible()
+  await expect(notebook.getByText('Stand outdoors to deploy a marker.')).toBeVisible()
+  await page.setViewportSize({ width: 420, height: 800 })
+  await page.screenshot({ path: info.outputPath('notebook-420x800.png') })
+  await page.keyboard.press('Escape')
+  await expect(notebook).toHaveCount(0)
+})

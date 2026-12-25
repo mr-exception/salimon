@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { onlineGuide } from '../src/online/guide.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
-import { canonical, distance, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
+import { canonical, distance, free, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
 const self = (player: Player) => player.view().self!
 const carried = (player: Player, itemId: string) => self(player).cargo!.items[itemId] ?? 0
@@ -229,6 +229,81 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   expect(self(loser).cargo!.gear ?? []).toEqual([])
 })
 
+test('AC-1 AC-2 a private notebook and a marker that everyone sees', async ({ browser }, info) => {
+  const [surveyor, passer] = await Promise.all([join(browser, 'Surveyor', { width: 1280, height: 800 }), join(browser, 'Passer', { width: 900, height: 600 })])
+  const { page } = surveyor, aboard = home(surveyor), kit = 'field-marker-kit:v1'
+  const notebook = dialog(surveyor, 'Field notebook'), answer = notebook.getByLabel('Server feedback')
+  const secret = 'Private camp ' + Date.now().toString(36)
+  const close = () => notebook.getByRole('button', { name: 'Close Field notebook' }).click()
+
+  await test.step('inspect a feature and write a note', async () => {
+    await gather(surveyor, 'mineral', 'Banded mineral', 5)
+    await page.keyboard.press('m')
+    await notebook.getByRole('button', { name: 'Inspect Mineral outcrop' }).first().click()
+    await expect(answer).toHaveText('Mineral outcrop recorded.')
+    await notebook.getByLabel('Name (optional)').fill(secret)
+    await notebook.getByRole('button', { name: 'Mark current location' }).click()
+    await expect(answer).toHaveText('Location recorded.')
+    await expect(notebook.getByRole('list', { name: 'Notes and observations' }).getByRole('listitem')).toHaveCount(2)
+    await expect(notebook.getByText(/Visited regions \([1-9]/)).toBeVisible()
+    await expect(notebook.getByText('Carry a field marker kit first.')).toBeVisible()
+    await close()
+    await expect(page.locator('[data-field-mark]')).toHaveCount(2)
+  })
+
+  await test.step('make a kit and put it into the ground', async () => {
+    await travel(surveyor, aboard(spots.fabricator))
+    await page.getByRole('button', { name: 'Open Fabricator' }).click()
+    const fabricator = dialog(surveyor, 'Fabricator')
+    await fabricator.getByRole('combobox', { name: 'Recipe' }).selectOption({ label: 'Field marker kit' })
+    await fabricator.getByRole('button', { name: 'Start fabrication' }).click()
+    await expect(fabricator.getByRole('button', { name: 'Claim output' })).toBeEnabled({ timeout: 40_000 })
+    await fabricator.getByRole('button', { name: 'Claim output' }).click()
+    await expect.poll(() => carried(surveyor, kit)).toBe(1)
+    await fabricator.getByRole('button', { name: 'Close Fabricator' }).click()
+    await travel(surveyor, aboard([3, 12]))
+    await page.keyboard.press('m')
+    await notebook.getByRole('button', { name: 'Deploy field marker' }).click()
+    await notebook.getByLabel('Marker name').fill(secret)
+    await notebook.getByRole('button', { name: 'Confirm deployment' }).click()
+    await expect(answer).toHaveText('Field marker deployed.')
+    expect(carried(surveyor, kit)).toBe(0)
+    await notebook.getByRole('button', { name: 'Guide me' }).click()
+    await expect(notebook.getByRole('button', { name: 'Stop guidance' })).toBeVisible()
+    await page.screenshot({ path: info.outputPath('notebook-1280x800.png') })
+    await close()
+  })
+
+  const spot = canonical(surveyor, ownId(surveyor)), marker = page.locator('[data-field-marker]')
+  await test.step('find the way back, also after an outage', async () => {
+    // Where the first player lands decides which side of the marker is free.
+    const [away, arrow] = ([[[0, 6], '↑ up'], [[6, 0], '← left'], [[-6, 0], '→ right'], [[0, -6], '↓ down']] as const)
+      .find(([[x, y]]) => free(surveyor, [spot[0] + x, spot[1] + y]))!
+    await travel(surveyor, [spot[0] + away[0], spot[1] + away[1]])
+    await expect(page.getByRole('complementary', { name: 'Marker guidance' })).toContainText(`${secret}: ${arrow} · 6 m`)
+    await expect(marker.locator('title')).toHaveText(secret)
+    await page.screenshot({ path: info.outputPath('guidance-1280x800.png') })
+    await server(surveyor, false)
+    await server(surveyor, true)
+    await live(surveyor)
+    await expect(page.getByRole('complementary', { name: 'Marker guidance' })).toContainText('6 m')
+    await expect(marker).toHaveCount(1)
+  })
+
+  await test.step('another player sees the marker and nothing else', async () => {
+    await live(passer)
+    await travel(passer, [spot[0] + 2, spot[1]])
+    await expect(passer.page.locator('[data-field-marker] title')).toHaveText('Field marker')
+    await expect(passer.page.locator('[data-field-mark]')).toHaveCount(0)
+    await passer.page.keyboard.press('m')
+    const theirs = dialog(passer, 'Field notebook')
+    await expect(theirs.getByText('You have not deployed a marker.')).toBeVisible()
+    await expect(theirs.getByText('Nothing recorded yet.')).toBeVisible()
+    await passer.page.screenshot({ path: info.outputPath('passer-900x600.png') })
+    expect(JSON.stringify(passer.results) + await passer.page.content()).not.toContain(secret)
+  })
+})
+
 test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async ({ browser }, info) => {
   const player = await join(browser, 'Pilot', { width: 1280, height: 800 })
   const { page } = player, aboard = home(player)
@@ -245,6 +320,8 @@ test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async 
   const { id, at: site } = [...player.view().scouts.values()].find(({ id }) => id === self(player).ship?.id)!
   await page.getByRole('button', { name: 'Close door' }).click()
   await expect.poll(player.heard).toContain('scout-door-lock')
+  // A leg of 8 m would end outside, behind the closed door.
+  await travel(player, aboard(spots.bench))
   await travel(player, aboard([.9, -3.6]))
   await page.getByRole('button', { name: 'Open Scout cockpit' }).click()
   await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()

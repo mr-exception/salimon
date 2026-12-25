@@ -116,6 +116,13 @@ function aroundPeople(player: Player, from: Point2, to: Point2): Point2 {
   return to
 }
 
+/** Whether a route can end here: neither at a Scout nor at an outcrop. */
+export function free(player: Player, spot: Point2): boolean {
+  const { scouts, objects } = player.view()
+  return [...scouts.values()].every(({ at }) => !at || Math.abs(spot[0] - at[0]) >= 5 || Math.abs(spot[1] - at[1]) >= 9) &&
+    [...objects.values()].every(({ deposit, place }) => !deposit || distance(place.point, spot) >= 2)
+}
+
 /** Walk any distance over the ground with routes that fit on the screen. */
 export async function travel(player: Player, goal: Point2) {
   const id = ownId(player)
@@ -127,9 +134,12 @@ export async function travel(player: Player, goal: Point2) {
     // In the smallest window, 9 m to the east would click the inventory.
     const share = Math.min(1, 8 / left)
     let to: Point2 = [from[0] + (goal[0] - from[0]) * share, from[1] + (goal[1] - from[1]) * share]
-    // A leg must not end on a Scout.
-    if (share < 1) for (const { at } of scouts.values()) {
-      if (at && Math.abs(to[0] - at[0]) < 5 && Math.abs(to[1] - at[1]) < 9) to = [at[0] + (to[0] < at[0] ? -5.5 : 5.5), to[1]]
+    // A leg must not end on a Scout or an outcrop.
+    if (share < 1) {
+      for (const { at } of scouts.values()) {
+        if (at && Math.abs(to[0] - at[0]) < 5 && Math.abs(to[1] - at[1]) < 9) to = [at[0] + (to[0] < at[0] ? -5.5 : 5.5), to[1]]
+      }
+      if (!free(player, to)) to = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].map(([x, y]): Point2 => [to[0] + x!, to[1] + y!]).find(spot => free(player, spot)) ?? to
     }
     to = aroundPeople(player, from, to)
     await clickGround(player, to)

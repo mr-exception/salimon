@@ -99,3 +99,10 @@ export const onlineText = {
     left: ['You left the world', 'Your character returns at its pod.'],
   },
 } as const
+
+/** Where the content of a notebook record comes from. */
+export const provenance = {
+  'known-physical-source': 'known physical source',
+  'personally-observed-estimate': 'personal estimate',
+  'user-note': 'pilot note',
+} as const

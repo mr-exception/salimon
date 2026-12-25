@@ -21,6 +21,9 @@ test('compiled stabilization settles the mounted unit, originating ledger and ac
   await origin.insertOne({ _id: 'scout', module: moduleState(), power: input('1').power })
   await target.insertOne({ _id: 'target', body: body([0, 0.6, 0]) })
   await owners.insertOne({ _id: 'region', fence: 1, revision: 1 })
+  // In MongoDB a transaction that starts while another one creates a collection can see the other writes of that one, but
+  // not the new collection. A second attempt then missed the first receipt. Only the very first receipt can meet this.
+  await db.createCollection('remote_stabilization_ticks')
   let fail = false
   let canRead = true
   const authority: StabilizationAuthority = {

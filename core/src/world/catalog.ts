@@ -85,7 +85,7 @@ async function loadEnvironment({ arrival, terrain }: WorldSource) {
   return openEnvironment(publication, terrain.radiusM)
 }
 
-/** The proposed first station of the zone. It supplements the world publication, too. */
+/** The approved first station of the zone. It supplements the world publication, too. */
 const stationDigest = '23e6a128128e504efbe457bfcf50e01e269a82872a7738e3c1ac23870332d2ee'
 
 async function loadStation({ arrival, terrain, sampleTtOffsetS }: WorldSource) {

@@ -185,12 +185,12 @@ target on the way always came back to an orbit from which it could land. The stu
 ships and turning energy remain unqualified. Run `node --experimental-strip-types test/ship-balance/meeting-report.mts` in
 `core/` for the full table.
 
-### Stations and docking with them (proposed 2026-12-25)
+### Stations and docking with them (approved 2026-12-25)
 
-These values for [#1332](https://github.com/mr-exception/salimon/issues/1332) wait for the owner's approval.
+The owner approved these values for [#1332](https://github.com/mr-exception/salimon/issues/1332).
 [Live flight](../../architecture/backend/backend-architecture.md#live-flight) uses them.
 
-| Value | Proposed |
+| Value | Approved |
 | --- | --- |
 | Place | One station in a circle 100 km above the starting planet, in the plane of the first takeoffs |
 | Turn | 1° each second about the axis of its orbit |

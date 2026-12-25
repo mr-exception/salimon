@@ -338,7 +338,7 @@ Every scanner shows it as `station`, at any distance. It is the target of a meet
 it in `port`, and nobody else gets this port until the ship has left again. Without a free one the forecast answers `occupied`. Every
 port has its own waiting place. Beside the station a ship's turning counts as motion: [side thrusters](../../../core/src/flight/spin.ts) turn the hull with real
 torque and energy until the port, its speed and its turn match within the
-[same limits](../../specifications/navigation/flight-physics-and-power.md#stations-and-docking-with-them-proposed-2026-12-25). A docked ship then moves with its port exactly. `undocking` starts with the speed and
+[same limits](../../specifications/navigation/flight-physics-and-power.md#stations-and-docking-with-them-approved-2026-12-25). A docked ship then moves with its port exactly. `undocking` starts with the speed and
 turn of the port. Once clear, the ship stops that turn.
 
 A ship whose program ends without energy beside the station keeps the turn, and nothing slows it. Its snapshot shows the turn in `spin`. Until `steadying` or someone

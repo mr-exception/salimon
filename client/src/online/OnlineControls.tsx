@@ -14,6 +14,7 @@ import { OnlineEquipmentPanel } from './OnlineEquipmentPanel.tsx'
 import { OnlineFabricatorPanel } from './OnlineFabricatorPanel.tsx'
 import { OnlineGathering, OnlineInventory, OnlineVitals } from './OnlineHud.tsx'
 import { OnlineHelp, useOnlineGuide } from './OnlineHelp.tsx'
+import { OnlineLockerPanel } from './OnlineLockerPanel.tsx'
 import { OnlineLootPanel } from './OnlineLootPanel.tsx'
 import { OnlineGuidance, OnlineNotebookPanel } from './OnlineNotebookPanel.tsx'
 import { OnlinePodPanel } from './OnlinePodPanel.tsx'
@@ -30,10 +31,10 @@ import { atEdge } from './world.ts'
 // The world is drawn many times a second. An open panel only follows its own state.
 const panels = {
   storage: memo(OnlineStoragePanel), core: memo(OnlineCorePanel), fabricator: memo(OnlineFabricatorPanel),
-  cockpit: memo(OnlineCockpitPanel), bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel), loot: memo(OnlineLootPanel),
+  cockpit: memo(OnlineCockpitPanel), bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel), loot: memo(OnlineLootPanel), locker: memo(OnlineLockerPanel),
   pod: memo(OnlinePodPanel), notebook: memo(OnlineNotebookPanel), transfer: memo(OnlineTransferPanel),
 } as const
-const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench', cockpit: 'Scout cockpit' } as const
+const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench', cockpit: 'Scout cockpit', locker: 'Utility locker' } as const
 
 function describe(use: Use): readonly [name: string, action: string] {
   switch (use.kind) {

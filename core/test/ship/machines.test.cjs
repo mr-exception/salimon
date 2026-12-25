@@ -6,8 +6,9 @@ const { emptyCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
 const { PLAYTEST_FUEL_CATALOG_VERSION, SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
 const { startPodPower } = require('../../dist/characters/pod-power')
 const { installedPod, podFailed, podView } = require('../../dist/ship/live-pod')
-const { machineLoadPhases, requestMachines, stepShipMachines, validateShipMachines } = require('../../dist/ship/machines')
+const { aboardGrams, machineLoadPhases, requestMachines, stepShipMachines, validateShipMachines } = require('../../dist/ship/machines')
 const { energyLeft, freshScoutModules, moduleView, upgradeView, wearByEnergy } = require('../../dist/ship/scout-modules')
+const { finishLocker } = require('../../dist/ship/utility-locker')
 const { refitStarterCore } = require('../../dist/ship/starter-refit')
 
 const shipId = 'scout', hold = 'cargo:scout', locker = 'cargo:locker'
@@ -345,4 +346,37 @@ test('the scanner takes its power last, pays for a pulse as a whole and never us
   assert.deepEqual([state.power.freeQ, state.bench.job.powerPaused], [200, false])
   assert.deepEqual(machineLoadPhases(job.machines, 5000).map(({ ticks, other }) => [ticks, other.map(load => [load.consumerId, load.watts])]),
     [[900, [['gear-bench', 2000], ['scanner', 500]]], [4100, [['scanner', 500]]]])
+})
+
+test('a planned locker takes its exact materials, assembles without power and only then lends its stock', () => {
+  const supply = (itemId, count) => ({ kind: 'supply-locker', itemId, count }), box = 'locker:' + shipId
+  const opening = goods({ mineral: 4, biomass: 2 }, { [hold]: {} })
+  assert.throws(() => ask(opening, supply('mineral', 1)), /No locker/)
+  assert.throws(() => ask(opening, { kind: 'cancel-locker' }), /No locker/)
+  const planned = ask(opening, { kind: 'plan-locker' })
+  assert.throws(() => ask(planned, { kind: 'plan-locker' }), /taken/)
+  for (const wrong of [supply('mineral', 3), supply('biomass', 2), supply('ration:v1', 1), supply('mineral', 0)]) assert.throws(() => ask(planned, wrong), JSON.stringify(wrong))
+  const partial = ask(planned, supply('mineral', 2))
+  assert.equal(aboardGrams(partial) - aboardGrams(planned), 2000)
+  assert.equal(run(partial, 400).machines.locker.completedTicks, 0)
+  // A cancelled plan returns everything, but never more than fits.
+  const cancelled = ask(partial, { kind: 'cancel-locker' })
+  assert.deepEqual([cancelled.inventory.items, 'locker' in cancelled.machines], [{ mineral: 4, biomass: 2 }, false])
+  assert.throws(() => ask({ ...partial, inventory: { ...partial.inventory, capacityGrams: 3500 } }, { kind: 'cancel-locker' }))
+
+  // Without any charge, everything but the last tick runs by itself.
+  let state = ask(partial, supply('biomass', 1))
+  assert.throws(() => ask(state, { kind: 'cancel-locker' }), /all its materials/)
+  assert.deepEqual(state.stores[box].items, {})
+  state = run({ ...state, machines: { ...state.machines, power: { ...state.machines.power, freeQ: 0 } } }, 400)
+  assert.equal(state.machines.locker.completedTicks, 299)
+  assert.equal(stepShipMachines(state.machines, shipId), state.machines)
+  const job = { kind: 'start', machine: 'fabricator', recipeId: FABRICATOR_RECIPE_ID }
+  const filled = { ...state, inventory: load(), stores: { ...state.stores, [box]: { ...state.stores[box], items: { mineral: 3 } } } }
+  assert.throws(() => ask(filled, job), /Insufficient/)
+  const built = { ...filled, machines: { ...filled.machines, locker: finishLocker(filled.machines.locker) } }
+  assert.deepEqual(ask(built, job).stores[box].items, { mineral: 2 })
+  for (const change of [{ items: { mineral: 2 } }, { completedTicks: 301 }, { items: { mineral: 2, biomass: 1, iron: 1 } }]) {
+    assert.throws(() => validateShipMachines({ ...built.machines, locker: { ...built.machines.locker, ...change } }), /Invalid utility locker/)
+  }
 })

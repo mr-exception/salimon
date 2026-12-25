@@ -98,3 +98,18 @@ test('ship machines run every live tick, catch up after an outcome settles and e
   assert.equal(charge(applyChange(state, change)), 3 * maxWatts)
   assert.equal(charge(applyChange(restoreOnline(captureOnline(state)), change)), 0)
 })
+
+test('the locker waits for its mount to be clear, also of someone whose connection is away', () => {
+  const inside = (x, extra) => ({ ...avatar, ...extra, frame: { ...frame, kind: 'ship-local', supportId: 'scout', position: [x, 0, -1.5] } })
+  const live = ship(), almost = { ...live, machines: { ...live.machines, locker: { items: { mineral: 2, biomass: 1 }, completedTicks: 299 } } }
+  const ticks = person => stepMachines({ ...emptyWorld, avatars: { run: person }, machines: { scout: almost } }, '1').machines.scout.machines.locker.completedTicks
+  for (const [person, expected] of [[inside(-1.5), 299], [inside(-1.5, { fence: 1 }), 299], [inside(-1.42), 300],
+    [{ ...inside(-1.5), frame: { ...inside(-1.5).frame, supportId: 'other' } }, 300], [avatar, 300]]) assert.equal(ticks(person), expected, JSON.stringify(person.frame))
+})
+
+test('a new container of a ship reaches everyone who may use its storage', () => {
+  const store = (shipId, containerId, revision) => ({ shipId, containerId, revision, inventory: { items: {} } })
+  const entered = applyChange(applyChange(emptyWorld, { access: { runId: 'a', storage: [store('scout', 'hold', 1)] } }), { access: { runId: 'b', storage: [store('other', 'hold-2', 5)] } })
+  const opened = { a: [store('scout', 'hold', 2), store('scout', 'locker', 2)], b: [store('other', 'hold-2', 5)] }
+  for (const stored of [opened.a, [opened.a[1]]]) assert.deepEqual(applyChange(entered, { stored }).storage, opened)
+})

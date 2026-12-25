@@ -14,6 +14,8 @@ import { countedFuelGrams, exchangeCoreFuel, settleCoreTick, validateCountedFuel
   type CountedFuelCustody } from '../power/countedCore.ts'
 import { validatePowerLedger, type PowerLedger, type PowerRequest } from '../power/powerLedger.ts'
 import { commissionPod, podLoads, podWorkQ, repairPod, stepPod, upgradePod, validateLivePod, type LivePod } from './live-pod.ts'
+import { emptyLockerStore, lockerBuilt, lockerFunded, lockerGrams, lockerStoreId, requestLocker, stepLocker, validateLocker, type LockerRequest,
+  type UtilityLocker } from './utility-locker.ts'
 import { commission, commissioning, energyLeft, repairScoutModule, SCOUT_MODULE_BALANCE, upgradeScoutModule, validateScoutModules, wearByEnergy,
   type ScoutModules, type UpgradedProperty, type WornByEnergy } from './scout-modules.ts'
 
@@ -31,6 +33,8 @@ export interface ShipMachines {
   readonly scanner?: { readonly pulsed: boolean }
   /** Absent until the owner reads the pod that belongs to the ship. */
   readonly pod?: LivePod
+  /** Absent while its mount is empty. */
+  readonly locker?: UtilityLocker
 }
 
 /** The goods that one request can move: a character's load, the ship stores it may use, and the machines. */
@@ -42,6 +46,7 @@ export interface MachineGoods {
 
 export type MachineRequest =
   | CoreFuelExchange
+  | LockerRequest
   | { readonly kind: 'start'; readonly machine: 'fabricator' | 'bench'; readonly recipeId: string }
   | { readonly kind: 'claim'; readonly machine: 'fabricator' | 'bench'; readonly jobId: number }
   | { readonly kind: 'repair'; readonly gearId: string; readonly amount: string }
@@ -57,6 +62,7 @@ export function validateShipMachines(machines: ShipMachines): ShipMachines {
   validateScoutModules(machines.modules)
   if (machines.pod) validateLivePod(machines.pod)
   if (machines.scanner && typeof machines.scanner.pulsed !== 'boolean') throw Error('Invalid ship scanner')
+  if (machines.locker) validateLocker(machines.locker)
   return machines
 }
 
@@ -102,9 +108,14 @@ export function machineLoadPhases({ systemsWatts, fabricator, bench, modules, sc
   })
 }
 
-/** One live tick, with or without a `pulse` of the scanner. Loads draw first, then fuel converts into the free capacity.
- * The same object means nothing changed. */
+/** One live tick, with or without a `pulse` of the scanner. The same object means nothing changed. */
 export function stepShipMachines(machines: ShipMachines, shipId: string, pulse = false): ShipMachines {
+  const next = stepPowered(machines, shipId, pulse), locker = next.locker && stepLocker(next.locker)
+  return locker === next.locker ? next : { ...next, locker }
+}
+
+/** Loads draw first, then fuel converts into the free capacity. */
+function stepPowered(machines: ShipMachines, shipId: string, pulse: boolean): ShipMachines {
   const { power, fuel, systemsWatts, fabricator, bench, modules, pod, scanner } = machines
   // A worn-out Core keeps its charge and its fuel, but converts nothing.
   const rated = Math.min(fuel.maxWatts, energyLeft(modules, 'core'))
@@ -121,15 +132,15 @@ export function stepShipMachines(machines: ShipMachines, shipId: string, pulse =
   const paid = (consumerId: string) => allocation.grants.find(grant => grant.consumerId === consumerId)?.fundedQ ?? 0
   const { freeQ, safetyQ } = allocation.state
   const rested = pod && commissionPod(stepPod(pod, paid(podLoadId(pod.power.podId)), freeQ + safetyQ), paid(upgradeId('pod')))
-  return { ...(rested && { pod: rested }), ...(scanner && { scanner: pulse ? { pulsed: paid(scannerId) > 0 } : scanner }), power: allocation.state, fuel: converted.fuel ? { ...converted.fuel, maxWatts: fuel.maxWatts } : fuel, systemsWatts,
+  return { ...machines, ...(rested && { pod: rested }), ...(scanner && { scanner: pulse ? { pulsed: paid(scannerId) > 0 } : scanner }), power: allocation.state, fuel: converted.fuel ? { ...converted.fuel, maxWatts: fuel.maxWatts } : fuel, systemsWatts,
     modules: commission(wearByEnergy(modules, 'core', allocation.generatedQ), id => paid(upgradeId(id))), fabricator: stepFabricator(fabricator, paid('fabricator')),
     bench: stepGearBench(bench, paid('gear-bench'), jobId => `gear:0:bench-${shipId}-${jobId}`) }
 }
 
 const inventoryGrams = (inventory: ResourceInventory) => resourceInventoryUsage(inventory, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG).grams
 /** Everything that one ship holds. */
-export const aboardGrams = ({ stores, machines: { fuel, fabricator, bench } }: Omit<MachineGoods, 'inventory'>) =>
-  countedFuelGrams(fuel) + fabricatorGrams(fabricator) + benchGrams(bench) +
+export const aboardGrams = ({ stores, machines: { fuel, fabricator, bench, locker } }: Omit<MachineGoods, 'inventory'>) =>
+  countedFuelGrams(fuel) + fabricatorGrams(fabricator) + benchGrams(bench) + lockerGrams(locker) +
   Object.values(stores).reduce((total, { items = {}, capacitySlots = 0, ...store }) => total + inventoryGrams({ ...store, items, capacitySlots }), 0)
 const goodsGrams = (goods: MachineGoods) => inventoryGrams(goods.inventory) + aboardGrams(goods)
 
@@ -144,11 +155,14 @@ function scaled(value: number, multiplier: string): number {
   return Number(n)
 }
 
+/** Storage is out of use while it is being upgraded, and a locker until it is built. */
+export const storeUsable = ({ modules, locker }: ShipMachines, storeId: string, shipId: string) =>
+  storeId === lockerStoreId(shipId) ? lockerBuilt(locker) : !modules.storage.commissioning
+
 /** Module work uses its material up. Everything else only moves goods. */
 function transition(goods: MachineGoods, request: MachineRequest, shipId: string): MachineGoods & { readonly spentGrams?: number } {
   const { inventory, stores, machines } = goods
-  // Storage is out of use while it is being upgraded.
-  const usable = new Set(machines.modules.storage.commissioning ? [] : Object.keys(stores))
+  const usable = new Set(Object.keys(stores).filter(id => storeUsable(machines, id, shipId)))
   const reserve = (carried: ResourceInventory, ingredients: Readonly<Record<string, number>>) =>
     reserveCraftingStock({ inventory: carried, stores }, stores, { shipId, authorizedContainerIds: usable },
       ingredients, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
@@ -182,6 +196,15 @@ function transition(goods: MachineGoods, request: MachineRequest, shipId: string
       const reserved = reserve(withdrawn.inventory, suitRepairIngredients({ amount }))
       return { inventory: reserved.inventory, stores: reserved.stores, machines: { ...machines,
         bench: startGearJob(machines.bench, SUIT_REPAIR_ID, reserved.reservedGrams, { amount, gear: withdrawn.gear }) } }
+    }
+    case 'plan-locker':
+    case 'supply-locker':
+    case 'cancel-locker': {
+      const { locker: before, ...others } = machines, storeId = lockerStoreId(shipId)
+      const { locker, inventory: carried } = requestLocker(before, inventory, request)
+      return { inventory: carried, machines: { ...others, ...(locker && { locker }) },
+        // Its storage belongs to the ship from full supply on and opens when the locker is built.
+        stores: locker && lockerFunded(locker) ? { ...stores, [storeId]: emptyLockerStore(shipId) } : stores }
     }
     case 'repair-module': {
       const { module, minerals } = request

@@ -19,13 +19,23 @@ const origin = 'https://127.0.0.1:' + port
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 
 let cleanup = async () => {}
-const env = database({ after: run => { cleanup = run } }, origin)
+let env
+/** The port of Core in the current world. */
+let core
 /** The current Core process, or its start. A test can stop it and start its successor. */
 let running
 let restart
 /** Lets time pass while Core is down. */
 let skip
-const core = env.then(async value => {
+const password = 'synthetic password fixture'
+const players = new Map()
+
+function openWorld() {
+  env = database({ after: run => { cleanup = run } }, origin)
+  core = env.then(startCore)
+}
+
+async function startCore(value) {
   // Long flights pass in downtime, and moving the clock widens its measured uncertainty.
   const entry = await entryPoint(value, { visibility: wholeZone, simulation: { ...settings.simulation, tickDebt: 2 * 3600 * 60 },
     clock: { ...settings.clock, maxSampleAgeMs: 30_000, maxUncertaintyMs: 30_000 } }, { advancing: true })
@@ -34,9 +44,17 @@ const core = env.then(async value => {
   restart = entry.start
   skip = entry.skip
   return entry.port
-})
-const password = 'synthetic password fixture'
-const players = new Map()
+}
+openWorld()
+
+/** Replace the world by an empty one with its own database. The landing zone holds 16 Scouts, fewer than all tests need. */
+async function freshWorld() {
+  await core
+  await cleanup()
+  players.clear()
+  openWorld()
+  await core
+}
 
 function player(name) {
   if (!players.has(name)) players.set(name, { account: env.then(value => value.account(name)),
@@ -59,8 +77,9 @@ async function openAccount(name) {
   await (await env).db.collection('accounts').updateOne({ _id: id }, { $set: { passwordHash } })
 }
 
-/** Stop or start Core, or move its clock: `advanceS` while it runs, `skipS` while it is down. */
-async function setServer({ online, advanceS, skipS }) {
+/** Stop or start Core, open a `fresh` world, or move the clock: `advanceS` while Core runs, `skipS` while it is down. */
+async function setServer({ online, advanceS, skipS, fresh }) {
+  if (fresh) return freshWorld()
   if (skipS) skip(skipS)
   if (advanceS) return void await (await running).advance(advanceS)
   if (online === undefined) return

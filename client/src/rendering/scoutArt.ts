@@ -37,7 +37,7 @@ export function isScoutModule(entity: Entity2D) {
 /** Estimate overlap of the player's visible torso with foreground artwork. */
 export function scoutArtObstructs(entity: Entity2D, playerRelativeM: Point2) {
   if (entity.anchor.frame !== 'ship:scout' || !entity.footprint ||
-      !['wall', 'bed', 'desk', 'core', 'storage', 'fabricator', 'crate'].includes(entity.appearance)) return false
+      !['wall', 'bed', 'desk', 'core', 'storage', 'fabricator', 'crate', 'locker'].includes(entity.appearance)) return false
   const [x, y] = playerRelativeM
   const { halfWidth, halfHeight } = entity.footprint
   return y < 0 && y >= -halfHeight - .47 && Math.abs(x) <= halfWidth + .21

@@ -1,10 +1,10 @@
-import { expect, type Browser, type Page } from '@playwright/test'
-import { decodeGameplayMessage, type GameplayResult } from '../../../core/src/gameplay-network/protocol.ts'
+import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test'
+import { decodeGameplayCommand, decodeGameplayMessage, type GameplayResult } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import { RESOURCE_SAVE_KEY } from '../../src/resourceCatalog.ts'
 import { observeAudio } from '../audioCapture.ts'
-import { GROUND, readSnapshot, spotOf, type OnlineView } from '../../src/online/world.ts'
+import { ground, GROUND, readSnapshot, spotOf, type OnlineView } from '../../src/online/world.ts'
 
 export const localSave = 'a local expedition that online play must not touch'
 
@@ -27,6 +27,10 @@ export const status = ({ page }: Player) => page.locator('main').getAttribute('d
 export const live = ({ page }: Player) => expect(page.locator('main')).toHaveAttribute('data-online-status', 'live')
 export const network = ({ page, name }: Player, value: object) => page.request.post('/network/' + name, { data: value })
 export const server = ({ page }: Player, online: boolean) => page.request.post('/server/core', { data: { online } })
+/** A world without any Scout or character of earlier tests. The landing zone has room for 16. */
+export const freshWorld = async ({ request }: { request: APIRequestContext }) => {
+  expect((await request.post('/server/core', { data: { fresh: true }, timeout: 60_000 })).ok()).toBe(true)
+}
 /** Move Core's clock forward, while it runs or while it is down. */
 export async function time({ page }: Player, value: { advanceS: number } | { skipS: number }) {
   expect((await page.request.post('/server/core', { data: value, timeout: 60_000 })).ok()).toBe(true)
@@ -119,9 +123,14 @@ function aroundPeople(player: Player, from: Point2, to: Point2): Point2 {
   return to
 }
 
-/** Whether a route can end here: neither at a Scout nor at an outcrop. */
+/** Whether a route can end here: on open ground, neither at a Scout, nor at an outcrop, nor where somebody else stands. */
 export function free(player: Player, spot: Point2): boolean {
-  const { scouts, objects } = player.view()
+  const { scouts, objects, characters, chart } = player.view()
+  if (ground.beyondWalking(chart, canonical(player, ownId(player)))(spot) > 0) return false
+  for (const { id, place } of characters.values()) {
+    const other = id === ownId(player) ? undefined : spotOf(place, scouts)
+    if (other?.space === GROUND && distance(other.point, spot) < 1.2) return false
+  }
   return [...scouts.values()].every(({ at }) => !at || Math.abs(spot[0] - at[0]) >= 5 || Math.abs(spot[1] - at[1]) >= 9) &&
     [...objects.values()].every(({ deposit, place }) => !deposit || distance(place.point, spot) >= 2)
 }
@@ -147,8 +156,16 @@ export async function travel(player: Player, goal: Point2) {
     to = aroundPeople(player, from, to)
     // In a small window the help at the bottom covers part of the ground.
     while (distance(from, to) > 2 && !(await onScreen(player, to)).open) to = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]
+    const before = player.sent.length
     await clickGround(player, to)
-    await expect.poll(() => distance(canonical(player, id), to), { intervals: [50] }).toBeLessThan(.1)
+    // Somebody in the way ends a route early. The next leg starts from there.
+    await expect.poll(() => {
+      const away = distance(canonical(player, id), to), self = player.view().self!
+      const walk = player.sent.slice(before).map(decodeGameplayCommand).filter(({ intent }) => intent.kind === 'walk-to').at(-1)
+      if (away < .1) return 'arrived'
+      return walk && Number(self.lastProcessedInputSequence) >= Number(walk.sequence) && self.route === 'failed' ? 'stopped'
+        : `${away} m left, ${self.route}, asked for ${JSON.stringify(walk)}`
+    }, { intervals: [50] }).toMatch(/^(arrived|stopped)$/)
   }
   throw Error('Destination was not reached')
 }

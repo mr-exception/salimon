@@ -24,6 +24,9 @@ test('what is in reach is offered nearest first, and only aboard a ship that Cor
   assert.deepEqual(names(view([scout(), aboard([.5, 4.6])], ship)), ['door', 'storage'])
   assert.deepEqual(names(view([scout(), aboard([.5, 4.6])])), ['door'])
   assert.deepEqual(names(view([scout(), aboard([.9, -3.6], 'seated')], ship)), ['cockpit'])
+  // The locker mount has its own place and reach.
+  assert.deepEqual(names(view([scout(), aboard([-1.3, -2.6])], ship)), ['locker'])
+  assert.deepEqual(names(view([scout(), aboard([-.7, -2.6])], ship)), [])
   const outcrop = (id: string, x: number, remaining: number) => entity(id, 'object', [x, 40], { deposit: { itemId: 'mineral', remaining } })
   const me = entity('me', 'character', [0, 40], { posture: 'standing' }), dropped = entity('bag', 'object', [1, 40], { loot: true })
   assert.deepEqual(names(view([me, outcrop('near', 1.2, 3), outcrop('spent', .5, 0), outcrop('far', 9, 3), dropped])), ['outcrop'])

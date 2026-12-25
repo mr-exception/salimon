@@ -58,6 +58,8 @@ export interface OnlineScout {
   /** Where it stands or flies, from the planet's centre. */
   readonly positionM: Vec3
   readonly closed: boolean
+  /** The utility locker, once someone planned it. Only a built one is solid. */
+  readonly locker?: 'planned' | 'built'
   /** Present while it is away from its site. */
   readonly flight?: OnlineFlight
 }
@@ -156,7 +158,8 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
     if (!entity.flight && entity.position.frameId !== onlineCatalog.groundFrame) throw Error('Unsupported ship frame')
     const positionM = offsetsOf(entity), flight = flying(entity, positionM), at = flight ? null : ground.pointOn(chart, positionM)
     // What stands beyond the chart is far out of sight.
-    if (at !== undefined) scouts.set(entity.id, { id: entity.id, at, positionM, closed: entity.door === 'closed', ...(flight && { flight }) })
+    if (at !== undefined) scouts.set(entity.id, { id: entity.id, at, positionM, closed: entity.door === 'closed',
+      ...(entity.locker && { locker: entity.locker }), ...(flight && { flight }) })
   }
   const placed = (entity: VisibleEntity): Place | undefined => {
     const shipId = shipOf(entity), offsets = offsetsOf(entity)

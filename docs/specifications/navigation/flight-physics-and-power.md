@@ -185,6 +185,27 @@ target on the way always came back to an orbit from which it could land. The stu
 ships and turning energy remain unqualified. Run `node --experimental-strip-types test/ship-balance/meeting-report.mts` in
 `core/` for the full table.
 
+### Stations and docking with them (proposed 2026-12-25)
+
+These values for [#1332](https://github.com/mr-exception/salimon/issues/1332) wait for the owner's approval.
+[Live flight](../../architecture/backend/backend-architecture.md#live-flight) uses them.
+
+| Value | Proposed |
+| --- | --- |
+| Place | One station in a circle 100 km above the starting planet, in the plane of the first takeoffs |
+| Turn | 1° each second about the axis of its orbit |
+| Hall | Square, 12 m wide inside, with walls of 0.3 m |
+| Ports | 4, in the middle of each side, for one ship each. A docked Scout is 11.95 m from the centre |
+| Waiting places | 50 m from the centre: behind, ahead and to both sides of the orbit |
+| Ports join | As between two ships, and with at most 0.01 rad/s of difference in turning |
+| Turning a Scout | At most half of the side thrusters' power, at a lever of 5 m, for a hull whose mass is spread over 8.4 by 15 by 4 m |
+| Who may dock | Everybody |
+
+The [study](../../../core/test/ship-balance/station.mts) flies the live program from 12 takeoffs to this station and to stations that turn slower and faster,
+with engines that deliver 90, 100 and 110 % of what was asked. At 0.5 and 1° each second all 72 visits met, docked and left again. Meeting took 16 to 97 minutes and
+up to 3.4 GJ, docking 3 to 4 minutes and up to 2.1 MJ, and leaving 1 to 1.5 minutes and 1 MJ. At 2 and 3° no ship could dock. Collisions with other ships remain unqualified. Run
+`node --experimental-strip-types test/ship-balance/station-report.mts` in `core/` for the full table.
+
 ### Internal D2.6 relative-flight qualification
 
 The [relative flight kernel](../../../core/src/flight/relative-flight.ts)

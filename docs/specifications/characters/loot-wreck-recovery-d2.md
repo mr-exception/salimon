@@ -173,8 +173,11 @@ wrecks in open space stays internal.
 
 Two Scouts [dock in the live world](../../architecture/backend/backend-architecture.md#live-flight) under the same rules: funded approach,
 consent, matched ports, closed doors for release and no rights through docking. The region owner keeps the pair and the crossings in its checkpointed state, like doors and
-walking. The latch, passage and ship adapter below stay internal until stations and
-stabilizers go live in [#1332](https://github.com/mr-exception/salimon/issues/1332).
+walking.
+
+A Scout also docks with one turning [station](../../architecture/backend/backend-architecture.md#live-flight) there. Funded thrust and torque match the port, each port
+holds one ship, and release keeps the speed and turn of the port. Everybody may dock, because the station has no owner. The services below stay internal, because the region
+owner composes these rules itself.
 
 The internal [docking contact evaluator](../../../core/src/docking/contact.ts)
 compares two current port samples in a common inertial frame. It checks

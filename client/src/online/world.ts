@@ -1,10 +1,12 @@
 import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
 import motion from '../../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
+import stationPublication from '../../../core/src/world/publications/starter-zone-s000007-station-v1.json' with { type: 'json' }
 import type { FlightStatus, ScannerContact, VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
 import { dot, type Vec3 } from '../math.ts'
 import { DOCKED, facesBack, into, outOf } from '../../../core/src/movement/step.ts'
 import { LANDING_SITE } from '../../../core/src/world/landing-pad.ts'
 import { openGround, type GroundChart } from '../../../core/src/world/ground.ts'
+import { openStation, type StationPublication } from '../../../core/src/world/station.ts'
 import { SCOUT_ENTRY_REACH_M, SCOUT_POINTS, SCOUT_PORT_M, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 
 /** The world this build can draw and predict. Any other catalog needs another build. */
@@ -24,6 +26,8 @@ const chartServesM = 2_500
 
 /** The planet of the landing zone, as Core flies ships around it. */
 export const homePlanet = { radiusM: publication.physical.radius_meters, muM3PerS2: 6.67430e-11 * motion.planet_mass_kg } as const
+/** The station above it, on its published way. */
+export const station = openStation(stationPublication as unknown as StationPublication, homePlanet)
 
 /** A spot in its own support: a Scout or a wreck, or the ground in the axes of the view's chart. */
 export interface Place {
@@ -52,6 +56,10 @@ export interface OnlineFlight {
   readonly heading: Vec3
   /** The Scout that it is docked to. */
   readonly dockedTo?: string
+  /** The port of the station that is kept for it. It holds the Scout while that is docked to no other one. */
+  readonly port?: string
+  /** How it turns, in rad/s. */
+  readonly spin?: Vec3
 }
 
 export interface OnlineScout {
@@ -74,7 +82,7 @@ export interface OnlineScout {
   readonly wreck?: true
 }
 
-/** A ship or wreck as the scanner last found it. */
+/** A ship, wreck or station as the scanner last found it. */
 export interface OnlineContact extends ScannerContact {
   readonly id: string
   /** From the planet's centre, at the time of that pulse. */
@@ -132,7 +140,7 @@ function offsetsOf({ position: { cells, offsets: [x, y, z] } }: VisibleEntity): 
 
 function flying({ flight }: VisibleEntity, positionM: Vec3): OnlineFlight | undefined {
   return flight && { status: flight.status, speedMps: Math.hypot(...flight.velocity), positionM, velocityMps: flight.velocity, heading: flight.heading,
-    ...(flight.dockedTo !== undefined && { dockedTo: flight.dockedTo }), altitudeM: Math.max(0, Math.hypot(...positionM) - publication.physical.radius_meters) }
+    ...(flight.dockedTo !== undefined && { dockedTo: flight.dockedTo }), ...(flight.port !== undefined && { port: flight.port }), ...(flight.spin && { spin: flight.spin }), altitudeM: Math.max(0, Math.hypot(...positionM) - publication.physical.radius_meters) }
 }
 
 /** The chart for a view around `positionM`. The earlier one stays while it serves, so that nothing jumps. Core steers

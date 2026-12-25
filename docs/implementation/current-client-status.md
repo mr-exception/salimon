@@ -160,7 +160,8 @@ the published conditions there, and Core says why it refuses unsuitable ground. 
 In orbit the pilot can also choose a flying Scout that the scanner found and meet it. The panel says why Core refuses one.
 From the waiting place beside it the pilot can dock, once the other owner has pressed "Allow docking" in their own cockpit. Two docked Scouts are drawn as one
 interior. Beside the aft opening the prompts offer both doors, and with both open the character walks across. The cockpit view shows
-the pair aft to aft, without a drawn port. In free flight it still draws the bow along the main thrust, so a Scout seems to turn when it docks. Either owner can undock when both doors are closed.
+the pair aft to aft, without a drawn port. In free flight it still draws the bow along the main thrust, so a Scout seems to turn when it docks. Either owner can undock when both doors are closed. The station is a target like another ship and is drawn as a
+turning square hall. A Scout that turns freely only offers to stop that first.
 
 ### Online cockpit view
 

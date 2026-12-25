@@ -8,7 +8,8 @@ const { openGround } = require('../../dist/world/ground')
 const entity = (client, id) => client.last().entities.find(entry => entry.id === id)
 const positionOf = (client, id) => entity(client, id).position.offsets.map(Number)
 const distance = (a, b) => Math.hypot(...a.map((value, axis) => value - b[axis]))
-const contacts = client => client.last().entities.filter(({ kind }) => kind === 'scanner-contact')
+/** The other ships and wrecks. Every scanner also shows the station. */
+const contacts = client => client.last().entities.filter(({ kind, contact }) => kind === 'scanner-contact' && contact.as !== 'station')
 const closeDoors = chunks => chunks.map(chunk => {
   if (chunk.kind !== 'ships') return chunk
   const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())

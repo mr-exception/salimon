@@ -3,9 +3,10 @@ import motion from '../../../core/src/world/publications/starter-zone-s000007-mo
 import { add, cross, dot, length, normal, scale, sub, type Vec3 } from '../math.ts'
 import type { VisibleObject, VisibleWorld } from '../worldView/model.ts'
 import { selectSite, type Trajectory } from '../worldView/navigation.ts'
-import { ground, homePlanet, onlineCatalog, type AboardScout, type OnlineContact, type OnlineFlight } from './world.ts'
+import { SCOUT_PORT_M } from '../../../core/src/movement/scout-geometry.ts'
+import { ground, homePlanet, onlineCatalog, station, type AboardScout, type OnlineContact, type OnlineFlight } from './world.ts'
 
-export const SHIP_ID = 'scout', PLANET_ID = 'planet', STAR_ID = 'star'
+export const SHIP_ID = 'scout', PLANET_ID = 'planet', STAR_ID = 'star', STATION_ID = 'station'
 
 const { radiusM, muM3PerS2 } = homePlanet
 const { semi_major_axis_meters: orbitM, period_seconds: periodS } = motion
@@ -39,13 +40,25 @@ function shipOf({ positionM, flight }: Pick<AboardScout, 'positionM' | 'flight'>
 
 /** The last digits of its own identity tell a contact from others of its kind. */
 export function contactName({ id, as, velocity }: Pick<OnlineContact, 'id' | 'as' | 'velocity'>) {
+  if (as === 'station') return 'Station'
   const name = as === 'unknown' ? 'Unknown object' : as === 'wreck' ? 'Wreck' : velocity ? 'Flying Scout' : 'Landed Scout'
   return `${name} ${id.slice(-3).toUpperCase()}`
 }
 
+/** The published station, wherever it is seen. */
+function stationOf(id: string, positionM: Vec3, velocityMps: Vec3, epochS: number): VisibleObject {
+  const { aft, heading } = station.poseAt(epochS)
+  return { id, label: 'Station', kind: 'ship', radiusM: station.portM * Math.SQRT2, positionM, velocityMps, station: true, attitude: { ahead: scale(aft, -1), up: heading } }
+}
+/** The station right behind a Scout that is docked with it. Both are placed by one report, so they fit together. */
+function besideStation({ positionM, velocityMps }: OnlineFlight, port: string, epochS: number) {
+  return stationOf(STATION_ID, sub(positionM, scale(station.sideOf(station.poseAt(epochS), port), station.portM + SCOUT_PORT_M)), velocityMps, epochS)
+}
+
 /** How a flying ship is turned stays unknown. */
-function contactOf(contact: OnlineContact): VisibleObject {
+function contactOf(contact: OnlineContact, epochS: number): VisibleObject {
   const { id, as, positionM, velocity } = contact
+  if (as === 'station') return stationOf(id, coastedM(contact), velocity ?? [0, 0, 0], epochS)
   return { id, label: contactName(contact), kind: 'ship', radiusM: 8, positionM,
     ...as === 'unknown' || velocity ? { velocityMps: velocity ?? [0, 0, 0] } : standing(positionM), ...as === 'wreck' && { wreck: true } }
 }
@@ -68,7 +81,7 @@ export function siteMark({ contacts }: VisibleWorld, direction: Vec3) {
 }
 
 /** What the cockpit shows: the Scout as Core reports it, with everything that its scanner found. The published motion places
- * the planet and the star as they are now. Ships and wrecks stay where the last pulse found them, unless they are close
+ * the planet, the star and the station as they are now. Ships and wrecks stay where the last pulse found them, unless they are close
  * enough to see. */
 export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight' | 'scanner' | 'beside'>, nowMs: number): VisibleWorld {
   const epochS = nowMs / 1000 - motion.reference_unix_seconds, phase = phaseAt(epochS), speed = 2 * Math.PI * orbitM / periodS
@@ -77,15 +90,17 @@ export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight' | '
   /** Docked ships are joined at their openings, so both bows point away from the other ship. */
   const joined = (ship: VisibleObject, from: Vec3): VisibleObject => ({ ...ship, attitude: { ahead: normal(sub(ship.positionM, from)), up: scout.flight!.heading } })
   const shown = beside.map(other => other === docked ? joined(shipOf(other, other.id, 'Docked Scout'), scout.positionM) : shipOf(other, other.id, 'Scout beside you'))
-  const own = docked ? joined(shipOf(scout), docked.positionM) : shipOf(scout)
-  const farther = contacts.filter(contact => !beside.some(({ positionM }) => length(sub(coastedM(contact), positionM)) < seenAgainM))
+  const { flight } = scout, port = flight?.status === 'docked' ? flight.port : undefined
+  const hall = port === undefined ? undefined : besideStation(flight!, port, epochS), other = docked ?? hall
+  const own = other ? joined(shipOf(scout), other.positionM) : shipOf(scout)
+  const farther = contacts.filter(contact => !(hall && contact.as === 'station') && !beside.some(({ positionM }) => length(sub(coastedM(contact), positionM)) < seenAgainM))
   const planet: VisibleObject = { id: PLANET_ID, label: 'Planet', kind: 'planet', radiusM, positionM: [0, 0, 0], velocityMps: [0, 0, 0], ridges, surface }
   const star: VisibleObject = { id: STAR_ID, label: 'Star', kind: 'star', radiusM: motion.star_radius_meters, positionM: scale(planetAt(phase), -1),
     velocityMps: sub(scale(axisX, speed * Math.sin(phase)), scale(axisZ, speed * Math.cos(phase))) }
   return {
     epochS, ship: own,
-    contacts: [...bodies.includes(publication.planet.id) ? [planet] : [], ...bodies.includes(publication.star.id) ? [star] : [], ...shown,
-      ...farther.map(contactOf)],
+    contacts: [...bodies.includes(publication.planet.id) ? [planet] : [], ...bodies.includes(publication.star.id) ? [star] : [], ...hall ? [hall] : [], ...shown,
+      ...farther.map(contact => contactOf(contact, epochS))],
   }
 }
 

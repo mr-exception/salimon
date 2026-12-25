@@ -14,14 +14,15 @@ const { openGround } = require('../../dist/world/ground')
 const { worldEpochAfterTicks } = require('../../dist/world/epoch')
 
 const fence = 3, shipId = 'scout', capacityQ = 60e9 * 60
-let flights, frame, walking, reference
+let flights, frame, walking, reference, station
 before(async () => {
-  const { source, world, flight } = await openStarterCatalog()
+  const { source, world, flight, station: published } = await openStarterCatalog()
+  station = published
   const { regionId, sites } = world.starter
   const [x, z] = sites[0].scout
   reference = flight.referenceEpoch
   frame = { version: 1, kind: 'planet-fixed', regionId, supportId: source.arrival.bodyId, position: source.terrain.surfacePointM([x, z]) }
-  flights = openFlights(flight, source.sampleTtOffsetS(0).bodies[0].muM3PerS2)
+  flights = openFlights(flight, source.sampleTtOffsetS(0).bodies[0].muM3PerS2, station)
   walking = openWalking({ regionId, planetId: source.arrival.bodyId, groundM: source.terrain.groundM,
     ground: openGround({ radiusM: source.terrain.radiusM, zoneLimitM: 79, outerLimitM: 600 }) })
 })
@@ -80,7 +81,7 @@ test('an outcome that settles while the ship flies loses no spent energy, live a
 test('recovery flies a landing that still waits in orbit in long steps, and still lands it on its site', async () => {
   const { source, flight } = await openStarterCatalog()
   let steps = 0
-  const counted = openFlights({ ...flight, step: (...values) => { steps++; return flight.step(...values) } }, source.sampleTtOffsetS(0).bodies[0].muM3PerS2)
+  const counted = openFlights({ ...flight, step: (...values) => { steps++; return flight.step(...values) } }, source.sampleTtOffsetS(0).bodies[0].muM3PerS2, station)
   const orbit = counted.recover(launched(reserveQ), at(600 * 60))
   const { scout } = orbit.ships, { power } = orbit.machines.scout.machines
   const { state: reserved } = reserveFlight(power, power.revision, 'thrust', 10e9 * 60)
@@ -409,4 +410,108 @@ test('a ship on its way to the port backs off when its pilot or the other owner 
   const left = programmed(near, 'other', flights.prepare(near.ships.other, 'landing', 0, at(tick + 100 * 60)))
   const alone = flights.recover(left, at(tick + 4000 * 60)).ships.scout
   assert.equal(flightStatus(alone.flight), 'orbit')
+})
+
+const spinRadPerS = Math.PI / 180
+/** The orbiting pair, where `scout` has flown to the station and waits at one of its ports. */
+async function atStation() {
+  const { tick, state } = pair(), flight = flights.meet(state.ships.scout, station.id, state.ships), forecast = await flights.forecast(flight, state.ships)
+  const begun = sent(state, 'scout', flight, forecast.reserveQ), arrival = tick + Math.ceil(forecast.seconds + 60) * 60
+  const close = flights.recover(restoreOnline(captureOnline(begun)), at(arrival - 1200))
+  return { tick: arrival, begun, forecast, state: run({ ...close, machineTick: String(arrival - 1200) }, arrival - 1200, arrival) }
+}
+const fromStation = ({ flight: { motion } }) => off(motion.positionM, station.poseAt(motion.epochS).positionM)
+
+test('a ship docks with the turning station, stays there exactly through any restart and leaves with its turn', async () => {
+  const { tick, begun, forecast, state } = await atStation()
+  assert.equal(flightStatus(state.ships.scout.flight), 'holding')
+  assert.ok(Math.abs(fromStation(state.ships.scout) - 50) < .5)
+  const usedQ = total(begun) - total(state)
+  assert.ok(Math.abs(usedQ / forecast.thrustQ - 1) < .02, `${usedQ / forecast.thrustQ}`)
+
+  const flight = flights.dock(state.ships.scout, state.ships), coming = await flights.forecast(flight, state.ships)
+  assert.ok(coming.seconds > 60 && coming.seconds < 400, `${coming.seconds}`)
+  const docking = programmed(state, 'scout', flight), near = tick + (Math.ceil(coming.seconds) - 10) * 60
+  let now = near, joined = { ...flights.recover(docking, at(near)), machineTick: String(near) }, last = joined
+  while (!joined.ships.scout.flight.moored && now < near + 40 * 60) { last = joined; joined = step(last, ++now) }
+  const { scout } = joined.ships
+  assert.deepEqual(scout.flight.moored, { stationId: station.id, port: flight.program.port })
+  assert.deepEqual([flightStatus(scout.flight), scout.flight.program, scout.flight.orbiting, joined.machines.scout.machines.power.reservations], ['docked', undefined, true, []])
+  // The latch closes what was left of the gap, and the hull turns with the station.
+  assert.ok(Math.abs(fromStation(scout) - 11.95) < 1e-6 && Math.abs(Math.hypot(...scout.flight.spin) - spinRadPerS) < 1e-12)
+  assert.ok(off(scout.flight.motion.positionM, last.ships.scout.flight.motion.positionM.map((value, axis) => value + last.ships.scout.flight.motion.velocityMps[axis] / 60)) < .32)
+
+  // Its place only depends on the time, whether Core ran or not.
+  const late = now + 7200 * 60 + 7
+  const through = [0, 3, 1000].map(more => flights.recover(restoreOnline(captureOnline(run(joined, now, now + more))), at(late)).ships.scout)
+  for (const ship of through.slice(1)) assert.deepEqual(ship, through[0])
+  assert.deepEqual(run({ ...flights.recover(joined, at(late - 5)), machineTick: String(late - 5) }, late - 5, late).ships.scout, through[0])
+  assert.equal(flightStatus(flights.recover(restoreOnline(captureOnline(docking)), at(late)).ships.scout.flight), 'docked')
+
+  // Nothing else starts from the port.
+  assert.equal(flights.prepare(scout, 'landing', 0, at(now)), null)
+  assert.throws(() => flights.meet(scout, 'other', joined.ships))
+  assert.throws(() => flights.steady(scout))
+  assert.equal(flights.meet(joined.ships.other, 'scout', joined.ships), 'occupied')
+  assert.throws(() => flights.undock({ ...scout, door: undefined }, joined.ships), /door/)
+
+  const [away, freed] = flights.undock(scout, joined.ships), back = await flights.forecast(away, joined.ships)
+  assert.equal(freed, undefined)
+  // Letting go changes neither place, speed nor turn.
+  assert.deepEqual([away.motion, away.spin], [scout.flight.motion, scout.flight.spin])
+  const leaving = sent(joined, 'scout', away, back.reserveQ)
+  assert.equal(flights.cancel(leaving.ships.scout.flight), null)
+  let least = Infinity, moving = leaving
+  for (let ticks = 1; ticks <= 900; ticks++) { moving = step(moving, now + ticks); least = Math.min(least, fromStation(moving.ships.scout)) }
+  assert.ok(least > 11.94, `${least}`)
+  const out = flights.recover(moving, at(now + Math.ceil(back.seconds + 30) * 60)).ships.scout
+  assert.deepEqual([flightStatus(out.flight), out.flight.spin], ['holding', undefined])
+  assert.ok(Math.abs(fromStation(out) - 50) < .5)
+})
+
+test('every port takes one ship from the start of its meeting', async () => {
+  const { state: { ships } } = pair(), taken = {}
+  for (const { id } of station.ports) {
+    const flight = flights.meet(ships.scout, station.id, { ...ships, ...taken })
+    assert.equal(flight.program.port, id)
+    taken[id] = { ...ships.scout, shipId: id, flight }
+  }
+  assert.equal(flights.meet(ships.scout, station.id, { ...ships, ...taken }), 'occupied')
+  const { east } = taken, port = 'east'
+  for (const [flight, free] of [[{ ...east.flight, program: undefined }, true], [{ ...east.flight, program: { kind: 'settling' } }, true],
+    [{ ...east.flight, program: undefined, moored: { stationId: station.id, port } }, false], [{ ...east.flight, program: { kind: 'undocking', targetId: station.id, port } }, false]]) {
+    const answer = flights.meet(ships.scout, station.id, { ...ships, ...taken, east: { ...east, flight } })
+    assert.equal(answer === 'occupied' ? answer : answer.program.port, free ? port : 'occupied')
+  }
+})
+
+test('a ship that turns freely keeps turning through restarts until its thrusters stop it', async () => {
+  const { tick, state } = pair(), spin = [.01, .004, -.02]
+  const turning = programmed(state, 'scout', { ...state.ships.scout.flight, aft: [1, 0, 0], heading: [0, 1, 0], spin }), { scout } = turning.ships
+  assert.equal(flightStatus(scout.flight), 'orbit')
+  // Another ship may come, but it cannot dock.
+  assert.throws(() => flights.meet(scout, 'other', turning.ships))
+  assert.equal(flights.prepare(scout, 'landing', 0, at(tick)), null)
+  const beside = { ...turning.ships.other, flight: { ...turning.ships.other.flight, motion: { ...scout.flight.motion,
+    positionM: scout.flight.motion.positionM.map((value, axis) => value + (axis === 2 ? 50 : 0)) }, aft: [1, 0, 0], program: { kind: 'meeting', targetId: 'scout', stage: 'hold' } } }
+  assert.equal(flights.dock(beside, { scout: { ...scout, docking: 'allowed' }, other: beside }), 'turning')
+
+  const live = run({ ...turning, machineTick: String(tick) }, tick, tick + 600).ships.scout.flight
+  const again = flights.recover(restoreOnline(captureOnline(turning)), at(tick + 600)).ships.scout.flight
+  for (const key of ['heading', 'aft', 'spin']) assert.ok(off(live[key], again[key]) < 1e-4, key)
+  assert.ok(off(live.heading, scout.flight.heading) > .1)
+
+  const flight = flights.steady(scout), forecast = await flights.forecast(flight, turning.ships)
+  assert.ok(forecast.seconds < 60 && forecast.thrustQ > 0 && forecast.reserveQ < 1e6 * 60, `${forecast.seconds} ${forecast.reserveQ}`)
+  const stopping = sent(turning, 'scout', flight, forecast.reserveQ)
+  assert.equal(flightStatus(stopping.ships.scout.flight), 'steadying')
+  const steady = flights.recover(stopping, at(tick + Math.ceil(forecast.seconds + 5) * 60))
+  assert.deepEqual([steady.ships.scout.flight.spin, steady.ships.scout.flight.program, steady.machines.scout.machines.power.reservations], [undefined, undefined, []])
+  assert.ok(flights.prepare(steady.ships.scout, 'landing', 0, at(tick)))
+  assert.throws(() => flights.steady(steady.ships.scout))
+  // Called off, it turns on. Without energy it does, too.
+  const called = flights.cancel(flights.recover(stopping, at(tick + 60)).ships.scout.flight)
+  assert.ok(called.spin && called.orbiting && !called.program)
+  const broke = sent(turning, 'scout', flight, 600), unpaid = flights.recover(broke, at(tick + 3600)).ships.scout.flight
+  assert.ok(unpaid.program === undefined && Math.hypot(...unpaid.spin) > .02)
 })

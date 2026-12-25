@@ -6,7 +6,7 @@ import {
 
 test('browser and Core use the same lossless gameplay wire codec', () => {
   const snapshot = {
-    version: 8, kind: 'snapshot', tick: '90071992547409931234', catalogRevision: 'world-v1',
+    version: 9, kind: 'snapshot', tick: '90071992547409931234', catalogRevision: 'world-v1',
     entities: [{
       id: 'moving-scout', kind: 'ship', revision: '90071992547409931221',
       position: { frameId: 'inertial', cells: ['9900000000000000123', '-9007199254740998', '0'],
@@ -15,7 +15,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   } as const
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(snapshot)), snapshot)
   const command = {
-    version: 8, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
+    version: 9, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
     intent: { kind: 'interact', action: 'open', targetId: 'target-1' },
   } as const
   assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(command)), command)
@@ -38,6 +38,11 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const flight = { status: 'docked', velocity: [1, 0, 0], heading: [1, 0, 0], dockedTo: 'other-scout' }
   assert.doesNotThrow(() => decodeGameplayMessage(seen({ flight })))
   assert.throws(() => decodeGameplayMessage(seen({ flight: { ...flight, dockedTo: true } })), /Invalid/)
+  const { dockedTo, ...free } = flight, spin = [0, 0, .017]
+  assert.doesNotThrow(() => decodeGameplayMessage(seen({ flight: { ...free, port: 'north', spin } })))
+  for (const wrong of [{ ...flight, port: 'north' }, { ...free, port: 1 }, { ...free, spin: [0, 0] }, { ...free, turning: true }]) {
+    assert.throws(() => decodeGameplayMessage(seen({ flight: wrong })), /Invalid/)
+  }
   assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'object', deposit: { itemId: 'mineral', remaining: 0 } })))
   for (const value of [{ kind: 'ship', deposit: { itemId: 'mineral', remaining: 1 } }, { kind: 'object', deposit: { itemId: 'mineral', remaining: -1 } },
     { kind: 'object', deposit: { itemId: 'mineral', remaining: 1.5 } }, { kind: 'object', deposit: { itemId: 'mineral', remaining: 1, work: 2 } }]) {
@@ -100,7 +105,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { guidance: { markerId: 'marker:1', distanceM: -1, direction: [0, 1] } }, { guidance: { markerId: 'marker:1', distanceM: 1, direction: [0, 1, 0] } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
-  const envelope = { version: 8, kind: 'command', sequence: '1' } as const
+  const envelope = { version: 9, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',
     intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const

@@ -96,7 +96,7 @@ const occupies = (avatar: Avatar, pod: PodModule) =>
 /** Compose the durable character lifecycle with the starter zone's fenced region owner. */
 export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const catalog = await openStarterCatalog()
-  const { source, environment, world: publication, flight: kernel } = catalog
+  const { source, environment, station, world: publication, flight: kernel } = catalog
   const { starter: { regionId }, resources } = publication as { starter: { regionId: string };
     resources: { outcrops: readonly { id: string }[] } }
   const planetId = source.arrival.bodyId
@@ -114,7 +114,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       frame: { version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: positionM } }
   }))
   const sites = openLandingSites({ ground, terrain: source.terrain, fixed: gathering.deposits })
-  const flights = openFlights(kernel, source.sampleTtOffsetS(0).bodies.find(({ id }) => id === planetId)!.muM3PerS2)
+  const flights = openFlights(kernel, source.sampleTtOffsetS(0).bodies.find(({ id }) => id === planetId)!.muM3PerS2, station)
   const wrecks = openLiveWrecks(db, regionId)
   const policy = liveLootRetention()
   const lifetimes = openLifetimes(policy, walking)
@@ -127,7 +127,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const presence = openPresence(db)
   const { clock = utcClock } = options
   const key = Buffer.from(options.transferKey)
-  const scanner = openScanner(key, epoch => source.sampleTtOffsetS(flights.secondsAt(epoch)).bodies)
+  const scanner = openScanner(key, flights.secondsAt, epochS => source.sampleTtOffsetS(epochS).bodies, station)
   const runs = db.collection<Run>('characters')
   const presences = db.collection<Presence>('presence_records')
   const pods = db.collection<PodModule>('stasis_pods')
@@ -670,12 +670,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const [apart, freed] = program === 'undocking' ? flights.undock(ship, effect.world.ships) : []
     const around = freed ? { ...effect.world.ships, [freed.shipId]: freed } : effect.world.ships
     if ((targetId === undefined) !== (program !== 'meeting')) throw Error('Exactly a meeting has a target')
-    const flight = apart ?? (program === 'docking' ? flights.dock(ship, around) : program === 'meeting' ? flights.meet(ship, scanner.shipOf(effect.world, ship.shipId, targetId!), around)
+    const flight = apart ?? (program === 'steadying' ? flights.steady(ship) : program === 'docking' ? flights.dock(ship, around) : program === 'meeting' ? flights.meet(ship, scanner.subjectOf(effect.world, ship.shipId, targetId!), around)
       : flights.prepare(ship, program as FlightKind, aboardGrams({ stores: committed.state.stores, machines: live.machines }) / 1000, { ...tick, epoch }, site))
     if (!flight) throw Error(program === 'takeoff' ? 'Ship is already away' : 'Landing starts from a verified orbit')
     if (typeof flight === 'string') {
       if (intent.kind === 'forecast-flight') return { result: { kind: 'meeting-refused', reason: flight, ...(targetId !== undefined && { targetId }) } }
-      throw Error('This ship cannot be reached now')
+      throw Error('Nobody can fly there now')
     }
     const forecast = await flights.forecast(flight, around)
     if (!forecast) throw Error('No safe flight was found')

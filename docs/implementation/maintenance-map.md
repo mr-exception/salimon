@@ -305,7 +305,7 @@ upgrades and repair, using item costs from `core/src/crafting/counted-maintenanc
 Compiled checks are in `core/test/flight/`, `core/test/survival/` and
 `core/test/ship/module-progression.test.cjs`; detailed cases stay beside the client
 re-exports. The live region runs health, hunger and fatigue in `core/src/online/vitals.ts`.
-`core/src/flight/scout-flight.ts` owns the takeoff and landing programs, `core/src/flight/meeting.ts` the way to another ship and to its port, and `core/src/online/flights.ts` runs them
+`core/src/flight/scout-flight.ts` owns the takeoff and landing programs, `core/src/flight/meeting.ts` the way to another ship or the station and to its port, `core/src/flight/spin.ts` turning with real torque, `core/src/world/station.ts` the station's published motion, and `core/src/online/flights.ts` runs them
 live and keeps docked pairs together. `core/src/online/crashes.ts` turns a destroyed Scout into a wreck. `core/src/online/walking.ts` moves people on the ground, aboard Scouts and in wrecks. `core/src/online/loot.ts` shows public loot from its canonical records. `core/src/loot/scout-policy.ts` holds the live grades, and `core/src/online/lifetimes.ts` ends what has lain there long enough. `core/src/online/scanner.ts` finds ships, wrecks, planets and stars, and its power is part of `core/src/ship/machines.ts`. The region wears the Core and thrusters. `core/src/world/environment.ts` publishes the conditions of a planet, and `core/src/online/exposure.ts` applies them to characters and their suit modules.
 `simulation.ts`, `contact.ts`, `takeoff.ts` and `landing.ts` remain the browser's
 unlimited-energy prototype.

@@ -453,13 +453,13 @@ test('the pilot chooses a ship to meet, learns why one is refused and calls the 
   })
   await button('Take the pilot chair').click()
   await expect(button('Land')).toHaveAttribute('aria-pressed', 'true')
-  await button('Meet another ship').click()
-  await expect(dialog.getByRole('group', { name: 'Ship to meet' }).getByRole('button')).toHaveText(['Flying Scout A1B · 401 km'])
-  await expect(dialog).toContainText('Choose a ship first.')
+  await button('Meet a ship or the station').click()
+  await expect(dialog.getByRole('group', { name: 'Where to' }).getByRole('button')).toHaveText(['Flying Scout A1B · 401 km'])
+  await expect(dialog).toContainText('Choose where to go first.')
   await button('Flying Scout A1B · 401 km').click()
   await page.evaluate(() => { window.server.meetingRefusal = 'occupied' })
   await button('Plan meeting').click()
-  await expect(feedback(page)).toHaveText('Error: Another ship is already on its way to this one. Only one can wait beside it.')
+  await expect(feedback(page)).toHaveText('Error: Another ship is already on its way to this one, or every port of the station is taken.')
   await page.evaluate(() => { window.server.meetingRefusal = undefined })
   await button('Plan meeting').click()
   await expect(planned).toBeVisible()
@@ -467,7 +467,7 @@ test('the pilot chooses a ship to meet, learns why one is refused and calls the 
   // A plan belongs to one goal.
   await button('Land').click()
   await expect(planned).toHaveCount(0)
-  await button('Meet another ship').click()
+  await button('Meet a ship or the station').click()
   await button('Plan meeting').click()
   await button('Start meeting').click()
   await expect(feedback(page)).toHaveText('The meeting has started. It takes about 9 min.')
@@ -517,6 +517,44 @@ test('a waiting pilot docks once the other owner allows it, and undocks behind c
   await expect(dialog).toContainText('Other Scouts may dock with yours.')
   await button('Refuse docking').click()
   await expect(dialog).toContainText('Other Scouts may not dock with yours.')
+})
+
+test('a pilot flies to the station, docks with the port that is kept for the Scout, and stops a turn first', async ({ page }, info) => {
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  const away = (status: 'orbit' | 'holding' | 'docked', more: object = {}) => page.evaluate(({ status, more }) => {
+    const { server } = window, positionM = [0, 2_841_085, 0] as const
+    server.scout = { ...server.scout, closed: true, positionM, scanner: { ...server.scout!.scanner!, contacts: [
+      { as: 'station', id: 'contact:0a1b', positionM: [400_000, 2_812_785, 0], ageS: 0, velocity: [3466, -493, 0] }] },
+      flight: { status, altitudeM: 100_000, speedMps: 3500, positionM, velocityMps: [3500, 0, 0], heading: [0, 0, -1], ...more } }
+    server.publish()
+  }, { status, more })
+  await away('orbit', { spin: [0, 0, Math.PI / 180] })
+  await button('Take the pilot chair').click()
+  await expect(dialog).toContainText('In orbit · Altitude 100 km · Speed 3.5 km/s · Turning 1° each second')
+  await expect(button('Land')).toHaveCount(0)
+  await button('Plan steadying').click()
+  await button('Start steadying').click()
+  expect((await requests(page)).at(-1)).toMatchObject({ kind: 'start-flight', program: 'steadying' })
+  await expect(dialog).toContainText('Stopping its turn')
+
+  await away('orbit')
+  await button('Meet a ship or the station').click()
+  await button('Station · 401 km').click()
+  await button('Plan meeting').click()
+  await button('Start meeting').click()
+  expect((await requests(page)).at(-1)).toMatchObject({ kind: 'start-flight', program: 'meeting', targetId: 'contact:0a1b' })
+  await away('holding', { port: 'north' })
+  await expect(dialog).toContainText('Waiting 50 m from the station')
+  await expect(dialog).toContainText('The station lets everybody dock.')
+  await away('docked', { port: 'north', spin: [0, 0, -Math.PI / 180] })
+  await expect(dialog).toContainText('Docked with the station')
+  await expect(dialog.getByRole('button', { name: 'Station' })).toHaveCount(1)
+  await dialog.getByRole('button', { name: 'Station' }).click()
+  await button('Focus selection').click()
+  await page.screenshot({ path: info.outputPath('station.png') })
+  await button('Plan undocking').click()
+  await expect(dialog.getByRole('region', { name: 'Planned undocking' })).toBeVisible()
 })
 
 test('the flight controls work without the picture', async ({ page }) => {

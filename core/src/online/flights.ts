@@ -1,6 +1,8 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
-import { atPort, centreOf, forecastMeeting, inPlace, isRound, join, meetingStepTicks, stepMeeting, usualAft, type MeetingFlight, type MeetingProgram } from '../flight/meeting'
+import { atPort, centreOf, coasting, forecastMeeting, inPlace, isRound, join, meetingStepTicks, stepMeeting, usualAft, type Course, type MeetingFlight, type MeetingProgram } from '../flight/meeting'
 import { cancelFlight, forecastFlight, readyForLanding, readyForTakeoff, SCOUT_FLIGHT, stepFlight, ticksWithoutThrust, type FlightStep, type FlightWorld, type ShipFlight } from '../flight/scout-flight'
+import { spinOn, type Turning } from '../flight/spin'
+import { dockedAt, stationNeighbour } from '../flight/station-port'
 import { VesperSweepUncertainError } from '../flight/vesper-flight-kernel'
 import type { MeetingRefusal } from '../gameplay-network/protocol'
 import { allocatePowerTick, releaseFlight } from '../power/powerLedger'
@@ -8,6 +10,7 @@ import { THRUST_ID } from '../ship/machine-custody'
 import type { ShipMachines } from '../ship/machines'
 import { energyLeft, wearByEnergy } from '../ship/scout-modules'
 import type { SimulationTick } from '../simulation/scheduler'
+import type { Station } from '../world/station'
 import { length, type Vec3 } from '../world/vector'
 import { siteFrame } from './walking'
 import type { LandedShip, LiveFlight, Machines, OnlineState } from './region-state'
@@ -46,24 +49,42 @@ export function repay(machines: ShipMachines, { quanta, released }: OnlineState[
 export const crashed = ({ flight }: LandedShip) => flight?.down !== undefined && flight.down.speedMps > SCOUT_FLIGHT.safeContactMps
 
 /** What the snapshot says about a ship that is away from its site. */
-export const flightStatus = ({ program, orbiting, down, docked }: LiveFlight) =>
-  down ? 'down' as const : docked !== undefined ? 'docked' as const : program ? meets(program) && program.kind === 'meeting' && program.stage === 'hold' ? 'holding' as const : program.kind
+export const flightStatus = ({ program, orbiting, down, docked, moored }: LiveFlight) =>
+  down ? 'down' as const : docked !== undefined || moored ? 'docked' as const : program ? meets(program) && program.kind === 'meeting' && program.stage === 'hold' ? 'holding' as const : program.kind
     : orbiting ? 'orbit' as const : 'drifting' as const
 
 const meets = (program: LiveFlight['program']): program is MeetingProgram => !!program && program.kind !== 'takeoff' && program.kind !== 'landing'
+/** What a program flies to. */
+const aimOf = (program: LiveFlight['program']) => meets(program) && 'targetId' in program ? program : undefined
+/** The station's port that a ship holds, from the start of its way there until it is gone again. */
+export const stationPort = ({ moored, program }: LiveFlight) => moored?.port ?? aimOf(program)?.port
+/** Held at another ship or at a station. */
+const isDocked = ({ docked, moored }: LiveFlight) => docked !== undefined || moored !== undefined
 /** The program that flies a ship by itself, or none beside another ship. */
 const alone = ({ program, ...flight }: LiveFlight): ShipFlight => ({ ...flight, ...(program && !meets(program) && { program }) })
 const beside = ({ program, ...flight }: LiveFlight, start?: MeetingProgram): MeetingFlight =>
   ({ ...flight, aft: flight.aft ?? usualAft(flight.heading), ...(start ? { program: start } : meets(program) && { program }) })
 
 /** A ship that others can meet: it circles the planet alone and follows no program. */
-const meetable = (ship: LandedShip | undefined) => ship?.flight?.orbiting && !ship.flight.program && !ship.flight.down && ship.flight.docked === undefined ? ship.flight : undefined
+const meetable = (ship: LandedShip | undefined) => ship?.flight?.orbiting && !ship.flight.program && !ship.flight.down && !isDocked(ship.flight) ? ship.flight : undefined
+/** Whether a ship lets another one come to its port. Ports of ships only fit while neither of them turns. */
+const welcomes = ({ docking, flight }: LandedShip) => docking === 'allowed' && !flight?.spin
 
 /** Fly ships on the universe clock with the shared kernel and the energy set aside for them. */
-export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: string; readonly referenceEpoch: Epoch }, muM3PerS2: number) {
+export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: string; readonly referenceEpoch: Epoch }, muM3PerS2: number, station: Station) {
   const { referenceEpoch: reference, frameId } = kernel
   const world: FlightWorld = { kernel, frameId, muM3PerS2 }
   const secondsAt = ({ day, nanos }: Epoch) => (day - reference.day) * 86_400 + (nanos - reference.nanos) * 1e-9
+
+  /** The station's motion is published, so its port is known at any time. */
+  const portAt = (port: string | undefined, epochS: number) => stationNeighbour(station, port!, epochS)
+  const approach = (port: string | undefined, epochS: number): Course =>
+    ({ now: portAt(port, epochS), after: ticks => approach(port, epochS + ticks / 60) })
+  /** A ship at a port of the station, moving with it. */
+  function mooredAt({ motion, program, spin, ...flight }: LiveFlight, port: string, { tick, epochS }: { readonly tick: string; readonly epochS: number }): LiveFlight {
+    const { positionM, velocityMps, ...hull } = dockedAt(station, port, epochS)
+    return { ...flight, ...hull, tick, orbiting: true, moored: { stationId: station.id, port }, motion: { ...motion, epochS, positionM, velocityMps } }
+  }
 
   type Step = { readonly kind: FlightStep['kind']; readonly flight: LiveFlight; readonly speedMps?: number }
   function advance(flight: LiveFlight, step: () => Pick<Step, 'kind' | 'speedMps'> & { readonly flight: ShipFlight | MeetingFlight }): Step {
@@ -79,11 +100,11 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
 
   /** The ship that a program meets, as it coasts from tick to tick. */
   function track(ships: Ships, program: LiveFlight['program']) {
-    const other = meets(program) && program.kind !== 'settling' ? ships[program.targetId] : undefined
+    const aim = aimOf(program), other = aim && aim.port === undefined ? ships[aim.targetId] : undefined
     let target = meetable(other)
     return {
       /** Its owner no longer lets the ship come to the port. */
-      closed: other?.docking !== 'allowed',
+      closed: aim?.port === undefined && !(other && welcomes(other)),
       get target() { return target },
       /** Ticks that it is ahead of a tick. It coasts there first when it is behind. */
       lead(tick: bigint) {
@@ -94,7 +115,8 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
         }
         return target ? Number(BigInt(target.tick) - tick) : 0
       },
-      now: () => target && beside(target),
+      /** What the program flies to, at the time that the ship itself has reached. */
+      now: (epochS: number) => aim?.port !== undefined ? portAt(aim.port, epochS) : target && beside(target),
     }
   }
 
@@ -113,7 +135,7 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
     const other = track(ships, flight?.program)
     let port: { readonly me: LiveFlight; readonly target: LiveFlight } | undefined
     while (flight && left > 0) {
-      if (flight.program?.kind === 'docking' && other.closed) flight = { ...flight, program: { kind: 'undocking', targetId: flight.program.targetId } }
+      if (flight.program?.kind === 'docking' && other.closed) flight = { ...flight, program: { ...flight.program, kind: 'undocking' } }
       const now: LiveFlight = flight, { program } = now
       let ticks: number, step: Step
       if (meets(program)) {
@@ -121,13 +143,15 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
         const lead = other.lead(BigInt(now.tick))
         ticks = Math.min(left, lead || Infinity, ticksPerStep === 1 ? 1 : meetingStepTicks(program))
         step = advance(now, () => {
-          if (!lead) return stepMeeting(beside(now), other.now(), world, ticks, fund)
+          if (!lead) return stepMeeting(beside(now), other.now(now.motion.epochS), world, ticks, fund)
           const coasted = stepFlight(alone(now), world, ticks, fund)
           return { ...coasted, flight: { ...coasted.flight, program } as MeetingFlight }
         })
       } else {
         ticks = Math.min(left, ticksWithoutThrust(alone(now), world, ticksPerStep))
         step = advance(now, () => stepFlight(alone(now), world, ticks, fund))
+        // Nothing slows a turn in space.
+        if (now.spin && step.kind === 'flying') step = { ...step, flight: { ...step.flight, ...spinOn(now as Turning, now.motion.massKg, ticks / 60) } }
       }
       left -= ticks
       // The universe clock is exact. Adding up steps would drift from it.
@@ -141,13 +165,19 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
         flight = undefined
       } else if (step.kind === 'contact') {
         released = true
-        const { program, orbiting, site, ...rest } = step.flight
+        const { program, orbiting, site, spin, ...rest } = step.flight as LiveFlight
         // A ship that comes down elsewhere no longer holds the site that it was sent to.
         flight = { ...rest, motion: { ...motion, velocityMps: [0, 0, 0] }, tick: reached, down: { speedMps: step.speedMps ?? length(step.flight.motion.velocityMps) } }
         break
       } else {
         flight = { ...step.flight, motion, tick: reached }
-        if (flight.program?.kind === 'docking' && !other.lead(BigInt(reached)) && other.target && atPort(beside(flight), beside(other.target))) {
+        const stationPort: string | undefined = flight.program?.kind === 'docking' ? flight.program.port : undefined
+        if (stationPort !== undefined && atPort(beside(flight), portAt(stationPort, motion.epochS))) {
+          released = true
+          flight = mooredAt(flight, stationPort, { tick, epochS: secondsAt(epoch) })
+          break
+        }
+        if (flight.program?.kind === 'docking' && stationPort === undefined && !other.lead(BigInt(reached)) && other.target && atPort(beside(flight), beside(other.target))) {
           released = true
           port = { me: flight, target: other.target }
           break
@@ -181,6 +211,10 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       if (flight.docked !== undefined) {
         // One of the two moves both.
         if (shipId < flight.docked) ships = drift(ships, [shipId, flight.docked], at, ticksPerStep)
+        continue
+      }
+      if (flight.moored) {
+        ships = { ...ships, [shipId]: { ...ship, flight: mooredAt(flight, flight.moored.port, { tick: at.tick, epochS: secondsAt(at.epoch) }) } }
         continue
       }
       const live = machines[shipId]
@@ -218,16 +252,17 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       const { flight, frame } = ship
       if (kind === 'takeoff') return flight ? null :
         { ...readyForTakeoff(frame.position as LifecycleFrame['position'] & [number, number, number], world, SCOUT_FLIGHT.dryMassKg + goodsKg, secondsAt(epoch)), tick }
-      return flight?.orbiting && !flight.program && flight.docked === undefined ? { ...readyForLanding(alone(flight), site ?? frame.position as Vec3, world), tick: flight.tick, ...(site && { site }) } : null
+      return flight?.orbiting && !flight.program && !flight.spin && !isDocked(flight) ? { ...readyForLanding(alone(flight), site ?? frame.position as Vec3, world), tick: flight.tick, ...(site && { site }) } : null
     },
     /** The same ship without its program, or null when it has none or needs it to stay whole. A ship between two orbits
      * first returns to a round one. */
     cancel(flight: LiveFlight): LiveFlight | null {
       if (meets(flight.program)) {
         const { program, ...free } = flight
+        if (program.kind === 'steadying') return free
         // Close to another ship the way back is part of the program.
         if (program.kind === 'undocking') return null
-        if (program.kind === 'docking') return { ...free, program: { kind: 'undocking', targetId: program.targetId } }
+        if (program.kind === 'docking') return { ...free, program: { ...program, kind: 'undocking' } }
         if (isRound(free.motion, world, free.plan)) return { ...free, orbiting: true }
         return program.kind === 'settling' ? null : { ...free, program: { kind: 'settling' } }
       }
@@ -237,36 +272,56 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       const { site, ...rest } = { ...free, tick: flight.tick } as LiveFlight
       return { ...rest, ...(!free.orbiting && site && { site }) }
     },
-    /** The flight to another ship, or why nobody can meet it now. */
+    /** The flight to another ship or to a free port of the station, or why nobody can meet it now. */
     meet({ flight, shipId }: LandedShip, targetId: string | undefined, ships: Ships): LiveFlight | MeetingRefusal {
-      if (!flight?.orbiting || flight.program || flight.docked !== undefined) throw Error('A meeting starts from a verified orbit')
-      if (targetId !== undefined && targetId !== shipId && ships[targetId]?.flight?.docked !== undefined) return 'occupied'
+      if (!flight?.orbiting || flight.program || flight.spin || isDocked(flight)) throw Error('A meeting starts from a verified orbit')
+      if (targetId === station.id) {
+        const port = station.ports.find(({ id }) => !Object.values(ships).some(({ flight }) => flight && stationPort(flight) === id))
+        return port ? { ...beside(flight, { kind: 'meeting', targetId, port: port.id, stage: 'wait' }), tick: flight.tick } : 'occupied'
+      }
+      if (targetId !== undefined && targetId !== shipId && ships[targetId]?.flight && isDocked(ships[targetId]!.flight!)) return 'occupied'
       if (targetId === undefined || targetId === shipId || !meetable(ships[targetId])) return 'unavailable'
       // Two ships would wait at the same place.
-      if (Object.values(ships).some(({ flight: other }) => meets(other?.program) && other.program.kind !== 'settling' && other.program.targetId === targetId)) {
+      if (Object.values(ships).some(({ flight: other }) => aimOf(other?.program)?.targetId === targetId)) {
         return 'occupied'
       }
       return { ...beside(flight, { kind: 'meeting', targetId, stage: 'wait' }), tick: flight.tick }
     },
     /** The last metres from the waiting place to the port, or why the other owner keeps it closed. */
     dock({ flight }: LandedShip, ships: Ships): LiveFlight | MeetingRefusal {
-      const program = flight?.program, target = meets(program) && program.kind === 'meeting' ? ships[program.targetId] : undefined
+      const program = flight?.program
+      if (flight && program?.kind === 'meeting' && program.port !== undefined && inPlace(beside(flight), portAt(program.port, flight.motion.epochS))) {
+        return { ...flight, program: { ...program, kind: 'docking', stage: 'around' } }
+      }
+      const target = program?.kind === 'meeting' ? ships[program.targetId] : undefined
       if (!flight || !target || !meetable(target) || !inPlace(beside(flight), beside(target.flight!))) throw Error('Docking starts from the waiting place')
-      return target.docking === 'allowed' ? { ...flight, program: { kind: 'docking', targetId: target.shipId, stage: 'around' } } : 'not-allowed'
+      return target.flight!.spin ? 'turning' : welcomes(target) ? { ...flight, program: { kind: 'docking', targetId: target.shipId, stage: 'around' } } : 'not-allowed'
     },
-    /** Two docked ships as they come apart. The first one backs off to its waiting place. */
-    undock(ship: LandedShip, ships: Ships): readonly [LiveFlight, LandedShip] {
+    /** A docked ship as it backs off to its waiting place, and the other ship when it leaves one. */
+    undock(ship: LandedShip, ships: Ships): readonly [LiveFlight, LandedShip?] {
+      if (ship.flight?.moored) {
+        if (ship.door !== 'closed') throw Error('The entry door has to be closed')
+        const { moored: { stationId: targetId, port }, ...flight } = ship.flight
+        return [{ ...flight, program: { kind: 'undocking', targetId, port } }]
+      }
       const targetId = ship.flight?.docked, other = targetId === undefined ? undefined : ships[targetId]
       if (!other?.flight || targetId === undefined) throw Error('This ship is not docked')
       if (ship.door !== 'closed' || other.door !== 'closed') throw Error('Both entry doors have to be closed')
       const { docked, ...flight } = ship.flight!, { docked: _, ...freed } = other.flight
       return [{ ...flight, program: { kind: 'undocking', targetId } }, { ...other, flight: freed }]
     },
+    /** The same ship as it stops its own turn. */
+    steady({ flight }: LandedShip): LiveFlight {
+      if (!flight?.orbiting || !flight.spin || flight.program || isDocked(flight)) throw Error('Only a ship that turns freely in orbit can stop turning')
+      return { ...flight, program: { kind: 'steadying' } }
+    },
     forecast(flight: LiveFlight, ships: Ships) {
       const pause = () => new Promise(resolve => setImmediate(resolve)), { program } = flight
       if (!meets(program)) return forecastFlight(alone(flight), world, pause)
-      const target = program.kind === 'settling' ? undefined : meetable(ships[program.targetId])
-      return target ? forecastMeeting(beside(flight), { ...alone(target), aft: beside(target).aft }, world, pause) : null
+      const aim = aimOf(program)
+      if (aim?.port !== undefined) return forecastMeeting(beside(flight), approach(aim.port, flight.motion.epochS), world, pause)
+      const target = aim && meetable(ships[aim.targetId])
+      return target || program.kind === 'steadying' ? forecastMeeting(beside(flight), target && coasting({ ...alone(target), aft: beside(target).aft }, world), world, pause) : null
     },
   }
 }

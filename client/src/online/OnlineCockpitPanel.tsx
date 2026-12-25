@@ -17,12 +17,18 @@ import type { OnlineFlight } from './world.ts'
 import '../equipmentUi.css'
 
 const title = 'Scout cockpit', eyebrow = 'Scout / Programmed flight'
-const programNames = { takeoff: 'takeoff', landing: 'landing', meeting: 'meeting', docking: 'docking', undocking: 'undocking' } as const satisfies Record<FlightProgramKind, string>
+const programNames = { takeoff: 'takeoff', landing: 'landing', meeting: 'meeting', docking: 'docking', undocking: 'undocking', steadying: 'steadying' } as const satisfies Record<FlightProgramKind, string>
 const situations = {
   takeoff: 'Taking off into orbit', orbit: 'In orbit', landing: 'On its way to a landing',
-  meeting: 'On its way to another Scout', holding: 'Waiting 50 m behind another Scout', docking: 'Docking with another Scout', docked: 'Docked with another Scout', undocking: 'Backing away from another Scout', settling: 'Returning to a round orbit',
+  meeting: 'On its way to another Scout', holding: 'Waiting 50 m behind another Scout', docking: 'Docking with another Scout', docked: 'Docked with another Scout', undocking: 'Backing away from another Scout', settling: 'Returning to a round orbit', steadying: 'Stopping its turn',
   drifting: 'Drifting without thrust', down: 'Down away from its site',
 } as const satisfies Record<FlightStatus, string>
+
+const atStation: Readonly<Partial<Record<FlightStatus, string>>> = {
+  meeting: 'On its way to the station', holding: 'Waiting 50 m from the station', docking: 'Docking with the station', docked: 'Docked with the station', undocking: 'Backing away from the station',
+}
+const situationOf = ({ status, port }: OnlineFlight) => port !== undefined && atStation[status] || situations[status]
+const degreesPerS = (spin: Vec3) => (Math.hypot(...spin) * 180 / Math.PI).toLocaleString('en', { maximumFractionDigits: 2 })
 
 const programmed = (flight: OnlineFlight | undefined) => !!flight && !['orbit', 'docked', 'drifting', 'down'].includes(flight.status)
 
@@ -31,7 +37,7 @@ const stopped: Readonly<Partial<Record<FlightStatus, string>>> = { meeting: 'The
 
 /** Only what Core reports about a ship that is away from its site. */
 export function OnlineFlightStatus({ flight }: { flight: OnlineFlight }) {
-  return <p className="flight-status">{situations[flight.status]} · Altitude {formatDistance(flight.altitudeM)} · Speed {formatSpeed(flight.speedMps)}</p>
+  return <p className="flight-status">{situationOf(flight)} · Altitude {formatDistance(flight.altitudeM)} · Speed {formatSpeed(flight.speedMps)}{flight.spin && ` · Turning ${degreesPerS(flight.spin)}° each second`}</p>
 }
 
 type Forecast = Readonly<Record<'seconds' | 'energyJ' | 'reserveJ' | 'thrusterWear' | 'freeJ', number>> & {
@@ -39,14 +45,14 @@ type Forecast = Readonly<Record<'seconds' | 'energyJ' | 'reserveJ' | 'thrusterWe
 }
 const forecastOf = (answer: PanelState['answer']) => answer?.kind === 'flight-forecast' ? answer as unknown as Forecast : undefined
 
-/** From orbit the pilot lands or meets another ship. */
+/** From orbit the pilot lands, or meets another ship or the station. */
 type Goal = 'landing' | 'meeting'
 /** Which program can start from here. */
 function nextProgram(flight: OnlineFlight | undefined, goal: Goal): FlightProgramKind | undefined {
   if (!flight) return 'takeoff'
-  return flight.status === 'orbit' ? goal : flight.status === 'holding' ? 'docking' : flight.status === 'docked' ? 'undocking' : undefined
+  return flight.status === 'orbit' ? flight.spin ? 'steadying' : goal : flight.status === 'holding' ? 'docking' : flight.status === 'docked' ? 'undocking' : undefined
 }
-const goals = [['landing', 'Land'], ['meeting', 'Meet another ship']] as const
+const goals = [['landing', 'Land'], ['meeting', 'Meet a ship or the station']] as const
 
 export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
@@ -125,7 +131,7 @@ function Programs({ state: { self, scout, blocked, answer }, flight, requests, c
   const { revision: shipRevision, modules: { thruster } } = self!.ship!
   const program = nextProgram(flight, goal)
   const running = programmed(flight) && <div className="flight-program">
-    <p>The flight goes on by itself, also while you are away or disconnected.{flight!.status === 'holding' && ' It ends when the other Scout leaves.'}</p>
+    <p>The flight goes on by itself, also while you are away or disconnected.{flight!.status === 'holding' && flight!.port === undefined && ' It ends when the other Scout leaves.'}</p>
     {!['settling', 'undocking'].includes(flight!.status) && <Button variant="danger" unavailable={!!blocked} onClick={() => requests.send({ kind: 'cancel-flight', shipRevision },
       stopped[flight!.status] ?? 'The flight program was stopped.')}>Stop the flight program</Button>}</div>
   if (!program) return running || <p>No flight program can start from here.</p>
@@ -137,11 +143,14 @@ function Programs({ state: { self, scout, blocked, answer }, flight, requests, c
   const target = meeting ? meetable(scout!).find(({ id }) => id === targetId)?.id : undefined
   const chosen = { ...(site && { site }), ...(target && { targetId: target }) }
   const nowhere = landing && choice.kind === 'place' && !site ? 'Choose a place on the planet, or type its coordinates.'
-    : meeting && !target ? 'Choose a ship first.' : undefined
+    : meeting && !target ? 'Choose where to go first.' : undefined
   const forecast = forecastOf(answer), current = forecast?.program === program && !nowhere && String(forecast.site) === String(site) && forecast.targetId === target ? forecast : undefined
   return <>{running}<div className="flight-program">
-    {program === 'docking' && <p>From here the Scout can dock with the other one, if its owner allows it. Then you can walk across.</p>}
-    {program === 'undocking' && <p>Both Scouts drift as one. With both doors open, people walk across. Before you undock, everyone has to be in the Scout where they want to stay.</p>}
+    {program === 'steadying' && <p>The Scout turns and nothing slows it. Stop its turn before it can fly anywhere else.</p>}
+    {program === 'docking' && flight!.port !== undefined && <p>This port is kept for your Scout. The station lets everybody dock.</p>}
+    {program === 'undocking' && flight!.port !== undefined && <p>The Scout turns along with the station until it has backed away from the port.</p>}
+    {program === 'docking' && flight!.port === undefined && <p>From here the Scout can dock with the other one, if its owner allows it. Then you can walk across.</p>}
+    {program === 'undocking' && flight!.port === undefined && <p>Both Scouts drift as one. With both doors open, people walk across. Before you undock, everyone has to be in the Scout where they want to stay.</p>}
     {(program === 'landing' || program === 'meeting') && <div role="group" aria-label="Next flight" className="module-service-row">{goals.map(([kind, label]) =>
       <Button key={kind} variant="secondary" active={goal === kind} onClick={() => setGoal(kind)}>{label}</Button>)}</div>}
     {landing && <LandingSites choice={choice} onChoice={onChoice} />}

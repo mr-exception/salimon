@@ -19,11 +19,11 @@ import { METER } from '../survival/survival'
 import { starterWorldPublication } from '../world/catalog'
 import { number, decode } from '../crafting/exact'
 import { wornInventory, type Exposure } from './exposure'
-import { flightStatus } from './flights'
+import { flightStatus, stationPort } from './flights'
 import { lockerBuilt, UTILITY_LOCKER } from '../ship/utility-locker'
 import { openOnlineRegion } from './region'
 import { posture } from './walking'
-import { inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OnlineCommand, type OnlineState, type World } from './region-state'
+import { inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type LiveFlight, type LiveLoot, type OnlineCommand, type OnlineState, type World } from './region-state'
 
 type Simulation = Awaited<ReturnType<typeof openCheckpointedSimulation>>
 type Region = CheckpointedRegion<OnlineState, OnlineCommand, LifecycleEffect>
@@ -58,6 +58,11 @@ const lootView = ({ lootId, revision, contents: { items, equipment, grams } }: L
 
 const exposureView = ({ meters, harm = [] }: Exposure) =>
   ({ radiation: meters ? number(decode(meters.radiation)) : 0, poison: meters ? number(decode(meters.poison)) : 0, harm })
+
+function port(flight: LiveFlight) {
+  const port = stationPort(flight)
+  return port !== undefined && { port }
+}
 
 function contents({ revision, inventory }: Cargo): CargoView {
   const { items, capacityGrams, capacitySlots, equipment } = inventory
@@ -231,7 +236,8 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           const locker = world.machines[shipId]?.machines.locker
           return { ...visible('ship', shipId, 0, flight ? { ...frame, position: flight.motion.positionM } : frame), door,
             ...(flight && { flight: { status: flightStatus(flight), velocity: flight.motion.velocityMps, heading: flight.heading,
-              ...(flight.docked !== undefined && { dockedTo: flight.docked }) } }),
+              ...(flight.docked !== undefined && { dockedTo: flight.docked }),
+              ...port(flight), ...(flight.spin && { spin: flight.spin }) } }),
             ...(locker && { locker: lockerBuilt(locker) ? 'built' as const : 'planned' as const }) }
         }),
         ...fixed.map(deposit => {

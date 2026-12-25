@@ -5,7 +5,9 @@ const { openScanner, SCANNER } = require('../../dist/online/scanner')
 
 const frame = position => ({ version: 1, kind: 'planet-fixed', regionId: 'zone', supportId: 'planet', position })
 const bodies = () => [{ id: 'planet', centerM: [0, 0, 0] }, { id: 'near', centerM: [5e11, 0, 0] }, { id: 'far', centerM: [5.1e11, 0, 0] }]
-const scanner = openScanner(Buffer.alloc(32, 7), bodies)
+/** Farther away than anything else that a scanner finds here, unless a test looks at it. */
+const station = { id: 'station', poseAt: () => ({ positionM: [-SCANNER.shipRangeM * 2, 0, 0], velocityMps: [0, 7, 0] }) }
+const scanner = openScanner(Buffer.alloc(32, 7), () => 0, bodies, station)
 const epoch = { day: 0, nanos: 0 }
 const machines = pulsed => ({ machines: { scanner: { pulsed } } })
 /** Ships at places on one line. Only the ones named by `funded` pay for their pulses. */
@@ -74,4 +76,13 @@ test('one snapshot shows at most the 32 nearest contacts', () => {
   const places = Object.fromEntries(Array.from({ length: 40 }, (_, index) => ['ship' + index, index * 100]))
   const contacts = found(pulse(world(places, ['ship0']), 300), 'ship0')
   assert.deepEqual([contacts.length, contacts.at(-1)[0]], [32, 3200])
+})
+
+test('a pulse always knows the station for what it is, and a pilot can name it as a target', () => {
+  const near = openScanner(Buffer.alloc(32, 7), epoch => epoch.nanos, bodies, { id: 'station', poseAt: epochS => ({ positionM: [SCANNER.detailRangeM * 2, epochS, 0], velocityMps: [0, 7, 0] }) })
+  const state = near.pulse(world({ a: 0, b: SCANNER.detailRangeM * 2 }, ['a']), { tick: '300', epoch: { day: 0, nanos: 5 } })
+  const { contacts } = near.contacts(state, 'a')
+  assert.deepEqual(contacts.map(({ positionM, contact }) => [positionM[1], contact]), [[0, { as: 'unknown' }], [5, { as: 'station', velocity: [0, 7, 0] }]])
+  assert.equal(near.subjectOf(state, 'a', contacts[1].id), 'station')
+  assert.equal(near.subjectOf(state, 'a', contacts[0].id), 'b')
 })

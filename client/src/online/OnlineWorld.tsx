@@ -9,6 +9,7 @@ import { Button, Dialog } from '../ui/primitives.tsx'
 import { menuText, onlineText } from '../ui/interfaceText.ts'
 import { ConnectionLost, OnlineConnection, type OnlineStatus, type SessionState } from './connection.ts'
 import { OnlineControls } from './OnlineControls.tsx'
+import { Notebook } from './notebook.ts'
 import { OnlineScene } from './OnlineScene.tsx'
 import { OnlineSession, type OnlineFrame } from './session.ts'
 import { ShipRequests } from './shipRequests.ts'
@@ -31,7 +32,7 @@ function heading({ controls }: NavigationInput): Point2 {
 
 /** The shared world of one signed-in player. Nothing here can continue without Core. */
 export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
-  const [client, setClient] = useState<{ readonly online: OnlineSession; readonly requests: ShipRequests }>()
+  const [client, setClient] = useState<{ readonly online: OnlineSession; readonly requests: ShipRequests; readonly notebook: Notebook }>()
   const online = client?.online
   const input = useRef(new NavigationInput()).current
   const [shown, setShown] = useState<Shown>({ nowMs: 0 })
@@ -55,7 +56,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
       setSettings(false)
     })
     connection.connect()
-    setClient({ online: next, requests: new ShipRequests(connection) })
+    setClient({ online: next, requests: new ShipRequests(connection), notebook: new Notebook(connection) })
     return () => connection.close()
   }, [origin, session, input])
 
@@ -118,7 +119,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
     <main className="top-down-app" data-surface-bound={String(!frame || frame.own.spot.space === 'ground')} data-online-status={status.kind}>
       <h1 className="top-down-sr-only">Salimon online</h1>
       <section className="top-down-stage" inert={!live}>
-        {frame && <OnlineScene frame={frame} nowMs={shown.nowMs} quality={graphics.quality} reducedMotion={player.reducedMotion}
+        {client && frame && <OnlineScene frame={frame} notebook={client.notebook} nowMs={shown.nowMs} quality={graphics.quality} reducedMotion={player.reducedMotion}
           destination={online?.destination} onGround={spot => {
             if (!online || !live || !frame || frame.own.posture === 'seated') return
             input.clear()
@@ -126,7 +127,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
             online.walkTo(spot)
           }} />}
       </section>
-      {client && frame && playing && <OnlineControls online={client.online} requests={client.requests} frame={frame} live={live} onCue={audio.playInterface}
+      {client && frame && playing && <OnlineControls online={client.online} requests={client.requests} notebook={client.notebook} frame={frame} live={live} onCue={audio.playInterface}
         quiet={settings || leaving} showTips={player.preferences.showContextualGuidance} showHints={player.preferences.showControlHints} onStop={stop} onSettings={() => { stop(); setSettings(true) }} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
       {!live && online && <Notice status={status} connection={online.connection} onAccount={onAccount} />}
     </main>

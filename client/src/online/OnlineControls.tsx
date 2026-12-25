@@ -15,10 +15,12 @@ import { OnlineFabricatorPanel } from './OnlineFabricatorPanel.tsx'
 import { OnlineGathering, OnlineInventory, OnlineVitals } from './OnlineHud.tsx'
 import { OnlineHelp, useOnlineGuide } from './OnlineHelp.tsx'
 import { OnlineLootPanel } from './OnlineLootPanel.tsx'
+import { OnlineGuidance, OnlineNotebookPanel } from './OnlineNotebookPanel.tsx'
 import { OnlinePodPanel } from './OnlinePodPanel.tsx'
 import { OnlineStoragePanel } from './OnlineStoragePanel.tsx'
 import { OnlineTransferPanel } from './OnlineTransferPanel.tsx'
 import { onlineGuide } from './guide.ts'
+import type { Notebook } from './notebook.ts'
 import type { OnlineFrame, OnlineSession } from './session.ts'
 import type { ShipRequests } from './shipRequests.ts'
 import { RetryAction, useOutcomeCue, type OnlinePanelProps } from './usePanel.tsx'
@@ -29,7 +31,7 @@ import { atEdge } from './world.ts'
 const panels = {
   storage: memo(OnlineStoragePanel), core: memo(OnlineCorePanel), fabricator: memo(OnlineFabricatorPanel),
   cockpit: memo(OnlineCockpitPanel), bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel), loot: memo(OnlineLootPanel),
-  pod: memo(OnlinePodPanel), transfer: memo(OnlineTransferPanel),
+  pod: memo(OnlinePodPanel), notebook: memo(OnlineNotebookPanel), transfer: memo(OnlineTransferPanel),
 } as const
 const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench', cockpit: 'Scout cockpit' } as const
 
@@ -44,8 +46,8 @@ function describe(use: Use): readonly [name: string, action: string] {
 }
 
 /** Everything that the player does besides walking. */
-export function OnlineControls({ online, requests, frame, live, quiet, showTips, showHints, onCue, onStop, onSettings, onLeave }: {
-  online: OnlineSession; requests: ShipRequests; frame: OnlineFrame; live: boolean; showHints: boolean
+export function OnlineControls({ online, requests, notebook, frame, live, quiet, showTips, showHints, onCue, onStop, onSettings, onLeave }: {
+  online: OnlineSession; requests: ShipRequests; notebook: Notebook; frame: OnlineFrame; live: boolean; showHints: boolean
   /** Another dialog needs the player's attention. */
   quiet: boolean
   showTips: boolean
@@ -95,6 +97,7 @@ export function OnlineControls({ online, requests, frame, live, quiet, showTips,
     if (!live || open || help || quiet) return
     if (code === 'KeyE' && uses[0]) void act(uses[0])
     else if (code === 'KeyI') show('equipment')
+    else if (code === 'KeyM') show('notebook')
     else if (code === 'F1') askHelp()
   }
   useEffect(() => {
@@ -117,10 +120,12 @@ export function OnlineControls({ online, requests, frame, live, quiet, showTips,
       <OnlineVitals self={self} darkCockpit={cockpitDark(self, frame.own.posture)} />
       <OnlineInventory state={state} requests={requests} onEquipment={() => show('equipment')}>
         <Button variant={self?.transferRequest ? 'primary' : 'secondary'} onClick={() => show('transfer')}>{self?.transferRequest ? 'Someone offers you a pod' : 'Stasis transfer'}</Button>
+        <Button variant="secondary" onClick={() => show('notebook')}>Field notebook <KeyHint>M</KeyHint></Button>
         <Button variant="secondary" onClick={askHelp}>{onlineText.help} <KeyHint>F1</KeyHint></Button>
         <Button variant="secondary" onClick={onSettings}>{menuText.settings}</Button>
         <Button variant="secondary" onClick={onLeave}>{onlineText.leave}</Button>
       </OnlineInventory>
+      <OnlineGuidance notebook={notebook} guidance={self?.guidance} />
       <div className="top-down-bottom">
         {tip && <FirstUseTip topic={onlineGuide.topics[tip]} onDismiss={() => guide.dismiss(tip)} />}
         <aside className="top-down-interaction" aria-label="Nearby interaction">
@@ -134,10 +139,10 @@ export function OnlineControls({ online, requests, frame, live, quiet, showTips,
         </aside>
         {state.scout?.flight && <OnlineFlightStatus flight={state.scout.flight} />}
         <OnlineGathering gathering={self?.gathering} onStop={targetId => requests.send({ kind: 'interact', action: 'stop-gathering', targetId }, '')} />
-        {showHints && <footer><p>Right-click ground to walk · <strong>W A S D</strong> Walk · <strong>E</strong> Use · <strong>I</strong> Equipment · <strong>F1</strong> Help · <strong>Esc</strong> Stop</p></footer>}
+        {showHints && <footer><p>Right-click ground to walk · <strong>W A S D</strong> Walk · <strong>E</strong> Use · <strong>I</strong> Equipment · <strong>M</strong> Notebook · <strong>F1</strong> Help · <strong>Esc</strong> Stop</p></footer>}
       </div>
     </>}
     {help && <OnlineHelp progress={guide.progress} onReset={guide.reset} onClose={() => setHelp(false)} />}
-    {Panel && <Panel requests={requests} onClose={close} onCue={onCue} />}
+    {Panel && <Panel requests={requests} notebook={notebook} onClose={close} onCue={onCue} />}
   </>
 }

@@ -1,12 +1,16 @@
 export type { Machine } from '../../../core/src/gameplay-network/protocol.ts'
 import type { GameplayIntent, GameplayReceipt, GameplayResult, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
 
+import type { Ground } from './notebook.ts'
 import type { AboardScout } from './world.ts'
 
 export type OwnState = NonNullable<VisibleSnapshot['self']>
 
+/** Questions about the character's own notebook. They change nothing in the world and carry no operation ID. */
+export type QuickIntent = Extract<GameplayIntent, { readonly kind: 'read-notebook' | 'follow-marker' }>
+
 /** Everything a player asks for with an operation ID, except creating a character and leaving the world. */
-export type PlayerIntent = Exclude<GameplayIntent, { readonly kind: 'enter' | 'move' | 'walk-to' | 'sync' | 'provision' | 'leave' }>
+export type PlayerIntent = Exclude<GameplayIntent, { readonly kind: 'enter' | 'move' | 'walk-to' | 'sync' | 'provision' | 'leave' | QuickIntent['kind'] }>
 
 /** What this page knows about the character's pod. Snapshots do not say it, so it comes from Core's answers. */
 export interface PodBinding {
@@ -28,6 +32,8 @@ export interface PanelServer {
   readonly self: OwnState | undefined
   /** The Scout around the character. It stays as last seen, too. */
   readonly scout: AboardScout | undefined
+  /** The ground that the character stands on, outdoors only. */
+  readonly ground: Ground | undefined
   /** Known since the character entered. */
   readonly binding: PodBinding | undefined
   subscribe(listener: () => void): () => void

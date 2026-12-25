@@ -35,6 +35,8 @@ export interface OnlineCharacter {
   readonly id: string
   readonly place: Place
   readonly posture: NonNullable<VisibleEntity['posture']>
+  /** On the ground only: from the planet's centre, in the axes of the ground. */
+  readonly positionM?: Vec3
 }
 
 export interface OnlineFlight {
@@ -70,6 +72,8 @@ export interface OnlineObject {
   readonly id: string
   readonly place: Place
   readonly deposit?: VisibleEntity['deposit']
+  /** A field marker. Nothing public tells whose it is. */
+  readonly marker?: true
 }
 
 /** One authoritative snapshot in the axes of the overhead view. A landed Scout's bow points up. */
@@ -141,11 +145,11 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
     return point && { shipId, point }
   }
   for (const entity of entities) {
-    const { id, kind, posture = 'standing', deposit } = entity
+    const { id, kind, posture = 'standing', deposit, marker } = entity
     const place = kind === 'character' || kind === 'object' ? placed(entity) : undefined
     if (!place) continue
-    if (kind === 'character') characters.set(id, { id, place, posture })
-    else objects.set(id, { id, place, ...(deposit && { deposit }) })
+    if (kind === 'character') characters.set(id, { id, place, posture, ...(place.shipId === null && { positionM: offsetsOf(entity) }) })
+    else objects.set(id, { id, place, ...(deposit && { deposit }), ...(marker && { marker }) })
   }
   return { tick: Number(tick), chart, characters, scouts, objects, ...(self && { self }) }
 }

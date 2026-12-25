@@ -3,7 +3,8 @@ import {
   type GameplayIntent, type GameplayMessage,
 } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
-import type { PodBinding } from './panelServer.ts'
+import { groundOf } from './notebook.ts'
+import type { PodBinding, QuickIntent } from './panelServer.ts'
 import { aboardScout, readSnapshot, type OnlineView } from './world.ts'
 
 export type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
@@ -83,6 +84,7 @@ export class OnlineConnection {
   /** The character's own latest state, kept as last known while not live. */
   get self() { return this.lastSeen?.self }
   get scout() { return this.lastSeen && aboardScout(this.lastSeen, this.shipId) }
+  get ground() { return this.lastSeen && groundOf(this.lastSeen) }
 
   subscribe(listener: () => void) {
     this.listeners.add(listener)
@@ -118,7 +120,7 @@ export class OnlineConnection {
 
   /** Send one operation of the live character and wait for its receipt. Repeat an unanswered one with the same ID.
    * Leaving is the exception. Its promise outlasts a lost connection and settles once the outcome is known. */
-  request(intent: Exclude<GameplayIntent, { kind: 'enter' | 'move' | 'walk-to' | 'sync' }>, operationId: string): Promise<Receipt> {
+  request(intent: Exclude<GameplayIntent, { kind: 'enter' | 'move' | 'walk-to' | 'sync' | QuickIntent['kind'] }>, operationId: string): Promise<Receipt> {
     if (!this.live) return Promise.reject(new ConnectionLost())
     const exit = intent.kind === 'leave' ? { kind: intent.kind } : intent.kind === 'confirm-logout' ? intent as ExitIntent : undefined
     if (!exit) return this.transmit(intent, operationId).then(receipt => this.learn(intent, receipt))
@@ -128,6 +130,9 @@ export class OnlineConnection {
       this.settleExit().catch(() => {})
     })
   }
+
+  /** Ask something about the character's own notebook. */
+  ask(intent: QuickIntent): Promise<Receipt> { return this.live ? this.transmit(intent) : Promise.reject(new ConnectionLost()) }
 
   /** Ask for an exit, or for its outcome after a lost connection. Rejects when that connection ends as well. */
   private async settleExit() {

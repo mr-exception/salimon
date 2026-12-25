@@ -17,7 +17,7 @@ import { OnlineStoragePanel } from './OnlineStoragePanel.tsx'
 import { OnlineTransferPanel } from './OnlineTransferPanel.tsx'
 import type { OnlineFrame, OnlineSession } from './session.ts'
 import type { ShipRequests } from './shipRequests.ts'
-import { RetryAction } from './usePanel.tsx'
+import { RetryAction, useOutcomeCue, type OnlinePanelProps } from './usePanel.tsx'
 import { usesInReach, type Use } from './uses.ts'
 import { atEdge } from './world.ts'
 
@@ -40,13 +40,16 @@ function describe(use: Use): readonly [name: string, action: string] {
 }
 
 /** Everything that the player does besides walking. */
-export function OnlineControls({ online, requests, frame, live, showHints, onStop, onSettings, onLeave }: {
+export function OnlineControls({ online, requests, frame, live, showHints, onCue, onStop, onSettings, onLeave }: {
   online: OnlineSession; requests: ShipRequests; frame: OnlineFrame; live: boolean; showHints: boolean
+  onCue: NonNullable<OnlinePanelProps['onCue']>
   /** Stand still, so that a use is not walked away from. */
   onStop: () => void; onSettings: () => void; onLeave: () => void
 }) {
   const state = useSyncExternalStore(requests.subscribe, requests.state)
   const [open, setOpen] = useState<keyof typeof panels>()
+  // An open panel sounds its own outcomes.
+  useOutcomeCue(state, open ? undefined : onCue)
   const close = useCallback(() => setOpen(undefined), [])
   const { self } = frame.view
   const working = self?.gathering?.targetId
@@ -115,6 +118,6 @@ export function OnlineControls({ online, requests, frame, live, showHints, onSto
         {showHints && <footer><p>Right-click ground to walk · <strong>W A S D</strong> Walk · <strong>E</strong> Use · <strong>I</strong> Equipment · <strong>Esc</strong> Stop</p></footer>}
       </div>
     </>}
-    {Panel && <Panel requests={requests} onClose={close} />}
+    {Panel && <Panel requests={requests} onClose={close} onCue={onCue} />}
   </>
 }

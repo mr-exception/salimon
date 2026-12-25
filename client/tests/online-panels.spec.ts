@@ -25,7 +25,7 @@ test('storage moves items and gear only after the server commits', async ({ page
   await page.evaluate(() => window.server.release())
   await expect(feedback(page)).toHaveText('Stored in Scout Storage.')
   await expect(cabinet.getByText('Banded mineral × 11')).toBeVisible()
-  expect(await page.evaluate(() => window.cues)).toEqual(['uiConfirm'])
+  expect(await page.evaluate(() => window.cues)).toEqual(['uiDeposit'])
   await player.getByRole('button', { name: 'Store Basic spacesuit' }).click()
   await page.getByRole('button', { name: 'Confirm store' }).click()
   await expect(cabinet.getByText(/Basic spacesuit · condition/)).toBeVisible()

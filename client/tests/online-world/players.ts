@@ -3,6 +3,7 @@ import { decodeGameplayMessage, type GameplayResult } from '../../../core/src/ga
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import { RESOURCE_SAVE_KEY } from '../../src/resourceCatalog.ts'
+import { observeAudio } from '../audioCapture.ts'
 import { GROUND, readSnapshot, spotOf, type OnlineView } from '../../src/online/world.ts'
 
 export const localSave = 'a local expedition that online play must not touch'
@@ -17,6 +18,8 @@ export interface Player {
   /** What Core answered to requests. */
   readonly results: GameplayResult[]
   readonly sockets: { count: number }
+  /** Clips that the page started so far, without their variant and file name. */
+  heard(): Promise<string[]>
 }
 
 export const distance = (a: Point2, b: Point2) => Math.hypot(...minus(a, b))
@@ -63,7 +66,7 @@ export function watch(page: Page, name: string): Player {
       try { view = readSnapshot(message) } catch { /* The stale catalog test sends these on purpose. */ }
     })
   })
-  return { name, page, sent, results, sockets, view: () => view! }
+  return { name, page, sent, results, sockets, view: () => view!, heard: async () => [] }
 }
 
 /** Sign in like a person does and start a new character. */
@@ -74,8 +77,9 @@ export async function join(browser: Browser, role: string, viewport: { width: nu
   await context.addInitScript(([key, save]) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, save)
   }, [RESOURCE_SAVE_KEY, localSave] as const)
-  const player = watch(await context.newPage(), name)
-  const { page } = player
+  const page = await context.newPage(), records = await observeAudio(page)
+  const player: Player = { ...watch(page, name), heard: async () =>
+    (await records()).flatMap(record => record.op === 'start' ? [record.clip.replace(/(-\d)?-[\w-]{8}\.\w+$/, '')] : []) }
   const { identifier, password } = await (await page.request.post('/account/' + name)).json()
   await page.goto('/')
   await page.getByLabel('Username or email').first().fill(identifier)

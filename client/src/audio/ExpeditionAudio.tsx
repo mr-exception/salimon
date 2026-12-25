@@ -2,10 +2,9 @@ import { flightEvent, type FlightObservation } from '../flightFeedback.ts'
 import { flightLoops } from './flightAudio.ts'
 import { InterfaceAudio, type InterfaceCue, type WarningEvent } from './interfaceAudio.ts'
 import { AmbientMusic, type MusicSample } from './ambientMusic.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AudioManager, DEFAULT_VOLUMES, readAudioPreferences, storeAudioPreferences, type AudioChannel, type LoopSources, type SoundPosition } from './audioManager.ts'
-import { footfall, toolContact, type GatheringSound } from './fieldAudio.ts'
-import type { TopDownState } from '../topDownRuntime.ts'
+import { toolContact, type Footfall, type GatheringSound } from './fieldAudio.ts'
 import { createWebAudio } from './webAudio.ts'
 
 const storage = {
@@ -17,17 +16,27 @@ const channelLabels: Record<AudioChannel, string> = {
   character: 'Character and tools', interface: 'Interface', warnings: 'Warnings',
 }
 
-interface ExpeditionAudioState {
+/** What every world tells about itself: the committed clock and the latest object command. */
+interface AudibleWorld {
+  readonly tick: number
+  readonly objectCommand?: { readonly status: string; readonly sequence: number }
+}
+
+export interface ExpeditionAudioState<World extends AudibleWorld> {
   enabled: boolean
   active: boolean
   view: 'world' | 'radar' | 'ended'
   warnings: readonly WarningEvent[]
-  completedJobs: readonly (number | undefined)[]
+  /** Finished jobs in the trays, or nothing while the player cannot see them. */
+  completedJobs: readonly (number | undefined)[] | undefined
   door: 'open' | 'closed'
   doorPosition: SoundPosition | undefined
+  /** Which door this is, where there are several. */
+  doorId?: string
   inside: boolean
   loops: LoopSources
-  world: TopDownState
+  world: World
+  footfall(before: World, next: World, carriedMetres: number): Footfall
   gathering: GatheringSound | null
   flight: FlightObservation
   music: Omit<MusicSample, 'tick' | 'audible' | 'inside'>
@@ -44,7 +53,7 @@ export function useAudioPreferences() {
   }
 }
 
-export function useExpeditionAudio(state: ExpeditionAudioState) {
+export function useExpeditionAudio<World extends AudibleWorld>(state: ExpeditionAudioState<World>) {
   const settings = useAudioPreferences()
   const { preferences } = settings
   const manager = useRef<AudioManager<AudioBuffer> | null>(null)
@@ -57,7 +66,7 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
   const feedback = useRef<InterfaceAudio | null>(null)
   current.current = state
 
-  const syncLoops = (audio: AudioManager<AudioBuffer>, next: ExpeditionAudioState, crossedDoor: boolean) => {
+  const syncLoops = (audio: AudioManager<AudioBuffer>, next: ExpeditionAudioState<World>, crossedDoor: boolean) => {
     const track = music.current?.update({ ...next.music, tick: next.world.tick, inside: next.inside,
       audible: audio.audible('musicRefuge') })
     const machinery = flightLoops(next.flight, next.inside)
@@ -139,7 +148,7 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
       if (receipt?.status === 'failed' && (lastReceipt?.status !== receipt.status || lastReceipt.sequence !== receipt.sequence)) {
         void audio.play('uiReject')
       }
-      const step = footfall(before.world, next.world, stride.current)
+      const step = next.footfall(before.world, next.world, stride.current)
       stride.current = step.remainder
       if (step.cue) void audio.play(step.cue.id, step.cue.position)
       const tool = toolContact(before.gathering, next.gathering, next.inside)
@@ -148,14 +157,15 @@ export function useExpeditionAudio(state: ExpeditionAudioState) {
         void audio.play(tool.id, tool.position, () => gatheringEpoch.current === epoch)
       }
     }
-    if (next.view === 'world' && next.door !== before.door && next.doorPosition) {
+    if (next.view === 'world' && next.door !== before.door && next.doorId === before.doorId && next.doorPosition) {
       void audio.play(next.door === 'open' ? 'boardingDoor' : 'boardingLock', next.doorPosition)
     }
   })
 
+  const playInterface = useCallback((cue: InterfaceCue) => { void manager.current?.play(cue) }, [])
   return {
     ...settings,
-    playInterface: (cue: InterfaceCue) => { void manager.current?.play(cue) },
+    playInterface,
     activeCueIds: () => manager.current?.activeCueIds() ?? [],
   }
 }

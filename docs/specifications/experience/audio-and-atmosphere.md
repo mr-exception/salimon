@@ -167,6 +167,22 @@ the particle and motion settings. Ice, rock and authored ground stay clear.
 Regenerate the original flight WAVs, loop FLACs and one-shot MP3s from `client/`
 with `node --experimental-strip-types scripts/flight-audio-sources.ts` and FFmpeg.
 
+## Online sound
+
+The online game ([#1308](https://github.com/mr-exception/salimon/issues/1308)) plays the same cues through the same
+manager. [`online/sound.ts`](../../../client/src/online/sound.ts) reads them from the drawn frame, so only what Core
+reported makes a sound. There is no pause online. A lost connection stops every sound until the character is back.
+
+- The cabin follows the ship's charge and running jobs. Core tells these only to a character that may use the ship, so
+  a guest hears doors, steps and flight, but no machinery.
+- Core sends no throttle. The engine follows the part of each velocity change that gravity does not explain, so a
+  Scout that waits in orbit for its landing is silent.
+- A door sounds for everyone aboard and for anyone in reach outside, whoever moved it.
+- Steps outside use the regolith sound of the authored landing zone.
+- Warnings use the conditions that the HUD shows. Music has no discovery events yet, because landmarks and scanner
+  contacts are not live.
+- Panels sound when Core has settled a request, never on the click. Work that finishes out of sight stays silent.
+
 ## Reproduce the atmosphere review
 
 Build the client, then run the production and cockpit projects from `client/`.

@@ -3,7 +3,7 @@ import type { InterfaceCue } from '../audio/interfaceAudio.ts'
 import type { FeedbackPriority } from '../ui/feedback.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
-import type { PanelState, ShipRequests } from './shipRequests.ts'
+import type { PanelState, RequestProgress, ShipRequests } from './shipRequests.ts'
 import './onlinePanels.css'
 
 export interface OnlinePanelProps {
@@ -12,15 +12,30 @@ export interface OnlinePanelProps {
   readonly onCue?: (cue: InterfaceCue) => void
 }
 
-/** The state that an open panel shows. Cues follow the server's answer, never the click. */
-export function usePanel({ requests, onCue }: Pick<OnlinePanelProps, 'requests' | 'onCue'>): PanelState {
-  const state = useSyncExternalStore(requests.subscribe, requests.state)
-  const { phase } = state
+/** Moving something out of the character's hands or into them has its own sound. */
+function doneCue({ intent }: RequestProgress): InterfaceCue {
+  if (intent && 'direction' in intent) return intent.direction === 'store' ? 'uiDeposit' : 'uiWithdraw'
+  switch (intent?.kind) {
+    case 'load-fuel': return 'uiDeposit'
+    case 'take-fuel': case 'take-loot': case 'take-loot-gear': case 'claim-output': return 'uiWithdraw'
+    default: return 'uiConfirm'
+  }
+}
+
+/** Sounds follow the server's answer, never the click. What the world itself shows has no message and no sound here. */
+export function useOutcomeCue(state: RequestProgress, onCue: OnlinePanelProps['onCue']) {
+  const { phase, message } = state
   useEffect(() => {
-    if (phase === 'done') onCue?.('uiConfirm')
+    if (phase === 'done' && message) onCue?.(doneCue(state))
     if (phase === 'refused') onCue?.('uiReject')
     // A new callback is not a new outcome.
   }, [phase])
+}
+
+/** The state that an open panel shows. */
+export function usePanel({ requests, onCue }: Pick<OnlinePanelProps, 'requests' | 'onCue'>): PanelState {
+  const state = useSyncExternalStore(requests.subscribe, requests.state)
+  useOutcomeCue(state, onCue)
   useEffect(() => () => requests.clear(), [requests])
   return state
 }

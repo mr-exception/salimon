@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { AccountPanel } from '../authPreview/AccountPreview.tsx'
 import { openPreviewSession } from '../authPreview/session.ts'
+import { useAudioPreferences } from '../audio/ExpeditionAudio.tsx'
 import { MenuScreen } from '../MenuScreen.tsx'
 import { PlayerSettings, usePlayerPreferences } from '../PlayerSettings.tsx'
 import { useWorldGraphics } from '../rendering/WorldGraphicsSettings.tsx'
@@ -32,5 +33,6 @@ function SignedIn({ origin }: { origin: string }) {
 function StartScreen({ children }: { children: ReactNode }) {
   const graphics = useWorldGraphics()
   const player = usePlayerPreferences()
-  return <MenuScreen graphics={graphics} player={player} settings={<PlayerSettings graphics={graphics} player={player} />}>{children}</MenuScreen>
+  const audio = useAudioPreferences()
+  return <MenuScreen graphics={graphics} player={player} settings={<PlayerSettings online audio={audio} graphics={graphics} player={player} />}>{children}</MenuScreen>
 }

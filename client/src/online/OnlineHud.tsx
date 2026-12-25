@@ -6,23 +6,16 @@ import { formatCargoKilograms } from '../metricFormat.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button, KeyHint, Meter, Progress } from '../ui/primitives.tsx'
 import { itemName } from './cargo.ts'
+import { conditionsOf } from './condition.ts'
 import type { OwnState } from './panelServer.ts'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
-
-function condition({ health, hunger, fatigue }: NonNullable<OwnState['vitals']>) {
-  return [
-    hunger === 0 ? 'Starving. You lose health until you eat.' : hunger < .2 ? 'Very hungry. You move and mine more slowly.' : '',
-    fatigue === 0 ? 'Exhausted. You cannot work until you have rested. Log out in your pod to rest.' : fatigue <= .2 ? 'Very tired. You move and mine more slowly.' : '',
-    health <= MAX_HEALTH / 4 ? 'Low health.' : '',
-  ].filter(Boolean).join(' ')
-}
 
 /** Health, hunger and tiredness as Core last reported them. */
 export function OnlineVitals({ vitals }: { vitals: OwnState['vitals'] }) {
   if (!vitals) return null
   const percent = (share: number) => Math.ceil(share * 100)
   return <aside className="survival-hud" aria-label="Survival condition">
-    <StatusMessage priority="critical">{condition(vitals)}</StatusMessage>
+    <StatusMessage priority="critical">{conditionsOf(vitals).map(({ text }) => text).join(' ')}</StatusMessage>
     <div className="vital-meters">
       <Meter label="Health" value={Math.ceil(vitals.health)} max={MAX_HEALTH} unit="HP" />
       <Meter label="Hunger" value={percent(vitals.hunger)} max={100} unit="" />

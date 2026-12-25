@@ -446,7 +446,7 @@ the [D2.1 recovery service](../../../core/src/loot/physical-recovery.ts), all or
 players who want the same thing, one gets it. What does not fit is refused, and so is a module without the
 suit it is installed in. An empty container disappears. Exhausted characters cannot take anything.
 
-Loot and wrecks have a lifetime by their [grade](../../specifications/characters/loot-wreck-recovery-d2.md#live-grades-proposed-2026-12-25).
+Loot and wrecks have a lifetime by their [grade](../../specifications/characters/loot-wreck-recovery-d2.md#live-grades-approved-2026-12-25).
 Once a second the [region](../../../core/src/online/lifetimes.ts) looks for one that is over with nobody in the world within 100 m. It
 ends in the same queue as every other lifecycle outcome, by the [maintenance service](../../../core/src/loot/retention.ts), so it never
 races someone who takes something. The record keeps what was there. A wreck ends with everything in it, and a character

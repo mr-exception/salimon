@@ -405,6 +405,20 @@ After death nobody can read or change it, and the next character starts with an 
 can use it. A full list of marks refuses a new one and still updates a known one. Players cannot write marks or read the
 journal yet ([#1301](https://github.com/mr-exception/salimon/issues/1301)).
 
+### Live field markers
+
+A field marker is a crafted kit that someone put in the ground ([#1300](https://github.com/mr-exception/salimon/issues/1300)).
+The [marker record](../../../core/src/exploration/marker-custody.ts) keeps the place, the publication, the character that
+deployed it, its name and the kit itself. One transaction takes one kit out of the load and creates the marker, so the kit's
+1 kg is never in both and never lost.
+
+- A spot carries one marker, whoever deployed it. A character deploys at most 256.
+- Only the character that deployed a marker may rename it, against the revision it saw. The place never changes.
+- A marker stays for good, also after its character dies. It is no loot, and nobody can take it out or get it from someone else.
+
+Like loot, the records are canonical. A restart reads them again and refuses to start on a difference. No player can deploy
+one yet ([#1301](https://github.com/mr-exception/salimon/issues/1301)).
+
 ### Live gear
 
 `self.cargo.gear` and each entry of `self.storage` list suits and modules with their identity,

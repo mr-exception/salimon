@@ -1,5 +1,6 @@
 import type { Loot } from '../characters/loot-custody'
 import type { FieldJournal } from '../exploration/journal-custody'
+import type { FieldMarker } from '../exploration/marker-custody'
 import { recordMark, recordRegionVisit } from '../exploration/field-marks'
 import type { FieldMark, RegionVisit } from '../exploration/surface-field'
 import type { LifecycleFrame } from '../characters/run-persistence'
@@ -171,6 +172,8 @@ export interface OnlineState extends World {
   readonly deposits: Readonly<Record<string, DepositState>>
   /** Public loot on the ground and aboard ships. It is never checkpointed, because its records are canonical. */
   readonly loot: Readonly<Record<string, LiveLoot>>
+  /** Physical markers in the ground. Like loot, they are never checkpointed. */
+  readonly markers: Readonly<Record<string, FieldMarker>>
   /** Committed inventories of characters that entered under this owner. Entering always reads them again. */
   readonly cargo: Readonly<Record<string, Cargo>>
   /** Committed ship storage that each of those characters may use, read again on entering. */
@@ -202,6 +205,8 @@ export interface WorldChange {
   readonly fed?: string
   /** Containers as this outcome left them. An empty one is gone. */
   readonly loot?: readonly LiveLoot[]
+  /** A marker that this outcome placed or renamed. */
+  readonly marker?: FieldMarker
   /** The whole journal of a character that enters. */
   readonly journal?: FieldJournal & { readonly runId: string }
   /** One new or updated entry of a journal, with the revision that it made. */
@@ -211,7 +216,7 @@ export interface WorldChange {
 
 /** Lifecycle outcomes settle one at a time, so every effect sees the preceding one. */
 export const lifecycleScope = 'character-lifecycle'
-export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, cargo: {}, storage: {}, journals: {} }
+export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, markers: {}, cargo: {}, storage: {}, journals: {} }
 
 export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Avatar => avatar?.fence === fence
 
@@ -367,6 +372,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     if (container.contents.grams) loot[container.lootId] = container
     else delete loot[container.lootId]
   }
+  const markers = change.marker ? { ...state.markers, [change.marker.markerId]: change.marker } : state.markers
   for (const shipId of change.destroyed ?? []) {
     // What lay aboard belongs to the wreck now.
     loot = Object.fromEntries(Object.entries(loot).filter(([, { frame }]) => frame.kind !== 'ship-local' || frame.supportId !== shipId))
@@ -395,7 +401,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
       tools[runId] = rest
     }
   }
-  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, cargo, storage, journals }
+  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, markers, cargo, storage, journals }
 }
 
 const codecVersion = 1

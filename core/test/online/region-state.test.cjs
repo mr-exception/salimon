@@ -66,6 +66,14 @@ test('everyone who may use a container sees it change, and containers of one shi
   assert.deepEqual(Object.keys(applyChange(state, { removed: ['a'] }).storage), ['b'])
 })
 
+test('an outcome places and renames a marker, which no destroyed ship takes along', () => {
+  const marker = { markerId: 'marker:here', revision: 0, runId: 'a', name: 'Camp', frame }
+  const placed = applyChange(emptyWorld, { marker })
+  const renamed = applyChange(placed, { marker: { ...marker, revision: 1, name: 'Base' }, destroyed: ['scout'] })
+  assert.deepEqual([placed.markers['marker:here'].name, renamed.markers['marker:here'].name], ['Camp', 'Base'])
+  assert.deepEqual(applyChange(renamed, {}).markers, renamed.markers)
+})
+
 test('an outcome fills, changes and empties public loot, and a destroyed ship takes along what lay aboard', () => {
   const container = (lootId, frame, revision = 0, grams = 1000) => ({ lootId, revision, frame, contents: { items: {}, equipment: [], grams } })
   const aboard = { ...frame, kind: 'ship-local', supportId: 'scout' }

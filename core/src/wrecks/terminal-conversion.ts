@@ -13,6 +13,7 @@ import { lootSubjects, type LootRetention, type Valuation } from '../loot/valuat
 import { decodeCoreFuelQueue } from '../power/coreFuelQueue'
 import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
 import type { FabricatorCustody } from '../ship/fabricator-boundary'
+import { lockerFunded, validateLocker } from '../ship/utility-locker'
 import { nextShipOperationSequence, nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick, type Ship } from '../ship/ship-custody'
 
 type Vector = readonly [number, number, number]
@@ -151,7 +152,7 @@ function classifyParts(parts: readonly Part[], outcomes: readonly PartOutcome[])
 }
 
 /** Stock that wreck conversion takes out of machines. No other container may use these names. */
-const machineStock = ['wreck-core-waiting', 'wreck-fabricator-tray', 'wreck-gear-bench']
+const machineStock = ['wreck-core-waiting', 'wreck-fabricator-tray', 'wreck-gear-bench', 'wreck-utility-locker']
 
 function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplementalStorage'] = []) {
   const stock = new Map<string, Loot>()
@@ -187,6 +188,9 @@ function stockFromShip(ship: Ship<FabricatorCustody>, extra: Manifest['supplemen
   const benched = [...bench?.tray?.gear ?? bench?.job?.repair?.gear ?? []]
   claim(benched)
   if (benched.length) stock.set('wreck-gear-bench', exactLoot({}, benched))
+  // Supplies of an unfinished plan are still whole items. A fully supplied locker is a part of the ship.
+  const locker = ship.state.locker && validateLocker(ship.state.locker)
+  if (locker && !lockerFunded(locker) && Object.keys(locker.items).length) stock.set('wreck-utility-locker', exactLoot(locker.items, []))
   for (const { id, contents } of extra) {
     requireLifecycleIds(id)
     if (stock.has(id) || Object.hasOwn(ship.state.stores, id) || machineStock.includes(id)) {

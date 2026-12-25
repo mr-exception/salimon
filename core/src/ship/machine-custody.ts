@@ -11,6 +11,7 @@ import { requestMachines, SCANNER_PULSE_TICKS, stepShipMachines, validateShipMac
 import type { PodModule } from '../characters/run-persistence'
 import { installedPod, type LivePod } from './live-pod'
 import type { ScoutModules } from './scout-modules'
+import type { UtilityLocker } from './utility-locker'
 import { commitShipCustody, shipKey, verifyShipTick, type LiveTick, type Ship } from './ship-custody'
 
 /** One ship's machines as its region owner runs them. */
@@ -28,6 +29,8 @@ export type MachineShip = Ship<{
   /** Absent on ships provisioned before the live bench. */
   readonly bench?: GearBench
   readonly modules: ScoutModules
+  /** Absent while its mount is empty. */
+  readonly locker?: UtilityLocker
   readonly funding: { readonly power: PowerLedger; readonly fuel: CountedFuelCustody; readonly systemsWatts: number; readonly clock: LiveTick | null }
 }>
 
@@ -47,15 +50,15 @@ const sameTick = (a: LiveTick | null, b: LiveTick | null) => a?.fence === b?.fen
 /** The live record and the durable one no longer describe the same machines. No player request can cause this. */
 class MachineCustodyConflict extends Error {}
 
-export function committedMachines({ shipId, state: { funding, fabricator, modules, bench = freshGearBench() } }: MachineShip, pod?: LivePod): LiveMachines {
+export function committedMachines({ shipId, state: { funding, fabricator, modules, locker, bench = freshGearBench() } }: MachineShip, pod?: LivePod): LiveMachines {
   const { power, fuel, systemsWatts, clock } = funding
   return { shipId, since: clock && { fence: clock.fence, tick: clock.tick },
-    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench, modules, scanner: { pulsed: false }, ...(pod && { pod }) }) }
+    machines: validateShipMachines({ power, fuel, systemsWatts, fabricator, bench, modules, scanner: { pulsed: false }, ...(pod && { pod }), ...(locker && { locker }) }) }
 }
 
 /** The ship record with its machines as they are at one tick. */
-function recorded({ state }: MachineShip, { power, fuel, fabricator, bench, modules }: ShipMachines, clock: LiveTick): MachineShip['state'] {
-  return { ...state, fabricator, bench, modules, funding: { ...state.funding, power, fuel, clock } }
+function recorded({ state: { locker: _, ...state } }: MachineShip, { power, fuel, fabricator, bench, modules, locker }: ShipMachines, clock: LiveTick): MachineShip['state'] {
+  return { ...state, fabricator, bench, modules, ...(locker && { locker }), funding: { ...state.funding, power, fuel, clock } }
 }
 
 export const pulsesAt = (tick: bigint) => tick % BigInt(SCANNER_PULSE_TICKS) === 0n
@@ -136,7 +139,7 @@ export function openMachineCustody(db: Db) {
       const state = { ...recorded(ship, next.machines, tick), stores: { ...ship.state.stores, ...next.stores } }
       const { revision } = await commitShipCustody(db, ship, state, session)
       return { revision, carried: { ...carried, revision: carried.revision + 1, inventory: next.inventory },
-        stored: containers.map(id => storedCargo({ ...ship, revision, state }, id)),
+        stored: storedFor({ ...ship, revision, state }, actorId),
         live: { shipId, since: tick, machines: next.machines } }
     },
 

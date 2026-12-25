@@ -336,13 +336,13 @@ The [crash](../../../core/src/online/crashes.ts) settles before any other lifecy
 - The ship's live progress is committed, and its custody becomes a wreck that keeps the cargo, fuel and machine contents.
 - A restart cannot repeat or undo it. After a crash during downtime it settles at the first tick.
 
-The Scout has no approved parts list, so its wreck is one salvageable part of 100 t without a yield. Everyone within
-the normal sight of 100 m sees it as an object with `wreck`, where the ship hit the ground. A starter site with a wreck on it is not given out.
+The Scout has no approved parts list, so its wreck is one salvageable part of 100 t without a yield, plus one part for its
+[utility locker](#live-utility-locker). Everyone within the normal sight of 100 m sees it as an object with `wreck`, where the ship hit the ground. A starter site with a wreck on it is not given out.
 
 ### Live wrecks
 
 People walk around and into a wreck like a landed Scout ([#1282](https://github.com/mr-exception/salimon/issues/1282)). Its walls and
-furniture are where they were, and its aft opening is the only way in. The door is gone, so nobody can close it. The
+furniture are where they were, and its aft opening is the only way in. The door is gone, so nobody can close it, and nothing solid is left of a utility locker. The
 [walking rules](../../../core/src/online/walking.ts) treat it as one more hull. A person or thing inside has a `wreck-local` frame, which
 snapshots and `walk-to` name `wreck:<wreck ID>`. A crash therefore keeps every container of the ship at its place in the wreck.
 
@@ -570,9 +570,25 @@ every other machine request, with its receipt and the live progress it builds on
 places as a repair. The request names the level, so an old request never buys a second one. A Core has its level at
 once. Thrusters and storage are out of use until the ship has paid 5 kW for the approved time, after every other
 load. The work runs with the machines, so it continues while everyone is away and pauses without energy. Storage
-being upgraded refuses transfers and is no source for crafting. The ship record gets the larger capacity
+being upgraded refuses transfers and is no source for crafting, and the storage totals leave it out. The ship record gets the larger capacity
 with the payment, because nothing can use it before the work ends. Thrusters can only be upgraded while the ship
 stands on its site, and no flight starts during the work. `self.ship.modules` shows levels and progress.
+
+### Live utility locker
+
+Players can build one [utility locker](../../../core/src/ship/utility-locker.ts) in each Scout, at its fixed mount in the
+cabin, by the [locker build contract](../../specifications/spaceships/scout-and-modular-construction.md#online-utility-locker).
+`plan-locker` marks the mount, `supply-locker` moves whole items from the character's own load into the plan, and
+`cancel-locker` gives all of them back while the plan is not complete. Each needs a grant for the ship and the
+character within 1.8 m of the mount, and settles like a machine request.
+
+With the last item the assembly starts. It runs with the machines, also while everyone is away, without power. Its last
+tick waits while anyone stands on the mount. Then the locker blocks walking, and everyone who may use the ship's storage
+gets a grant for it. `move-items` and `move-gear` name it as another container, and crafting takes from it too. Everyone
+aboard or nearby sees the plan and the locker. Only `self.ship.locker` shows the materials and progress.
+
+Supplied materials and stored items count as ship mass. In a [crash](#live-flight) a started or finished locker becomes part of
+the wreck and what it holds stays in it. The materials of an incomplete plan stay in the wreck as loose stock.
 
 #### Live Stasis Pod
 

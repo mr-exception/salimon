@@ -31,7 +31,8 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const seen = (value: object) => JSON.stringify({ ...snapshot, entities: [{ ...snapshot.entities[0], ...value }] })
   assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'character', posture: 'seated' })))
   assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'ship', door: 'closed' })))
-  for (const value of [{ kind: 'character', posture: 'open' }, { kind: 'character', door: 'open' }, { kind: 'ship', door: 'seated' }]) {
+  assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'ship', door: 'open', locker: 'built' })))
+  for (const value of [{ kind: 'ship', locker: true }, { kind: 'object', locker: 'built' }, { kind: 'character', posture: 'open' }, { kind: 'character', door: 'open' }, { kind: 'ship', door: 'seated' }]) {
     assert.throws(() => decodeGameplayMessage(seen(value)), /Invalid/)
   }
   assert.doesNotThrow(() => decodeGameplayMessage(seen({ kind: 'object', deposit: { itemId: 'mineral', remaining: 0 } })))
@@ -68,7 +69,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const suit = { id: 'gear:0:suit', definitionId: 'suit:basic', remaining: '1999/2', location: { kind: 'equipped' } }
   const fitted = { ...suit, id: 'gear:0:part', location: { kind: 'installed', suitId: suit.id, slot: 1 } }
   const done = { output: { jobId: 1, recipeId: 'field-marker-kit:v1' } }
-  for (const value of [{ cargo }, { cargo, storage: [stored] }, { cargo: { ...cargo, gear: [suit, fitted] }, toolUpgrades: ['tool-v1'] }, { ship }, { ship: { ...ship, fabricator: done } }, { gathering: {} }, { gathering: { targetId: 'ore', progress: .5 } }, { cargo, gathering: { stopped: 'full' } }]) {
+  for (const value of [{ cargo }, { cargo, storage: [stored] }, { cargo: { ...cargo, gear: [suit, fitted] }, toolUpgrades: ['tool-v1'] }, { ship }, { ship: { ...ship, locker: { items: { mineral: 1 }, progress: 0 } } }, { ship: { ...ship, fabricator: done } }, { gathering: {} }, { gathering: { targetId: 'ore', progress: .5 } }, { cargo, gathering: { stopped: 'full' } }]) {
     assert.doesNotThrow(() => decodeGameplayMessage(own(value)))
   }
   const pile = { id: 'loot:run-1', revision: '0', items: { mineral: 2 }, grams: 5000, gear: [suit, fitted] }
@@ -80,7 +81,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { ...fitted, location: { ...fitted.location, slot: 2 } }].map(gear => ({ cargo: { ...cargo, gear: [gear] } }))]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
-  for (const value of [{ ship: cargo }, { ship: { ...ship, modules: { core: ship.modules.core } } }, { ship: { ...ship, modules: { ...ship.modules, core: { ...ship.modules.core, condition: 1001 } } } }, { ship: { ...ship, modules: { ...ship.modules, storage: { levels: { speed: 1 } } } } }, { ship: { ...ship, modules: { ...ship.modules, storage: { levels: {}, upgrading: { property: 'capacity', progress: 2 } } } } }, { ship: { ...ship, power: {} } }, { ship: { ...ship, stock: { mineral: 0 } } }, { ship: { ...ship, bench: { output: null } } },
+  for (const value of [{ ship: cargo }, { ship: { ...ship, locker: { items: { mineral: 0 }, progress: 0 } } }, { ship: { ...ship, locker: { items: {}, progress: -1 } } }, { ship: { ...ship, modules: { core: ship.modules.core } } }, { ship: { ...ship, modules: { ...ship.modules, core: { ...ship.modules.core, condition: 1001 } } } }, { ship: { ...ship, modules: { ...ship.modules, storage: { levels: { speed: 1 } } } } }, { ship: { ...ship, modules: { ...ship.modules, storage: { levels: {}, upgrading: { property: 'capacity', progress: 2 } } } } }, { ship: { ...ship, power: {} } }, { ship: { ...ship, stock: { mineral: 0 } } }, { ship: { ...ship, bench: { output: null } } },
     { ship: { ...ship, bench: { job: { ...ship.bench.job, progress: 2 } } } }, { ship: { ...ship, bench: { ...done, tray: [] } } }, { ship: { ...ship, chargeJ: .5 } }, { ship: { ...ship, fuel: [{ itemId: 'mineral', remaining: 0 }] } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
@@ -114,6 +115,8 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { ...take, intent: { kind: 'repair-suit', gearId: suit.id, amount: '1/2', carriedRevision: '4', shipRevision: '2' } },
     { ...take, intent: { kind: 'upgrade-tool', recipeId: 'tool-v1', carriedRevision: '4' } },
     { ...take, intent: { kind: 'repair-module', module: 'thruster', minerals: 2, carriedRevision: '4', shipRevision: '2' } },
+    { ...take, intent: { kind: 'plan-locker', carriedRevision: '4', shipRevision: '2' } },
+    { ...take, intent: { kind: 'supply-locker', itemId: 'mineral', count: 2, carriedRevision: '4', shipRevision: '2' } },
     { ...take, intent: { kind: 'upgrade-module', module: 'storage', property: 'capacity', level: 1, carriedRevision: '4', shipRevision: '2' } }]
   for (const value of gear) assert.deepEqual(decodeGameplayCommand(JSON.stringify(value)), value)
   for (const intent of [{ ...place.intent, to: { kind: 'drawer' } }, { ...place.intent, to: { kind: 'equipped', suitId: suit.id } }, { ...gear[4]!.intent, amount: '1' },

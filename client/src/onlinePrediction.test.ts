@@ -8,7 +8,7 @@ import { MovementPrediction, predictStep } from './online/prediction.ts'
 import { atEdge, doorInReach, ground, GROUND, groundFrameOf, homePlanet, onlineCatalog, placeAt, readSnapshot, spotOf, type OnlineView, type Place } from './online/world.ts'
 
 const step = 2.4 / 60
-type Extra = Partial<Pick<VisibleEntity, 'posture' | 'door' | 'flight'>>
+type Extra = Partial<Pick<VisibleEntity, 'posture' | 'door' | 'flight' | 'locker'>>
 const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = onlineCatalog.groundFrame): VisibleEntity =>
   ({ id, kind, revision: '0', position: { frameId, cells: ['0', '0', '0'], offsets: [String(x), '2741085', String(y)] }, ...extra })
 const me = (point: Point2, frameId?: string, posture: VisibleEntity['posture'] = 'standing') => entity('me', 'character', point, { posture }, frameId)
@@ -85,6 +85,11 @@ test('a closed door, another character and the edge of the ground stop a predict
   near(closed.point, [-30, 5.5 + .15 + .46], 1e-5)
   const blocked = walk(snapshot(1, [entity('other', 'character', [0, 30], { posture: 'standing' }), me([0, 40])]), { shipId: null, point: [0, 40] }, [0, -1])
   near(blocked.point, [0, 30.92], 1e-5)
+  // Core's own walking test ends at the same two places.
+  const mount = (locker: 'planned' | 'built') => walk(snapshot(1, [entity('scout', 'ship', [-30, 0], { door: 'open', locker }),
+    entity('me', 'character', [-1, -1.5], { posture: 'standing' }, 'ship:scout')]), { shipId: 'scout', point: [-1, -1.5] }, [-1, 0], 60).point
+  near(mount('planned'), [-2.5 + .46, -1.5], 1e-5)
+  near(mount('built'), [-2.18 + .29 + .46, -1.5], 1e-5)
   const edge = walk(snapshot(1, [me([0, 70])]), { shipId: null, point: [0, 70] }, [0, 1])
   assert.ok(edge.point[1] <= onlineCatalog.walkLimitM && edge.point[1] > 79.9)
 })

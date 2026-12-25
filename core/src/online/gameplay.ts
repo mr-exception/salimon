@@ -12,7 +12,7 @@ import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import type { openCheckpointedSimulation } from '../simulation/runtime'
 import { depositItems, type Cargo, type StoredCargo } from '../ship/item-custody'
-import type { ShipMachines } from '../ship/machines'
+import { storeUsable, type ShipMachines } from '../ship/machines'
 import { podView } from '../ship/live-pod'
 import { moduleView, upgradeView } from '../ship/scout-modules'
 import { METER } from '../survival/survival'
@@ -20,6 +20,7 @@ import { starterWorldPublication } from '../world/catalog'
 import { number, decode } from '../crafting/exact'
 import { wornInventory, type Exposure } from './exposure'
 import { flightStatus } from './flights'
+import { lockerBuilt, UTILITY_LOCKER } from '../ship/utility-locker'
 import { openOnlineRegion } from './region'
 import { posture } from './walking'
 import { inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OnlineCommand, type OnlineState, type World } from './region-state'
@@ -72,16 +73,22 @@ const machineView = (job: { readonly id: number; readonly recipeId: string; read
   ...(output && { output: { jobId: output.jobId, recipeId: output.recipeId } }) })
 
 /** What the ship's own panels show aboard. */
-function shipView(stores: readonly StoredCargo[], { power, fuel, fabricator, bench, modules, pod }: ShipMachines): ShipView {
+function shipView(stores: readonly StoredCargo[], machines: ShipMachines): ShipView {
+  const { power, fuel, fabricator, bench, modules, pod, locker } = machines
   const { shipId, revision } = stores[0]!
   const stock: Record<string, number> = {}
-  for (const { inventory: { items } } of stores) for (const [id, count] of Object.entries(items)) stock[id] = (stock[id] ?? 0) + count
+  // Machines take from every store that is in use.
+  for (const { containerId, inventory: { items } } of stores) {
+    if (!storeUsable(machines, containerId, shipId)) continue
+    for (const [id, count] of Object.entries(items)) stock[id] = (stock[id] ?? 0) + count
+  }
   return { id: shipId, revision: String(revision), stock, chargeJ: Math.floor(validatePowerLedger(power) / 60), capacityJ: Math.floor(power.capacityQ / 60),
     fuel: fuel.queue.map(slot => slot && { itemId: slot.itemId,
       remaining: 1 - Number(slot.generatedJ60) / (60 * scoutFuelCatalog(fuel.catalogVersion).get(slot.itemId).yieldJoules) }),
     fabricator: machineView(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
     bench: machineView(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray),
-    modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) } }
+    modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) },
+    ...(locker && { locker: { items: locker.items, progress: locker.completedTicks / UTILITY_LOCKER.ticks } }) }
 }
 
 function visible(kind: VisibleEntity['kind'], id: string, revision: number | string, frame: Pick<Frame, 'kind' | 'regionId' | 'supportId' | 'position'>): VisibleEntity {
@@ -220,9 +227,12 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const seen = [
         ...avatars.map(avatar => ({ ...visible('character', avatar.runId, avatar.presenceRevision, avatar.frame), posture: posture(avatar) })),
         // The planet does not turn, so flight uses the same axes as the ground, from the planet's centre.
-        ...ships.map(({ shipId, frame, door = 'open' as const, flight }) => ({
-          ...visible('ship', shipId, 0, flight ? { ...frame, position: flight.motion.positionM } : frame), door,
-          ...(flight && { flight: { status: flightStatus(flight), velocity: flight.motion.velocityMps, heading: flight.heading } }) })),
+        ...ships.map(({ shipId, frame, door = 'open' as const, flight }) => {
+          const locker = world.machines[shipId]?.machines.locker
+          return { ...visible('ship', shipId, 0, flight ? { ...frame, position: flight.motion.positionM } : frame), door,
+            ...(flight && { flight: { status: flightStatus(flight), velocity: flight.motion.velocityMps, heading: flight.heading } }),
+            ...(locker && { locker: lockerBuilt(locker) ? 'built' as const : 'planned' as const }) }
+        }),
         ...fixed.map(deposit => {
           if ('lootId' in deposit) return { ...visible('object', deposit.lootId, deposit.revision, deposit.frame), loot: true as const }
           const remaining = gathering.remaining(world, deposit)

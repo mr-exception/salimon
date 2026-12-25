@@ -123,6 +123,26 @@ test('killing Core around a module upgrade spends its materials once and keeps t
   assert.deepEqual([shown().storage[0].capacityGrams, stores['cargo:' + shipId].capacityGrams], [75_000, 75_000])
 })
 
+test('killing Core while a locker is built loses no material and keeps what was stored', { timeout: 120_000 }, async t => {
+  const { env, person, restart, killDuring } = await killable(t, shipId => atMachine(shipId, 'locker'), { mineral: 3, biomass: 1 })
+  const { shipId } = person, box = 'locker:' + shipId
+  const shown = () => person.client.last().self
+  await killDuring(machine(person.client, 'plan-locker'), 'committed')
+  await killDuring(machine(person.client, 'supply-locker', { itemId: 'mineral', count: 2 }), 'sent')
+  assert.deepEqual([shown().cargo.items, shown().ship.locker], [{ mineral: 1, biomass: 1 }, { items: { mineral: 2 }, progress: 0 }])
+  await killDuring(machine(person.client, 'supply-locker', { itemId: 'biomass', count: 1 }), 'committed')
+  await until(() => shown().storage).catch(() => until(() => shown().storage))
+  const { cargo, ship } = shown()
+  assert.equal((await person.client.ask({ kind: 'move-items', containerId: box, direction: 'store', itemId: 'mineral', count: 1,
+    carriedRevision: cargo.revision, storedRevision: ship.revision })).status, 'accepted')
+  // The crash can take unfinished assembly back, but never the stored item.
+  await restart()
+  await until(() => shown().storage).catch(() => until(() => shown().storage))
+  assert.deepEqual([shown().cargo.items, shown().storage[0].items, shown().ship.locker.items], [{}, { mineral: 1 }, { mineral: 2, biomass: 1 }])
+  const { state } = await env.db.collection('ship_custody').findOne({ shipId })
+  assert.deepEqual([state.stores[box].items, state.locker.items], [{ mineral: 1 }, { mineral: 2, biomass: 1 }])
+})
+
 test('killing Core around pod work, sleep and death settles each once and never wakes the dead', { timeout: 120_000 }, async t => {
   const beside = shipId => ({ kind: 'ship-local', supportId: shipId, position: [-1.2, 0, .5] })
   const { env, person, restart, killDuring } = await killable(t, beside, { mineral: 5, biomass: 2 })

@@ -222,6 +222,8 @@ test('approved transfer moves the invitee once, drops gear at departure and stor
   await host.client.ask({ kind: 'enter' })
   await guest.client.ask({ kind: 'enter' })
   const departure = (await run(world, guest.runId)).frame
+  const journal = await until(() => world.collection('field_journals').findOne({ _id: guest.runId }))
+  assert.equal(journal.visits.entries.length, 1)
 
   const issued = await guest.client.ask({ kind: 'issue-transfer-code' }, 'issue')
   const { code } = issued.result
@@ -250,6 +252,7 @@ test('approved transfer moves the invitee once, drops gear at departure and stor
   assert.deepEqual(arrived.frame, pod.frame)
   assert.equal(arrived.ownedShipId, guest.shipId)
   assert.deepEqual(arrived.carried.inventory.equipment.instances, [])
+  assert.deepEqual(await world.collection('field_journals').findOne({ _id: guest.runId }), journal)
   const loot = await world.collection('character_loot_outcomes').find().toArray()
   assert.equal(loot.length, 1)
   assert.deepEqual(loot[0].frame, departure)

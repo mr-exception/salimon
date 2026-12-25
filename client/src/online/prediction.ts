@@ -49,8 +49,8 @@ export function predictStep(view: OnlineView, place: Place, direction: Point2): 
     return exit ? { shipId, point: exit } : place
   }
   const scouts = [...view.scouts.values()].flatMap((scout): PlacedScout[] =>
-    flying ? scout === aboard ? [{ shipId: scout.id, at: still, closed: scout.closed }] : []
-      : scout.at ? [{ shipId: scout.id, at: minus(scout.at, origin), closed: scout.closed }] : [])
+    flying ? scout === aboard ? [{ shipId: scout.id, at: still, closed: scout.closed, locker: scout.locker === 'built' }] : []
+      : scout.at ? [{ shipId: scout.id, at: minus(scout.at, origin), closed: scout.closed, locker: scout.locker === 'built' }] : [])
   const beyondGround = ground.beyondWalking(view.chart, plus(origin, point))
   const { point: next, crossed } = stepWalk(point, slidingSweeps(walkDisplacement(direction, pace(view))),
     { scouts, people, beyond: spot => flying ? 0 : beyondGround(plus(origin, spot)), ...(aboard && { aboardId: aboard.id }) })

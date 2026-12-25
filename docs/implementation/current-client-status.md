@@ -116,6 +116,7 @@ opens the online versions. The local panels and saves exist only in the developm
 | Panel | Server requests |
 | --- | --- |
 | [Scout Storage](../../client/src/online/OnlineStoragePanel.tsx) | `move-items`, `move-gear`, and `upgrade-module` for the storage |
+| [Utility locker](../../client/src/online/OnlineLockerPanel.tsx) | `plan-locker`, `supply-locker`, `cancel-locker`, then `move-items` and `move-gear` |
 | [Energy Core](../../client/src/online/OnlineCorePanel.tsx) | `load-fuel`, `take-fuel`, and `repair-module` and `upgrade-module` for the Core |
 | [Fabricator](../../client/src/online/OnlineFabricatorPanel.tsx) | `start-job`, `claim-output` |
 | [Gear Crafting Bench](../../client/src/online/OnlineBenchPanel.tsx) | `start-job`, `repair-suit`, `claim-output`, `upgrade-tool` |

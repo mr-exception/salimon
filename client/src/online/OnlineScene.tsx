@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { FieldMarkCue, MarkerFlag } from '../FieldGlyphs.tsx'
-import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
+import { SCOUT_LOCKER, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import { BOARDING_DOOR_HALF_DEPTH_M, BOARDING_DOOR_ID } from '../scoutDoor.ts'
 import { SCOUT_ENTRY_HALF_WIDTH_M, scoutEntities } from '../scoutLayout.ts'
@@ -43,6 +43,15 @@ const scoutRequests = fixtures.flatMap((fixture): SpriteRequest[] => {
   const joins = wallJoins.get(fixture.id)
   return joins ? [...scoutWallRequests(fixture, joins)] : [spriteRequest(fixture, false, 1)]
 })
+
+/** The utility locker as a plan that one can walk over, and built. */
+const locker = (appearance: Entity2D['appearance']) => {
+  const drawn: Entity2D = { ...entity(SCOUT_LOCKER.id, appearance, 'props'), anchor: { frame: 'ship:scout', point: point2(SCOUT_LOCKER.x, SCOUT_LOCKER.y) },
+    footprint: { halfWidth: SCOUT_LOCKER.halfWidth, halfHeight: SCOUT_LOCKER.halfHeight } }
+  return { drawn, request: spriteRequest(drawn, false, 1) }
+}
+const lockers = { planned: locker('crate'), built: locker('locker') }
+const lockerRequests = [lockers.planned.request, lockers.built.request]
 
 /** Core publishes a dropped container without a size. */
 const lootFootprint = { halfWidth: .34, halfHeight: .28 }
@@ -152,7 +161,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
 
   const visible = usePresentationVisibility()
   const dynamicShadow = quality.shadows === 'dynamic'
-  const artwork = useWorldSprites(visible ? [...scoutRequests, ...objects.map(({ request }) => request),
+  const artwork = useWorldSprites(visible ? [...scoutRequests, ...lockerRequests, ...objects.map(({ request }) => request),
     ...people.map(person => characterRequest(person, dynamicShadow))] : [])
   // The hook answers with a new object every time, but its images change only with its counts.
   const steadyArtwork = useMemo(() => artwork, [artwork.ready, artwork.error, artwork.stats.count, artwork.stats.decodedBytes])
@@ -205,13 +214,18 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
         </g>}
         {objects.map(({ item, request, deposit }) => deposit && <g key={item.entity.id} data-object={item.entity.id}
           data-remaining={deposit.remaining} transform={at(item.positionM)}><WorldSprite request={request} outcome={artwork.get(request)} /></g>)}
-        {scouts.map(({ id, origin, closed, wreck }) => wreck
+        {scouts.map(({ id, origin, closed, locker, wreck }) => wreck
           ? <g key={id} className="online-wreck" data-wreck={id} transform={at(origin)}>
               <title>Wreck of a Scout</title>
               <ScoutFloor closed={false} />
               <path d="M-2.4-3.1L-.9-2.2L-1.3-.6L.4.3L-.2 1.9L1.6 2.8L1.1 4.6M.4.3L2.5-.7M-1.3-.6L-2.6.4" />
             </g>
-          : <g key={id} data-scout={id} transform={at(origin)}><ScoutFloor closed={closed} /></g>)}
+          : <g key={id} data-scout={id} transform={at(origin)}><ScoutFloor closed={closed} />
+              {locker && <g data-locker={locker} opacity={locker === 'planned' ? .56 : undefined} transform={at(local(lockers[locker].drawn))}>
+                {locker === 'built' && <InteriorContactShadow item={placed(lockers.built.drawn)} />}
+                <WorldSprite request={lockers[locker].request} outcome={artwork.get(lockers[locker].request)} />
+              </g>}
+            </g>)}
         {objects.map(({ item, request, deposit }) => !deposit && <g key={item.entity.id} data-object={item.entity.id}
           transform={at(item.positionM)}><WorldSprite request={request} outcome={artwork.get(request)} /></g>)}
         <g data-layer="field" pointerEvents="none">

@@ -31,6 +31,10 @@ export type LifecycleIntent =
   /** Move one whole fuel item between the character's own load and a Core position in reach. */
   | MachineRevisions & { readonly kind: 'load-fuel'; readonly slot: number; readonly itemId: string }
   | MachineRevisions & { readonly kind: 'take-fuel'; readonly slot: number }
+  /** Build the utility locker at its marked mount in the cabin: plan it, supply whole carried items, or cancel it and take back what
+   * it holds. It assembles by itself once it has everything, and then there is no way back. */
+  | MachineRevisions & { readonly kind: 'plan-locker' | 'cancel-locker' }
+  | MachineRevisions & { readonly kind: 'supply-locker'; readonly itemId: string; readonly count: number }
   /** Ingredients come from the character's own load first, then from the ship storage it may use. */
   | MachineRevisions & { readonly kind: 'start-job'; readonly machine: Machine; readonly recipeId: string }
   /** Take a loose suit into the bench and restore an exact amount of its durability, written as a reduced fraction. */
@@ -190,6 +194,8 @@ export interface VisibleEntity {
   readonly posture?: 'standing' | 'seated' | 'in-pod'
   /** Ships only: the aft boarding door. */
   readonly door?: 'open' | 'closed'
+  /** Ships only: a planned locker is no obstacle yet. Absent while its mount is empty. */
+  readonly locker?: 'planned' | 'built'
   /** Ships away from their site only. Position, velocity in m/s and heading use the planet's axes. */
   readonly flight?: { readonly status: FlightStatus; readonly velocity: Direction; readonly heading: Direction }
   /** Gatherable objects only. A spent outcrop stays visible with nothing remaining. */
@@ -268,6 +274,8 @@ export interface ShipView {
   readonly fabricator: MachineView
   readonly bench: MachineView
   readonly modules: Readonly<Record<WearingModule, ModuleView>> & { readonly storage: UpgradeView }
+  /** What the utility locker holds of its materials, and how far its assembly is. The end waits while someone stands at the mount. */
+  readonly locker?: { readonly items: Readonly<Record<string, number>>; readonly progress: number }
 }
 
 export type ClimateView = Climate
@@ -385,6 +393,9 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
     level: value => amount(value) && value !== 0, ...machineRevisions }],
   ['load-fuel', { slot: amount, itemId: id, ...machineRevisions }],
   ['take-fuel', { slot: amount, ...machineRevisions }],
+  ['plan-locker', machineRevisions],
+  ['cancel-locker', machineRevisions],
+  ['supply-locker', { itemId: id, count: value => amount(value) && value !== 0, ...machineRevisions }],
   ['start-job', { machine: value => machines.includes(value as Machine), recipeId: id, ...machineRevisions }],
   ['claim-output', { machine: value => machines.includes(value as Machine), jobId: amount, ...machineRevisions }],
 ])
@@ -519,9 +530,15 @@ function validModules(value: unknown) {
   return modules !== null && exact(modules, upgradedModules) && wearingModules.every(name => validModule(modules[name])) && validUpgrade(modules.storage)
 }
 
+function validLocker(value: unknown) {
+  const locker = fields(value)
+  return locker !== null && exact(locker, ['items', 'progress']) && validItems(locker.items) && axis(locker.progress) && (locker.progress as number) >= 0
+}
+
 function validShip(value: unknown) {
   const ship = fields(value)
-  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench', 'modules']) && id(ship.id) && counter(ship.revision) &&
+  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench', 'modules', ...(Object.hasOwn(ship, 'locker') ? ['locker'] : [])]) && id(ship.id) &&
+    (!Object.hasOwn(ship, 'locker') || validLocker(ship.locker)) && counter(ship.revision) &&
     amount(ship.chargeJ) && amount(ship.capacityJ) && validModules(ship.modules) &&
     validItems(ship.stock) && validMachine(ship.fabricator) && validMachine(ship.bench) && Array.isArray(ship.fuel) && ship.fuel.every(slot => {
       if (slot === null) return true
@@ -581,8 +598,9 @@ function validEntity(value: unknown) {
     entity?.kind === 'object' ? (['loot', 'marker', 'wreck'] as const).find(name => Object.hasOwn(entity, name)) ?? 'deposit' :
     entity?.kind === 'scanner-contact' ? 'contact' : undefined
   const described = detail !== undefined && entity !== null && Object.hasOwn(entity, detail)
-  const flying = entity?.kind === 'ship' && Object.hasOwn(entity, 'flight')
-  if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position', ...(described ? [detail] : []), ...(flying ? ['flight'] : [])]) ||
+  const flying = entity?.kind === 'ship' && Object.hasOwn(entity, 'flight'), fitted = entity?.kind === 'ship' && Object.hasOwn(entity, 'locker')
+  if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position', ...(described ? [detail] : []), ...(flying ? ['flight'] : []), ...(fitted ? ['locker'] : [])]) ||
+      fitted && !['planned', 'built'].includes(entity.locker as string) ||
       flying && !validFlight(entity.flight) ||
       described && !details[detail](entity[detail]) || !id(entity.id) ||
       !counter(entity.revision) || !['character', 'ship', 'object', 'scanner-contact'].includes(entity.kind as string)) return false

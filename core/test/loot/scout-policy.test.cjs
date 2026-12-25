@@ -17,6 +17,7 @@ test('the approved examples get the approved grades and lifetimes', () => {
   assert.deepEqual(grade(item('mineral', 5)), [50, 'common', days(1)])
   assert.deepEqual(grade(item('suit:basic'), item('module:temperature:t1')), [120, 'uncommon', days(7)])
   assert.deepEqual(grade(wreck), [100, 'uncommon', days(7)])
+  assert.deepEqual(grade(wreck, item('utility-locker:v1', 1, 0)), [115, 'uncommon', days(7)])
   assert.deepEqual(grade(wreck, item('mineral', 30), item('biomass', 10)), [500, 'rare', days(30)])
   assert.deepEqual(grade(item('module:radiation:t3', 3)), [3000, 'epic', days(90)])
   assert.equal(grade(item('suit:basic', 1, 0), item('module:temperature:t1', 1, 0))[1], 'common')
@@ -38,5 +39,5 @@ test('more contents never shorten a lifetime', () => {
 })
 
 test('a changed policy needs a new version, because records name the one that graded them', () => {
-  assert.deepEqual([policy.version, policy.digest], ['live-loot:v1', '355f6ba5e3eeabd3f7ebde9898dabf901f7859adec1d8f8433c2c7c31f71b643'])
+  assert.deepEqual([policy.version, policy.digest], ['live-loot:v1', 'c472af4b897b6120d22ecf1488923ab16d81e7e96adf6151941c4b9639562835'])
 })

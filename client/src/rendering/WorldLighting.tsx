@@ -53,7 +53,7 @@ export function TouchdownDust({ hull, scale, age, density }: { hull: DrawItem; s
 export function InteriorContactShadow({ item }: { item: DrawItem }) {
   const { entity } = item
   const size = entity.footprint
-  if (!size || (!scoutMachine(entity) && !['bed', 'crate', 'storage', 'desk', 'chair'].includes(entity.appearance))) return null
+  if (!size || (!scoutMachine(entity) && !['bed', 'crate', 'locker', 'storage', 'desk', 'chair'].includes(entity.appearance))) return null
   return <ellipse data-contact-shadow="" pointerEvents="none" aria-hidden="true" cy=".045"
     rx={size.halfWidth + .045} ry={size.halfHeight + .05} fill="#202927" opacity=".24" />
 }

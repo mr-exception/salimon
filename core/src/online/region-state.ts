@@ -8,9 +8,12 @@ import type { LifecycleFrame } from '../characters/run-persistence'
 import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
 import type { Vec3 } from '../world/vector'
 import type { ShipFlight } from '../flight/scout-flight'
-import { SCOUT_POD_BERTH, type Point2 } from '../movement/scout-geometry'
+import { SCOUT_LOCKER, SCOUT_POD_BERTH, type Point2 } from '../movement/scout-geometry'
+import { CONTACT_GAP_M } from '../movement/step'
+import { WALK_RADIUS_M } from '../movement/surface-physics'
 import type { PhysicalChunk } from '../simulation/checkpoints'
 import type { Cargo, StoredCargo } from '../ship/item-custody'
+import { finishLocker } from '../ship/utility-locker'
 import { podFailed, type LivePod } from '../ship/live-pod'
 import { runMachines, type LiveMachines } from '../ship/machine-custody'
 import { freshSurvival, type SurvivalState } from '../survival/survival'
@@ -335,13 +338,25 @@ function occupied(live: LiveMachines, inside: ReadonlyMap<string, string>): Live
   return { ...live, machines: { ...machines, pod: { ...pod, occupant: runId === undefined ? null : { runId, presence: 'online' } } } }
 }
 
+/** Someone aboard stands where the locker will be, also while their connection is away. */
+const blocksLocker = ({ frame: { position: [x, , z] } }: Avatar) =>
+  Math.abs(x - SCOUT_LOCKER.x) < SCOUT_LOCKER.halfWidth + WALK_RADIUS_M + CONTACT_GAP_M &&
+  Math.abs(z - SCOUT_LOCKER.y) < SCOUT_LOCKER.halfHeight + WALK_RADIUS_M + CONTACT_GAP_M
+
+function assembled(live: LiveMachines, avatars: OnlineState['avatars']): LiveMachines {
+  const { shipId, machines } = live
+  const locker = machines.locker && finishLocker(machines.locker)
+  return locker === machines.locker || Object.values(avatars).some(avatar => avatar.frame.kind === 'ship-local' &&
+    avatar.frame.supportId === shipId && blocksLocker(avatar)) ? live : { ...live, machines: { ...machines, locker } }
+}
+
 /** Run every ship's machines for one live tick. */
 export function stepMachines(state: OnlineState, tick: string): OnlineState {
   let { machines } = state
   const at = BigInt(tick)
   const inside = new Map(Object.values(state.avatars).filter(({ frame }) => inBerth(frame)).map(({ frame, runId }) => [frame.supportId, runId]))
   for (const [shipId, live] of Object.entries(machines)) {
-    const next = runMachines(occupied(live, inside), at - 1n, at)
+    const next = runMachines(assembled(occupied(live, inside), state.avatars), at - 1n, at)
     if (next !== live) machines = { ...machines, [shipId]: next }
   }
   return { ...state, machines, machineTick: tick }
@@ -439,8 +454,11 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   // Recovery records from before live machines hold one container without a list.
   for (const stored of [change.stored ?? []].flat()) {
     // Everyone who may use the container sees it change. Containers of one ship share its revision.
-    storage = Object.fromEntries(Object.entries(storage).map(([runId, stores]) => [runId, stores.map(store =>
-      store.shipId !== stored.shipId ? store : store.containerId === stored.containerId ? stored : { ...store, revision: stored.revision })]))
+    storage = Object.fromEntries(Object.entries(storage).map(([runId, stores]) => {
+      const current = stores.map(store => store.shipId !== stored.shipId ? store : store.containerId === stored.containerId ? stored : { ...store, revision: stored.revision })
+      const added = stores.some(({ shipId }) => shipId === stored.shipId) && !current.includes(stored)
+      return [runId, added ? [...current, stored] : current]
+    }))
   }
   const eater = change.fed === undefined ? undefined : avatars[change.fed]
   // The meal adds to the condition of now, which may be later than the one it was decided from.

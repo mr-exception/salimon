@@ -9,9 +9,9 @@ import type { PanelState, ShipRequests } from './shipRequests.ts'
 
 type Ingredients = Readonly<Record<string, number>>
 
-/** Whole items that a job may use: the character's own load, then the ship's storage while that is in use. */
+/** Whole items that a job may use: the character's own load, then the ship's storage that is in use. */
 export const available = ({ cargo, ship }: OwnState, id: string) =>
-  (cargo?.items[id] ?? 0) + (ship && !ship.modules.storage.upgrading ? ship.stock[id] ?? 0 : 0)
+  (cargo?.items[id] ?? 0) + (ship?.stock[id] ?? 0)
 
 export const missingFor = (self: OwnState, ingredients: Ingredients) =>
   Object.entries(ingredients).some(([id, count]) => available(self, id) < count) ? 'Not enough carried and stored ingredients.' : undefined

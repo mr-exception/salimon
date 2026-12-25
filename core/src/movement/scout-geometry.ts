@@ -41,6 +41,9 @@ const fixture = (id: string, [x, y]: Point2, halfWidth: number, halfHeight: numb
 /** The aft door's footprint while it is closed. */
 export const SCOUT_ENTRY_DOOR = fixture(SCOUT_ENTRY_ID, SCOUT_POINTS.entry, SCOUT_ENTRY_HALF_WIDTH_M, SCOUT_ENTRY_HALF_DEPTH_M)
 
+/** The marked cabin mount of the utility locker. The locker is only solid once it is built. */
+export const SCOUT_LOCKER = { ...fixture('scout:utility-locker', [-2.18, -1.51], .29, .31), reachM: 1.8 } as const
+
 /** Solid interior fixtures and hull walls. The aft door adds its own footprint while closed. */
 export const SCOUT_FIXTURES: readonly ScoutFixture[] = [
   fixture('scout:desk', SCOUT_POINTS.cockpit, 1.5, .5, 1.9),

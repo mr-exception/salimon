@@ -2,12 +2,14 @@ import { WHOLE_ITEM_CATALOG, RESOURCE_CATALOG } from '../../../core/src/crafting
 import { depositGear, withdrawGear } from '../../../core/src/crafting/gear-custody.ts'
 import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { resourceInventoryUsage } from '../../../core/src/crafting/resourceInventory.ts'
-import type { CargoView } from '../../../core/src/gameplay-network/protocol.ts'
+import type { CargoView, StorageView } from '../../../core/src/gameplay-network/protocol.ts'
+import type { ReactNode } from 'react'
 import { usage, type Location, type Selection } from '../itemInventory/ledger.ts'
 import { shipItemCatalog } from '../itemInventory/shipCatalog.ts'
 import { WholeItemStorageDialog } from '../ui/WholeItemStorageDialog.tsx'
 import { denialOf, inventoryOf, looseGear } from './cargo.ts'
 import { ModuleService } from './ModuleService.tsx'
+import type { PanelState, ShipRequests } from './shipRequests.ts'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 
 const title = 'Scout Storage', eyebrow = 'Scout / Cargo cabinet'
@@ -29,20 +31,29 @@ export function OnlineStoragePanel({ requests, onClose, onCue }: OnlinePanelProp
   const state = usePanel({ requests, onCue })
   const { self } = state
   // A character reaches the storage of one ship at a time.
-  const cargo = self?.cargo, store = self?.storage?.[0]
+  const cargo = self?.cargo, store = self?.storage?.find(({ id }) => id.startsWith('cargo:'))
   if (!cargo || !store) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
   const blocked = state.blocked ?? (self.ship?.modules.storage.upgrading ? 'Scout Storage is out of use until its upgrade is done.' : undefined)
+  return <StorageTransfer title={title} eyebrow={eyebrow} cargo={cargo} store={store} blocked={blocked} requests={requests} state={state} onClose={onClose}
+    details={self.ship && <ModuleService module="storage" view={self.ship.modules.storage} requests={requests} state={state} />} />
+}
+
+/** Moves whole items and loose gear between the character and one container in reach. */
+export function StorageTransfer({ title, eyebrow, cargo, store, blocked, requests, state, details, onClose }: {
+  title: string; eyebrow: string; cargo: CargoView; store: StorageView; blocked: string | undefined
+  requests: ShipRequests; state: PanelState; details?: ReactNode; onClose: () => void
+}) {
   const player = side(playerId, cargo), cabinet = side(store.id, store)
   return <div className="online-panel"><WholeItemStorageDialog mode="transfer" title={title} eyebrow={eyebrow} catalog={shipItemCatalog} player={player} cabinet={cabinet}
     playerUsage={cargo} cabinetAttachedGrams={store.grams - Number(usage(shipItemCatalog, cabinet).grams)} confirmTransfers blockedReason={blocked}
     feedback={<PanelFeedback state={{ ...state, blocked }} />} actions={<RetryAction requests={requests} state={state} />} onDismiss={onClose}
-    cabinetDetails={self.ship && <ModuleService module="storage" view={self.ship.modules.storage} requests={requests} state={state} />}
+    cabinetDetails={details}
     onTransfer={(source, _destination, selection) => {
       const direction = source === playerId ? 'store' : 'take'
       const target = { containerId: store.id, direction, carriedRevision: cargo.revision, storedRevision: store.revision } as const
       const [from, to] = direction === 'store' ? [cargo, store] : [store, cargo]
       requests.send('instanceId' in selection ? { kind: 'move-gear', gearId: selection.instanceId, ...target }
         : { kind: 'move-items', itemId: selection.itemId, count: selection.count, ...target },
-      direction === 'store' ? 'Stored in Scout Storage.' : 'Moved to your inventory.', transferDenial(from, to, selection))
+      direction === 'store' ? `Stored in ${title}.` : 'Moved to your inventory.', transferDenial(from, to, selection))
     }} /></div>
 }

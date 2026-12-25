@@ -1,11 +1,11 @@
 import { GATHERING_REACH_M } from '../../../core/src/crafting/resourceGathering.ts'
-import { SCOUT_POD_BERTH, SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
+import { SCOUT_LOCKER, SCOUT_POD_BERTH, SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import type { OnlineFrame } from './session.ts'
 import { doorInReach, GROUND, spotOf } from './world.ts'
 
 /** Machines and storage aboard a Scout. */
-export type Fixture = 'storage' | 'core' | 'fabricator' | 'bench' | 'cockpit'
+export type Fixture = 'storage' | 'core' | 'fabricator' | 'bench' | 'cockpit' | 'locker'
 
 /** Something that the character can use from where it stands. Core checks every use again. */
 export type Use =
@@ -17,7 +17,7 @@ export type Use =
 
 /** The published Scout fixtures share this reach. */
 const fixtureReachM = 1.9
-const fixtures: readonly Fixture[] = ['storage', 'core', 'fabricator', 'bench', 'cockpit']
+const fixtures = ['storage', 'core', 'fabricator', 'bench', 'cockpit'] as const
 
 /** Everything in reach, nearest first. */
 export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
@@ -52,7 +52,10 @@ export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
     // A pod can belong to a traveler who may not use the rest of the ship. The one in a wreck is destroyed.
     if (!scouts.get(shipId)?.wreck) offer({ kind: 'pod' }, SCOUT_POD_BERTH, local, fixtureReachM)
     // Core lists a ship only for a character that may use it.
-    if (self.ship?.id === shipId) for (const fixture of fixtures) offer({ kind: 'fixture', fixture }, SCOUT_POINTS[fixture], local, fixtureReachM)
+    if (self.ship?.id === shipId) {
+      for (const fixture of fixtures) offer({ kind: 'fixture', fixture }, SCOUT_POINTS[fixture], local, fixtureReachM)
+      offer({ kind: 'fixture', fixture: 'locker' }, [SCOUT_LOCKER.x, SCOUT_LOCKER.y], local, SCOUT_LOCKER.reachM)
+    }
   }
   return found.sort((a, b) => a.distanceM - b.distanceM).map(({ use }) => use)
 }

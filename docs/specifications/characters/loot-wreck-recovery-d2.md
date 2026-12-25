@@ -41,6 +41,7 @@ The initial lifetimes are approved. Storage-pressure cleanup policy remains open
 | Suit or suit module | 10 for each item in its recipe, times 2 for a suit or tier 1, times 5 for tier 2, times 20 for tier 3 |
 | Worn gear | Loses up to half of its points with its condition |
 | Hull of a wreck | 100 |
+| Utility locker of a wreck | 15, half of what went into it |
 
 | Grade | From points | Example |
 | --- | --- | --- |

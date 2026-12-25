@@ -205,6 +205,45 @@ test('a new player gets tips, completes them by playing and finds them again in 
   await live(player)
 })
 
+test('AC-1 AC-3 a player builds a locker that everyone sees and nobody walks through', async ({ browser }, info) => {
+  const [joiner, visitor] = await Promise.all([join(browser, 'Joiner', { width: 1280, height: 800 }), join(browser, 'Visitor', { width: 900, height: 600 })])
+  const { page } = joiner, aboard = home(joiner), mount = aboard([-1.2, -1.5])
+  await gather(joiner, 'mineral', 'Banded mineral', 3)
+  await gather(joiner, 'biomass', 'Plate biomass', 1)
+  await travel(joiner, aboard([0, 4.6]))
+  await travel(joiner, mount)
+  const id = self(joiner).ship!.id, drawn = ({ page }: Player) => page.locator(`[data-scout="${id}"] [data-locker]`)
+  await expect(drawn(joiner)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Open Utility locker' }).click()
+  const locker = dialog(joiner, 'Utility locker'), answer = locker.getByLabel('Server feedback')
+  await locker.getByRole('button', { name: 'Plan the locker' }).click()
+  await expect(drawn(joiner)).toHaveAttribute('data-locker', 'planned')
+  await page.screenshot({ path: info.outputPath('locker-plan-1280x800.png') })
+  await locker.getByRole('button', { name: 'Put in 2 Banded mineral' }).click()
+  await expect(answer).toHaveText('Put 2 Banded mineral into the locker.')
+  await locker.getByRole('button', { name: 'Put in 1 Plate biomass' }).click()
+  await locker.getByRole('button', { name: 'Store 1 Banded mineral' }).click({ timeout: 20_000 })
+  await locker.getByRole('button', { name: 'Confirm store' }).click()
+  await expect(answer).toHaveText('Stored in Utility locker.')
+  await locker.getByRole('button', { name: 'Close Utility locker' }).click()
+
+  // It stands in the way now, and the page never predicts otherwise.
+  await page.keyboard.down('a')
+  await page.waitForTimeout(800)
+  await page.keyboard.up('a')
+  await agrees(joiner, ownId(joiner))
+  expect(canonical(joiner, ownId(joiner))[0]).toBeCloseTo(aboard([-2.18 + .29 + .46, 0])[0], 2)
+  await page.screenshot({ path: info.outputPath('locker-built-1280x800.png') })
+  await travel(visitor, aboard([0, 9]))
+  await expect(drawn(visitor)).toHaveAttribute('data-locker', 'built')
+
+  await server(joiner, false)
+  await server(joiner, true)
+  await live(joiner)
+  await page.getByRole('button', { name: 'Open Utility locker' }).click()
+  await expect(locker.getByRole('button', { name: 'Take 1 Banded mineral' })).toBeEnabled()
+})
+
 test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ browser }, info) => {
   const [loser, finder] = await Promise.all([join(browser, 'Loser', { width: 1280, height: 800 }), join(browser, 'Finder', { width: 900, height: 600 })])
   await gather(loser, 'mineral', 'Banded mineral', 2)
@@ -263,7 +302,8 @@ test('AC-1 AC-2 a private notebook and a marker that everyone sees', async ({ br
     await fabricator.getByRole('button', { name: 'Claim output' }).click()
     await expect.poll(() => carried(surveyor, kit)).toBe(1)
     await fabricator.getByRole('button', { name: 'Close Fabricator' }).click()
-    await travel(surveyor, aboard([3, 12]))
+    // The other player may stand behind the same Scout.
+    await travel(surveyor, ([[3, 12], [-3, 12], [0, 11]] as const).map(([x, y]) => aboard([x, y])).find(place => free(surveyor, place))!)
     await page.keyboard.press('m')
     await notebook.getByRole('button', { name: 'Deploy field marker' }).click()
     await notebook.getByLabel('Marker name').fill(secret)
@@ -294,7 +334,7 @@ test('AC-1 AC-2 a private notebook and a marker that everyone sees', async ({ br
 
   await test.step('another player sees the marker and nothing else', async () => {
     await live(passer)
-    await travel(passer, [spot[0] + 2, spot[1]])
+    await travel(passer, ([[2, 0], [-2, 0], [0, 2], [0, -2]] as const).map(([x, y]): Point2 => [spot[0] + x, spot[1] + y]).find(place => free(passer, place))!)
     await expect(passer.page.locator('[data-field-marker] title')).toHaveText('Field marker')
     await expect(passer.page.locator('[data-field-mark]')).toHaveCount(0)
     await passer.page.keyboard.press('m')
@@ -385,6 +425,8 @@ test('AC-1 AC-2 a pilot flies to orbit and lands again, through outages', async 
 })
 
 test('AC-1 AC-2 a pilot lands on another site and walks there', async ({ browser }, info) => {
+  // Without a graphics card, each step beside the drawn globe can take several seconds.
+  test.setTimeout(300_000)
   const player = await join(browser, 'Settler', { width: 1280, height: 800 })
   // Someone else's Scout stands in the starting area.
   const neighbour = await join(browser, 'Neighbour', { width: 900, height: 600 })

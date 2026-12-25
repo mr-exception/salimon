@@ -3,6 +3,7 @@ import type { ClientSession, Db } from 'mongodb'
 import type { ScannerContact } from '../gameplay-network/protocol'
 import { pulsesAt } from '../ship/machine-custody'
 import type { SimulationTick } from '../simulation/scheduler'
+import type { Station } from '../world/station'
 import { length, sub, type Vec3 } from '../world/vector'
 import { gradePart, type Wreck } from '../wrecks/terminal-conversion'
 import type { LiveWreck, OnlineState, Sighting } from './region-state'
@@ -12,7 +13,7 @@ export const SCANNER = {
   /** Planets and stars. */
   bodyRangeM: 5e11,
   shipRangeM: 2e11,
-  /** Farther away a ship or wreck is only an unknown object. */
+  /** Farther away a ship or wreck is only an unknown object. The station is on every chart. */
   detailRangeM: 1e6,
   memoryTicks: 3 * 3600 * 60,
 } as const
@@ -49,27 +50,29 @@ function forget({ scans, sightings }: OnlineState, tick: bigint): OnlineState['s
 
 /** What each ship's scanner found. The range holds everything that flies around the planet, so a pulse always replaces
  * all ships and wrecks of the one before, and one list of them per tick serves every scanner. */
-export function openScanner(key: Uint8Array, bodiesAt: (epoch: SimulationTick['epoch']) => readonly Body[]) {
-  function everything({ ships, wrecks }: OnlineState): Sighting[] {
+export function openScanner(key: Uint8Array, secondsAt: (epoch: SimulationTick['epoch']) => number, bodiesAt: (epochS: number) => readonly Body[], station: Station) {
+  function everything({ ships, wrecks }: OnlineState, epochS: number): Sighting[] {
+    const { positionM, velocityMps } = station.poseAt(epochS)
     return [...Object.values(ships).map(({ shipId, frame, flight }): Sighting => ({ shipId, as: 'ship',
       positionM: flight?.motion.positionM ?? frame.position, ...(flight && !flight.down && { velocityMps: flight.motion.velocityMps }) })),
-    ...Object.values(wrecks).map(({ shipId, frame }): Sighting => ({ shipId, as: 'wreck', positionM: frame.position }))]
+    ...Object.values(wrecks).map(({ shipId, frame }): Sighting => ({ shipId, as: 'wreck', positionM: frame.position })),
+    { shipId: station.id, as: 'station', positionM, velocityMps }]
   }
 
   const contactId = (shipId: string, subject: string) =>
     'contact:' + createHmac('sha256', key).update(JSON.stringify(['scanner-contact', shipId, subject])).digest('hex').slice(0, 32)
 
   return {
-    /** The ship behind a contact of one scanner. */
-    shipOf: ({ ships }: Pick<OnlineState, 'ships'>, shipId: string, contact: string) =>
-      Object.keys(ships).find(subject => subject !== shipId && contactId(shipId, subject) === contact),
+    /** The ship or station behind a contact of one scanner. */
+    subjectOf: ({ ships }: Pick<OnlineState, 'ships'>, shipId: string, contact: string) =>
+      [station.id, ...Object.keys(ships)].find(subject => subject !== shipId && contactId(shipId, subject) === contact),
 
     /** Send the pulses of this tick, after the machines paid for them and the ships flew on. */
     pulse(state: OnlineState, { tick, epoch }: Pick<SimulationTick, 'tick' | 'epoch'>): OnlineState {
       if (!pulsesAt(BigInt(tick))) return state
       const paid = Object.keys(state.ships).filter(shipId => state.machines[shipId]?.machines.scanner?.pulsed)
       if (!paid.length) return { ...state, sightings: forget(state, BigInt(tick)) }
-      const seen = everything(state), bodies = bodiesAt(epoch), at = new Map(seen.map(({ shipId, positionM }) => [shipId, positionM]))
+      const epochS = secondsAt(epoch), seen = everything(state, epochS), bodies = bodiesAt(epochS), at = new Map(seen.map(({ shipId, positionM }) => [shipId, positionM]))
       const scans = { ...state.scans }
       for (const shipId of paid) {
         const known = scans[shipId]?.bodies ?? []
@@ -88,7 +91,7 @@ export function openScanner(key: Uint8Array, bodiesAt: (epoch: SimulationTick['e
       return { bodies: scans[shipId]?.bodies ?? [], powered: Boolean(machines[shipId]?.machines.scanner?.pulsed) }
     },
 
-    /** Ships and wrecks as the latest pulse of one ship found them. The ID of a contact stays the same between pulses,
+    /** Ships, wrecks and the station as the latest pulse of one ship found them. The ID of a contact stays the same between pulses,
      * and differs from the ID of the ship and from what other scanners call it. */
     contacts({ scans, sightings }: OnlineState, shipId: string): { readonly pulsedAt: string; readonly contacts: readonly Contact[] } | undefined {
       const pulsedAt = scans[shipId]?.pulsedAt
@@ -100,7 +103,7 @@ export function openScanner(key: Uint8Array, bodiesAt: (epoch: SimulationTick['e
         .sort((a, b) => a.distanceM - b.distanceM).slice(0, maxContacts)
         .map(({ other: { shipId: subject, as, positionM, velocityMps }, distanceM }): Contact => ({ positionM,
           id: contactId(shipId, subject),
-          contact: distanceM > SCANNER.detailRangeM ? { as: 'unknown' } : { as, ...(velocityMps && { velocity: velocityMps }) } }))
+          contact: distanceM > SCANNER.detailRangeM && as !== 'station' ? { as: 'unknown' } : { as, ...(velocityMps && { velocity: velocityMps }) } }))
       return { pulsedAt, contacts }
     },
   }

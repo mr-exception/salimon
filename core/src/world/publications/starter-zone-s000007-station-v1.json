@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "revision": "starter-zone-s000007-station-v1",
+  "bodyId": "salimon-fiction:awakening.s000007.p00",
+  "id": "s000007-orbital-1",
+  "orbit": { "altitudeM": 100000, "up": [0, 1, 0], "along": [1, 0, 0], "phaseRadians": 0 },
+  "spin": { "degreesPerS": 1, "phaseRadians": 0 },
+  "hall": { "halfM": 6, "wallM": 0.3 },
+  "ports": [
+    { "id": "north", "side": [0, -1] },
+    { "id": "east", "side": [1, 0] },
+    { "id": "south", "side": [0, 1] },
+    { "id": "west", "side": [-1, 0] }
+  ]
+}

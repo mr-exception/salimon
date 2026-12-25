@@ -92,6 +92,20 @@ function scoutHull() {
   return hull.rotateX(-Math.PI / 2).translate(0, .5, 0).scale(1 / 8, 1 / 8, 1 / 8)
 }
 
+/** A station in units of its radius: a square hall with a collar around each of its four ports. */
+function stationHull() {
+  const box = (width: number, height: number, depth: number, x = 0, y = 0, z = 0) =>
+    new Three.BoxGeometry(width, height, depth).translate(x, y, z)
+  // Finer parts would flicker, because the depth of this wide view is coarse up close.
+  const parts = [box(1.24, .4, 1.24), ...[-.66, .66].flatMap(at => [box(.36, .26, .09, 0, 0, at), box(.09, .26, .36, at)])].map(part => part.toNonIndexed())
+  const joined = new Three.BufferGeometry()
+  for (const name of ['position', 'normal']) {
+    joined.setAttribute(name, new Three.Float32BufferAttribute(parts.flatMap(part => [...part.getAttribute(name).array]), 3))
+  }
+  for (const part of parts) part.dispose()
+  return joined
+}
+
 function turned({ ahead, up }: NonNullable<VisibleObject['attitude']>) {
   const back = new Three.Vector3(...ahead).negate(), roof = new Three.Vector3(...up)
   return new Three.Quaternion().setFromRotationMatrix(new Three.Matrix4().makeBasis(roof.clone().cross(back), roof, back))
@@ -106,7 +120,7 @@ export function createScene(canvas: HTMLCanvasElement) {
   const scene = new Three.Scene()
   const camera = new Three.PerspectiveCamera(49, 1, 0.000001, 400_000)
   const geometry = sphere()
-  const hull = scoutHull()
+  const hull = scoutHull(), hall = stationHull()
   const sunlight = new Three.DirectionalLight('#fff4e0', 2.6)
   scene.add(sunlight, new Three.AmbientLight('#8fb3c4', 1.6))
   const meshes = new Map<string, Three.Mesh<Three.BufferGeometry, Three.Material>>()
@@ -148,14 +162,14 @@ export function createScene(canvas: HTMLCanvasElement) {
   }
 
   function material(object: VisibleObject): Three.Material {
-    if (object.attitude) return new Three.MeshLambertMaterial({ color: object.wreck ? '#4a4036' : '#cfc7b2', flatShading: true })
+    if (object.attitude) return new Three.MeshLambertMaterial({ color: object.wreck ? '#4a4036' : object.station ? '#a9b4b8' : '#cfc7b2', flatShading: true })
     if (object.kind === 'ship') return new Three.MeshBasicMaterial({ color: '#8adcea' })
     if (object.kind === 'star') return new Three.MeshBasicMaterial({ color: new Three.Color(...bodyPalette('star').color) })
     return object.ridges ? ridgedGlobe(object.ridges) : globe(object)
   }
 
   /** A contact keeps its ID when the scanner learns what it is, or when a ship becomes a wreck. */
-  const look = ({ attitude, wreck }: VisibleObject) => wreck ? 'wreck' : attitude ? 'hull' : 'body'
+  const look = ({ attitude, wreck, station }: VisibleObject) => wreck ? 'wreck' : station ? 'station' : attitude ? 'hull' : 'body'
 
   /** Nothing is seen from inside a body. */
   function stayOutside(objects: readonly VisibleObject[]) {
@@ -237,7 +251,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       for (const object of objects) {
         let mesh = meshes.get(object.id)
         if (!mesh) {
-          mesh = new Three.Mesh(object.attitude ? hull : geometry, material(object))
+          mesh = new Three.Mesh(object.station ? hall : object.attitude ? hull : geometry, material(object))
           mesh.userData.id = object.id
           mesh.userData.look = look(object)
           meshes.set(object.id, mesh)
@@ -297,6 +311,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       for (const mesh of meshes.values()) mesh.material.dispose()
       geometry.dispose()
       hull.dispose()
+      hall.dispose()
       starsGeometry.dispose()
       starsMaterial.dispose()
       renderer.dispose()

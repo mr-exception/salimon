@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 8
-export const gameplaySubprotocol = 'salimon.gameplay.v8'
+export const gameplayVersion = 9
+export const gameplaySubprotocol = 'salimon.gameplay.v9'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -68,16 +68,17 @@ export type LifecycleIntent =
   | { readonly kind: 'switch-suit'; readonly gearId: string; readonly wornId: string; readonly carriedRevision: string }
   | MachineRevisions & { readonly kind: 'claim-output'; readonly machine: Machine; readonly jobId: number }
 
-const flightPrograms = ['takeoff', 'landing', 'meeting', 'docking', 'undocking'] as const
+const flightPrograms = ['takeoff', 'landing', 'meeting', 'docking', 'undocking', 'steadying'] as const
 /** `takeoff` ends in the default orbit, and `landing` returns from there to a site. `meeting` flies from there to another
- * ship in orbit and waits beside it. `docking` goes on from there to its port, and `undocking` comes back to the waiting place. */
+ * ship in orbit, or to a free port of the station, and waits beside it. `docking` goes on from there to the port, and
+ * `undocking` comes back to the waiting place. `steadying` stops the ship's own spin. */
 export type FlightProgramKind = typeof flightPrograms[number]
 /** The direction of a site from the planet's centre, or `home` for the ship's own place in the starting zone.
  * A landing without one returns to the site that the ship left. */
 export type LandingSite = 'home' | Direction
 /** Why a ship cannot be met. Only one that circles the planet without a program can, and by one other ship at a time.
  * Docking also needs that its owner allows it. */
-export type MeetingRefusal = 'unavailable' | 'occupied' | 'not-allowed'
+export type MeetingRefusal = 'unavailable' | 'occupied' | 'not-allowed' | 'turning'
 /** Why a forecast refuses a site: it is in the closed starting area, too close to a ship or wreck, taken by people or
  * things, too steep, too uneven, or on a line where the axes of the ground change. */
 export type SiteRefusal = 'closed' | 'ship' | 'wreck' | 'occupied' | 'slope' | 'rough' | 'seam'
@@ -176,15 +177,15 @@ export interface GameplayCommand {
 
 type Triple = readonly [string, string, string]
 type Direction = readonly [number, number, number]
-const flightStatuses = ['takeoff', 'orbit', 'landing', 'meeting', 'holding', 'docking', 'docked', 'undocking', 'settling', 'drifting', 'down'] as const
-/** A ship that is `holding` waits beside the one it met. A `settling` ship lost the one it was meeting and returns to a round orbit.
+const flightStatuses = ['takeoff', 'orbit', 'landing', 'meeting', 'holding', 'docking', 'docked', 'undocking', 'settling', 'steadying', 'drifting', 'down'] as const
+/** A ship that is `holding` waits beside the ship or station it met. A `settling` ship lost the one it was meeting and returns to a round orbit.
  * A drifting ship only follows gravity. A ship that is down hit the ground away from its site. */
 export type FlightStatus = typeof flightStatuses[number]
 
-/** What a pulse found. A thing beyond the detail range is `unknown`. */
+/** What a pulse found. A ship or wreck beyond the detail range is `unknown`. */
 export interface ScannerContact {
-  readonly as: 'ship' | 'wreck' | 'unknown'
-  /** Flying ships only, in m/s along the planet's axes. */
+  readonly as: 'ship' | 'wreck' | 'station' | 'unknown'
+  /** Flying ships and stations only, in m/s along the planet's axes. */
   readonly velocity?: Direction
 }
 
@@ -206,7 +207,11 @@ export interface VisibleEntity {
   /** Ships away from their site only. Position, velocity in m/s and heading use the planet's axes. */
   readonly flight?: { readonly status: FlightStatus; readonly velocity: Direction; readonly heading: Direction
     /** The ship that it is docked to, aft to aft and with the same heading. */
-    readonly dockedTo?: string }
+    readonly dockedTo?: string
+    /** The port of the station that is kept for it, from the start of its way there until it has left the station again. */
+    readonly port?: string
+    /** How it turns, in rad/s about the planet's axes. Absent while it holds its direction. */
+    readonly spin?: Direction }
   /** Gatherable objects only. A spent outcrop stays visible with nothing remaining. */
   readonly deposit?: { readonly itemId: string; readonly remaining: number }
   /** Objects that hold what someone dropped. The contents show within reach. */
@@ -592,16 +597,18 @@ const details = { posture: oneOf('standing', 'seated', 'in-pod'), door: oneOf('o
 
 function validFlight(value: unknown) {
   const flight = fields(value)
-  const docked = flight !== null && Object.hasOwn(flight, 'dockedTo')
-  return flight !== null && exact(flight, ['status', 'velocity', 'heading', ...(docked ? ['dockedTo'] : [])]) && (!docked || id(flight.dockedTo)) && flightStatuses.includes(flight.status as FlightStatus) &&
-    [flight.velocity, flight.heading].every(vector => triple(vector, Number.isFinite))
+  if (!flight) return false
+  const optional = ['dockedTo', 'port', 'spin'].filter(name => Object.hasOwn(flight, name))
+  const holders = [flight.dockedTo, flight.port].filter(holder => holder !== undefined)
+  return exact(flight, ['status', 'velocity', 'heading', ...optional]) && holders.length < 2 && holders.every(id) && flightStatuses.includes(flight.status as FlightStatus) &&
+    [flight.velocity, flight.heading, ...(optional.includes('spin') ? [flight.spin] : [])].every(vector => triple(vector, Number.isFinite))
 }
 
 function validContact(value: unknown) {
   const contact = fields(value)
   const moving = contact !== null && Object.hasOwn(contact, 'velocity')
-  return contact !== null && exact(contact, ['as', ...(moving ? ['velocity'] : [])]) && ['ship', 'wreck', 'unknown'].includes(contact.as as string) &&
-    (!moving || contact.as === 'ship' && triple(contact.velocity, Number.isFinite))
+  return contact !== null && exact(contact, ['as', ...(moving ? ['velocity'] : [])]) && ['ship', 'wreck', 'station', 'unknown'].includes(contact.as as string) &&
+    (!moving || ['ship', 'station'].includes(contact.as as string) && triple(contact.velocity, Number.isFinite))
 }
 
 function validEntity(value: unknown) {

@@ -13,6 +13,8 @@ export interface VisibleObject {
   readonly attitude?: { readonly ahead: Vec3; readonly up: Vec3 }
   /** A burnt hull. */
   readonly wreck?: true
+  /** A square hall instead of a Scout, with a port in the middle of each side. */
+  readonly station?: true
   /** Published ridges, for shading the globe. */
   readonly ridges?: { readonly frequency: number; readonly phase: number }
 }

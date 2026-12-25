@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { openVesperFlightKernel } from '../flight/vesper-flight-kernel'
 import { openEnvironment, type EnvironmentPublication } from './environment'
+import { openStation, type StationPublication } from './station'
 import { openVesperMotionSource } from './vesper-motion-source'
 
 export interface WorldPublicationReference {
@@ -84,9 +85,21 @@ async function loadEnvironment({ arrival, terrain }: WorldSource) {
   return openEnvironment(publication, terrain.radiusM)
 }
 
+/** The approved first station of the zone. It supplements the world publication, too. */
+const stationDigest = '23e6a128128e504efbe457bfcf50e01e269a82872a7738e3c1ac23870332d2ee'
+
+async function loadStation({ arrival, terrain, sampleTtOffsetS }: WorldSource) {
+  const bytes = await readFile(join(__dirname, 'publications', 'starter-zone-s000007-station-v1.json'), 'utf8')
+  const publication = JSON.parse(bytes) as StationPublication, body = sampleTtOffsetS(0).bodies.find(({ id }) => id === arrival.bodyId)
+  if (createHash('sha256').update(bytes).digest('hex') !== stationDigest || !body || publication.bodyId !== body.id) {
+    throw Error('Unverified station publication')
+  }
+  return openStation(publication, { radiusM: terrain.radiusM, muM3PerS2: body.muM3PerS2 })
+}
+
 export async function openStarterCatalog() {
   const { catalog, worldBytes, motionBytes } = await loadWorld(true)
   const source = catalog.requireSource(starterWorldPublication)
-  return { source, environment: await loadEnvironment(source), world: JSON.parse(worldBytes) as unknown,
+  return { source, environment: await loadEnvironment(source), station: await loadStation(source), world: JSON.parse(worldBytes) as unknown,
     flight: await openVesperFlightKernel(worldBytes, motionBytes, starterWorldPublication) }
 }

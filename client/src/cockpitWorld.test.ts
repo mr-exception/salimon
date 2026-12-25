@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { openVesperMotionSource } from '../../core/src/world/vesper-motion-source.ts'
 import { add, cross, dot, length, scale, sub, type Vec3 } from './math.ts'
-import { coastedM, coastingPath, coasts, cockpitWorld, planetPath, PLANET_ID, SHIP_ID, STAR_ID } from './online/cockpitWorld.ts'
-import { homePlanet, type OnlineFlight } from './online/world.ts'
+import { coastedM, coastingPath, coasts, cockpitWorld, planetPath, PLANET_ID, SHIP_ID, STAR_ID, STATION_ID } from './online/cockpitWorld.ts'
+import { homePlanet, station, type OnlineFlight } from './online/world.ts'
 import { telemetry, visibleObject } from './worldView/model.ts'
 
 const { radiusM, muM3PerS2 } = homePlanet
@@ -117,4 +117,22 @@ test('a ship close enough to see is shown once, as it is now, while others stay 
   const pair = cockpitWorld({ ...scout, flight: { ...scout.flight, status: 'docked', dockedTo: 'other' }, beside: [{ ...beside, positionM: apart }] }, nowMs)
   assert.deepEqual([pair.ship, pair.contacts[2]!].map(({ label, attitude }) => [label, attitude!.ahead.map(Math.round), attitude!.up]),
     [['Your Scout', [0, 0, -1], [0, 1, 0]], ['Docked Scout', [0, 0, 1], [0, 1, 0]]])
+})
+
+test('the station is drawn on its published way, and right behind a Scout that is docked with it', () => {
+  const epochS = cockpitWorld({ positionM: [0, radiusM, 0] }, nowMs).epochS, now = station.poseAt(epochS), before = station.poseAt(epochS - 4)
+  const found = { id: 'contact:0a1b', as: 'station' as const, positionM: before.positionM, velocity: before.velocityMps, ageS: 4 }
+  const [seen] = cockpitWorld({ positionM: [0, radiusM, 0], scanner: { ...scanner, bodies: [], contacts: [found] } }, nowMs).contacts
+  assert.deepEqual([seen!.label, seen!.station, seen!.attitude!.up], ['Station', true, now.heading])
+  near(seen!.positionM, now.positionM, .2)
+
+  // The report about the Scout is a little older than the picture, and both still fit together.
+  for (const { id } of station.ports) {
+    const side = station.sideOf(now, id), at = add(before.positionM, scale(side, 11.95))
+    const docked = { ...flight(at, before.velocityMps, 'docked', now.heading), port: id }
+    const { ship, contacts } = cockpitWorld({ positionM: at, flight: docked, scanner: { ...scanner, bodies: [], contacts: [found] } }, nowMs)
+    assert.deepEqual(contacts.map(({ id }) => id), [STATION_ID])
+    near(contacts[0]!.positionM, before.positionM, 1e-6)
+    near(ship.attitude!.ahead, side, 1e-6)
+  }
 })

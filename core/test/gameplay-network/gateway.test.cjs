@@ -19,7 +19,7 @@ const origin = 'https://client.example.test'
 const limits = { connections: 8, handshakeMs: 2000, revalidateMs: 100, ownerRequestMs: 1000, inboundBytes: 1024,
   queuedCommands: 4, commandsPerSecond: 8, outboundBytes: 8192 }
 const command = (sequence, intent = { kind: 'move', x: 1, y: 0 }) =>
-  JSON.stringify({ version: 8, kind: 'command', sequence, intent,
+  JSON.stringify({ version: 9, kind: 'command', sequence, intent,
     ...(intent.kind === 'interact' ? { operationId: 'interact-1' } : {}) })
 
 function entity(id, kind = 'ship') {

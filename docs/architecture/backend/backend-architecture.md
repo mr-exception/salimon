@@ -138,7 +138,7 @@ Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gatewa
 to its existing HTTP server only when B1 sessions and a live simulation are
 supplied. Reverse-proxied upgrades must arrive through the configured immediate
 trusted ingress with HTTPS asserted. The gateway requires the exact configured
-client Origin, the B1 access cookie and the `salimon.gameplay.v8` subprotocol on
+client Origin, the B1 access cookie and the `salimon.gameplay.v9` subprotocol on
 `/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
 requests and visible replies and closes idle peers on revocation. A new approved
 connection replaces the old connection for that account. The live owner verifies
@@ -285,6 +285,7 @@ emergency reserve, and a flight whose forecast does not end safely.
   place in it, brakes with Reverse and touches down.
 - `meeting` starts from that orbit too. It flies to another ship and waits 50 m behind it.
 - `docking` starts from that waiting place, and `undocking` returns to it.
+- `steadying` stops the ship's own spin.
 
 A landing without a `site` returns to the site that the ship left. `site` is `home`, the ship's own place in the starting
 zone, or the direction of any other place from the planet's centre. That ground has to meet the
@@ -326,6 +327,18 @@ its own ship, and from the other one through that ship's own open door. Being ab
 use its machines and storage before can use them. Input that someone holds keeps the same direction across both ships. For that, a pair uses the axes of
 the ship whose ID comes first.
 
+One [published station](../../../core/src/world/publications/starter-zone-s000007-station-v1.json) circles the planet at the height of the default orbit and turns
+about the axis of its orbit. Its [motion](../../../core/src/world/station.ts) is a function of the universe clock, so it is exact after any downtime and needs no checkpoint.
+Every scanner shows it as `station`, at any distance. It is the target of a meeting like a ship, and everybody may dock. A meeting takes a free port and names
+it in `port`, and nobody else gets this port until the ship has left again. Without a free one the forecast answers `occupied`. Every
+port has its own waiting place. Beside the station a ship's turning counts as motion: [side thrusters](../../../core/src/flight/spin.ts) turn the hull with real
+torque and energy until the port, its speed and its turn match within the
+[same limits](../../specifications/navigation/flight-physics-and-power.md#stations-and-docking-with-them-approved-2026-12-25). A docked ship then moves with its port exactly. `undocking` starts with the speed and
+turn of the port. Once clear, the ship stops that turn.
+
+A ship whose program ends without energy beside the station keeps the turn, and nothing slows it. Its snapshot shows the turn in `spin`. Until `steadying` or someone
+else has stopped it, it starts no other program, and nobody can dock with it.
+
 The [flight programs](../../../core/src/flight/scout-flight.ts) steer, also [beside another ship](../../../core/src/flight/meeting.ts), and the shared
 [flight kernel](../../../core/src/flight/README.md) moves the ship with the planet's and star's gravity and the
 published terrain. The [region owner](../../../core/src/online/flights.ts) runs both at the fixed tick with the
@@ -338,7 +351,7 @@ People aboard keep walking and working, and the door stays shut. A flight does n
 after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
 its position from the planet's centre, with its `flight` status, velocity and heading.
 
-Not live yet: free manoeuvres, energy for turning, collisions between ships other than at their ports, and stations and stabilizers ([#1332](https://github.com/mr-exception/salimon/issues/1332)). A ship that touches
+Not live yet: free manoeuvres, energy for turning away from the station, collisions between ships other than at their ports, walking through the station, and stabilizers ([#1332](https://github.com/mr-exception/salimon/issues/1332)). A ship that touches
 the ground slowly away from its site would rest there with the status `down`. No live program leads there.
 
 `cancel-flight` ends the running program and returns the energy that is left, in one durable outcome. The ship keeps

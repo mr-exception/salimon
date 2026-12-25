@@ -27,7 +27,7 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v8`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v9`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
@@ -101,7 +101,8 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Wrecks | Yes. Everyone can walk in and take what lies there | `flying`, `scanner`, `wrecks` | `journey`, unit tests and `world-view` |
 | Lifetimes of loot and wrecks | Yes, by grade | `scout-policy`, `loot`, `wrecks` | Nothing shows the time left |
 | Docking and walking across | New online, between two Scouts and with the other owner's consent | Ships, `flights`, `walking`, `docking` | `journey`, `panels` |
-| Stations, stabilizers | **Not tested** and not live | [#1332](https://github.com/mr-exception/salimon/issues/1332) | Not offered |
+| Docking with a station | New online. Nobody walks through it yet | `flights`, `station` | `panels`, unit tests |
+| Stabilizers | **Not tested** and not live | [#1332](https://github.com/mr-exception/salimon/issues/1332) | Not offered |
 | Field markers in the ground | Yes | `notebook`, `marker-custody` | `journey`, `panels` |
 | Building the utility locker | Yes | `ship-machines`, `machine-crash`, `walking`, `flying` | `journey`, `panels` |
 | Marks, notes and visit history | Yes | `notebook`, `fieldwork`, `journal-custody` | `journey`, `panels` |

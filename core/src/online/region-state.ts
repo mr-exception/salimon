@@ -55,6 +55,10 @@ export interface LiveFlight extends Omit<ShipFlight, 'program'> {
   readonly site?: Vec3
   /** The ship that it is docked to. Both name each other and drift as one body. */
   readonly docked?: string
+  /** The port of the station that holds it. The station's motion is published, so it carries the ship along exactly. */
+  readonly moored?: { readonly stationId: string; readonly port: string }
+  /** How it turns in space, in rad/s. A ship without one holds its direction. */
+  readonly spin?: Vec3
   /** It hit the ground away from its site, or too fast to stay whole. */
   readonly down?: { readonly speedMps: number }
 }
@@ -158,9 +162,9 @@ export interface Scan {
 /** A ship or wreck as it was at one pulse. */
 export interface Sighting {
   readonly shipId: string
-  readonly as: 'ship' | 'wreck'
+  readonly as: 'ship' | 'wreck' | 'station'
   readonly positionM: Vec3
-  /** Flying ships only. */
+  /** Flying ships and the station only. */
   readonly velocityMps?: Vec3
 }
 

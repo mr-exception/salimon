@@ -178,11 +178,15 @@ test('a crash kills everyone aboard once and leaves a wreck that keeps the cargo
   assert.equal((await owner.client.ask(move(owner.client, 'store', 2))).status, 'accepted')
   assert.equal((await act(guest.client, 'close', shipId + ':entry')).status, 'accepted')
   assert.equal(await core.close(), undefined)
-  // Take the pilot to the cockpit without the walk.
+  // Take the pilot to the cockpit without the walk, and build a locker that holds one biomass.
+  const locker = { items: { mineral: 2, biomass: 1 }, completedTicks: 300 }, box = 'locker:' + shipId
+  await world.collection('ship_custody').updateOne({ shipId }, { $set: { 'state.locker': locker,
+    ['state.stores.' + box]: { id: box, shipId, items: { biomass: 1 }, quantities: {}, capacityGrams: 5000, capacitySlots: 2 } } })
   await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
-    if (chunk.kind !== 'characters') return chunk
+    if (chunk.kind !== 'characters' && chunk.kind !== 'scheduler') return chunk
     const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
-    entries.find(({ runId }) => runId === owner.runId).frame.position = [.9, 0, -3.6]
+    if (chunk.kind === 'characters') entries.find(({ runId }) => runId === owner.runId).frame.position = [.9, 0, -3.6]
+    else entries.find(live => live.shipId === shipId).machines.locker = locker
     return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
   }) })
   core = await world.start()
@@ -219,11 +223,11 @@ test('a crash kills everyone aboard once and leaves a wreck that keeps the cargo
   assert.equal(others.length, 0)
   assert.equal(wreck.pose.kind, 'planet-fixed')
   assert.ok(wreck.pose.position[0] > 2_730_000 && Math.abs(wreck.pose.position[1]) < 1000)
-  assert.deepEqual(wreck.parts.map(({ id, status }) => [id, status]), [['scout', 'destroyed-salvageable']])
+  assert.deepEqual(wreck.parts.map(({ id, status }) => [id, status]), [['scout', 'destroyed-salvageable'], ['utility-locker', 'destroyed-salvageable']])
   const loot = await records('character_loot_outcomes').find({ 'frame.kind': 'wreck-local', 'frame.supportId': wreck._id }).toArray()
   const total = id => loot.reduce((sum, { items }) => sum + (items[id] ?? 0), 0)
-  // Two stored and one carried mineral, and the passenger's two biomass.
-  assert.deepEqual([total('mineral'), total('biomass')], [3, 2])
+  // Two stored and one carried mineral, the passenger's two biomass and the one in the locker.
+  assert.deepEqual([total('mineral'), total('biomass')], [3, 3])
   const { materialGrams } = await records('ship_terminal_outcomes').findOne({ _id: shipId })
   assert.equal(materialGrams.opening, materialGrams.retained)
 

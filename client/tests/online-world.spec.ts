@@ -3,7 +3,7 @@ import { decodeGameplayCommand } from '../../core/src/gameplay-network/protocol.
 import { SCOUT_POINTS, type Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { WALK_RADIUS_M } from '../../core/src/movement/surface-physics.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
-import { agrees, canonical, clickGround, distance, drawn, join, live, localSave, network, ownId, server, status, travel, watch, type Player } from './online-world/players.ts'
+import { agrees, canonical, clickGround, distance, drawn, freshWorld, join, live, localSave, network, ownId, server, status, travel, watch, type Player } from './online-world/players.ts'
 
 const slow = { delayMs: 120, jitterMs: 120, reorder: 'none' }
 
@@ -34,6 +34,7 @@ const held = async ({ page }: Player, key: string, ms: number) => {
   await page.keyboard.up(key)
 }
 
+test.beforeAll(freshWorld)
 test.afterEach(async ({ browser }) => { for (const context of browser.contexts()) await context.close() })
 
 test('AC-1 AC-3 two built clients walk one world, meet at a door and collide', async ({ browser }, info) => {
@@ -65,8 +66,8 @@ test('AC-1 AC-3 two built clients walk one world, meet at a door and collide', a
   expect(start[1] - soon.at[1], 'metres walked before Core could answer').toBeGreaterThan(.25)
   trace.slice(1).forEach(({ ms, at }, index) => {
     const before = trace[index]!
-    // A walk covers 2.4 m/s. Corrections may add a little, but nothing jumps, also through the aft door.
-    expect(distance(at, before.at)).toBeLessThan((ms - before.ms) / 1000 * 2.4 * 1.5 + .06)
+    // A walk covers 2.4 m/s. Two more steps of 4 cm can fall into one frame, and corrections add a little. Nothing jumps, also through the aft door.
+    expect(distance(at, before.at)).toBeLessThan((ms - before.ms) / 1000 * 2.4 * 1.5 + .08)
     expect(at[1] - before.at[1], 'never pulled back by more than a small correction').toBeLessThan(.06)
   })
   await agrees(guest, pilotId)

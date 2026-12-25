@@ -147,6 +147,7 @@ test('nobody marks or deploys from a pod, and there is no way shown from there',
   await owner.client.see(({ self }) => self.guidance?.distanceM < .1)
   // It wakes up in its pod, with a kit again.
   await owner.client.ask({ kind: 'leave' })
+  await owner.client.see(({ self }) => !self)
   await world.collection('characters').updateOne({ _id: owner.runId }, { $set: { 'carried.inventory.items': { [kit]: 1 } } })
   await enter(owner)
   assert.equal((await owner.client.ask({ kind: 'record-mark', name: '', note: '', landmarkId: null })).status, 'rejected')

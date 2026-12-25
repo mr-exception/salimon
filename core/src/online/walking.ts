@@ -1,14 +1,15 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
 import type { Machine } from '../gameplay-network/protocol'
 import { planRoute } from '../movement/routing'
-import { SCOUT_CHAIR_EXITS, SCOUT_ENTRY_REACH_M, SCOUT_POD_BERTH, SCOUT_POD_EXITS, SCOUT_POINTS, type Point2 } from '../movement/scout-geometry'
+import { SCOUT_CHAIR_EXITS, SCOUT_ENTRY_REACH_M, SCOUT_LOCKER, SCOUT_POD_BERTH, SCOUT_POD_EXITS, SCOUT_POINTS, type Point2 } from '../movement/scout-geometry'
 import { CONTACT_GAP_M, minus, personObstacle, plus, scoutSolids, stepWalk, touching, type PlacedScout } from '../movement/step'
 import type { SurfaceObstacle } from '../movement/surface-physics'
+import { lockerBuilt } from '../ship/utility-locker'
 import type { Ground, GroundChart } from '../world/ground'
 import { length, sub, type Vec3 } from '../world/vector'
 import { occupiesScoutEntry, slidingSweeps, WALK_SPEED_MPS, WALK_STEP_S, walkDisplacement } from '../movement/walking'
 import { abilities } from './vitals'
-import { inBerth, inWorld, type ActCommand, type Avatar, type OnlineState, type Walk, type World } from './region-state'
+import { inBerth, inWorld, type ActCommand, type Avatar, type Machines, type OnlineState, type Walk, type World } from './region-state'
 
 export interface WalkingGround {
   readonly regionId: string
@@ -85,7 +86,7 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
     return around?.onShip && exit ? aboard(around.onShip.shipId, exit) : null
   }
 
-  function stepAvatar(world: World, avatar: Avatar, walk: Walk, mayPlan: () => boolean): { frame: LifecycleFrame; walk: Walk } {
+  function stepAvatar(world: World & { readonly machines: Machines }, avatar: Avatar, walk: Walk, mayPlan: () => boolean): { frame: LifecycleFrame; walk: Walk } {
     const { frame } = avatar
     const idle = { frame, walk }
     const following = walk.route === 'planning' || walk.route === 'moving'
@@ -106,12 +107,12 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
     }
     // A ship in flight has only itself around. Its site stays closed on the ground, as if it still stood there.
     const scouts = Object.keys(world.ships).sort().map(id => world.ships[id]!).filter(ship => !onShip?.flight || ship === onShip)
-      .flatMap(({ shipId, frame, door, flight }) => [{ frame, closed: door === 'closed' },
+      .flatMap(({ shipId, frame, door, flight }) => [{ frame, closed: door === 'closed', locker: lockerBuilt(world.machines[shipId]?.machines.locker) },
         // The site that a ship is landing on is taken too.
         ...(flight?.site && !onShip?.flight ? [{ frame: siteFrame(frame, flight.site), closed: true }] : [])]
-        .flatMap(({ frame, closed }): PlacedScout[] => {
+        .flatMap(({ frame, ...solid }): PlacedScout[] => {
           const at = inFrame(frame)
-          return at ? [{ shipId, at, closed }] : []
+          return at ? [{ shipId, at, ...solid }] : []
         }))
     const beyondGround = ground.beyondWalking(chart, plus(origin, start))
     const beyond = onShip?.flight ? () => 0 : (point: Point2) => beyondGround(plus(origin, point))
@@ -185,7 +186,7 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
         const avatar = avatars[runId]
         const walk = walks[runId]!
         if (!inWorld(avatar, fence) || avatar.grace || avatar.connectionId !== walk.connectionId) continue
-        const next = stepAvatar({ avatars, ships: state.ships }, avatar, walk, () => runId === planner)
+        const next = stepAvatar({ avatars, ships: state.ships, machines: state.machines }, avatar, walk, () => runId === planner)
         if (next.frame !== avatar.frame) avatars = { ...avatars, [runId]: { ...avatar, frame: next.frame } }
         if (next.walk !== walk) walks = { ...walks, [runId]: next.walk }
       }
@@ -193,9 +194,10 @@ export function openWalking({ regionId, planetId, ground, groundM }: WalkingGrou
     },
 
     /** Whether the character can use a fixture of the ship it is aboard. */
-    reaches({ frame }: Avatar, shipId: string, fixture: 'pod' | 'cockpit' | 'storage' | 'core' | Machine) {
+    reaches({ frame }: Avatar, shipId: string, fixture: 'pod' | 'cockpit' | 'storage' | 'core' | 'locker' | Machine) {
       if (frame.kind !== 'ship-local' || frame.supportId !== shipId) return false
       const points: readonly (readonly [Point2, number])[] = fixture === 'pod' ? [[SCOUT_POD_BERTH, 1.9]]
+        : fixture === 'locker' ? [[[SCOUT_LOCKER.x, SCOUT_LOCKER.y], SCOUT_LOCKER.reachM]]
         : fixture === 'cockpit' ? [[SCOUT_POINTS.cockpit, 1.9], [SCOUT_POINTS.chair, 1]]
         : [[SCOUT_POINTS[fixture], 1.9]]
       return points.some(([point, reachM]) => Math.hypot(...minus(point, local(frame))) <= reachM + 1e-9)

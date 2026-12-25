@@ -90,6 +90,10 @@ On a fresh New Journey, inspect the marked cabin mount and place the utility loc
 
 General blueprint placement, refunds after assembly starts, ship-module commissioning, hull safety and authoritative offline construction retain the future contracts below. The whole-item refund rule after assembly starts remains open.
 
+### Online utility locker
+
+The online game uses the same mount, recipe, five seconds and capacity, with [Core as the authority](../../architecture/backend/backend-architecture.md#live-utility-locker). Three things differ, because the world is shared and never pauses. The assembly also runs while its builder is away. It waits at the last tick while any player stands in the footprint. Anyone with access to the ship's storage can supply, cancel and use the locker. After the last item there is no refund, as in the playtest.
+
 ## Flight safety and offline behavior
 
 - Structural expansion, exterior hull modification, new rooms/decks and any work creating hull breaches can run **only while landed or docked**, including while the game is closed. Permission is based on *physical consequences*, not the category name.

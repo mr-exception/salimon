@@ -18,7 +18,7 @@ export interface OnlinePanelProps {
 function doneCue({ intent }: RequestProgress): InterfaceCue {
   if (intent && 'direction' in intent) return intent.direction === 'store' ? 'uiDeposit' : 'uiWithdraw'
   switch (intent?.kind) {
-    case 'load-fuel': return 'uiDeposit'
+    case 'load-fuel': case 'supply-locker': return 'uiDeposit'
     case 'take-fuel': case 'take-loot': case 'take-loot-gear': case 'claim-output': return 'uiWithdraw'
     default: return 'uiConfirm'
   }

@@ -7,6 +7,7 @@ import { claimFabricatorOutput, fabricatorGrams, fabricatorRecipe, FABRICATOR_IN
   startCountedFabricator, validateFabricator, type FabricatorState } from '../crafting/scoutFabricator'
 import { countedFuelGrams, exchangeCoreFuel } from '../power/countedCore'
 import type { CharacterBinding } from './character-custody'
+import type { UtilityLocker } from './utility-locker'
 import { ShipCommandBoundary, type CoreFuelIntent } from './command-boundary'
 import type { FabricatorFunding } from './fabricator-settlement'
 
@@ -15,6 +16,7 @@ export interface FabricatorCustody {
   readonly funding?: FabricatorFunding
   readonly fabricator: FabricatorState
   readonly bench?: GearBench
+  readonly locker?: UtilityLocker
   readonly stores: Readonly<Record<string, CraftingStore>>
 }
 

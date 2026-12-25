@@ -12,8 +12,14 @@ const cockpit = (person, action) => act(person.client, action, person.shipId + '
 const points = ({ remaining }) => number(decode(remaining))
 const record = (world, { shipId }) => world.db.collection('ship_custody').findOne({ shipId })
 const gearIn = async (world, person) => ((await record(world, person)).state.stores[storeOf(person)].equipment?.instances ?? []).map(({ id }) => id).sort()
-const send = (person, gearId, mount) => person.client.ask({ kind: 'send-stabilizer', gearId, mount, shipRevision: person.client.last().self.ship.revision })
-const take = (person, gearId) => person.client.ask({ kind: 'take-stabilizer', gearId, shipRevision: person.client.last().self.ship.revision })
+/** Ask against the ship that this pilot sees, and wait until the outcome shows. */
+async function settle(person, intent) {
+  const answer = await person.client.ask({ ...intent, shipRevision: person.client.last().self.ship.revision })
+  if (answer.status === 'accepted') await person.client.see(({ self }) => self.ship.revision === answer.result.shipRevision)
+  return answer
+}
+const send = (person, gearId, mount) => settle(person, { kind: 'send-stabilizer', gearId, mount })
+const take = (person, gearId) => settle(person, { kind: 'take-stabilizer', gearId })
 
 test('a pilot stops the turn of another Scout with stabilizers that its owner allowed, through restarts, and takes them back', { timeout: 180_000 }, async t => {
   const { world, people, restart, elapse, ready } = await crew(t, ['Helper', 'Turning']), [helper, turning] = people
@@ -89,6 +95,8 @@ test('a pilot stops the turn of another Scout with stabilizers that its owner al
   assert.equal((await turning.client.ask({ kind: 'forecast-flight', program: 'landing' })).status, 'rejected')
   assert.equal((await take(helper, units[0])).status, 'accepted')
   assert.equal((await take(helper, units[0])).status, 'rejected')
+  // The hull belongs to the record of the other ship, so its pilot has to see the change first.
+  await turning.client.see(() => stabilizers(turning).hull.length === 1)
   assert.equal((await take(turning, units[1])).status, 'accepted')
   assert.deepEqual([await gearIn(world, helper), await gearIn(world, turning), (await record(world, turning)).state.stabilizers], [[units[0]], [units[1]], undefined])
   const kept0 = (await record(world, helper)).state.stores[storeOf(helper)].equipment.instances[0]

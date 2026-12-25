@@ -21,7 +21,7 @@ const common = { rarity: 'common', upgradeRank: 0, specialWeight: 1 }
 
 /** Grades of the live world (#1282), with the lifetimes that the owner approved on 2026-12-21. */
 export const LIVE_LOOT_POLICY = {
-  version: 'live-loot:v1',
+  version: 'live-loot:v2',
   items: { mineral: { base: gathered, ...common }, biomass: { base: gathered, ...common }, [RATION_ID]: { base: gathered, ...common },
     [MARKER_KIT_ID]: { base: gathered, ...common }, ...Object.fromEntries(gear),
     // Destroyed parts count half, by the condition floor below.

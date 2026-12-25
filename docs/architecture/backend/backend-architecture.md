@@ -138,7 +138,7 @@ Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gatewa
 to its existing HTTP server only when B1 sessions and a live simulation are
 supplied. Reverse-proxied upgrades must arrive through the configured immediate
 trusted ingress with HTTPS asserted. The gateway requires the exact configured
-client Origin, the B1 access cookie and the `salimon.gameplay.v9` subprotocol on
+client Origin, the B1 access cookie and the `salimon.gameplay.v10` subprotocol on
 `/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
 requests and visible replies and closes idle peers on revocation. A new approved
 connection replaces the old connection for that account. The live owner verifies
@@ -341,8 +341,8 @@ torque and energy until the port, its speed and its turn match within the
 [same limits](../../specifications/navigation/flight-physics-and-power.md#stations-and-docking-with-them-proposed-2026-12-25). A docked ship then moves with its port exactly. `undocking` starts with the speed and
 turn of the port. Once clear, the ship stops that turn.
 
-A ship whose program ends without energy beside the station keeps the turn, and nothing slows it. Its snapshot shows the turn in `spin`. Until `steadying` or someone
-else has stopped it, it starts no other program, and nobody can dock with it.
+A ship whose program ends without energy beside the station keeps the turn, and nothing slows it. Its snapshot shows the turn in `spin`. Until `steadying` or the [stabilizers](#live-stabilizers) of
+another ship have stopped it, it starts no other program, and nobody can dock with it.
 
 The [flight programs](../../../core/src/flight/scout-flight.ts) steer, also [beside another ship](../../../core/src/flight/meeting.ts), and the shared
 [flight kernel](../../../core/src/flight/README.md) moves the ship with the planet's and star's gravity and the
@@ -356,7 +356,7 @@ People aboard keep walking and working, and the door stays shut. A flight does n
 after a disconnect, and after a restart Core flies the ship through the downtime. Snapshots show a ship in flight at
 its position from the planet's centre, with its `flight` status, velocity and heading.
 
-Not live yet: free manoeuvres, energy for turning away from the station, collisions between ships other than at their ports, and stabilizers ([#1332](https://github.com/mr-exception/salimon/issues/1332)). A ship that touches
+Not live yet: free manoeuvres, energy for turning away from the station, and collisions between ships other than at their ports. A ship that touches
 the ground slowly away from its site would rest there with the status `down`. No live program leads there.
 
 `cancel-flight` ends the running program and returns the energy that is left, in one durable outcome. The ship keeps
@@ -374,6 +374,25 @@ The [crash](../../../core/src/online/crashes.ts) settles before any other lifecy
 
 The Scout has no approved parts list, so its wreck is one salvageable part of 100 t without a yield, plus one part for its
 [utility locker](#live-utility-locker). Everyone within the normal sight of 100 m sees it as an object with `wreck`, where the ship hit the ground. A starter site with a wreck on it is not given out.
+
+### Live stabilizers
+
+A stabilizer is gear that the bench makes. It only works on the hull of another ship. The [region owner](../../../core/src/online/stabilizing.ts) runs it with the
+[proposed values](../../specifications/navigation/flight-physics-and-power.md#stabilizers-proposed-2026-12-25).
+
+- `send-stabilizer` moves one unit from the storage of the pilot's own Scout to a free place on the ship that it waits beside. `take-stabilizer` brings it back. The owner of
+  a hull can also take any unit off it. Each is one [durable outcome](../../../core/src/ship/stabilizer-custody.ts) for both ship records, so a unit is always in exactly one place.
+- The other owner decides with `allow-stabilizers` and `refuse-stabilizers` from their pilot chair. Nobody can send or run a unit without that. Taking one back needs no consent.
+- `stabilizers-stop`, `-match`, `-align` and `-maintain` start a program for all units that the pilot sent, and `stabilizers-idle` ends it. After `align` the ship is also stopped.
+  Only one pilot at a time can turn a hull.
+- On every tick the units get real energy from the Core of the ship that sent them. This energy sets their torque and their wear, and the hull turns by its own inertia. They never push it.
+- A program ends when consent is withdrawn, when either ship leaves, or without energy, reach or a working unit. The hull keeps the turn that it has then.
+- Units work only while Core runs. During downtime the hull turns freely, and the program goes on after it. While a durable outcome is being settled the units rest for some ticks,
+  so that the outcome holds the exact energy, wear and turn.
+- After a crash, energy, wear and turn go back to the same checkpoint together. Where each unit is comes from the ship records.
+- A Scout with units on its hull can only undock or stop its own turn. Wrecks on the ground, landed and docked Scouts and the station refuse units. No wreck in orbit exists yet.
+
+`self.ship.stabilizers` shows the pilot the consent, the units in storage and on the own hull, and those on the ship beside.
 
 ### Live wrecks
 
@@ -534,7 +553,7 @@ markers to its snapshots. It shows `unavailable` from aboard a ship or beyond 38
 
 ### Live gear
 
-`self.cargo.gear` and each entry of `self.storage` list suits and modules with their identity,
+`self.cargo.gear` and each entry of `self.storage` list suits, modules and [stabilizers](#live-stabilizers) with their identity,
 exact durability and place. Loose gear shares the slots and capacity of its container, a suit
 always brings its own modules, and worn gear uses no carry capacity. Every change settles like
 an item transfer, against the revisions the player saw.
@@ -543,7 +562,7 @@ an item transfer, against the revisions the player saw.
   for a carried one. Both need a character standing inside a Scout. An occupied place or a full
   load refuses them. Nothing is swapped or dropped silently.
 - `move-gear` stores or takes one loose piece at the ship's storage.
-- `repair-suit` puts a loose suit with its modules into the Gear Bench and restores exactly the
+- `repair-suit` puts a loose suit with its modules, or a stabilizer, into the Gear Bench and restores exactly the
   requested durability. It uses 1 mineral for up to 1,000 HP, sourced like a crafting recipe, and
   its result is collected with `claim-output`.
 

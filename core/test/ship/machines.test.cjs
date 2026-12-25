@@ -312,6 +312,20 @@ test('a repair holds the suit and its module, restores exactly the paid amount a
   assert.throws(() => ask({ ...start, inventory: load({ mineral: 1 }, [suit('gear:0:worn', '250/1', 'equipped')]) }, request), /not carried/)
 })
 
+test('the bench makes a stabilizer and restores a worn one, which nobody can wear or fit', () => {
+  const start = goods({ mineral: 4, biomass: 2 }, {}, { machines: machines({ chargeQ: 120_000_000 }) })
+  assert.throws(() => ask({ ...start, inventory: load({ mineral: 3, biomass: 2 }) }, { kind: 'start', machine: 'bench', recipeId: 'stabilizer:basic' }), /Insufficient/)
+  let state = run(ask(start, { kind: 'start', machine: 'bench', recipeId: 'stabilizer:basic' }), 3600)
+  state = ask(state, { kind: 'claim', machine: 'bench', jobId: 1 })
+  const [made] = state.inventory.equipment.instances
+  assert.deepEqual([state.inventory.items, made.definitionId, made.remaining, made.location], [{}, 'stabilizer:basic', '1000/1', { kind: 'inventory' }])
+  const used = { ...made, remaining: '900/1' }
+  state = run(ask({ ...state, inventory: load({ mineral: 1 }, [used]) }, { kind: 'repair', gearId: made.id, amount: '100/1' }), 3600)
+  state = ask(state, { kind: 'claim', machine: 'bench', jobId: 2 })
+  assert.deepEqual(state.inventory.equipment.instances, [made])
+  for (const kind of ['equipped', 'drawer', 'bench', 'module-storage']) assert.throws(() => ask({ ...start, inventory: load({ mineral: 1 }, [{ ...used, location: { kind } }]) }, { kind: 'repair', gearId: made.id, amount: '1/1' }), undefined, kind)
+})
+
 test('a stored bench that disagrees with its own counters is refused', () => {
   const { machines: { bench } } = ask(goods({ mineral: 1 }), { kind: 'start', machine: 'bench', recipeId: 'module:radiation:t1' })
   for (const change of [{ started: 2 }, { claimed: 1 }, { job: null }, { job: { ...bench.job, remainingTicks: 901 } },

@@ -11,6 +11,7 @@ import { meetable, MeetingTargets } from './MeetingTargets.tsx'
 import { ModuleService } from './ModuleService.tsx'
 import { loadViewport, OnlineCockpitView } from './OnlineCockpitView.tsx'
 import type { PanelState } from './shipRequests.ts'
+import { StabilizerControls } from './StabilizerControls.tsx'
 import { duration } from './time.ts'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 import type { OnlineFlight } from './world.ts'
@@ -93,13 +94,14 @@ export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProp
     {flight ? <OnlineFlightStatus flight={flight} /> : <p>Landed · Entry door {scout.closed ? 'closed' : 'open'}</p>}
     <p>Energy reserve: {formatEnergy(ship.chargeJ)} / {formatEnergy(ship.capacityJ)} · Thrusters: {thruster.condition} / {thruster.maximum} points</p>
   </>
+  const spinBeside = scout.beside?.find(({ id }) => id === ship.stabilizers.beside?.shipId)?.flight?.spin
   const docking = ship.docking === 'allowed'
   const consent = seated && <div className="module-service-row">
     <p>{docking ? 'Other Scouts may dock with yours.' : 'Other Scouts may not dock with yours.'}</p>
     <Button variant="secondary" unavailable={!!closed} onClick={() => requests.send({ kind: 'interact', action: docking ? 'refuse-docking' : 'allow-docking', targetId: ship.id + ':cockpit' },
       docking ? 'Nobody may dock now.' : 'Another Scout that waits beside yours may dock now.')}>{docking ? 'Refuse docking' : 'Allow docking'}</Button>
   </div>
-  const programs = seated && <><Programs state={state} flight={flight} requests={requests} choice={choice} onChoice={choose} aim={aim} />{consent}</>
+  const programs = seated && <><Programs state={state} flight={flight} requests={requests} choice={choice} onChoice={choose} aim={aim} />{consent}<StabilizerControls ship={ship} turning={spinBeside && degreesPerS(spinBeside)} requests={requests} state={state} /></>
   const place = choice.kind === 'place' ? coordinatesOf(choice) : undefined
   const picking = choice.kind === 'place' && nextProgram(flight, goal) === 'landing'
     ? { direction: place && directionAt(place), choose: (direction: Vec3) => choose(choiceAt(direction)) } : undefined

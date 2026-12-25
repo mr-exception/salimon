@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 9
-export const gameplaySubprotocol = 'salimon.gameplay.v9'
+export const gameplayVersion = 10
+export const gameplaySubprotocol = 'salimon.gameplay.v10'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -37,7 +37,7 @@ export type LifecycleIntent =
   | MachineRevisions & { readonly kind: 'supply-locker'; readonly itemId: string; readonly count: number }
   /** Ingredients come from the character's own load first, then from the ship storage it may use. */
   | MachineRevisions & { readonly kind: 'start-job'; readonly machine: Machine; readonly recipeId: string }
-  /** Take a loose suit into the bench and restore an exact amount of its durability, written as a reduced fraction. */
+  /** Take a loose suit or stabilizer into the bench and restore an exact amount of its durability, written as a reduced fraction. */
   | MachineRevisions & { readonly kind: 'repair-suit'; readonly gearId: string; readonly amount: string }
   /** Restore the Core at the Core, the thrusters at the cockpit or an empty pod at the pod, at once with whole carried minerals. */
   | MachineRevisions & { readonly kind: 'repair-module'; readonly module: WearingModule; readonly minerals: number }
@@ -51,6 +51,10 @@ export type LifecycleIntent =
   | { readonly kind: 'forecast-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite; readonly targetId?: string }
   | { readonly kind: 'start-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite; readonly targetId?: string; readonly shipRevision: string }
   | { readonly kind: 'cancel-flight'; readonly shipRevision: string }
+  /** From the pilot chair, send a stabilizer out of the ship's storage to a free place on the hull of the ship beside, whose owner allows it. */
+  | { readonly kind: 'send-stabilizer'; readonly gearId: string; readonly mount: string; readonly shipRevision: string }
+  /** From the pilot chair, take one's own stabilizer off the hull beside, or any off one's own hull, into the storage. */
+  | { readonly kind: 'take-stabilizer'; readonly gearId: string; readonly shipRevision: string }
   /** Write down the spot the character stands on, or a feature within 12 m of it. The same thing again updates its mark. */
   | { readonly kind: 'record-mark'; readonly name: string; readonly note: string; readonly landmarkId: string | null }
   /** Put one carried marker kit into the ground for good, at the spot that the player reviewed. */
@@ -111,7 +115,8 @@ interface LootRevisions {
   readonly carriedRevision: string
 }
 
-const physicalActions = ['open', 'close', 'stand', 'allow-docking', 'refuse-docking', 'equip-tool', 'stow-tool', 'gather', 'stop-gathering'] as const
+const physicalActions = ['open', 'close', 'stand', 'allow-docking', 'refuse-docking', 'allow-stabilizers', 'refuse-stabilizers',
+  'stabilizers-stop', 'stabilizers-match', 'stabilizers-align', 'stabilizers-maintain', 'stabilizers-idle', 'equip-tool', 'stow-tool', 'gather', 'stop-gathering'] as const
 /** Actions that settle at their tick without a durable transaction. */
 export type PhysicalAction = typeof physicalActions[number]
 export const isPhysicalAction = (action: string): action is PhysicalAction => physicalActions.includes(action as PhysicalAction)
@@ -125,7 +130,7 @@ export type GameplayIntent =
   | { readonly kind: 'move'; readonly x: number; readonly y: number }
   /** Walk around obstacles to a spot, given by its x and z offsets in a visible frame. */
   | { readonly kind: 'walk-to'; readonly frameId: string; readonly x: number; readonly y: number }
-  /** `open` and `close` use `<shipId>:entry`, `sit`, `stand`, `allow-docking` and `refuse-docking` use `<shipId>:cockpit`, `enter-pod` uses the pod ID.
+  /** `open` and `close` use `<shipId>:entry`, `sit`, `stand`, `allow-docking`, `refuse-docking` and everything about stabilizers use `<shipId>:cockpit`, `enter-pod` uses the pod ID.
    * `equip-tool` and `stow-tool` use `gathering-tool`, `gather` and `stop-gathering` use the outcrop's entity ID.
    * Actions name the wanted state, so a repeated request never undoes itself. */
   | { readonly kind: 'interact'; readonly action: PhysicalAction | 'sit' | 'enter-pod'; readonly targetId: string }
@@ -274,6 +279,20 @@ export interface ModuleView extends UpgradeView {
   readonly status: typeof moduleStatuses[number]
 }
 
+const stabilizerPrograms = ['stop', 'match', 'align', 'maintain'] as const
+/** `stop` ends every turn, `match` turns a ship along with the station, `align` turns it like the ship that sent the units,
+ * and `maintain` keeps it so until someone ends it. */
+export type StabilizerProgram = typeof stabilizerPrograms[number]
+/** One stabilizer on a hull. */
+export interface StabilizerView {
+  readonly id: string
+  readonly mount: string
+  /** Exact durability as a reduced fraction. */
+  readonly remaining: string
+  /** The viewer's own ship sent it. */
+  readonly own: boolean
+}
+
 /** A ship that this character is aboard and may use. */
 export interface ShipView {
   readonly id: string
@@ -290,6 +309,15 @@ export interface ShipView {
   readonly modules: Readonly<Record<WearingModule, ModuleView>> & { readonly storage: UpgradeView }
   /** Whether other ships may dock. */
   readonly docking: 'allowed' | 'refused'
+  readonly stabilizers: {
+    /** Whether the ship beside may put stabilizers on this hull and run them. */
+    readonly allowed: boolean
+    /** Units in the storage of this ship, ready to be sent. */
+    readonly stored: readonly Pick<StabilizerView, 'id' | 'remaining'>[]
+    readonly hull: readonly StabilizerView[]
+    /** The ship that this one waits beside, and what its stabilizers there do. */
+    readonly beside?: { readonly shipId: string; readonly allowed: boolean; readonly hull: readonly StabilizerView[]; readonly program?: StabilizerProgram }
+  }
   /** What the utility locker holds of its materials, and how far its assembly is. The end waits while someone stands at the mount. */
   readonly locker?: { readonly items: Readonly<Record<string, number>>; readonly progress: number }
 }
@@ -398,6 +426,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite, targetId: id }],
   ['start-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite, targetId: id, shipRevision: counter }],
   ['cancel-flight', { shipRevision: counter }],
+  ['send-stabilizer', { gearId: id, mount: id, shipRevision: counter }],
+  ['take-stabilizer', { gearId: id, shipRevision: counter }],
   ['record-mark', { name: value => written(value, ''), note: value => written('', value), landmarkId: value => value === null || id(value) }],
   ['deploy-marker', { name: value => written(value, ''), placeId: id, carriedRevision: counter }],
   ['rename-marker', { markerId: id, name: value => written(value, ''), markerRevision: counter }],
@@ -551,9 +581,24 @@ function validLocker(value: unknown) {
   return locker !== null && exact(locker, ['items', 'progress']) && validItems(locker.items) && axis(locker.progress) && (locker.progress as number) >= 0
 }
 
+const validHull = (value: unknown) => Array.isArray(value) && value.length <= 16 && value.every(entry => {
+  const unit = fields(entry)
+  return unit !== null && exact(unit, ['id', 'mount', 'remaining', 'own']) && id(unit.id) && id(unit.mount) && durability(unit.remaining) && typeof unit.own === 'boolean'
+})
+const validStored = (value: unknown) => Array.isArray(value) && value.length <= 256 && value.every(entry => {
+  const unit = fields(entry)
+  return unit !== null && exact(unit, ['id', 'remaining']) && id(unit.id) && durability(unit.remaining)
+})
+function validStabilizers(value: unknown) {
+  const stabilizers = fields(value), beside = fields(stabilizers?.beside)
+  return stabilizers !== null && exact(stabilizers, ['allowed', 'stored', 'hull', ...(beside ? ['beside'] : [])]) && typeof stabilizers.allowed === 'boolean' && validStored(stabilizers.stored) && validHull(stabilizers.hull) &&
+    (!beside || exact(beside, ['shipId', 'allowed', 'hull', ...(Object.hasOwn(beside, 'program') ? ['program'] : [])]) && id(beside.shipId) && typeof beside.allowed === 'boolean' && validHull(beside.hull) &&
+      (beside.program === undefined || stabilizerPrograms.includes(beside.program as StabilizerProgram)))
+}
+
 function validShip(value: unknown) {
   const ship = fields(value)
-  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench', 'modules', 'docking', ...(Object.hasOwn(ship, 'locker') ? ['locker'] : [])]) && id(ship.id) && ['allowed', 'refused'].includes(ship.docking as string) &&
+  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench', 'modules', 'docking', 'stabilizers', ...(Object.hasOwn(ship, 'locker') ? ['locker'] : [])]) && id(ship.id) && ['allowed', 'refused'].includes(ship.docking as string) && validStabilizers(ship.stabilizers) &&
     (!Object.hasOwn(ship, 'locker') || validLocker(ship.locker)) && counter(ship.revision) &&
     amount(ship.chargeJ) && amount(ship.capacityJ) && validModules(ship.modules) &&
     validItems(ship.stock) && validMachine(ship.fabricator) && validMachine(ship.bench) && Array.isArray(ship.fuel) && ship.fuel.every(slot => {

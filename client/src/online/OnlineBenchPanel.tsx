@@ -10,7 +10,7 @@ import type { CargoView } from '../../../core/src/gameplay-network/protocol.ts'
 import { EquipmentTransferDialog } from '../ui/EquipmentTransferDialog.tsx'
 import { Button } from '../ui/primitives.tsx'
 import { CarriedCargo } from './CarriedCargo.tsx'
-import { durabilityText, gearName, isSuit, itemName, looseGear } from './cargo.ts'
+import { durabilityText, gearName, isStabilizer, isSuit, itemName, looseGear } from './cargo.ts'
 import { IngredientList, MachineJob, missingFor, occupied } from './MachineJob.tsx'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
@@ -18,7 +18,7 @@ import '../fabricatorPanel.css'
 import '../resourceContainer.css'
 
 const title = 'Gear Crafting Bench', eyebrow = 'Scout / Engineering'
-const nameOf = (recipeId: string) => recipeId === SUIT_REPAIR_ID ? 'Repaired spacesuit' : gearName(recipeId)
+const nameOf = (recipeId: string) => recipeId === SUIT_REPAIR_ID ? 'Repaired gear' : gearName(recipeId)
 const crafted = (definitionId: string): GearInstance => ({ id: 'gear:0:finished', definitionId, remaining: '1000/1', location: { kind: 'inventory' } })
 
 export function OnlineBenchPanel({ requests, onClose, onCue }: OnlinePanelProps) {
@@ -43,7 +43,7 @@ export function OnlineBenchPanel({ requests, onClose, onCue }: OnlinePanelProps)
         onClick={() => requests.send({ kind: 'start-job', machine: 'bench', recipeId, carriedRevision: cargo.revision, shipRevision: ship.revision },
           `${gearName(recipeId)} started.`)}>Start gear crafting</Button>
     </section>
-    <SuitRepair cargo={cargo} requests={requests} state={state} />
+    <GearRepair cargo={cargo} requests={requests} state={state} />
     <ToolUpgrade cargo={cargo} requests={requests} state={state} />
   </>
   return <div className="expedition-ui online-panel resource-container fabricator-console">
@@ -54,7 +54,7 @@ export function OnlineBenchPanel({ requests, onClose, onCue }: OnlinePanelProps)
 
 interface SectionProps { readonly cargo: CargoView; readonly requests: ShipRequests; readonly state: PanelState }
 
-/** The exact amount to restore, or undefined when the suit cannot take it. An empty field asks for a full repair. */
+/** The exact amount to restore, or undefined when the gear cannot take it. An empty field asks for a full repair. */
 function repairAmount(text: string, remaining: string) {
   try {
     const amount = text.trim() ? q.encode(q.decimal(Number(text))) : q.encode(q.sub(q.decimal(1000), q.decode(remaining)))
@@ -63,29 +63,29 @@ function repairAmount(text: string, remaining: string) {
   } catch { return undefined }
 }
 
-function SuitRepair({ cargo, requests, state: { self, blocked } }: SectionProps) {
-  const [suitId, setSuitId] = useState('')
+function GearRepair({ cargo, requests, state: { self, blocked } }: SectionProps) {
+  const [gearId, setGearId] = useState('')
   const [hp, setHp] = useState('')
-  const suits = looseGear(cargo).filter(isSuit)
-  const suit = suits.find(({ id }) => id === suitId) ?? suits[0]
-  const amount = suit && repairAmount(hp, suit.remaining)
+  const worn = looseGear(cargo).filter(gear => isSuit(gear) || isStabilizer(gear))
+  const item = worn.find(({ id }) => id === gearId) ?? worn[0]
+  const amount = item && repairAmount(hp, item.remaining)
   const ingredients = amount && suitRepairIngredients({ amount })
-  const whole = suit?.remaining === '1000/1'
-  return <section className="fabricator-readout" aria-label="Suit repair">
-    <h3>Repair a carried spacesuit</h3>
-    {!suit ? <p>You carry no spacesuit. Take off the one you wear to repair it.</p> : <>
+  const whole = item?.remaining === '1000/1'
+  return <section className="fabricator-readout" aria-label="Gear repair">
+    <h3>Repair a carried spacesuit or stabilizer</h3>
+    {!item ? <p>You carry nothing to repair here. Take off the spacesuit you wear to repair it.</p> : <>
       <div className="container-fields">
-        <label>Spacesuit<select value={suit.id} onChange={event => setSuitId(event.target.value)}>
-          {suits.map(({ id, remaining }, index) => <option key={id} value={id}>Suit {index + 1} · {durabilityText(remaining)}</option>)}
+        <label>Gear<select value={item.id} onChange={event => setGearId(event.target.value)}>
+          {worn.map(({ id, definitionId, remaining }, index) => <option key={id} value={id}>{gearName(definitionId)} {index + 1} · {durabilityText(remaining)}</option>)}
         </select></label>
         <label>HP to restore<input value={hp} placeholder="All" inputMode="decimal" onChange={event => setHp(event.target.value)} /></label>
       </div>
       {ingredients && <IngredientList self={self!} ingredients={ingredients} />}
-      <p>{amount ? `${Math.ceil(repairTicks({ amount }) / 60)} s at ${BENCH_WATTS / 1000} kW. ` : ''}Its modules stay in the suit, unchanged.</p>
-      <Button unavailable={!!blocked} disabledReason={whole ? 'This suit is not damaged.' : !ingredients ? 'Enter no more HP than the suit is missing.'
+      <p>{amount ? `${Math.ceil(repairTicks({ amount }) / 60)} s at ${BENCH_WATTS / 1000} kW. ` : ''}{isSuit(item) && 'Its modules stay in the suit, unchanged.'}</p>
+      <Button unavailable={!!blocked} disabledReason={whole ? 'This is not damaged.' : !ingredients ? 'Enter no more HP than are missing.'
         : occupied(self!, 'bench') ?? missingFor(self!, ingredients)}
-        onClick={() => requests.send({ kind: 'repair-suit', gearId: suit.id, amount: amount!, carriedRevision: cargo.revision, shipRevision: self!.ship!.revision },
-          'Suit repair started.')}>Start suit repair</Button>
+        onClick={() => requests.send({ kind: 'repair-suit', gearId: item.id, amount: amount!, carriedRevision: cargo.revision, shipRevision: self!.ship!.revision },
+          'Repair started.')}>Start repair</Button>
     </>}
   </section>
 }

@@ -17,6 +17,8 @@ import type { Cargo, StoredCargo } from '../ship/item-custody'
 import { finishLocker } from '../ship/utility-locker'
 import { podFailed, type LivePod } from '../ship/live-pod'
 import { runMachines, type LiveMachines } from '../ship/machine-custody'
+import type { LiveStabilizer } from '../ship/stabilizer-custody'
+import type { StabilizerProgram } from '../stabilization/scout-units'
 import { freshSurvival, type SurvivalState } from '../survival/survival'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
 import { unsettled, type Exposure } from './exposure'
@@ -73,6 +75,12 @@ export interface LandedShip {
   readonly door?: 'closed'
   /** Its owner lets other ships dock. */
   readonly docking?: 'allowed'
+  /** Its owner lets the ship beside it put stabilizers on this hull and run them. */
+  readonly stabilizers?: 'allowed'
+  /** Stabilizers on this hull. Its record holds them too, with the wear of its last change. */
+  readonly units?: readonly LiveStabilizer[]
+  /** What the stabilizers that this ship sent do on another hull. */
+  readonly stabilizing?: { readonly hullId: string; readonly program: StabilizerProgram }
 }
 
 interface Admission {
@@ -260,6 +268,10 @@ export interface WorldChange {
   readonly machines?: readonly LiveMachines[]
   /** Ships in flight at the causal tick, for the machines above, each with the one it is docked to. Live ships have flown on since then. */
   readonly flown?: readonly LandedShip[]
+  /** Machines of the ships above that this outcome did not change. Only recovery needs them. */
+  readonly powered?: readonly LiveMachines[]
+  /** What the hull of a ship carries now. Everything else about that ship went on meanwhile. */
+  readonly hulls?: readonly { readonly shipId: string; readonly units: readonly LiveStabilizer[] }[]
   /** Pods whose offline occupant or condition this outcome set, beside the machines above. */
   readonly pods?: readonly { readonly shipId: string; readonly sleeper: string | null; readonly power?: LivePod['power'] }[]
   /** A character that ate one ration. */
@@ -413,7 +425,11 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   }
   const { machineTick } = state
   const recovering = machineTick === undefined
-  for (const ship of [...change.ships ?? [], ...(recovering ? change.flown ?? [] : [])]) ships[ship.shipId] = ship
+  for (const ship of [...(recovering ? change.flown ?? [] : []), ...change.ships ?? []]) ships[ship.shipId] = ship
+  for (const { shipId, units: fitted } of change.hulls ?? []) {
+    const { units, ...ship } = ships[shipId]!
+    ships[shipId] = { ...ship, ...(fitted.length && { units: fitted }) }
+  }
   for (const { runId, ...carried } of change.cargo ?? []) {
     cargo[runId] = carried
     const avatar = avatars[runId]
@@ -432,7 +448,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     journals[runId] = 'mark' in noted ? { ...journal, marks: { revision, entries: recordMark(journal.marks.entries, noted.mark) } }
       : { ...journal, visits: { revision, entries: recordRegionVisit(journal.visits.entries, noted.visit) } }
   }
-  const machines = { ...state.machines }
+  const machines = { ...state.machines, ...(recovering && Object.fromEntries((change.powered ?? []).map(live => [live.shipId, live]))) }
   for (const live of change.machines ?? []) {
     // The outcome holds the machines at its causal tick. They kept running while it settled.
     // During recovery nothing ran, and downtime earns no progress.

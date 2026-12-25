@@ -148,7 +148,9 @@ Core, a reconnect, sleep in the pod and dropped loot. It uses only the public HT
 gameplay protocol. It moves Core's clock forward, and Core still simulates every tick
 while it runs. The [ships check](test/online/readiness-ships.test.cjs)
 takes two players through a meeting in orbit, docking, a visit and a wreck, with Core killed
-at each stage and a week of downtime at the end. Its [last part](test/online/readiness-limits.test.cjs) covers forged and
+at each stage and a week of downtime at the end. The
+[station check](test/online/readiness-station.test.cjs) makes a stabilizer, turns and stops another Scout with it and
+visits the station, also through kills. The [last part](test/online/readiness-limits.test.cjs) covers forged and
 revoked access, abusive input, a lost database and a full zone of 16 moving players, and
 prints the pace that it measured.
 

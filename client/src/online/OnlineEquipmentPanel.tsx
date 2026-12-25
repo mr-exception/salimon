@@ -6,7 +6,7 @@ import { resourceInventoryUsage } from '../../../core/src/crafting/resourceInven
 import type { GearPlace, GearView } from '../../../core/src/gameplay-network/protocol.ts'
 import { EquipmentIcon } from '../rendering/EquipmentIcon.tsx'
 import { Button, EquipmentDialog, Progress } from '../ui/primitives.tsx'
-import { denialOf, durabilityText, gearName, inventoryOf, isSuit, wholeHp } from './cargo.ts'
+import { denialOf, durabilityText, gearName, inventoryOf, isStabilizer, isSuit, wholeHp } from './cargo.ts'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 import '../equipmentUi.css'
 
@@ -39,6 +39,7 @@ export function OnlineEquipmentPanel({ requests, onClose, onCue }: OnlinePanelPr
   function actions(item: GearView) {
     const { id, location: { kind } } = item, name = gearName(item.definitionId)
     const carry = kind !== 'inventory' && place(item, { kind: 'inventory' }, kind === 'equipped' ? 'Take off' : 'Remove from suit', `${name} moved to your inventory.`)
+    if (isStabilizer(item)) return null
     if (!isSuit(item)) return <>{carry}{target && slots.filter(slot => fitted(target.id, slot)?.id !== id).map(slot =>
       place(item, { kind: 'installed', suitId: target.id, slot }, `Install in slot ${slot + 1}`, `${name} installed in slot ${slot + 1}.`))}</>
     if (kind === 'equipped') return carry
@@ -60,12 +61,12 @@ export function OnlineEquipmentPanel({ requests, onClose, onCue }: OnlinePanelPr
     {suits.length > 1 && <label>Suit that gets the modules<select value={target?.id} onChange={event => setSuitId(event.target.value)}>
       {suits.map(({ id, location, remaining }) => <option key={id} value={id}>{suitName(id)} · {location.kind === 'equipped' ? 'worn' : 'carried'} · {durabilityText(remaining)}</option>)}
     </select></label>}
-    {!gear.length && <p>You have no suits or modules.</p>}
+    {!gear.length && <p>You have no gear.</p>}
     <ul className="gear-list" aria-label="Your gear">{gear.map(item => {
       const { id, definitionId, remaining, location } = item, definition = GEAR_DEFINITIONS[definitionId]!
       return <li key={id} data-gear-id={id}>
         <div className="gear-item-heading"><EquipmentIcon gear={item} /><strong>{isSuit(item) ? `${gearName(definitionId)} · ${suitName(id)}` : gearName(definitionId)}</strong></div>
-        <p>{location.kind === 'installed' ? `In ${suitName(location.suitId)}, slot ${location.slot + 1}` : placeNames[location.kind]} · {definition.grams / 1000} kg{isSuit(item) ? '' : ` · ${definition.protection} HP/s protection in a worn suit`}</p>
+        <p>{location.kind === 'installed' ? `In ${suitName(location.suitId)}, slot ${location.slot + 1}` : placeNames[location.kind]} · {definition.grams / 1000} kg{isSuit(item) ? '' : isStabilizer(item) ? ' · works from Scout Storage, on the hull of another Scout' : ` · ${definition.protection} HP/s protection in a worn suit`}</p>
         <Progress label="Condition" value={wholeHp(remaining)} max={1000} unit="HP" />
         <div className="gear-actions">{actions(item)}</div>
       </li>

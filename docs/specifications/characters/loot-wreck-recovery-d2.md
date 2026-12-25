@@ -40,7 +40,7 @@ The owner approved these points and grades for [#1282](https://github.com/mr-exc
 | Content | Points |
 | --- | --- |
 | One gathered item, ration or marker kit | 10 |
-| Suit or suit module | 10 for each item in its recipe, times 2 for a suit or tier 1, times 5 for tier 2, times 20 for tier 3 |
+| Suit or suit module, and a stabilizer (proposed with [#1332](https://github.com/mr-exception/salimon/issues/1332)) | 10 for each item in its recipe, times 2 for a suit, a stabilizer or tier 1, times 5 for tier 2, times 20 for tier 3 |
 | Worn gear | Loses up to half of its points with its condition |
 | Hull of a wreck | 100 |
 | Utility locker of a wreck | 15, half of what went into it |
@@ -111,8 +111,9 @@ complete set of loads and other forces before the step.
 The [fixture](../../../core/test/flight-program/stabilization-fixture.mts)
 uses a synthetic bidirectional couple, versioned mount ratings and
 controlled target/approach bodies. These inputs establish an internal test
-envelope. Live world composition belongs to #1282. The product still needs
-qualified geometry, operating ratings and recipes, and implementation of the approved permissions before deployment becomes available to players.
+envelope. The live world uses the same physical step on Scouts in orbit, with the other
+owner's consent ([live stabilizers](../../architecture/backend/backend-architecture.md#live-stabilizers)).
+Units on wrecks and stations, and upgrades, are not live.
 
 ## Internal Core delivery
 

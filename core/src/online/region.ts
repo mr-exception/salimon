@@ -28,14 +28,16 @@ import { openLootRetention } from '../loot/retention'
 import { openLootRecovery } from '../loot/physical-recovery'
 import { openItemCustody } from '../ship/item-custody'
 import { installedPod, type LivePod } from '../ship/live-pod'
-import { committedMachines, continuesCommitted, openMachineCustody, type MachineShip } from '../ship/machine-custody'
+import { committedMachines, continuesCommitted, openMachineCustody } from '../ship/machine-custody'
 import { aboardGrams, machineLoadPhases, storeUsable, type MachineRequest } from '../ship/machines'
 import { energyLeft, SCOUT_MODULE_BALANCE } from '../ship/scout-modules'
 import { lockerBuilt, lockerStoreId } from '../ship/utility-locker'
 import { shipKey, type LiveTick } from '../ship/ship-custody'
+import { liveStabilizers, openStabilizerCustody, type LiveStabilizer, type StabilizedShip } from '../ship/stabilizer-custody'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
 import type { SimulationTick } from '../simulation/scheduler'
+import { SCOUT_MOUNTS } from '../stabilization/scout-units'
 import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
 import { openGround } from '../world/ground'
 import { LANDING_SITE } from '../world/landing-pad'
@@ -50,12 +52,15 @@ import { openLandingSites } from './landing-sites'
 import { openLifetimes } from './lifetimes'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
 import { applyChange, captureOnline, emptyWorld, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
-  type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
+  lifecycleScope, type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner } from './scanner'
+import { besideShip, isStabilizerAction, linkedShips, openStabilizing, reachesMount } from './stabilizing'
 import { abilities, rested, stepVitals } from './vitals'
 import { hullOf, openWalking, posture } from './walking'
 
-type StarterShip = MachineShip & { readonly state: { readonly starter: { readonly landed: LifecycleFrame } } }
+type StarterShip = StabilizedShip & { readonly state: { readonly starter: { readonly landed: LifecycleFrame } } }
+/** The units on a hull and their places. Their wear is newer in the live world. */
+const fitted = (units: readonly LiveStabilizer[] = []) => units.map(({ id, mount, originId }) => [id, mount, originId].join()).sort().join(';')
 type Intent = Extract<LifecycleRequest, { kind: 'intent' }>
 type FlightIntent = Extract<Intent['intent'], { kind: 'forecast-flight' | 'start-flight' | 'cancel-flight' }>
 type Result = Readonly<Record<string, unknown>>
@@ -119,7 +124,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const policy = liveLootRetention()
   const lifetimes = openLifetimes(policy, walking)
   const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
-  const machinery = openMachineCustody(db)
+  const machinery = openMachineCustody(db), stabilizers = openStabilizerCustody(db, machinery), stabilizing = openStabilizing(station)
   const loot = openLiveLoot(db, regionId, policy)
   const fieldwork = openFieldwork(openStarterField(catalog))
   const journals = openFieldJournals(db, starterWorldPublication)
@@ -517,6 +522,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
             : { kind: 'switch', id: gearId, from, equippedId: intent.wornId, unequipTo: { kind: 'inventory' } }) } }
         })
       }
+      case 'send-stabilizer':
+      case 'take-stabilizer': return moveStabilizer(avatar, intent, commit)
       case 'forecast-flight':
       case 'start-flight':
       case 'cancel-flight': return planFlight(avatar, intent, commit)
@@ -613,10 +620,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return { result: { kind, carriedRevision: String(carried.revision) }, change: { cargo: [{ runId, ...carried }] } }
   }
 
-  /** Machines pay for flight, so a recovered outcome of a flying ship holds both. */
-  const flownWith = ({ world: { ships } }: LifecycleEffect, shipId: string): Pick<WorldChange, 'flown'> => {
-    const ship = ships[shipId], docked = ship?.flight?.docked
-    return ship?.flight ? { flown: [ship, ...docked === undefined ? [] : [ships[docked]!]] } : {}
+  /** Machines pay for flight, so a recovered outcome of a flying ship holds both. So do ships that stabilizers link. */
+  const flownWith = ({ world: { ships }, machines }: LifecycleEffect, shipId: string): Pick<WorldChange, 'flown' | 'powered'> => {
+    const ship = ships[shipId], docked = ship?.flight?.docked, linked = linkedShips(ships, shipId)
+    return ship?.flight ? { flown: [ship, ...docked === undefined ? [] : [ships[docked]!], ...linked],
+      ...(linked.length && { powered: linked.flatMap(({ shipId }) => machines[shipId] ?? []) }) } : {}
   }
 
   /** Settle one request to a machine of the ship the character stands in, together with the live progress it builds on. */
@@ -648,9 +656,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       if (!flight) throw Error('This flight cannot stop safely now')
       const settled = await machinery.giveBack(carrier(run), live, Number(intent.shipRevision), !!flight.program, tick, session)
       return { result: { kind: 'flight-cancelled', shipRevision: String(settled.revision) },
-        change: { ships: [{ ...ship, flight }], machines: [settled.live], stored: settled.stored } }
+        change: { ...flownWith(effect, shipId), ships: [{ ...ship, flight }], machines: [settled.live], stored: settled.stored } }
     }
     const { program } = intent
+    // The units would hold on to a hull that flies away, or be crushed at a port.
+    if (ship.units?.length && !['undocking', 'steadying'].includes(program)) throw Error('Take the stabilizers off the hull first')
     const committed = await ships.findOne({ _id: shipKey(regionId, shipId) }, { session })
     if (!committed) throw Error('Ship is unavailable')
     let site: Vec3 | undefined
@@ -687,7 +697,26 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (energyLeft(live.machines.modules, 'thruster') < reserveQ) throw Error('The thrusters are too worn for this flight')
     const reserved = await machinery.setAside(carrier(run), live, reserveQ, Number(intent.shipRevision), tick, session)
     return { result: { kind: 'flight-started', ...quoted, shipRevision: String(reserved.revision) },
-      change: { ships: [{ ...ship, flight }, ...freed ? [freed] : []], machines: [reserved.live], stored: reserved.stored } }
+      change: { ...flownWith(effect, shipId), ships: [{ ...ship, flight }, ...freed ? [freed] : []], machines: [reserved.live], stored: reserved.stored } }
+  }
+
+  /** Send a stored stabilizer to the hull beside the own ship, or take one off that hull or the own one. */
+  async function moveStabilizer(avatar: Avatar, intent: Extract<Intent['intent'], { kind: 'send-stabilizer' | 'take-stabilizer' }>, { session, tick, effect }: Commit):
+    Promise<{ result: Result; change: WorldChange }> {
+    const { gearId } = intent, shipRevision = Number(intent.shipRevision), { ships } = effect.world, shipId = avatar.ownedShipId
+    const ship = shipId === undefined ? undefined : ships[shipId], live = shipId === undefined ? undefined : effect.machines[shipId]
+    if (!avatar.seated || !ship || !live || avatar.frame.supportId !== shipId) throw Error('Only the seated owner can move stabilizers')
+    requireAwake(avatar)
+    const beside = besideShip(ships, shipId), hull = intent.kind === 'take-stabilizer' && ship.units?.some(({ id }) => id === gearId) ? ship : beside
+    if (!hull) throw Error('No ship is beside this one')
+    const mount = intent.kind === 'send-stabilizer' ? intent.mount : hull.units?.find(({ id }) => id === gearId)?.mount
+    if (mount === undefined || !Object.hasOwn(SCOUT_MOUNTS, mount) || hull !== ship && !reachesMount(ship, hull, mount)) throw Error('This place on the hull is out of reach')
+    if (intent.kind === 'send-stabilizer' && hull.stabilizers !== 'allowed') throw Error('The owner of the other ship does not allow stabilizers')
+    const run = await requireLive(avatar, session), hullId = hull.shipId, units = hull.units ?? []
+    const moved = intent.kind === 'send-stabilizer' ? await stabilizers.send(carrier(run), live, { hullId, gearId, mount, shipRevision }, units, tick, session)
+      : await stabilizers.take(carrier(run), live, { hullId, gearId, shipRevision }, units, tick, session)
+    return { result: { kind: intent.kind === 'send-stabilizer' ? 'stabilizer-sent' : 'stabilizer-taken', gearId, mount, shipRevision: String(moved.revision) },
+      change: { ...flownWith(effect, shipId), machines: [moved.live], stored: moved.stored, hulls: [{ shipId: hullId, units: moved.hull }] } }
   }
 
   /** Join this transaction to the account's live session and the character's current presence. */
@@ -832,7 +861,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     domain: {
       step(state, tick, commands, blocked) {
         // Machines run first, so a request at this tick builds on the work that this tick paid for.
-        const flown = scanner.pulse(flights.step(stepMachines(state, tick.tick), tick), tick)
+        const powered = stepMachines(state, tick.tick)
+        const flown = scanner.pulse(stabilizing.step(powered, flights.step(powered, tick), tick.tick, blocked.has(lifecycleScope)), tick)
         const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, avatar => climateOf(flown, avatar)), tick, commands, blocked, (state, at) => {
           const work = gathering.complete(state, at)
           return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) ?? lifetimes.due(work.state, tick) }
@@ -840,7 +870,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         let world = walking.walk(next.state, tick.fence, tick.tick)
         for (const { command } of commands) {
           if (command.kind !== 'act') continue
-          const acted = (['open', 'close', 'stand', 'allow-docking', 'refuse-docking'].includes(command.action) ? walking : gathering)
+          const acted = isStabilizerAction(command.action) ? stabilizing.act(world, tick.fence, command) : (['open', 'close', 'stand', 'allow-docking', 'refuse-docking'].includes(command.action) ? walking : gathering)
             .act(world, tick.fence, command)
           world = acted ?? world
           options.settled(command.token, { accepted: acted !== null })
@@ -874,10 +904,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       },
       async validate(state, _tick, session) {
         const online = await presences.find({ regionId, state: 'online' }, { session }).toArray()
-        const landed = await ships.find({ regionId }, { session, projection: { shipId: 1, 'state.funding.clock': 1 } }).toArray()
+        const landed = await ships.find({ regionId }, { session, projection: { shipId: 1, 'state.funding.clock': 1, 'state.stabilizers': 1 } }).toArray()
         if (online.length !== Object.keys(state.avatars).length || landed.length !== Object.keys(state.ships).length ||
             online.some(row => state.avatars[row._id]?.presenceRevision !== row.revision) ||
-            landed.some(ship => !Object.hasOwn(state.ships, ship.shipId) || !continuesCommitted(state.machines[ship.shipId], ship)) ||
+            landed.some(ship => !Object.hasOwn(state.ships, ship.shipId) || !continuesCommitted(state.machines[ship.shipId], ship) ||
+              fitted(state.ships[ship.shipId]!.units) !== fitted(liveStabilizers(ship))) ||
             await runs.countDocuments({ _id: { $in: online.map(row => row._id) }, status: 'alive' }, { session }) !== online.length) {
           throw Error('Online region disagrees with canonical character presence or ships')
         }

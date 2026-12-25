@@ -7,7 +7,7 @@ export interface GearRecipe { readonly definitionId: string; readonly mineral: n
 /** Craft times, with the predecessor gram costs that interpret earlier browser receipts. */
 export const GEAR_RECIPES: Readonly<Record<string, GearRecipe>> = Object.freeze(Object.fromEntries(Object.entries(GEAR_DEFINITIONS).map(([id, d]) => {
   const tier = d.tier ?? 0
-  const [mineral, biomass, seconds] = d.kind === 'suit' ? [2000, 1000, 60] : tier === 3 ? [3000, 1000, 60] : tier === 2 ? [1500, 500, 30]
+  const [mineral, biomass, seconds] = d.kind === 'stabilizer' ? [4000, 1000, 60] : d.kind === 'suit' ? [2000, 1000, 60] : tier === 3 ? [3000, 1000, 60] : tier === 2 ? [1500, 500, 30]
     : d.hazard === 'temperature' ? [400, 100, 15] : d.hazard === 'radiation' ? [500, 0, 15] : [200, 300, 15]
   return [id, Object.freeze({ definitionId: id, mineral: mineral!, biomass: biomass!, ticks: seconds! * 60 })]
 })))
@@ -15,7 +15,8 @@ export const GEAR_RECIPES: Readonly<Record<string, GearRecipe>> = Object.freeze(
 /** The provisional R1 whole-item catalog. These costs also interpret saved counted receipts. */
 export const COUNTED_GEAR_INGREDIENTS: Readonly<Record<string, Ingredients>> = Object.freeze(Object.fromEntries(
   Object.entries(GEAR_DEFINITIONS).map(([id, gear]) => [id, Object.freeze<Ingredients>(
-    gear.kind === 'suit' ? { mineral: 2, biomass: 2 }
+    gear.kind === 'stabilizer' ? { mineral: 4, biomass: 2 }
+      : gear.kind === 'suit' ? { mineral: 2, biomass: 2 }
       : gear.tier === 3 ? { mineral: 3, biomass: 2 }
       : gear.tier === 2 ? { mineral: 2, biomass: 1 }
       : gear.hazard === 'radiation' ? { mineral: 1 } : { mineral: 1, biomass: 1 },
@@ -28,7 +29,10 @@ export interface ToolUpgradeRecipe {
   readonly workUnitsPerTick: number
 }
 
-/** The provisional R1 playtest repair and tool recipes. */
+/** What the bench can restore. A module or a tool wears out for good. */
+export const isRepairable = (definitionId: string) => ['suit', 'stabilizer'].includes(GEAR_DEFINITIONS[definitionId]?.kind ?? '')
+
+/** The provisional R1 playtest repair and tool recipes. Stabilizers are repaired like suits. */
 export const SUIT_REPAIR_RECIPE: CountedRepairRecipe = Object.freeze({ id: 'r1-playtest-mineral-repair-v1', itemId: 'mineral', hpPerItem: '1000/1' })
 export const TOOL_UPGRADES: readonly ToolUpgradeRecipe[] = Object.freeze([
   Object.freeze({ id: 'r1-playtest-gathering-tool-v1', ingredients: Object.freeze({ mineral: 2 }), workUnitsPerTick: 24 }),

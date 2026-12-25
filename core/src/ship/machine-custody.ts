@@ -98,22 +98,24 @@ export function openMachineCustody(db: Db) {
 
   const storedFor = (ship: MachineShip, actorId: string) => grantedContainers(ship, actorId).map(id => storedCargo(ship, id))
 
-  /** Commit live machines after one change to their energy. A null revision accepts whatever is committed. */
+  /** Commit live machines after one change to their energy, and to what else the ship holds. A null revision accepts whatever is committed. */
   async function commitLive(regionId: string, live: LiveMachines, shipRevision: number | null, tick: LiveTick, session: ClientSession,
-    change: (power: PowerLedger) => PowerLedger) {
+    change: (power: PowerLedger) => PowerLedger, refit: (ship: MachineShip) => MachineShip['state'] = ship => ship.state) {
     verifyShipTick(tick)
     const { shipId } = live
     const ship = await ships.findOne({ _id: shipKey(regionId, shipId), regionId, shipId }, { session })
     if (!ship || !continuesCommitted(live, ship)) throw new MachineCustodyConflict('Live machines do not continue the committed ship')
     if (shipRevision !== null && ship.revision !== shipRevision) throw Error('Stale flight request revision')
     const machines = { ...live.machines, power: change(live.machines.power) }
-    const state = recorded(ship, machines, tick)
+    const state = recorded({ ...ship, state: refit(ship) }, machines, tick)
     await commitPod(machines, session)
     const { revision } = await commitShipCustody(db, ship, state, session)
     return { ship: { ...ship, revision, state }, revision, live: { shipId, since: tick, machines } satisfies LiveMachines }
   }
 
   return {
+    commit: commitLive,
+
     async settle(binding: CharacterBinding, live: LiveMachines, request: MachineRequest, observed: MachineRevisions,
       tick: LiveTick, session: ClientSession): Promise<{ carried: Cargo; stored: StoredCargo[]; live: LiveMachines; revision: number }> {
       verifyShipTick(tick)

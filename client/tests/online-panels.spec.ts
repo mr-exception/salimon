@@ -158,7 +158,7 @@ test('the Fabricator starts from shared stock, pauses without energy and hands o
 test('the bench crafts gear, repairs a carried suit and upgrades the tool', async ({ page }, info) => {
   await open(page, 'bench')
   const bench = page.getByRole('region', { name: 'Gear Crafting Bench', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
-  await expect(bench).toContainText('This suit is not damaged.')
+  await expect(bench).toContainText('This is not damaged.')
   await bench.getByRole('button', { name: 'Upgrade gathering tool' }).click()
   await expect(feedback(page)).toHaveText('Gathering tool upgraded.')
   await expect(bench.getByRole('region', { name: 'Gathering tool' })).toHaveCount(0)
@@ -169,10 +169,10 @@ test('the bench crafts gear, repairs a carried suit and upgrades the tool', asyn
     server.publish()
   })
   await bench.getByLabel('HP to restore').fill('0.75')
-  await expect(bench).toContainText('Enter no more HP than the suit is missing.')
+  await expect(bench).toContainText('Enter no more HP than are missing.')
   await bench.getByLabel('HP to restore').fill('')
-  await bench.getByRole('button', { name: 'Start suit repair' }).click()
-  await expect(feedback(page)).toHaveText('Suit repair started.')
+  await bench.getByRole('button', { name: 'Start repair' }).click()
+  await expect(feedback(page)).toHaveText('Repair started.')
   await expect(player).not.toContainText('Basic spacesuit')
   await page.evaluate(() => window.server.step(10))
   await page.screenshot({ path: info.outputPath('bench.png') })
@@ -517,6 +517,47 @@ test('a waiting pilot docks once the other owner allows it, and undocks behind c
   await expect(dialog).toContainText('Other Scouts may dock with yours.')
   await button('Refuse docking').click()
   await expect(dialog).toContainText('Other Scouts may not dock with yours.')
+})
+
+test('a pilot stops the turn of the Scout beside with stabilizers that its owner allows, and takes them back', async ({ page }, info) => {
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), part = dialog.getByRole('region', { name: 'Stabilizers', exact: true })
+  const button = (name: string) => part.getByRole('button', { name, exact: true })
+  const beside = (values: object) => page.evaluate(values => {
+    const { server } = window, positionM = [0, 2_841_085, 0] as const
+    const flight = { status: 'holding', altitudeM: 100_000, speedMps: 3500, positionM, velocityMps: [3500, 0, 0], heading: [1, 0, 0] } as const
+    server.scout = { ...server.scout, closed: true, positionM, flight }
+    server.stabilizers = { ...server.stabilizers, stored: [{ id: 'gear:0:worn', remaining: '1/2' }, { id: 'gear:0:new', remaining: '1000/1' }],
+      beside: { shipId: 'other', allowed: true, hull: [], ...values } }
+    server.publish()
+  }, values)
+  await beside({ allowed: false })
+  await dialog.getByRole('button', { name: 'Take the pilot chair' }).click()
+  await expect(part).toContainText('The other owner does not allow stabilizers. They can allow it from their pilot chair.')
+  await beside({})
+  await button('Send a stabilizer').click()
+  await expect(feedback(page)).toHaveText('The stabilizer is on the other Scout.')
+  // The best unit goes to the first free place.
+  expect((await requests(page)).at(-1)).toMatchObject({ kind: 'send-stabilizer', gearId: 'gear:0:new', mount: 'bow-port' })
+  await button('Stop its turn').click()
+  await expect(feedback(page)).toHaveText('They stop its turn.')
+  await expect(button('Stop its turn')).toHaveAttribute('aria-pressed', 'true')
+  await part.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('stabilizers.png') })
+  await button('End the program').click()
+  await expect(button('End the program')).toHaveCount(0)
+  await button('Take back: Bow, port side').click()
+  await expect(part.getByRole('list', { name: 'Stabilizers that you sent' })).toHaveCount(0)
+
+  await button('Allow stabilizers').click()
+  await expect(part).toContainText('A Scout beside yours may turn it with stabilizers.')
+  await page.evaluate(() => {
+    const { server } = window
+    server.stabilizers = { allowed: true, stored: [], hull: [{ id: 'gear:0:theirs', mount: 'aft-port', remaining: '900/1', own: false }] }
+    server.publish()
+  })
+  await button('Take off: Stern, port side').click()
+  await expect(feedback(page)).toHaveText('The stabilizer is in your storage.')
 })
 
 test('a pilot flies to the station, docks with the port that is kept for the Scout, and stops a turn first', async ({ page }, info) => {

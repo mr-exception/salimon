@@ -3,6 +3,7 @@ import type { Db } from 'mongodb'
 import type { Clock } from '../accounts/lifecycle'
 import type { ConnectionEnd, GameplayAuthority, GameplayConnection, GameplayTransport } from '../gameplay-network/gateway'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
+import { STABILIZER_ID } from '../crafting/equipment'
 import { gearJobTicks } from '../crafting/gear-bench'
 import { resourceInventoryUsage } from '../crafting/resourceInventory'
 import { FABRICATOR_TICKS } from '../crafting/scoutFabricator'
@@ -22,6 +23,7 @@ import { wornInventory, type Exposure } from './exposure'
 import { flightStatus, stationPort } from './flights'
 import { lockerBuilt, UTILITY_LOCKER } from '../ship/utility-locker'
 import { openOnlineRegion } from './region'
+import { besideShip, unitViews } from './stabilizing'
 import { posture } from './walking'
 import { inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type LiveFlight, type LiveLoot, type OnlineCommand, type OnlineState, type World } from './region-state'
 
@@ -77,8 +79,16 @@ const machineView = (job: { readonly id: number; readonly recipeId: string; read
   ...(job && { job: { id: job.id, recipeId: job.recipeId, progress: 1 - job.remainingTicks / ticks, paused: job.powerPaused } }),
   ...(output && { output: { jobId: output.jobId, recipeId: output.recipeId } }) })
 
+/** What the pilot of a ship sees of the stabilizers in its storage, on its hull and on the one beside. */
+function stabilizersView(stores: readonly StoredCargo[], ships: World['ships'], shipId: string): ShipView['stabilizers'] {
+  const own = ships[shipId], beside = besideShip(ships, shipId), program = own?.stabilizing?.program
+  const stored = stores.flatMap(({ inventory: { equipment } }) => equipment?.instances ?? []).filter(({ definitionId }) => definitionId === STABILIZER_ID)
+  return { allowed: own?.stabilizers === 'allowed', stored: stored.map(({ id, remaining }) => ({ id, remaining })), hull: unitViews(own?.units, shipId),
+    ...(beside && { beside: { shipId: beside.shipId, allowed: beside.stabilizers === 'allowed', hull: unitViews(beside.units, shipId), ...(program && { program }) } }) }
+}
+
 /** What the ship's own panels show aboard. */
-function shipView(stores: readonly StoredCargo[], machines: ShipMachines, docking: ShipView['docking']): ShipView {
+function shipView(stores: readonly StoredCargo[], machines: ShipMachines, ships: World['ships']): ShipView {
   const { power, fuel, fabricator, bench, modules, pod, locker } = machines
   const { shipId, revision } = stores[0]!
   const stock: Record<string, number> = {}
@@ -92,7 +102,8 @@ function shipView(stores: readonly StoredCargo[], machines: ShipMachines, dockin
       remaining: 1 - Number(slot.generatedJ60) / (60 * scoutFuelCatalog(fuel.catalogVersion).get(slot.itemId).yieldJoules) }),
     fabricator: machineView(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
     bench: machineView(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray),
-    modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) }, docking,
+    modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) },
+    docking: ships[shipId]?.docking ?? 'refused', stabilizers: stabilizersView(stores, ships, shipId),
     ...(locker && { locker: { items: locker.items, progress: locker.completedTicks / UTILITY_LOCKER.ticks } }) }
 }
 
@@ -261,7 +272,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       return { snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
-          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world.ships[own.frame.supportId]?.docking ?? 'refused') }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
+          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world.ships) }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
         ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),
         ...(climate && { climate }), ...(own.exposure && (own.exposure.meters || own.exposure.harm) && { exposure: exposureView(own.exposure) }),
         ...(scanning !== undefined && { scanner: region.scanner.chart(world, scanning) }),

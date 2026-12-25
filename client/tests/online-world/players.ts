@@ -92,13 +92,16 @@ export async function join(browser: Browser, role: string, viewport: { width: nu
   return player
 }
 
+/** Where a spot of the shared ground is on the screen, and whether no panel covers it there. */
+const onScreen = ({ page }: Player, spot: Point2) => page.evaluate(([x, y]) => {
+  const { x: left, y: top } = new DOMPoint(x, y).matrixTransform(document.querySelector<SVGGElement>('.top-down-scene > g')!.getScreenCTM()!)
+  return { left, top, open: !!document.elementFromPoint(left, top)?.closest('.top-down-scene') }
+}, spot)
+
 /** Right-click a spot of the shared ground. */
-export async function clickGround({ page }: Player, [x, y]: Point2) {
-  const [left, top] = await page.evaluate(([x, y]) => {
-    const { x: left, y: top } = new DOMPoint(x, y).matrixTransform(document.querySelector<SVGGElement>('.top-down-scene > g')!.getScreenCTM()!)
-    return [left, top] as const
-  }, [x, y] as const)
-  await page.mouse.click(left, top, { button: 'right' })
+export async function clickGround(player: Player, spot: Point2) {
+  const { left, top } = await onScreen(player, spot)
+  await player.page.mouse.click(left, top, { button: 'right' })
 }
 
 /** Core plans routes around Scouts and outcrops, not around people. Step past anyone in the way first. */
@@ -142,6 +145,8 @@ export async function travel(player: Player, goal: Point2) {
       if (!free(player, to)) to = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].map(([x, y]): Point2 => [to[0] + x!, to[1] + y!]).find(spot => free(player, spot)) ?? to
     }
     to = aroundPeople(player, from, to)
+    // In a small window the help at the bottom covers part of the ground.
+    while (distance(from, to) > 2 && !(await onScreen(player, to)).open) to = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]
     await clickGround(player, to)
     await expect.poll(() => distance(canonical(player, id), to), { intervals: [50] }).toBeLessThan(.1)
   }

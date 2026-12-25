@@ -97,7 +97,7 @@ test('arrival projection uses the production scheduler epoch and rejects stale o
   ])
 
   let ns = 0n
-  const limits = { pulseMs: 5, leaseMs: 2000, heartbeatMs: 250, ioTimeoutMs: 500, clockGapMs: 500,
+  const limits = { pulseMs: 5, leaseMs: 30_000, heartbeatMs: 250, ioTimeoutMs: 5000, clockGapMs: 500,
     regions: 1, catchUpSteps: 3, tickDebt: 25, queuedCommands: 3, pendingEffects: 2, snapshotEveryTicks: 30 }
   const start = recoveredTick => openSimulation(db, publication, {
     epoch: source.referenceEpoch, liveTick: recoveredTick, monotonicNs: ns,

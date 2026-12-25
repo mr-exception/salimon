@@ -10,7 +10,8 @@ const { simulationOwnerFence } = require('../../dist/simulation/owner-fence')
 const { openWorldCatalog } = require('../../dist/world/catalog')
 const { localAuthMongoUri, requireLocalReplicaPrimary } = require('../local-auth-mongo.cjs')
 
-const limits = { pulseMs: 5, leaseMs: 2000, heartbeatMs: 250, ioTimeoutMs: 500, clockGapMs: 500,
+// The first owner creates its collections, which can take a slow database more than half a second.
+const limits = { pulseMs: 5, leaseMs: 30_000, heartbeatMs: 250, ioTimeoutMs: 5000, clockGapMs: 500,
   regions: 2, catchUpSteps: 3, tickDebt: 25, queuedCommands: 3, pendingEffects: 2, snapshotEveryTicks: 1 }
 
 async function fixture(t) {

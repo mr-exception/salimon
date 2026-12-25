@@ -366,6 +366,23 @@ need grades, and no scoring formula or grade thresholds are approved ([#1282](ht
 wreck, which players cannot see or reach yet ([#1282](https://github.com/mr-exception/salimon/issues/1282)). A new Scout can be placed over loot on a free
 site. The loot is kept, but nobody can reach the part of the ground under a hull.
 
+### Live field journals
+
+Every living character has one private journal ([#1299](https://github.com/mr-exception/salimon/issues/1299)). The
+[journal record](../../../core/src/exploration/journal-custody.ts) is keyed by run and names its account and
+publication. It holds up to 256 marks and the last 128 surface regions that the character went to, each with its own
+revision. The [shared rules](../../implementation/browser-planet-surface.md#shared-exploration-rules) decide what may be written.
+
+Core records a visit when a character stands outdoors in another region than its latest visit names. That is one
+settled outcome like any other lifecycle outcome, and it waits behind all of them. Steps within a region write nothing.
+Seeing a region, being aboard a ship, reconnecting and a restart are no visits.
+
+The record is the only durable copy. The region owner reads it when the character enters and drops its copy when the character
+leaves or Core stops, so checkpoints do not contain it. A journal survives sleep, a lost connection and Stasis Transfer.
+After death nobody can read or change it, and the next character starts with an empty one. Only the owning run and account
+can use it. A full list of marks refuses a new one and still updates a known one. Players cannot write marks or read the
+journal yet ([#1301](https://github.com/mr-exception/salimon/issues/1301)).
+
 ### Live gear
 
 `self.cargo.gear` and each entry of `self.storage` list suits and modules with their identity,

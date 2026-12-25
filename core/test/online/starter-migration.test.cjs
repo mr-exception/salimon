@@ -81,6 +81,8 @@ for (const [index, superseded] of supersededStarterPublications.entries()) test(
   const outcropId = region + ':west:mineral'
   const depletion = { _id: shipKey(siteId, outcropId), siteId, outcropId, removedGrams: 5000 }
   await world.collection('world_outcrop_depletion').insertOne({ ...depletion, publication: { ...superseded } })
+  const notes = { _id: settlers[1].runId, version: 1, accountId: accounts[1].id, marks: { revision: 3, entries: [] }, visits: { revision: 0, entries: [] } }
+  await world.collection('field_journals').insertOne({ ...notes, publication: { ...superseded } })
 
   const kept = ['characters', 'ship_custody', 'stasis_pods', 'spawn_bindings', 'starter_site_reservations', 'presence_records']
   const contents = () => Promise.all(kept.map(name => world.collection(name).find().sort({ _id: 1 }).toArray()))
@@ -129,6 +131,7 @@ for (const [index, superseded] of supersededStarterPublications.entries()) test(
   assert.deepEqual(migrated, before)
   assert.deepEqual(await world.collection('world_outcrop_depletion').findOne(),
     { ...depletion, publication: { ...starterWorldPublication } })
+  assert.deepEqual(await world.collection('field_journals').findOne(), { ...notes, publication: { ...starterWorldPublication } })
 
   // This depletion has no operation behind it, and an owner refuses balances it cannot explain.
   await assert.rejects(world.start(), /No verified physical checkpoint/)

@@ -1,4 +1,7 @@
 import type { Loot } from '../characters/loot-custody'
+import type { FieldJournal } from '../exploration/journal-custody'
+import { recordMark, recordRegionVisit } from '../exploration/field-marks'
+import type { FieldMark, RegionVisit } from '../exploration/surface-field'
 import type { LifecycleFrame } from '../characters/run-persistence'
 import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
 import type { ShipFlight } from '../flight/scout-flight'
@@ -120,6 +123,14 @@ export interface GatherRequest {
   readonly work: number
 }
 
+/** A character that came into another surface region than its latest visit names. */
+export interface VisitRequest {
+  readonly kind: 'visit'
+  readonly avatar: Avatar
+  readonly revision: number
+  readonly visit: RegionVisit
+}
+
 /** A ship that hit the ground too fast, as of the tick it did. */
 export interface CrashEvent { readonly kind: 'crash'; readonly shipId: string; readonly tick: string }
 
@@ -129,7 +140,7 @@ export interface PodFailureEvent { readonly kind: 'pod-failure'; readonly shipId
 type AvatarEvent = { readonly kind: 'disconnect' | 'expire' | 'die'; readonly avatar: Avatar }
 
 export interface LifecycleEffect {
-  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest
+  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest
   /** Physical facts at the causal tick. No other lifecycle outcome can settle before this one. */
   readonly world: World
   /** Ship machines after their work at the causal tick. */
@@ -161,6 +172,8 @@ export interface OnlineState extends World {
   readonly cargo: Readonly<Record<string, Cargo>>
   /** Committed ship storage that each of those characters may use, read again on entering. */
   readonly storage: Readonly<Record<string, readonly StoredCargo[]>>
+  /** Committed private journals of those characters, read again on entering. */
+  readonly journals: Readonly<Record<string, FieldJournal>>
 }
 
 /** Durable recovery overlay for one lifecycle outcome. */
@@ -186,19 +199,23 @@ export interface WorldChange {
   readonly fed?: string
   /** Containers as this outcome left them. An empty one is gone. */
   readonly loot?: readonly LiveLoot[]
+  /** The whole journal of a character that enters. */
+  readonly journal?: FieldJournal & { readonly runId: string }
+  /** One new or updated entry of a journal, with the revision that it made. */
+  readonly noted?: { readonly runId: string; readonly revision: number } & ({ readonly mark: FieldMark } | { readonly visit: RegionVisit })
   readonly gathered?: { readonly runId: string; readonly depositId: string; readonly remaining: number; readonly work: number }
 }
 
 /** Lifecycle outcomes settle one at a time, so every effect sees the preceding one. */
 export const lifecycleScope = 'character-lifecycle'
-export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, cargo: {}, storage: {} }
+export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, cargo: {}, storage: {}, journals: {} }
 
 export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Avatar => avatar?.fence === fence
 
 /** Admit walking input at once and lifecycle requests one at a time. */
 export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   commands: readonly SimulationCommand<OnlineCommand>[], blocked: ReadonlySet<string>,
-  gathered: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest } = state => ({ state })) {
+  due: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest | VisitRequest } = state => ({ state })) {
   const queue = [...state.queue]
   const walks = { ...state.walks }
   const tools = { ...state.tools }
@@ -244,7 +261,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
     else avatars = { ...avatars, [avatar.runId]: { ...avatar, fence: 0 } }
   }
   let next: OnlineState = { ...state, avatars, queue, walks, tools }
-  if (!request) ({ state: next, request } = gathered(next, tick.tick))
+  if (!request) ({ state: next, request } = due(next, tick.tick))
   // No outcome is pending, so what thrust used is already part of these machines.
   next = { ...next, thrust: {} }
   return { state: next,
@@ -281,6 +298,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   const deposits = { ...state.deposits }
   const cargo = { ...state.cargo }
   let storage = { ...state.storage }
+  const journals = { ...state.journals }
   let loot = { ...state.loot }
   for (const changed of change.avatars ?? []) {
     const { runId, fence } = changed
@@ -303,12 +321,25 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     delete tools[runId]
     delete cargo[runId]
     delete storage[runId]
+    delete journals[runId]
   }
   const { machineTick } = state
   const recovering = machineTick === undefined
   for (const ship of [...change.ships ?? [], ...(recovering ? change.flown ?? [] : [])]) ships[ship.shipId] = ship
   for (const { runId, ...carried } of change.cargo ?? []) cargo[runId] = carried
   if (change.access) storage[change.access.runId] = change.access.storage
+  if (change.journal) {
+    const { runId, ...journal } = change.journal
+    journals[runId] = journal
+  }
+  const { noted } = change
+  // During recovery nobody has entered yet, and entering reads the committed journal.
+  const journal = noted && journals[noted.runId]
+  if (journal) {
+    const { runId, revision } = noted
+    journals[runId] = 'mark' in noted ? { ...journal, marks: { revision, entries: recordMark(journal.marks.entries, noted.mark) } }
+      : { ...journal, visits: { revision, entries: recordRegionVisit(journal.visits.entries, noted.visit) } }
+  }
   const machines = { ...state.machines }
   for (const live of change.machines ?? []) {
     // The outcome holds the machines at its causal tick. They kept running while it settled.
@@ -355,7 +386,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
       tools[runId] = rest
     }
   }
-  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, cargo, storage }
+  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, cargo, storage, journals }
 }
 
 const codecVersion = 1

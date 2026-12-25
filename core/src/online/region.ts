@@ -503,6 +503,26 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
           ({ inventory: removeCountItem(inventory, itemId, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG) }))
         return { result, change: { ...change, fed: runId } }
       }
+      case 'record-mark': {
+        const { name, note, landmarkId } = intent
+        const mark = fieldwork.mark(avatar, name, note, landmarkId)
+        const revision = await journals.keep(await requireLive(avatar, session), mark, session)
+        return { result: { kind: 'marked', mark, revision: String(revision) }, change: { noted: { runId, revision, mark } } }
+      }
+      case 'deploy-marker': {
+        const { name, placeId, carriedRevision } = intent
+        requireAwake(avatar)
+        const spot = fieldwork.spot(avatar, placeId)
+        const { result, change } = await rearrange(avatar, 'marker-deployed', carriedRevision, session, fieldwork.spendKit)
+        const marker = await markers.place({ runId, name, ...spot }, context.tick, session)
+        return { result: { ...result, markerId: marker.markerId, name: marker.name }, change: { ...change, marker } }
+      }
+      case 'rename-marker': {
+        const { markerId, name, markerRevision } = intent
+        await requireLive(avatar, session)
+        const marker = await markers.rename(runId, markerId, name, Number(markerRevision), session)
+        return { result: { kind: 'marker-renamed', markerId, name: marker.name, markerRevision: String(marker.revision) }, change: { marker } }
+      }
       case 'upgrade-tool': {
         const { recipeId, carriedRevision } = intent
         const shipId = avatar.frame.supportId
@@ -828,5 +848,5 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return stores.length && live ? { stores, machines: live.machines } : undefined
   }
   const lootInReach = (state: OnlineState, avatar: Avatar) => Object.values(state.loot).filter(container => loot.reaches(avatar, container))
-  return { ...region, gathering, lootInReach, storageInReach, shipInUse, outside, nearby: walking.nearby }
+  return { ...region, gathering, fieldwork, lootInReach, storageInReach, shipInUse, outside, nearby: walking.nearby, nearest: walking.nearest }
 }

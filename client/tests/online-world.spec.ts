@@ -194,7 +194,7 @@ test('AC-2 an outage, a replaced session, a stale catalog and a sign-out block p
   })
 
   await test.step('a Core with another protocol version', async () => {
-    await network(player, { subprotocol: 'salimon.gameplay.v2' })
+    await network(player, { subprotocol: 'salimon.gameplay.v1' })
     await server(player, false)
     await expect(notice).toContainText('Connection lost')
     await server(player, true)

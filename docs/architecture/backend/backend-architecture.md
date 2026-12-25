@@ -138,7 +138,7 @@ Core can attach the [gameplay gateway](../../../core/src/gameplay-network/gatewa
 to its existing HTTP server only when B1 sessions and a live simulation are
 supplied. Reverse-proxied upgrades must arrive through the configured immediate
 trusted ingress with HTTPS asserted. The gateway requires the exact configured
-client Origin, the B1 access cookie and the `salimon.gameplay.v1` subprotocol on
+client Origin, the B1 access cookie and the `salimon.gameplay.v2` subprotocol on
 `/api/v1/gameplay`. It rechecks session and gameplay eligibility before owner
 requests and visible replies and closes idle peers on revocation. A new approved
 connection replaces the old connection for that account. The live owner verifies
@@ -402,8 +402,11 @@ Seeing a region, being aboard a ship, reconnecting and a restart are no visits.
 The record is the only durable copy. The region owner reads it when the character enters and drops its copy when the character
 leaves or Core stops, so checkpoints do not contain it. A journal survives sleep, a lost connection and Stasis Transfer.
 After death nobody can read or change it, and the next character starts with an empty one. Only the owning run and account
-can use it. A full list of marks refuses a new one and still updates a known one. Players cannot write marks or read the
-journal yet ([#1301](https://github.com/mr-exception/salimon/issues/1301)).
+can use it. A full list of marks refuses a new one and still updates a known one.
+
+`record-mark` writes down the spot on which the character stands, or a published feature within 12 m of it. `read-notebook`
+returns part of one section from the published world, without a transaction. A full notebook would not fit into one message, so it
+comes in pages of 32 entries.
 
 ### Live field markers
 
@@ -416,8 +419,14 @@ deployed it, its name and the kit itself. One transaction takes one kit out of t
 - Only the character that deployed a marker may rename it, against the revision it saw. The place never changes.
 - A marker stays for good, also after its character dies. It is no loot, and nobody can take it out or get it from someone else.
 
-Like loot, the records are canonical. A restart reads them again and refuses to start on a difference. No player can deploy
-one yet ([#1301](https://github.com/mr-exception/salimon/issues/1301)).
+Like loot, the records are canonical. A restart reads them again and refuses to start on a difference.
+
+`deploy-marker` names the carried load and the spot that the player reviewed. It needs a character that is awake and stands
+outdoors, and any step since the review refuses it. `rename-marker` works from anywhere in the world.
+
+Everyone within the normal sight of 100 m sees a marker as an object with `marker`, without its name or owner. One snapshot
+shows at most the 64 nearest. That bounds the message and is no rule of the game. `follow-marker` adds the distance and direction to one of the character's own
+markers to its snapshots. It shows `unavailable` from aboard a ship or beyond 384 m, and it ends with the connection.
 
 ### Live gear
 

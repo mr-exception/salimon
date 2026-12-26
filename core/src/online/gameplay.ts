@@ -289,5 +289,6 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       return () => { listeners.delete(listener) }
     },
   }
-  return { simulation, transport: { authority, limits: options.limits } satisfies GameplayTransport }
+  // Nobody can join before the first publication, so the server is not ready until then either.
+  return { simulation: { ...simulation, ready: () => authority.ready() }, transport: { authority, limits: options.limits } satisfies GameplayTransport }
 }

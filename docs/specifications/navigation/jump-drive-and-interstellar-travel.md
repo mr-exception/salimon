@@ -128,6 +128,31 @@ The [local J1 transaction domain](../../../client/src/jumpDrive.ts) prepares an 
 
 The [local J1 controls qualification](../../../client/tests/jump-console.html) uses the [navigation workflow](../../../client/src/jumpNavigation.ts) for one-item mounting contributions, commissioning, independent paid upgrades, owner scheduling and shared paid orientation. Each fixture tick rechecks admission and destination readiness; the panel displays reserved energy during transition and restores the stage or its committed outcome after reload. The fixture's mount, recipes, rates and tolerances exercise those contracts without selecting production values.
 
+## Not in the first online release (approved 2026-12-26)
+
+The owner leaves the Jump Drive out of the first online release ([#1328](https://github.com/mr-exception/salimon/issues/1328)). The approved
+rules and the energy formula above stay as they are for a later release. The online game offers no drive, and nothing in it depends on one.
+
+At the approved price a jump costs about 20 MJ for each kilometre of a 100 t ship at rest. A full starter Core with 57 GJ outside its reserve
+jumps about 2,900 km, and a fully upgraded one with 177 GJ about 8,900 km. The normal engines fly that far for far less energy, and Core
+publishes one planet to play on.
+
+A later release needs the owner's decisions on:
+
+- the energy price, which must not change without approval
+- the recipe, size, mount and power connection of the drive
+- upgrade levels with the fall and lower bound of N, their materials and their time
+- durability, wear for each joule, and repair
+- the clearances at departure and arrival, and the highest speed at departure
+
+It also needs:
+
+- more than one system or live region to jump to
+- free manoeuvres, so that a ship can brake, turn and land where it arrives
+- one durable step that moves a ship with everyone aboard to another region
+- arrival checks by Core that tell nothing about undiscovered places
+- destinations from the live scanner
+
 ## J2–J4 integration
 
 See [module progression, economy and expeditions](../spaceships/module-progression-and-expeditions.md) for approved durability, repair, economy, protected emergency reserve, forecasts, offline recovery and ship journal. These are future target contracts, not shipped behavior.

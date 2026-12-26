@@ -109,7 +109,7 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Field markers in the ground | Yes | `notebook`, `marker-custody` | `journey`, `panels` |
 | Building the utility locker | Yes | `ship-machines`, `machine-crash`, `walking`, `flying` | `journey`, `panels` |
 | Marks, notes and visit history | Yes | `notebook`, `fieldwork`, `journal-custody` | `journey`, `panels` |
-| Jump Drive | **No** | [#1328](https://github.com/mr-exception/salimon/issues/1328) | Not offered |
+| Jump Drive | **No.** [Left out of the first release](../../specifications/navigation/jump-drive-and-interstellar-travel.md#not-in-the-first-online-release-approved-2026-12-26) | None | Not offered |
 | Sound and music | Client only | [Online sound](../../specifications/experience/audio-and-atmosphere.md#online-sound) | `journey`, unit tests |
 | 3D cockpit view | Client only | [Online cockpit view](../../implementation/current-client-status.md#online-cockpit-view) | `journey`, `panels`, unit tests |
 | First-use tips and help | Client only | [Online guidance](../../specifications/experience/player-experience.md#online-guidance) | `journey`, unit tests |
@@ -137,9 +137,8 @@ Not run: hosted network and TLS, a real identity provider or CAPTCHA, a database
 The shipped client opens the online game at every address since [#1219](https://github.com/mr-exception/salimon/issues/1219).
 Playing needs a sign-in and Core's admission. The build fails if the local game gets into it, and the Docker build fails
 without Core's origin. The local game remains a [development and test build](backend-b1-configuration.md#client-build-for-online-play).
-The first online release may go without the features of [#1308](https://github.com/mr-exception/salimon/issues/1308) (owner, 2026-12-24).
-Notes and field markers ([#1302](https://github.com/mr-exception/salimon/issues/1302)) and the utility locker
-([#1326](https://github.com/mr-exception/salimon/issues/1326)) are playable since then.
+Of the features that only the local game had ([#1308](https://github.com/mr-exception/salimon/issues/1308)), all are playable online except the
+Jump Drive, which the owner [left out of the first release](../../specifications/navigation/jump-drive-and-interstellar-travel.md#not-in-the-first-online-release-approved-2026-12-26) (2026-12-26).
 
 Before that client is deployed for players:
 

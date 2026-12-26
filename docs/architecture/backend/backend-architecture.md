@@ -418,7 +418,7 @@ One more wreck [circles the planet](../../../core/src/online/orbital-wrecks.ts) 
 - The region brings it in one durable outcome with its cargo, once in each period of 14 days and only while no other one is there. The number of the period decides its orbit, turn, cargo and
   identity, so a restart or a second owner cannot bring another one.
 - It flies and turns by the same rules as a Scout without engines, also through downtime. The checkpoint of the region holds its motion, and its record holds what it is, what it holds and the units on its hull.
-  A restart flies it through the downtime like a ship in orbit, which takes about 0.7 s for each day.
+  A restart flies it through the downtime like a ship in orbit, which takes about 1 s for each day.
 - Snapshots show it as an object with `wreck` and `flight`. The scanner shows it as a `wreck` with its velocity.
 - A docked Scout is the only way in. While the wreck drifts alone, its opening leads nowhere, and whoever stayed inside remains there.
 - Its lifetime waits while anyone in the world is within 100 m of it, or while a character is aboard, also a disconnected one. An unattended Scout does not keep it.

@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { test } = require('node:test')
 const { settings } = require('./fixture.cjs')
-const { accepted, act, begin, deployment, entity, makeStabilizer, place, walk: walkOn } = require('./readiness-fixture.cjs')
+const { accepted, act, begin, deployment, entity, makeStabilizer, place, saved, walk: walkOn } = require('./readiness-fixture.cjs')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 
 /** After a kill, the next Core waits until the lease of the last one has ended. */
@@ -94,9 +94,7 @@ test('a signed-in player turns and stops the Scout of another one with a stabili
   await helper.client.see(() => ship(helper).stabilizers.beside.program === 'match')
   await core.advance(12)
   // A slow machine writes its checkpoints late, and a kill before one would undo the start of the program.
-  const { tick } = helper.client.last()
-  await until(async () => (await world.db.collection('simulation_checkpoint_manifests').find({}, { projection: { tick: 1 } }).toArray())
-    .some(saved => BigInt(saved.tick) >= BigInt(tick) - 300n), 'No checkpoint', .1)
+  await saved(world, core, helper.client, { behindTicks: 300, stepS: .1 })
   await kill()
   assert.equal(ship(helper)?.stabilizers.beside.program, 'match')
   assert.ok(spin() > .1 && spin() < .9, String(spin()))

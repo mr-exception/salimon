@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { test } = require('node:test')
 const { settings } = require('./fixture.cjs')
-const { accepted, begin, deployment, entity, makeStabilizer, place, walk: walkOn } = require('./readiness-fixture.cjs')
+const { accepted, begin, deployment, entity, makeStabilizer, place, saved, walk: walkOn } = require('./readiness-fixture.cjs')
 
 /** After a kill, the next Core waits until the lease of the last one has ended. */
 const leaseS = settings.simulation.leaseMs / 1000 + 5
@@ -38,12 +38,6 @@ test('a signed-in player stops the wreck in orbit, boards it and takes its cargo
     assert.deepEqual(await accepted(player.client, intent, operationId), result)
     await player.client.see(({ self }) => self)
     return result
-  }
-  /** Only what happened since the newest checkpoint may be lost. */
-  async function saved() {
-    const { tick } = player.client.last()
-    await until(async () => (await world.db.collection('simulation_checkpoint_manifests').find({}, { projection: { tick: 1 } }).toArray())
-      .some(checkpoint => BigInt(checkpoint.tick) >= BigInt(tick)), 'No checkpoint', 1)
   }
   async function fly(program, targetId) {
     await player.client.see(ship)
@@ -81,13 +75,13 @@ test('a signed-in player stops the wreck in orbit, boards it and takes its cargo
   await pilot('stabilizers-stop')
   await player.client.see(() => beside().program === 'stop')
   await core.advance(10)
-  await saved()
+  await saved(world, core, player.client)
   await kill()
   await until(() => ship() && !beside().program, 'stop', 1)
   assert.equal(wreck().flight.spin, undefined)
   const { remaining } = beside().hull[0]
   assert.notEqual(remaining, '1000/1')
-  await saved()
+  await saved(world, core, player.client)
   await pilot('sit')
   await once({ kind: 'take-stabilizer', gearId, shipRevision: ship().revision })
   assert.deepEqual(await gear(), [['store', gearId, remaining]])
@@ -101,7 +95,7 @@ test('a signed-in player stops the wreck in orbit, boards it and takes its cargo
   await walk(own, [0, 4.8])
   await door('open')
   await walk(inside, [.7, 4.25])
-  await saved()
+  await saved(world, core, player.client)
   await kill()
   assert.equal(entity(player.client, runId).position.frameId, inside)
   assert.deepEqual(place(entity(player.client, runId)).map((value, axis) => Math.abs(value - [.7, 0, 4.25][axis]) < .05), [true, true, true])
@@ -120,7 +114,7 @@ test('a signed-in player stops the wreck in orbit, boards it and takes its cargo
   await door('close')
   await walk(own, [.9, -3.6])
   await pilot('sit')
-  await saved()
+  await saved(world, core, player.client)
   const parting = await fly('undocking')
   await kill(parting.seconds)
   await until(() => status() === 'holding', 'left')

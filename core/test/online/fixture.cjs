@@ -192,13 +192,14 @@ async function online(t, options = {}) {
     // Record a refused final checkpoint so that Core still releases its other connections.
     const owner = { ...simulation, close: () => simulation.close().catch(error => { closeError = error }) }
     const app = await createRuntimeApp(env.config, env.env, owner, gameplay)
-    await app.listen(0, '127.0.0.1')
-    await until(() => gameplay.authority.ready())
-    const url = (await app.getUrl()).replace(/^http/, 'ws') + gameplayPath
     let closed
-    const core = { app, simulation, url, close: () => closed ??= app.close().then(() => closeError), connect: token => connect(url, token) }
-    cleanups.push(core.close)
-    return core
+    const close = () => closed ??= app.close().then(() => closeError)
+    // Also when it never becomes ready. Otherwise it would keep the whole test run waiting.
+    cleanups.push(close)
+    await app.listen(0, '127.0.0.1')
+    await until(() => gameplay.authority.ready(), 'Core did not become ready', 3000)
+    const url = (await app.getUrl()).replace(/^http/, 'ws') + gameplayPath
+    return { app, simulation, url, close, connect: token => connect(url, token) }
   }
 
   /** Advance the shared clock in steps that keep checkpoints fresh. */

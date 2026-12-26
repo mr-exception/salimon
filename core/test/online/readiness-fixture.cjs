@@ -104,6 +104,20 @@ async function walk(core, client, frameId, [x, y]) {
   assert.equal(client.last().self.route, 'arrived')
 }
 
+/** Wait for a checkpoint of everything that a player has seen, so that a kill can only lose what comes later.
+ * Core writes a checkpoint first and names it as the newest one after that. Only then does it count.
+ * `behindTicks` accepts one from a little earlier. */
+async function saved({ db }, core, client, { behindTicks = 0, stepS = 1 } = {}) {
+  const { tick } = client.last()
+  const newest = async () => {
+    const { entries: [{ digest }] } = await db.collection('simulation_checkpoint_heads').findOne({})
+    return db.collection('simulation_checkpoint_manifests').findOne({ _id: digest }, { projection: { tick: 1 } })
+  }
+  const done = async () => BigInt((await newest())?.tick ?? -1) >= BigInt(tick) - BigInt(behindTicks)
+  for (let steps = 0; !await done() && steps < 120; steps++) await core.advance(stepS)
+  assert.ok(await done(), 'No checkpoint')
+}
+
 /** Provision and enter one character. */
 async function begin(client) {
   const { status, result } = await client.ask({ kind: 'provision' }, randomUUID())
@@ -117,7 +131,12 @@ async function begin(client) {
 async function makeStabilizer(core, { client, runId, shipId }) {
   const { world: { resources } } = await openStarterCatalog(), inside = 'ship:' + shipId, ship = () => client.last().self.ship
   async function ready(check, label, stepS) {
-    for (let steps = 0; !check() && steps < 120; steps++) await core.advance(stepS)
+    for (let steps = 0; !check() && steps < 120; steps++) {
+      const { tick } = client.last()
+      await core.advance(stepS)
+      // A slow line would hide that there is enough already, and too much of one thing leaves no room for the other.
+      await client.see(seen => BigInt(seen.tick) >= BigInt(tick) + BigInt(stepS * 60 - 30))
+    }
     assert.ok(check(), label)
   }
   async function mine(material, count) {
@@ -146,4 +165,4 @@ async function makeStabilizer(core, { client, runId, shipId }) {
   return gearId
 }
 
-module.exports = { accepted, act, begin, deployment, entity, makeStabilizer, place, walk }
+module.exports = { accepted, act, begin, deployment, entity, makeStabilizer, place, saved, walk }

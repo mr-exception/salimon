@@ -2,7 +2,7 @@ import publication from '../../../core/src/world/publications/starter-zone-s0000
 import motion from '../../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
 import stationPublication from '../../../core/src/world/publications/starter-zone-s000007-station-v1.json' with { type: 'json' }
 import type { FlightStatus, ScannerContact, VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
-import { dot, type Vec3 } from '../math.ts'
+import { dot, sub, type Vec3 } from '../math.ts'
 import { beyondHall, mooringAt } from '../../../core/src/movement/hall.ts'
 import { DOCKED, facesBack, into, outOf, type Placing } from '../../../core/src/movement/step.ts'
 import { LANDING_SITE } from '../../../core/src/world/landing-pad.ts'
@@ -55,7 +55,7 @@ export interface OnlineFlight {
   readonly velocityMps: Vec3
   /** Where the bow points, in the same axes. */
   readonly heading: Vec3
-  /** The Scout that it is docked to. */
+  /** The Scout or wreck that it is docked to. */
   readonly dockedTo?: string
   /** The port of the station that is kept for it. It holds the Scout while that is docked to no other one. */
   readonly port?: string
@@ -77,9 +77,9 @@ export interface OnlineScout {
   readonly closed: boolean
   /** The utility locker, once someone planned it. Only a built one is solid. */
   readonly locker?: 'planned' | 'built'
-  /** Present while it is away from its site. */
+  /** Present while it is away from its site. A wreck has it while it circles the planet. */
   readonly flight?: OnlineFlight
-  /** What is left of a crashed Scout. Its walls stand, its aft door is gone and nothing in it works. */
+  /** What is left of a crashed or abandoned Scout. Its walls stand, its aft door is gone and nothing in it works. */
   readonly wreck?: true
 }
 
@@ -100,7 +100,7 @@ export interface OnlineScanner extends NonNullable<NonNullable<VisibleSnapshot['
 /** The Scout that the character is in, as far as its panels need it. */
 export interface AboardScout extends Pick<OnlineScout, 'positionM' | 'closed' | 'flight'> {
   readonly owned: boolean
-  /** Other Scouts in flight that are close enough to see. Absent when there are none. */
+  /** Other Scouts and wrecks in flight that are close enough to see. Absent when there are none. */
   readonly beside?: readonly OnlineScout[]
   readonly scanner?: OnlineScanner
   readonly posture: OnlineCharacter['posture']
@@ -165,6 +165,12 @@ export function aboardScout({ self, characters, scouts, contacts }: OnlineView, 
     ...(self?.scanner && { scanner: { ...self.scanner, contacts } }), posture: own!.posture }
 }
 
+/** The Scout or wreck that the Scout is docked to, or else the closest one. */
+export function besideScout({ positionM, flight, beside = [] }: Pick<AboardScout, 'positionM' | 'flight' | 'beside'>): OnlineScout | undefined {
+  const awayM = (other: OnlineScout) => Math.hypot(...sub(other.positionM, positionM))
+  return beside.find(({ id }) => id === flight?.dockedTo) ?? [...beside].sort((a, b) => awayM(a) - awayM(b))[0]
+}
+
 /** Read a decoded snapshot. Throws when this build cannot represent it. `earlier` is the chart of the view before it. */
 export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleSnapshot, earlier?: GroundChart): OnlineView {
   if (catalogRevision !== onlineCatalog.revision) throw Error('Unsupported world catalog')
@@ -188,7 +194,9 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
     const at = placing?.at ?? (flight ? [0, 0] as const : ground.pointOn(chart, positionM))
     const space = moored ? station.id : placing ? flight!.dockedTo! : flight ? entity.id : GROUND
     // What stands beyond the chart is far out of sight.
-    if (at !== undefined) scouts.set(entity.id, { id: entity.id, space, at, ...(placing?.turned && { turned: placing.turned }), positionM, closed: entity.door === 'closed',
+    if (at !== undefined) scouts.set(entity.id, { id: entity.id, space, at, ...(placing?.turned && { turned: placing.turned }), positionM,
+      // The opening of a wreck has no door, but alone in space it leads nowhere.
+      closed: entity.wreck ? !!flight && flight.dockedTo === undefined : entity.door === 'closed',
       ...(entity.locker && { locker: entity.locker }), ...(flight && { flight }), ...(entity.wreck && { wreck: true }) })
   }
   const placed = (entity: VisibleEntity): Place | undefined => {

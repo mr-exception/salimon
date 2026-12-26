@@ -148,13 +148,19 @@ export interface LiveLoot {
   readonly expiresAt: string | null
 }
 
-/** What is left of a crashed ship, where it hit the ground. */
+/** What is left of a crashed ship where it hit the ground, or an abandoned one that circles the planet. */
 export interface LiveWreck {
   readonly wreckId: string
+  /** The ship that it was. An abandoned one never was anybody's, so it has the ID of the wreck. */
   readonly shipId: string
+  /** Where it was when it became a wreck. */
   readonly frame: LifecycleFrame
-  /** The tick of the crash, from which its lifetime counts. */
+  /** The tick from which its lifetime counts. */
   readonly createdAt: string
+  /** Present while it circles the planet. Nothing aboard works, so it never has a program. */
+  readonly flight?: LiveFlight
+  /** Stabilizers on its hull. Its record holds them too, with the wear of its last change. */
+  readonly units?: readonly LiveStabilizer[]
   /** What its own parts add to its grade. */
   readonly structure: Parameters<LootRetention['evaluate']>[0]
 }
@@ -172,7 +178,7 @@ export interface Sighting {
   readonly shipId: string
   readonly as: 'ship' | 'wreck' | 'station'
   readonly positionM: Vec3
-  /** Flying ships and the station only. */
+  /** Flying ships and wrecks and the station only. */
   readonly velocityMps?: Vec3
 }
 
@@ -203,10 +209,13 @@ export interface PodFailureEvent { readonly kind: 'pod-failure'; readonly shipId
 /** Loot or a wreck whose lifetime is over. */
 export type ExpiryRequest = { readonly kind: 'expire-loot' } & ({ readonly lootId: string; readonly revision: number } | { readonly wreckId: string })
 
+/** An abandoned Scout comes into view, in a period that brought none yet. */
+export interface OrbitalWreckRequest { readonly kind: 'orbital-wreck'; readonly period: number }
+
 type AvatarEvent = { readonly kind: 'disconnect' | 'expire' | 'die'; readonly avatar: Avatar }
 
 export interface LifecycleEffect {
-  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest | ExpiryRequest
+  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest
   /** Physical facts at the causal tick. No other lifecycle outcome can settle before this one. */
   readonly world: World
   /** Ship machines after their work at the causal tick. */
@@ -219,7 +228,7 @@ export interface World {
   readonly stationM?: Vec3
   readonly avatars: Readonly<Record<string, Avatar>>
   readonly ships: Readonly<Record<string, LandedShip>>
-  /** Wrecks on the ground. They are never checkpointed, because their records are canonical. */
+  /** Their records are canonical. Only the motion of those that circle the planet is checkpointed. */
   readonly wrecks: Readonly<Record<string, LiveWreck>>
 }
 
@@ -227,6 +236,8 @@ export type Machines = Readonly<Record<string, LiveMachines>>
 
 export interface OnlineState extends World {
   readonly machines: Machines
+  /** The latest period that brought an abandoned Scout. */
+  readonly wreckPeriod?: number
   /** The last tick that machines ran under this owner. It is never checkpointed. */
   readonly machineTick?: string
   readonly queue: readonly LifecycleRequest[]
@@ -270,7 +281,7 @@ export interface WorldChange {
   readonly access?: { readonly runId: string; readonly storage: readonly StoredCargo[] }
   readonly stored?: readonly StoredCargo[]
   readonly machines?: readonly LiveMachines[]
-  /** Ships in flight at the causal tick, for the machines above, each with the one it is docked to. Live ships have flown on since then. */
+  /** Ships in flight at the causal tick, for the machines above, each with the hull it is docked to. Live ships have flown on since then. */
   readonly flown?: readonly LandedShip[]
   /** Machines of the ships above that this outcome did not change. Only recovery needs them. */
   readonly powered?: readonly LiveMachines[]
@@ -286,8 +297,9 @@ export interface WorldChange {
   readonly loot?: readonly LiveLoot[]
   /** A marker that this outcome placed or renamed. */
   readonly marker?: FieldMarker
-  /** What a destroyed ship left behind. */
+  /** What a destroyed ship left behind, or the abandoned Scout of a period. */
   readonly wreck?: LiveWreck
+  readonly wreckPeriod?: number
   /** A wreck whose lifetime ended, with everything in it. */
   readonly gone?: string
   /** The whole journal of a character that enters. */
@@ -301,12 +313,52 @@ export interface WorldChange {
 export const lifecycleScope = 'character-lifecycle'
 export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, markers: {}, wrecks: {}, scans: {}, sightings: {}, cargo: {}, storage: {}, assigned: {}, journals: {} }
 
+type Hulls = Pick<World, 'ships' | 'wrecks'>
+
+/** A wreck as the hull that it is. Nobody owns it, so nobody can refuse to let others dock or to turn it. Its aft opening has
+ * no door, but it leads nowhere while it drifts alone. */
+function wreckHull({ wreckId: shipId, frame, flight, units }: LiveWreck): LandedShip {
+  return { shipId, frame, ...(flight && { flight, docking: 'allowed', stabilizers: 'allowed', ...(flight.docked === undefined && { door: 'closed' }) }), ...(units && { units }) }
+}
+/** The same wreck after its hull moved or changed. */
+function wreckAs({ flight: _, units: __, ...wreck }: LiveWreck, { flight, units }: LandedShip): LiveWreck {
+  return { ...wreck, ...(flight && { flight }), ...(units && { units }) }
+}
+/** The ship or wreck with an ID. */
+export function hullById({ ships, wrecks }: Hulls, id: string): LandedShip | undefined {
+  if (Object.hasOwn(ships, id)) return ships[id]
+  return Object.hasOwn(wrecks, id) ? wreckHull(wrecks[id]!) : undefined
+}
+
+const known = new WeakMap<World['ships'], { readonly wrecks: World['wrecks']; readonly hulls: World['ships'] }>()
+/** Every ship, and every wreck that circles the planet, which flies, docks and turns like one. */
+export function hullsOf({ ships, wrecks }: Hulls): World['ships'] {
+  const before = known.get(ships)
+  if (before?.wrecks === wrecks) return before.hulls
+  const flying = Object.values(wrecks).filter(({ flight }) => flight)
+  const hulls = flying.length ? { ...ships, ...Object.fromEntries(flying.map(wreck => [wreck.wreckId, wreckHull(wreck)])) } : ships
+  known.set(ships, { wrecks, hulls })
+  return hulls
+}
+/** The same world with these hulls. */
+export function withHulls<Before extends Hulls>(world: Before, hulls: World['ships']): Before {
+  if (hulls === hullsOf(world)) return world
+  const ships: Record<string, LandedShip> = {}
+  let { wrecks } = world
+  for (const [id, hull] of Object.entries(hulls)) {
+    const wreck = wrecks[id]
+    if (!wreck) ships[id] = hull
+    else if (hull.flight !== wreck.flight || hull.units !== wreck.units) wrecks = { ...wrecks, [id]: wreckAs(wreck, hull) }
+  }
+  return { ...world, ships, wrecks }
+}
+
 export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Avatar => avatar?.fence === fence
 
 /** Admit walking input at once and lifecycle requests one at a time. */
 export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   commands: readonly SimulationCommand<OnlineCommand>[], blocked: ReadonlySet<string>,
-  due: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest | VisitRequest | ExpiryRequest } = state => ({ state })) {
+  due: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest } = state => ({ state })) {
   const queue = [...state.queue]
   const walks = { ...state.walks }
   const tools = { ...state.tools }
@@ -433,10 +485,17 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   }
   const { machineTick } = state
   const recovering = machineTick === undefined
-  for (const ship of [...(recovering ? change.flown ?? [] : []), ...change.ships ?? []]) ships[ship.shipId] = ship
-  for (const { shipId, units: fitted } of change.hulls ?? []) {
-    const { units, ...ship } = ships[shipId]!
-    ships[shipId] = { ...ship, ...(fitted.length && { units: fitted }) }
+  const wrecks = { ...state.wrecks, ...(change.wreck && { [change.wreck.wreckId]: change.wreck }) }
+  for (const ship of [...(recovering ? change.flown ?? [] : []), ...change.ships ?? []]) {
+    const wreck = wrecks[ship.shipId]
+    if (wreck) wrecks[ship.shipId] = wreckAs(wreck, ship)
+    else ships[ship.shipId] = ship
+  }
+  const refitted = <Hull extends LandedShip | LiveWreck>({ units: _, ...hull }: Hull, units: readonly LiveStabilizer[]) => ({ ...hull, ...(units.length && { units }) })
+  for (const { shipId, units } of change.hulls ?? []) {
+    const wreck = wrecks[shipId]
+    if (wreck) wrecks[shipId] = refitted(wreck, units)
+    else ships[shipId] = refitted(ships[shipId]!, units)
   }
   for (const { runId, ...carried } of change.cargo ?? []) {
     cargo[runId] = carried
@@ -480,7 +539,6 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     else delete loot[container.lootId]
   }
   const markers = change.marker ? { ...state.markers, [change.marker.markerId]: change.marker } : state.markers
-  const wrecks = { ...state.wrecks, ...(change.wreck && { [change.wreck.wreckId]: change.wreck }) }
   if (change.gone !== undefined) {
     delete wrecks[change.gone]
     loot = Object.fromEntries(Object.entries(loot).filter(([, { frame }]) => frame.kind !== 'wreck-local' || frame.supportId !== change.gone))
@@ -519,7 +577,8 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
       tools[runId] = rest
     }
   }
-  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, markers, wrecks, scans, cargo, storage, assigned, journals }
+  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, markers, wrecks, scans, cargo, storage, assigned, journals,
+    ...(change.wreckPeriod !== undefined && { wreckPeriod: change.wreckPeriod }) }
 }
 
 const codecVersion = 1
@@ -533,7 +592,8 @@ export function captureOnline(state: Readonly<OnlineState>): PhysicalChunk[] {
   const contents = { ships: sorted(state.ships), characters: sorted(state.avatars), 'planetary-regions': sorted(state.deposits), scheduler: sorted(state.machines) }
   return (Object.keys(chunkNames) as (keyof typeof chunkNames)[]).map(kind => ({ kind, name: chunkNames[kind],
     payload: Buffer.from(JSON.stringify({ version: codecVersion, entries: contents[kind],
-      ...(kind === 'ships' && { scans: state.scans, sightings: state.sightings }) })).toString('base64') }))
+      ...(kind === 'ships' && { scans: state.scans, sightings: state.sightings, wrecks: sorted(state.wrecks).filter(({ flight }) => flight),
+        ...(state.wreckPeriod !== undefined && { wreckPeriod: state.wreckPeriod }) }) })).toString('base64') }))
 }
 
 export function restoreOnline(chunks: readonly PhysicalChunk[]): OnlineState {
@@ -542,18 +602,18 @@ export function restoreOnline(chunks: readonly PhysicalChunk[]): OnlineState {
   const contents = names.map(([kind, name]) => {
     const chunk = chunks.find(value => value.kind === kind && value.name === name)
     const value = chunk && JSON.parse(Buffer.from(chunk.payload, 'base64').toString('utf8')) as
-      { version: number; entries: unknown[] } & Partial<Pick<OnlineState, 'scans' | 'sightings'>>
+      { version: number; entries: unknown[] } & Partial<Pick<OnlineState, 'scans' | 'sightings' | 'wreckPeriod'>> & { wrecks?: readonly LiveWreck[] }
     if (value?.version !== codecVersion || !Array.isArray(value.entries)) throw Error('Unsupported online region checkpoint')
     return value
   })
   const entries = contents.map(value => value.entries)
-  // Checkpoints from before the live scanner hold neither.
-  const { scans = {}, sightings = {} } = contents[0]!
+  // Older checkpoints do not have all of these.
+  const { scans = {}, sightings = {}, wrecks = [], wreckPeriod } = contents[0]!
   const ships = entries[0] as LandedShip[]
   const avatars = entries[1] as Avatar[]
   const deposits = entries[2] as DepositState[]
   const machines = entries[3] as LiveMachines[]
-  return { ...emptyWorld, scans, sightings, machines: Object.fromEntries(machines.map(live => [live.shipId, live])), ships: Object.fromEntries(ships.map(ship => [ship.shipId, ship])),
+  return { ...emptyWorld, scans, sightings, wrecks: Object.fromEntries(wrecks.map(wreck => [wreck.wreckId, wreck])), ...(wreckPeriod !== undefined && { wreckPeriod }), machines: Object.fromEntries(machines.map(live => [live.shipId, live])), ships: Object.fromEntries(ships.map(ship => [ship.shipId, ship])),
     avatars: Object.fromEntries(avatars.map(avatar => [avatar.runId, avatar])),
     deposits: Object.fromEntries(deposits.map(deposit => [deposit.depositId, deposit])) }
 }

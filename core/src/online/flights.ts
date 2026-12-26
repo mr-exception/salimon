@@ -13,7 +13,7 @@ import type { SimulationTick } from '../simulation/scheduler'
 import type { Station } from '../world/station'
 import { length, type Vec3 } from '../world/vector'
 import { siteFrame } from './walking'
-import type { LandedShip, LiveFlight, Machines, OnlineState } from './region-state'
+import { hullsOf, withHulls, type LandedShip, type LiveFlight, type OnlineState } from './region-state'
 
 type Epoch = SimulationTick['epoch']
 export type FlightKind = 'takeoff' | 'landing'
@@ -121,12 +121,12 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
   }
 
   /** Fly one ship up to a tick. Afterwards it is still away, back on its site, or down somewhere else. */
-  function fly(ship: LandedShip, machines: ShipMachines, ships: Ships, { tick, epoch }: Pick<SimulationTick, 'tick' | 'epoch'>, ticksPerStep = 1) {
+  function fly(ship: LandedShip, machines: ShipMachines | undefined, ships: Ships, { tick, epoch }: Pick<SimulationTick, 'tick' | 'epoch'>, ticksPerStep = 1) {
     let { flight, ...landed } = ship
     let quanta = 0, released = false
     let left = flight && !flight.down ? Number(BigInt(tick) - BigInt(flight.tick)) : 0
     // Wear is exact arithmetic, so a long recovery settles all of its thrust at once.
-    const affordable = flight?.program ? thrustLeft(machines) : 0
+    const affordable = flight?.program && machines ? thrustLeft(machines) : 0
     const fund = (needed: number) => {
       if (needed > affordable - quanta) return false
       quanta += needed
@@ -184,7 +184,7 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
         }
       }
     }
-    return { ship: flight ? { ...landed, flight } : landed, port, machines: repay(machines, { quanta, released }), quanta, released }
+    return { ship: flight ? { ...landed, flight } : landed, port, machines: machines && repay(machines, { quanta, released }), quanta, released }
   }
 
   /** Drift with two docked ships as one body up to a tick. */
@@ -203,7 +203,9 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
   }
 
   function flyAll(state: OnlineState, at: Pick<SimulationTick, 'tick' | 'epoch'>, ticksPerStep?: number): OnlineState {
-    let { ships, machines, thrust } = state
+    let { machines, thrust } = state
+    const before = hullsOf(state)
+    let ships = before
     const ports: (readonly [shipId: string, port: { readonly me: LiveFlight; readonly target: LiveFlight }])[] = []
     for (const [shipId, ship] of Object.entries(ships)) {
       const { flight } = ship
@@ -218,14 +220,14 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
         continue
       }
       const live = machines[shipId]
-      if (!live) throw Error('Flying ship has no machines')
+      if (!live && !Object.hasOwn(state.wrecks, shipId)) throw Error('Flying ship has no machines')
       // Every ship meets the others as they were before this tick, so their order never matters.
-      const flown = fly(ship, live.machines, state.ships, at, ticksPerStep)
+      const flown = fly(ship, live?.machines, before, at, ticksPerStep)
       ships = { ...ships, [shipId]: flown.ship }
-      if (flown.machines !== live.machines) {
+      if (live && flown.machines && flown.machines !== live.machines) {
         machines = { ...machines, [shipId]: { ...live, machines: flown.machines } }
-        const before = thrust[shipId]
-        thrust = { ...thrust, [shipId]: { quanta: (before?.quanta ?? 0) + flown.quanta, released: Boolean(before?.released) || flown.released } }
+        const used = thrust[shipId]
+        thrust = { ...thrust, [shipId]: { quanta: (used?.quanta ?? 0) + flown.quanta, released: Boolean(used?.released) || flown.released } }
       }
       if (flown.port) ports.push([shipId, flown.port])
     }
@@ -236,7 +238,7 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
         [targetId]: { ...ships[targetId]!, flight: { ...there, tick: me.tick, orbiting: true as const, docked: shipId } } }
       ships = drift(docked, [targetId, shipId], at, ticksPerStep)
     }
-    return { ...state, ships, machines, thrust, stationM: station.poseAt(secondsAt(at.epoch)).positionM }
+    return { ...withHulls(state, ships), machines, thrust, stationM: station.poseAt(secondsAt(at.epoch)).positionM }
   }
 
   return {
@@ -298,7 +300,7 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       return target.flight!.spin ? 'turning' : welcomes(target) ? { ...flight, program: { kind: 'docking', targetId: target.shipId, stage: 'around' } } : 'not-allowed'
     },
     /** A docked ship as it backs off to its waiting place, and the other ship when it leaves one. */
-    undock(ship: LandedShip, ships: Ships): readonly [LiveFlight, LandedShip?] {
+    undock(ship: LandedShip, ships: Ships, wreck = false): readonly [LiveFlight, LandedShip?] {
       if (ship.flight?.moored) {
         if (ship.door !== 'closed') throw Error('The entry door has to be closed')
         const { moored: { stationId: targetId, port }, ...flight } = ship.flight
@@ -306,7 +308,8 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       }
       const targetId = ship.flight?.docked, other = targetId === undefined ? undefined : ships[targetId]
       if (!other?.flight || targetId === undefined) throw Error('This ship is not docked')
-      if (ship.door !== 'closed' || other.door !== 'closed') throw Error('Both entry doors have to be closed')
+      // The opening of a wreck has no door. Only the one of this ship has to hold.
+      if (ship.door !== 'closed' || !wreck && other.door !== 'closed') throw Error('Both entry doors have to be closed')
       const { docked, ...flight } = ship.flight!, { docked: _, ...freed } = other.flight
       return [{ ...flight, program: { kind: 'undocking', targetId } }, { ...other, flight: freed }]
     },

@@ -25,9 +25,13 @@ export function openLifetimes(retention: LootRetention, walking: Pick<ReturnType
       const at = BigInt(tick)
       if (at % checkEveryTicks) return
       const unwatched = ({ frame }: Pick<LiveWreck, 'frame'>) => !walking.watched(state, fence, frame, LOOT_WATCHED_M)
+      const left = ({ wreckId, frame, flight }: LiveWreck) => flight
+        // Nobody can stay behind in space, not even someone whose connection an earlier owner lost.
+        ? !Object.values(state.avatars).some(avatar => avatar.frame.supportId === wreckId) && unwatched({ frame: { ...frame, kind: 'wreck-local', supportId: wreckId } })
+        : unwatched({ frame })
       const loot = Object.values(state.loot).find(container => container.expiresAt !== null && at >= BigInt(container.expiresAt) && unwatched(container))
       if (loot) return { kind: 'expire-loot', lootId: loot.lootId, revision: loot.revision }
-      const wreck = Object.values(state.wrecks).find(wreck => over(state, wreck, at) && unwatched(wreck))
+      const wreck = Object.values(state.wrecks).find(wreck => over(state, wreck, at) && left(wreck))
       return wreck && { kind: 'expire-loot', wreckId: wreck.wreckId }
     },
   }

@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { act, machine, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
-const { online, rewriteCheckpoint, until } = require('./fixture.cjs')
+const { notInOrbit, online, rewriteCheckpoint, until } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
 const aboard = (shipId, position) => ({ kind: 'ship-local', supportId: shipId, position })
@@ -14,9 +14,9 @@ async function age(world, podId, durability) {
   await world.collection('stasis_pods').updateOne({ _id: podId }, { $set: { 'power.durability': durability } })
   await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
     if (chunk.kind !== 'scheduler') return chunk
-    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
     for (const { machines: { pod } } of entries) if (pod.power.podId === podId) pod.power.durability = durability
-    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
   }) })
 }
 async function come(core, account) {
@@ -70,7 +70,7 @@ test('a sleeper wears its pod only while Core runs, dies once when the pod break
   await watching.see(() => modules(watching).pod.status === 'broken')
   const outcomes = await world.collection('character_terminal_outcomes').find().toArray()
   assert.deepEqual(outcomes.map(({ _id, cause }) => [_id, cause]), [[runId, 'wear']])
-  const [loot] = await world.collection('character_loot_outcomes').find().toArray()
+  const [loot] = await world.collection('character_loot_outcomes').find(notInOrbit).toArray()
   assert.deepEqual([loot.reason, loot.frame.supportId, loot.items], ['death', shipId, { mineral: 1 }])
   await watching.see(({ self }) => self.loot?.[0].id === 'loot:' + runId)
   const broken = await podOf(world, podId)

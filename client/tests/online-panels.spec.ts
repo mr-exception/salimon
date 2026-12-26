@@ -503,14 +503,15 @@ test('the pilot chooses a ship to meet, learns why one is refused and calls the 
   await page.evaluate(() => {
     const { server } = window, positionM = [0, 2_841_085, 0] as const, contact = { as: 'ship' as const, positionM: [400_000, 2_812_785, 0] as const, ageS: 0 }
     server.scout = { ...server.scout, closed: true, positionM, scanner: { ...server.scout!.scanner!, contacts: [
-      { ...contact, id: 'contact:0a1b', velocity: [3466, -493, 0] }, { ...contact, id: 'contact:0a1c' }, { ...contact, id: 'contact:0a1d', as: 'wreck' }] },
+      { ...contact, id: 'contact:0a1b', velocity: [3466, -493, 0] }, { ...contact, id: 'contact:0a1c' }, { ...contact, id: 'contact:0a1d', as: 'wreck' },
+      { ...contact, id: 'contact:0a1e', as: 'wreck', positionM: [-600_000, 2_812_785, 0], velocity: [3466, 493, 0] }] },
       flight: { status: 'orbit', altitudeM: 100_000, speedMps: 3500, positionM, velocityMps: [3500, 0, 0], heading: [1, 0, 0] } }
     server.publish()
   })
   await button('Take the pilot chair').click()
   await expect(button('Land')).toHaveAttribute('aria-pressed', 'true')
   await button('Meet a ship or the station').click()
-  await expect(dialog.getByRole('group', { name: 'Where to' }).getByRole('button')).toHaveText(['Flying Scout A1B · 401 km'])
+  await expect(dialog.getByRole('group', { name: 'Where to' }).getByRole('button')).toHaveText(['Flying Scout A1B · 401 km', 'Wreck in orbit A1E · 600.67 km'])
   await expect(dialog).toContainText('Choose where to go first.')
   await button('Flying Scout A1B · 401 km').click()
   await page.evaluate(() => { window.server.meetingRefusal = 'occupied' })
@@ -614,6 +615,44 @@ test('a pilot stops the turn of the Scout beside with stabilizers that its owner
   })
   await button('Take off: Stern, port side').click()
   await expect(feedback(page)).toHaveText('The stabilizer is in your storage.')
+})
+
+test('a pilot steadies a turning wreck without asking anyone, takes back what others left on it, docks and leaves', async ({ page }, info) => {
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), part = dialog.getByRole('region', { name: 'Stabilizers', exact: true })
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  const away = (status: 'holding' | 'docked', turning = false) => page.evaluate(({ status, turning }) => {
+    const { server } = window, positionM = [0, 2_841_085, 0] as const, docked = status === 'docked'
+    const flight = { status, altitudeM: 100_000, speedMps: 3500, positionM, velocityMps: [3500, 0, 0], heading: [1, 0, 0], ...(docked && { dockedTo: 'wreck:1' }) } as const
+    const { dockedTo: _, ...drifting } = { ...flight, dockedTo: undefined, status: docked ? 'docked' : 'orbit', positionM: [50, 2_841_085, 0], ...(turning && { spin: [0, 0, Math.PI / 180] as const }) } as const
+    server.scout = { ...server.scout, closed: true, positionM, flight,
+      beside: [{ id: 'wreck:1', space: 'wreck:1', at: [0, 0], positionM: drifting.positionM, closed: !docked, wreck: true, flight: drifting }] }
+    server.stabilizers = { ...server.stabilizers, stored: [{ id: 'gear:0:new', remaining: '1000/1' }],
+      ...(docked ? { beside: undefined } : { beside: { shipId: 'wreck:1', allowed: true, hull: [{ id: 'gear:0:left', mount: 'aft-port', remaining: '900/1', own: false }] } }) }
+    server.publish()
+  }, { status, turning })
+  await away('holding', true)
+  await button('Take the pilot chair').click()
+  await expect(dialog).toContainText('Waiting 50 m behind a wreck')
+  await expect(part).toContainText('The wreck turns 1° each second.')
+  await button('Send a stabilizer').click()
+  await expect(feedback(page)).toHaveText('The stabilizer is on the wreck.')
+  await part.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('stabilizers-on-a-wreck.png') })
+  await button('Take: Stern, port side').click()
+  await expect(feedback(page)).toHaveText('The stabilizer is in your storage.')
+
+  await away('holding')
+  await expect(dialog).toContainText('nobody owns it')
+  await button('Plan docking').click()
+  await button('Start docking').click()
+  await expect(dialog).toContainText('Docking with a wreck')
+  // Its opening has no door that could hold the Scout back.
+  await away('docked')
+  await expect(dialog).toContainText('Docked with a wreck')
+  await button('Plan undocking').click()
+  await button('Start undocking').click()
+  await expect(dialog).toContainText('Backing away from a wreck')
 })
 
 test('a pilot flies to the station, docks with the port that is kept for the Scout, and stops a turn first', async ({ page }, info) => {

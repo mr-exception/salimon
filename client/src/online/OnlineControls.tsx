@@ -138,7 +138,7 @@ export function OnlineControls({ online, requests, notebook, frame, live, quiet,
           })}
           {!open && <RetryAction requests={requests} state={state} />}
         </aside>
-        {state.scout?.flight && <OnlineFlightStatus flight={state.scout.flight} />}
+        {state.scout?.flight && <OnlineFlightStatus scout={state.scout} flight={state.scout.flight} />}
         <OnlineGathering gathering={self?.gathering} onStop={targetId => requests.send({ kind: 'interact', action: 'stop-gathering', targetId }, '')} />
         {showHints && <footer><p>Right-click ground to walk · <strong>W A S D</strong> Walk · <strong>E</strong> Use · <strong>I</strong> Equipment · <strong>M</strong> Notebook · <strong>F1</strong> Help · <strong>Esc</strong> Stop</p></footer>}
       </div>

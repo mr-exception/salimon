@@ -36,6 +36,7 @@ import { energyLeft, SCOUT_MODULE_BALANCE } from '../ship/scout-modules'
 import { lockerBuilt, lockerStoreId } from '../ship/utility-locker'
 import { shipKey, type LiveTick } from '../ship/ship-custody'
 import { liveStabilizers, openStabilizerCustody, type LiveStabilizer, type StabilizedShip } from '../ship/stabilizer-custody'
+import { occupiesScoutEntry } from '../movement/walking'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
 import type { SimulationTick } from '../simulation/scheduler'
@@ -53,8 +54,9 @@ import { openGathering, type PlacedDeposit } from './gathering'
 import { openLandingSites } from './landing-sites'
 import { openLifetimes } from './lifetimes'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
-import { applyChange, captureOnline, emptyWorld, inBerth, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
-  lifecycleScope, type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OnlineCommand, type OnlineState, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
+import { openOrbitalWrecks } from './orbital-wrecks'
+import { applyChange, captureOnline, emptyWorld, hullsOf, inBerth, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
+  lifecycleScope, type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner } from './scanner'
 import { besideShip, isStabilizerAction, linkedShips, openStabilizing, reachesMount } from './stabilizing'
 import { abilities, rested, stepVitals } from './vitals'
@@ -121,13 +123,15 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       frame: { version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: positionM } }
   }))
   const sites = openLandingSites({ ground, terrain: source.terrain, fixed: gathering.deposits })
-  const flights = openFlights(kernel, source.sampleTtOffsetS(0).bodies.find(({ id }) => id === planetId)!.muM3PerS2, station)
+  const { muM3PerS2 } = source.sampleTtOffsetS(0).bodies.find(({ id }) => id === planetId)!
+  const flights = openFlights(kernel, muM3PerS2, station)
   const wrecks = openLiveWrecks(db, regionId)
   const policy = liveLootRetention()
   const lifetimes = openLifetimes(policy, walking)
   const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
   const machinery = openMachineCustody(db), stabilizers = openStabilizerCustody(db, machinery), stabilizing = openStabilizing(station)
   const loot = openLiveLoot(db, regionId, policy)
+  const orbital = openOrbitalWrecks(db, { regionId, planetId, frameId: kernel.frameId, station, radiusM, muM3PerS2 }, { loot, wrecks })
   const fieldwork = openFieldwork(openStarterField(catalog))
   const journals = openFieldJournals(db, starterWorldPublication)
   const markers = openFieldMarkers(db, regionId, starterWorldPublication)
@@ -643,7 +647,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   async function settleWear({ request, world }: LifecycleEffect, session: ClientSession) {
     for (const { runId, actorId, accountId, ownedShipId, frame, exposure } of Object.values(world.avatars)) {
       const involved = request.kind === 'crash' ? frame.supportId === request.shipId
-        : request.kind !== 'pod-failure' && request.kind !== 'expire-loot' && accountId === ('avatar' in request ? request.avatar : request).accountId
+        : request.kind !== 'pod-failure' && request.kind !== 'expire-loot' && request.kind !== 'orbital-wreck' && accountId === ('avatar' in request ? request.avatar : request).accountId
       if (!involved || !exposure?.wear || !ownedShipId) continue
       await items.wear({ characterId: runId, actorId, regionId, shipId: ownedShipId }, inventory => wornInventory(inventory, exposure.wear), session)
     }
@@ -659,8 +663,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** Machines pay for flight, so a recovered outcome of a flying ship holds both. So do ships that stabilizers link. */
-  const flownWith = ({ world: { ships }, machines }: LifecycleEffect, shipId: string): Pick<WorldChange, 'flown' | 'powered'> => {
-    const ship = ships[shipId], docked = ship?.flight?.docked, linked = linkedShips(ships, shipId)
+  const flownWith = ({ world, machines }: LifecycleEffect, shipId: string): Pick<WorldChange, 'flown' | 'powered'> => {
+    const ships = hullsOf(world), ship = ships[shipId], docked = ship?.flight?.docked, linked = linkedShips(ships, shipId)
     return ship?.flight ? { flown: [ship, ...docked === undefined ? [] : [ships[docked]!], ...linked],
       ...(linked.length && { powered: linked.flatMap(({ shipId }) => machines[shipId] ?? []) }) } : {}
   }
@@ -720,8 +724,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     }
     const { targetId } = intent
     // The other one of two ships that come apart starts to drift by itself.
-    const [apart, freed] = program === 'undocking' ? flights.undock(ship, effect.world.ships) : []
-    const around = freed ? { ...effect.world.ships, [freed.shipId]: freed } : effect.world.ships
+    const hulls = hullsOf(effect.world), { docked } = ship.flight ?? {}
+    // The opening of a wreck has no door that would keep people out of it.
+    if (program === 'undocking' && Object.values(effect.world.avatars).some(({ frame: { kind, supportId, position: [x, , z] } }) =>
+      kind === 'wreck-local' && supportId === docked && occupiesScoutEntry([x, z]))) throw Error('Someone stands in the opening of the wreck')
+    const [apart, freed] = program === 'undocking' ? flights.undock(ship, hulls, docked !== undefined && Object.hasOwn(effect.world.wrecks, docked)) : []
+    const around = freed ? { ...hulls, [freed.shipId]: freed } : hulls
     if ((targetId === undefined) !== (program !== 'meeting')) throw Error('Exactly a meeting has a target')
     const flight = apart ?? (program === 'steadying' ? flights.steady(ship) : program === 'docking' ? flights.dock(ship, around) : program === 'meeting' ? flights.meet(ship, scanner.subjectOf(effect.world, ship.shipId, targetId!), around)
       : flights.prepare(ship, program as FlightKind, (aboardGrams({ stores: committed.state.stores, machines: live.machines }) + deckGrams(effect, shipId)) / 1000, { ...tick, epoch }, site))
@@ -745,18 +753,19 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   /** Send a stored stabilizer to the hull beside the own ship, or take one off that hull or the own one. */
   async function moveStabilizer(avatar: Avatar, intent: Extract<Intent['intent'], { kind: 'send-stabilizer' | 'take-stabilizer' }>, { session, tick, effect }: Commit):
     Promise<{ result: Result; change: WorldChange }> {
-    const { gearId } = intent, shipRevision = Number(intent.shipRevision), { ships } = effect.world, shipId = avatar.ownedShipId
+    const { gearId } = intent, shipRevision = Number(intent.shipRevision), ships = hullsOf(effect.world), shipId = avatar.ownedShipId
     const ship = shipId === undefined ? undefined : ships[shipId], live = shipId === undefined ? undefined : effect.machines[shipId]
     if (!avatar.seated || !ship || !live || avatar.frame.supportId !== shipId) throw Error('Only the seated owner can move stabilizers')
     requireAwake(avatar)
     const beside = besideShip(ships, shipId), hull = intent.kind === 'take-stabilizer' && ship.units?.some(({ id }) => id === gearId) ? ship : beside
-    if (!hull) throw Error('No ship is beside this one')
+    if (!hull) throw Error('Nothing is beside this ship')
     const mount = intent.kind === 'send-stabilizer' ? intent.mount : hull.units?.find(({ id }) => id === gearId)?.mount
     if (mount === undefined || !Object.hasOwn(SCOUT_MOUNTS, mount) || hull !== ship && !reachesMount(ship, hull, mount)) throw Error('This place on the hull is out of reach')
     if (intent.kind === 'send-stabilizer' && hull.stabilizers !== 'allowed') throw Error('The owner of the other ship does not allow stabilizers')
     const run = await requireLive(avatar, session), hullId = hull.shipId, units = hull.units ?? []
-    const moved = intent.kind === 'send-stabilizer' ? await stabilizers.send(carrier(run), live, { hullId, gearId, mount, shipRevision }, units, tick, session)
-      : await stabilizers.take(carrier(run), live, { hullId, gearId, shipRevision }, units, tick, session)
+    const custody = { hullId, gearId, shipRevision, wreck: Object.hasOwn(effect.world.wrecks, hullId) }
+    const moved = intent.kind === 'send-stabilizer' ? await stabilizers.send(carrier(run), live, { ...custody, mount }, units, tick, session)
+      : await stabilizers.take(carrier(run), live, custody, units, tick, session)
     return { result: { kind: intent.kind === 'send-stabilizer' ? 'stabilizer-sent' : 'stabilizer-taken', gearId, mount, shipRevision: String(moved.revision) },
       change: { ...flownWith(effect, shipId), machines: [moved.live], stored: moved.stored, hulls: [{ shipId: hullId, units: moved.hull }] } }
   }
@@ -837,7 +846,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** End loot or a wreck whose lifetime is over. Nobody in the world is near, but someone whose connection an earlier
-   * owner lost can still be in the wreck. They stay where they are, on the ground. */
+   * owner lost can still be in a wreck on the ground. They stay where they are. A ship that was left at a wreck in orbit drifts on alone. */
   async function expire(request: ExpiryRequest, { sessionId, ...context }: GameplayContext, { session, effect: { world } }: Commit):
     Promise<{ result: Result; change: WorldChange }> {
     const policyDigest = policy.digest
@@ -849,11 +858,23 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const { wreckId } = request
     const result = await retention.expireWreck(context, { wreckId, policyDigest })
     const inside = Object.values(world.avatars).filter(({ frame }) => frame.kind === 'wreck-local' && frame.supportId === wreckId)
-    return { result: { kind: 'expired', ...result }, change: { gone: wreckId,
+    const left = Object.values(world.ships).flatMap(({ flight, ...ship }) => {
+      if (flight?.docked !== wreckId) return []
+      const { docked, ...free } = flight
+      return [{ ...ship, flight: free }]
+    })
+    return { result: { kind: 'expired', ...result }, change: { gone: wreckId, ...(left.length && { ships: left }),
       avatars: inside.map(avatar => ({ ...avatar, frame: walking.outdoors(world, avatar.frame) })) } }
   }
 
-  function identify({ request }: LifecycleEffect) {
+  /** An abandoned Scout comes into view. */
+  async function appear(request: OrbitalWreckRequest, { session, tick, epoch }: Commit): Promise<{ result: Result; change: WorldChange }> {
+    const { operationId } = identify({ request })
+    const change = await orbital.place(request, { operationId, tick, epochS: flights.secondsAt(epoch) }, session)
+    return { result: { kind: 'orbital-wreck', wreckId: change.wreck!.wreckId }, change }
+  }
+
+  function identify({ request }: Pick<LifecycleEffect, 'request'>) {
     if (request.kind === 'crash') {
       // A ship crashes once, so the ship itself identifies the outcome.
       return { accountId: request.shipId, operationId: 'crash:' + request.shipId, facts: { ...request } }
@@ -866,6 +887,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       // Everything disappears once.
       const id = 'lootId' in request ? request.lootId : request.wreckId
       return { accountId: id, operationId: 'expire:' + id, facts: { ...request } }
+    }
+    if (request.kind === 'orbital-wreck') {
+      const id = 'orbital-wreck:' + request.period
+      return { accountId: id, operationId: id, facts: { ...request } }
     }
     if (request.kind === 'intent') {
       return { accountId: request.accountId, operationId: request.operationId, facts: request.intent }
@@ -901,6 +926,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         request.kind === 'crash' ? await crash(request.shipId, effect, context, session) :
         request.kind === 'pod-failure' ? await failPod(request, context, session) :
         request.kind === 'expire-loot' ? await expire(request, context, active) :
+        request.kind === 'orbital-wreck' ? await appear(request, active) :
         request.kind === 'gather' ? await settleGathered(request, session) :
         request.kind === 'visit' ? await settleVisit(request, session) :
         await settleAvatar(request.kind, request.avatar, context, session)
@@ -929,7 +955,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const flown = scanner.pulse(stabilizing.step(powered, flights.step(powered, tick), tick.tick, blocked.has(lifecycleScope)), tick)
         const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, avatar => climateOf(flown, avatar)), tick, commands, blocked, (state, at) => {
           const work = gathering.complete(state, at)
-          return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) ?? lifetimes.due(work.state, tick) }
+          return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) ?? lifetimes.due(work.state, tick) ?? orbital.due(work.state, tick.tick) }
         })
         let world = walking.walk(next.state, tick.fence, tick.tick)
         for (const { command } of commands) {
@@ -964,7 +990,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
           if (!live.machines.scanner) machines[shipId] = { ...live, machines: { ...live.machines, scanner: { pulsed: false } } }
         }
         return scanner.recover(flights.recover({ ...state, machines, loot: await loot.all(session), markers: await markers.all(session),
-          wrecks: await wrecks(session) }, through), through.tick)
+          wrecks: orbital.recovered(state, await wrecks(session)) }, through), through.tick)
       },
       async validate(state, _tick, session) {
         const online = await presences.find({ regionId, state: 'online' }, { session }).toArray()
@@ -972,7 +998,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         if (online.length !== Object.keys(state.avatars).length || landed.length !== Object.keys(state.ships).length ||
             online.some(row => state.avatars[row._id]?.presenceRevision !== row.revision) ||
             landed.some(ship => !Object.hasOwn(state.ships, ship.shipId) || !continuesCommitted(state.machines[ship.shipId], ship) ||
-              fitted(state.ships[ship.shipId]!.units) !== fitted(liveStabilizers(ship))) ||
+              fitted(state.ships[ship.shipId]!.units) !== fitted(liveStabilizers(ship.state.stabilizers))) ||
             await runs.countDocuments({ _id: { $in: online.map(row => row._id) }, status: 'alive' }, { session }) !== online.length) {
           throw Error('Online region disagrees with canonical character presence or ships')
         }
@@ -986,7 +1012,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
             Object.values(standing).some(({ markerId, revision }) => state.markers[markerId]?.revision !== revision)) {
           throw Error('Online region disagrees with canonical markers')
         }
-        if (Object.keys(await wrecks(session)).sort().join() !== Object.keys(state.wrecks).sort().join()) {
+        const known = Object.values(await wrecks(session))
+        if (known.length !== Object.keys(state.wrecks).length || known.some(({ wreckId, units }) =>
+          !Object.hasOwn(state.wrecks, wreckId) || fitted(state.wrecks[wreckId]!.units) !== fitted(units))) {
           throw Error('Online region disagrees with canonical wrecks')
         }
         for (const deposit of gathering.deposits) {

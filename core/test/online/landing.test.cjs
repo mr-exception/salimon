@@ -8,12 +8,12 @@ const { openGround } = require('../../dist/world/ground')
 const entity = (client, id) => client.last().entities.find(entry => entry.id === id)
 const positionOf = (client, id) => entity(client, id).position.offsets.map(Number)
 const distance = (a, b) => Math.hypot(...a.map((value, axis) => value - b[axis]))
-/** The other ships and wrecks. Every scanner also shows the station. */
-const contacts = client => client.last().entities.filter(({ kind, contact }) => kind === 'scanner-contact' && contact.as !== 'station')
+/** The other ships and wrecks. Every scanner also shows the station and the wreck that circles the planet. */
+const contacts = client => client.last().entities.filter(({ kind, contact }) => kind === 'scanner-contact' && contact.as !== 'station' && !(contact.as === 'wreck' && contact.velocity))
 const closeDoors = chunks => chunks.map(chunk => {
   if (chunk.kind !== 'ships') return chunk
-  const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
-  return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries: entries.map(ship => ({ ...ship, door: 'closed' })) })).toString('base64') }
+  const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+  return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries: entries.map(ship => ({ ...ship, door: 'closed' })) })).toString('base64') }
 })
 
 test('a Scout lands on a chosen site, its pilot walks there, and it returns to its place in the starting zone', { timeout: 120_000 }, async t => {

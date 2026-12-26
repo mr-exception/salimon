@@ -5,7 +5,7 @@ import { isSteady, mountAt, stabilize, STABILIZER, type StabilizerProgram } from
 import type { Station } from '../world/station'
 import { length, sub } from '../world/vector'
 import { cmp, decode, ZERO } from '../crafting/exact'
-import { inWorld, type ActCommand, type LandedShip, type OnlineState, type World } from './region-state'
+import { hullsOf, inWorld, withHulls, type ActCommand, type LandedShip, type OnlineState, type World } from './region-state'
 
 type Ships = World['ships']
 type Work = NonNullable<LandedShip['stabilizing']>
@@ -18,7 +18,7 @@ const programs: Readonly<Partial<Record<ActCommand['action'], StabilizerProgram>
 
 export const isStabilizerAction = (action: ActCommand['action']) => action.includes('stabilizers')
 
-/** The ship that waits beside another one, and that one while it circles the planet alone. Nothing else can hold stabilizers. */
+/** The hull that a ship waits beside, while it circles the planet alone. Nothing else can hold stabilizers. */
 export function besideShip(ships: Ships, originId: string) {
   const program = ships[originId]?.flight?.program
   const hull = program?.kind === 'meeting' && program.stage === 'hold' && program.port === undefined ? ships[program.targetId] : undefined
@@ -63,10 +63,11 @@ export function openStabilizing(station: Station) {
   return {
     /** One live tick, after every ship flew. `before` is the world that they flew from. */
     step(before: OnlineState, state: OnlineState, tick: string, pending: boolean): OnlineState {
-      let { ships, machines } = state
+      const hulls = hullsOf(state), flown = hullsOf(before)
+      let ships = hulls, { machines } = state
       for (const { shipId, stabilizing } of Object.values(state.ships)) {
         if (!stabilizing) continue
-        const found = target(ships, shipId, stabilizing), live = machines[shipId], was = before.ships[stabilizing.hullId]
+        const found = target(ships, shipId, stabilizing), live = machines[shipId], was = flown[stabilizing.hullId]
         if (!found || !live) { ships = { ...ships, [shipId]: without(ships[shipId]!) }; continue }
         const { origin, hull } = found
         // A ship that an outcome just placed catches up first.
@@ -82,7 +83,7 @@ export function openStabilizing(station: Station) {
         if (next.status === 'settled' && program === 'align') ships = { ...ships, [shipId]: { ...origin, stabilizing: { ...stabilizing, program: 'stop' } } }
         else if (ended && program !== 'maintain' || next.status === 'interrupted') ships = { ...ships, [shipId]: without(origin) }
       }
-      return ships === state.ships ? state : { ...state, ships, machines }
+      return ships === hulls ? state : { ...withHulls(state, ships), machines }
     },
 
     /** The seated owner allows units on the own hull, or runs those on the ship beside. */
@@ -98,8 +99,8 @@ export function openStabilizing(station: Station) {
         return change(ship)
       }
       if (action === 'stabilizers-idle') return change(without(own))
-      const program = programs[action], hull = besideShip(state.ships, own.shipId)
-      if (!program || !hull || !target(state.ships, own.shipId, { hullId: hull.shipId })) return null
+      const program = programs[action], hulls = hullsOf(state), hull = besideShip(hulls, own.shipId)
+      if (!program || !hull || !target(hulls, own.shipId, { hullId: hull.shipId })) return null
       // Two pilots cannot turn one hull at the same time.
       if (Object.values(state.ships).some(({ shipId, stabilizing }) => shipId !== own.shipId && stabilizing?.hullId === hull.shipId)) return null
       return change({ ...own, stabilizing: { hullId: hull.shipId, program } })

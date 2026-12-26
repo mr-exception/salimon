@@ -317,6 +317,9 @@ answers `not-allowed`. The ship flies around the other one, turns its aft to it 
 only within the approved distance, speed and angles, with both doors closed. A withdrawn consent or a cancelled program makes the ship back off to
 its waiting place, and it does not join.
 
+The [wreck in orbit](#live-wrecks) can be met and docked with like a Scout. Nobody owns it, so it always allows both, as long as it does not turn. Its opening has no door. To leave,
+only the ship's own door has to be closed, and nobody may stand in the opening of the wreck. When the wreck ends, a ship docked with it is in orbit again.
+
 A docked pair drifts as one body around its common centre of mass, without cost. Both snapshots carry the status `docked`
 and the other ship in `dockedTo`. No other program can start. Either owner can start `undocking`
 once both doors are closed. That ship backs straight out and waits, and the other one is in orbit again. It cannot be cancelled,
@@ -391,7 +394,8 @@ A stabilizer is gear that the bench makes. It only works on the hull of another 
   so that the outcome holds the exact energy, wear and turn.
 - After a crash, energy, wear and turn go back to the same moment together: the newest checkpoint, or a later durable outcome of either ship, which
   holds both ships as long as units of one are on the other. Where each unit is comes from the ship records.
-- A Scout with units on its hull can only undock or stop its own turn. Wrecks on the ground, landed and docked Scouts and the station refuse units. No wreck in orbit exists yet.
+- A Scout with units on its hull can only undock or stop its own turn. Wrecks on the ground, landed and docked Scouts and the station refuse units.
+- The [wreck in orbit](#live-wrecks) takes units from everyone without consent. Its canonical record holds them. Whoever waits beside it can take any unit off it, also one that someone else left.
 
 `self.ship.stabilizers` shows the pilot the consent, the units in storage and on the own hull, and those on the ship beside.
 
@@ -405,8 +409,19 @@ snapshots and `walk-to` name `wreck:<wreck ID>`. A crash therefore keeps every c
 - Anyone may enter and take the [loot](#live-loot) there. It has to be in reach inside the same wreck, not through a wall.
 - A wreck gives no shelter. The conditions at its place act on everyone in it.
 - Its pod, machines and seat cannot be used, and gear cannot be changed in it.
-- A wreck never moves, and its place comes from its record. A character's place inside is checkpointed like any other.
+- A wreck on the ground never moves, and its place comes from its record. A character's place inside is checkpointed like any other.
 - A wreck on the closed slopes around the starting zone cannot be reached, because nobody can walk there.
+
+One more wreck [circles the planet](../../../core/src/online/orbital-wrecks.ts) at a time ([#1340](https://github.com/mr-exception/salimon/issues/1340)), with the
+[approved values](../../specifications/characters/loot-wreck-recovery-d2.md#abandoned-scout-in-orbit-approved-2026-12-26). It is an abandoned Scout.
+
+- The region brings it in one durable outcome with its cargo, once in each period of 14 days and only while no other one is there. The number of the period decides its orbit, turn, cargo and
+  identity, so a restart or a second owner cannot bring another one.
+- It flies and turns by the same rules as a Scout without engines, also through downtime. The checkpoint of the region holds its motion, and its record holds what it is, what it holds and the units on its hull.
+  A restart flies it through the downtime like a ship in orbit, which takes about 0.7 s for each day.
+- Snapshots show it as an object with `wreck` and `flight`. The scanner shows it as a `wreck` with its velocity.
+- A docked Scout is the only way in. While the wreck drifts alone, its opening leads nowhere, and whoever stayed inside remains there.
+- Its lifetime waits while anyone in the world is within 100 m of it, or while a character is aboard, also a disconnected one. An unattended Scout does not keep it.
 
 ### Ground outside the starting zone
 
@@ -432,7 +447,8 @@ Only the owner in the pilot seat gets the result:
 
 - `self.scanner` names the planets and stars that were found, and says whether the latest pulse had power. Their motion is published, so the client places them.
 - Each ship or wreck in range is a `scanner-contact` entity, at the place where the latest pulse found it. Its revision is the tick of that
-  pulse. Beyond 1,000 km it is only `unknown`. Otherwise it is a `ship` or a `wreck`, and a flying ship has a velocity.
+  pulse. Beyond 1,000 km it is only `unknown`. Otherwise it is a `ship` or a `wreck`, and a flying one has a velocity. The station and the
+  [wreck in orbit](#live-wrecks) are known at any distance.
 - The identity of a contact stays the same between pulses, also when the ship becomes a wreck. It is a keyed digest, so it does not match the
   ship that someone sees up close, or the contact of another scanner.
 - One snapshot shows at most the 32 nearest contacts. That bounds the message and is no rule of the game.

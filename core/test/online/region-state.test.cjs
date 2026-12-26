@@ -2,10 +2,12 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { freshGearBench } = require('../../dist/crafting/gear-bench')
 const { freshFabricator } = require('../../dist/crafting/scoutFabricator')
+const { openOrbitalWrecks } = require('../../dist/online/orbital-wrecks')
 const { emptyCoreFuelQueue, encodeCoreFuelQueue } = require('../../dist/power/coreFuelQueue')
 const { PLAYTEST_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
 const { freshScoutModules } = require('../../dist/ship/scout-modules')
-const { applyChange, captureOnline, emptyWorld, lifecycleScope, restoreOnline, stepMachines, stepOnline } = require('../../dist/online/region-state')
+const { applyChange, captureOnline, emptyWorld, hullsOf, lifecycleScope, restoreOnline, stepMachines, stepOnline } = require('../../dist/online/region-state')
+const { ORBITAL_WRECK } = require('../../dist/wrecks/orbital-wreck')
 
 const frame = { version: 1, kind: 'planet-fixed', regionId: 'zone', supportId: 'planet', position: [1, 2, 3] }
 const avatar = { runId: 'run', accountId: 'account', actorId: 'actor', sessionId: 'session', connectionId: 'socket',
@@ -112,4 +114,34 @@ test('a new container of a ship reaches everyone who may use its storage', () =>
   const entered = applyChange(applyChange(emptyWorld, { access: { runId: 'a', storage: [store('scout', 'hold', 1)] } }), { access: { runId: 'b', storage: [store('other', 'hold-2', 5)] } })
   const opened = { a: [store('scout', 'hold', 2), store('scout', 'locker', 2)], b: [store('other', 'hold-2', 5)] }
   for (const stored of [opened.a, [opened.a[1]]]) assert.deepEqual(applyChange(entered, { stored }).storage, opened)
+})
+
+test('a wreck in orbit keeps its motion in a checkpoint, and outcomes reach its hull like that of a ship', () => {
+  const orbiting = { wreckId: 'w', shipId: 'w', frame, createdAt: '5', structure: [], flight: { tick: '10', spin: [1, 0, 0] } }, lying = { ...orbiting, wreckId: 'ground', flight: undefined }
+  const born = applyChange({ ...emptyWorld, wrecks: { ground: lying } }, { wreck: orbiting, wreckPeriod: 2 })
+  const kept = restoreOnline(captureOnline(born))
+  assert.deepEqual([kept.wrecks, kept.wreckPeriod], [{ w: orbiting }, 2])
+  // Its hull flies, docks and turns like a ship. A wreck on the ground does not.
+  const hulls = hullsOf({ ...born, ships: { scout: { shipId: 'scout', frame } } })
+  assert.deepEqual([Object.keys(hulls), hulls.w.docking, hulls.w.stabilizers, hulls.w.door], [['scout', 'w'], 'allowed', 'allowed', 'closed'])
+  const unit = { id: 'gear:0:a', mount: 'bow-port', originId: 'scout', remaining: '1/1' }
+  const fitted = applyChange(born, { hulls: [{ shipId: 'w', units: [unit] }] })
+  assert.deepEqual([fitted.wrecks.w, fitted.ships], [{ ...orbiting, units: [unit] }, {}])
+  assert.deepEqual(applyChange(fitted, { hulls: [{ shipId: 'w', units: [] }] }).wrecks.w, orbiting)
+  // In recovery an outcome also brings back how the hull moved at its tick. Live, it went on since then.
+  const flown = [{ ...hulls.w, flight: { tick: '20' }, units: [unit] }]
+  assert.deepEqual(applyChange(born, { flown }).wrecks.w, { ...orbiting, flight: { tick: '20' }, units: [unit] })
+  assert.deepEqual(applyChange({ ...born, machineTick: '30' }, { flown }).wrecks.w, orbiting)
+  const { wrecks, wreckPeriod } = applyChange(fitted, { gone: 'w' })
+  assert.deepEqual([Object.keys(wrecks), wreckPeriod], [['ground'], 2])
+})
+
+test('each period brings at most one wreck into orbit, as soon as none is there', () => {
+  const orbital = openOrbitalWrecks({}, {}, {}), period = ORBITAL_WRECK.periodTicks, due = (tick, state = {}) => orbital.due({ wrecks: {}, ...state }, String(tick))
+  const there = { w: { flight: {} } }, lying = { w: {} }
+  assert.deepEqual([due(60), due(61), due(60, { wrecks: lying })], [{ kind: 'orbital-wreck', period: 0 }, undefined, { kind: 'orbital-wreck', period: 0 }])
+  assert.equal(due(period - 60, { wreckPeriod: 0 }), undefined)
+  assert.deepEqual(due(period, { wreckPeriod: 0 }), { kind: 'orbital-wreck', period: 1 })
+  assert.equal(due(period * 3, { wreckPeriod: 0, wrecks: there }), undefined)
+  assert.deepEqual(due(period * 3 + 60, { wreckPeriod: 0 }), { kind: 'orbital-wreck', period: 3 })
 })

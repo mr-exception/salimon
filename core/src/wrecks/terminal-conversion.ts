@@ -13,6 +13,7 @@ import { lootSubjects, type LootRetention, type Valuation } from '../loot/valuat
 import { decodeCoreFuelQueue } from '../power/coreFuelQueue'
 import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
 import type { FabricatorCustody } from '../ship/fabricator-boundary'
+import type { MountedStabilizer } from '../ship/stabilizer-custody'
 import { lockerFunded, validateLocker } from '../ship/utility-locker'
 import { nextShipOperationSequence, nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick, type Ship } from '../ship/ship-custody'
 
@@ -87,6 +88,8 @@ export interface Wreck {
   readonly tick: LiveTick
   readonly parts: readonly ResultPart[]
   readonly retainedProcessGrams: number
+  /** What others clamped to its hull. */
+  readonly stabilizers?: readonly MountedStabilizer[]
   /** Present once its lifetime ended. It is gone from the world then. */
   readonly expiry?: { readonly tick: LiveTick; readonly operationId: string; readonly valuation: Valuation }
 }

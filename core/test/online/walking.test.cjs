@@ -346,6 +346,35 @@ test('two docked Scouts are one floor: people walk, collide and use doors across
   assert.equal(act({ ...alone, ships: { scout: { ...alone.ships.scout, flight } } }, 'open', 'scout'), null)
 })
 
+test('people cross between a Scout and the wreck in orbit that it is docked to, and nobody leaves a wreck that drifts alone', () => {
+  const under = ground.groundM([.8, .1, .59]), up = under.map(value => value * 1.03)
+  const wreckAt = docked => ({ w: { wreckId: 'w', shipId: 'w', createdAt: '0', structure: [], frame: { ...outside([0, 0]), kind: 'open-space', position: up }, flight: { ...(docked && { docked }), motion: { positionM: up } } } })
+  const inWreck = point => ({ ...aboard(point, 'w'), kind: 'wreck-local' })
+  const joined = (avatars, walks, door) => ({ ...world(avatars, walks), wrecks: wreckAt('scout'),
+    ships: { scout: { shipId: 'scout', frame: outside([-30, 0]), ...(door && { door }), flight: { docked: 'w', motion: { positionM: up } } } } })
+  const go = (state, shipId, point) => {
+    let next = { ...state, walks: { a: { connectionId: 'a', sequence: '1', destination: { shipId, point }, route: 'planning' } } }
+    for (let step = 0; step < 900 && !['arrived', 'failed'].includes(next.walks.a.route); step++) next = walk(next, fence, String(step))
+    return [next.walks.a.route, next.avatars.a.frame.kind, next.avatars.a.frame.supportId, next]
+  }
+  const [there, kind, support, visiting] = go(joined([avatar('a', aboard([0, 4.8]))]), 'w', [.7, 4.25])
+  assert.deepEqual([there, kind, support], ['arrived', 'wreck-local', 'w'])
+  assert.deepEqual(go(visiting, 'w', [0, -2.4]).slice(0, 3), ['arrived', 'wreck-local', 'w'])
+  assert.deepEqual(go(visiting, 'scout', [0, 4.8]).slice(0, 3), ['arrived', 'ship-local', 'scout'])
+  // Whoever is in one of them sees whoever is in the other.
+  assert.deepEqual(walking.nearby(visiting, fence, visiting.avatars.a, 100).wrecks.map(({ wreckId }) => wreckId), ['w'])
+  assert.equal(walking.watched(visiting, fence, inWreck([0, 0]), 100), true)
+
+  // The door of the Scout closes the way, and without the Scout the opening leads nowhere.
+  assert.equal(steps(joined([avatar('a', inWreck([0, 4]))], held('a', [0, 1]), 'closed'), 120).avatars.a.frame.kind, 'wreck-local')
+  const alone = { ...world([avatar('a', inWreck([0, 4]))], held('a', [0, 1])), ships: {}, wrecks: wreckAt() }
+  const kept = steps(alone, 120).avatars.a.frame
+  assert.deepEqual([kept.kind, local(kept)[1] < 5.65], ['wreck-local', true])
+  // Nobody on the ground under it bumps into it.
+  const below = { ...world([avatar('a', { ...outside([0, 0]), position: under })]), ships: {}, wrecks: wreckAt() }
+  assert.deepEqual(walking.nearby(below, fence, below.avatars.a, 100).wrecks, [])
+})
+
 test('the station is one floor with every Scout docked there: people walk, collide and use doors across it', () => {
   const inHall = ([x, z]) => ({ version: 1, kind: 'station-local', regionId, supportId: station.id, position: [x, 0, z] })
   const ship = (shipId, port, door) => ({ shipId, frame: outside([-30, 0]), ...(door && { door }), flight: { moored: { stationId: station.id, port }, motion: { positionM: [0, 3e6, 0] } } })

@@ -4,6 +4,8 @@ const { once } = require('node:events')
 const { connect: connectTcp, createServer } = require('node:net')
 const { hashNewPassword } = require('../../dist/auth/password')
 const { gameplayPath } = require('../../dist/gameplay-network/protocol')
+const { openStarterCatalog } = require('../../dist/world/catalog')
+const { gather, machine } = require('./cargo-fixture.cjs')
 const { connect, database, entryPoint, rewriteCheckpoint, until } = require('./fixture.cjs')
 
 const password = 'synthetic readiness password'
@@ -111,4 +113,37 @@ async function begin(client) {
   return result
 }
 
-module.exports = { accepted, act, begin, deployment, entity, place, walk }
+/** Mine what a stabilizer takes, make one and store it. It returns the ID of the new unit. */
+async function makeStabilizer(core, { client, runId, shipId }) {
+  const { world: { resources } } = await openStarterCatalog(), inside = 'ship:' + shipId, ship = () => client.last().self.ship
+  async function ready(check, label, stepS) {
+    for (let steps = 0; !check() && steps < 120; steps++) await core.advance(stepS)
+    assert.ok(check(), label)
+  }
+  async function mine(material, count) {
+    const from = place(entity(client, runId))
+    const [{ id, tangent_xz_meters: [x, z] }] = resources.outcrops.filter(({ id }) => id.endsWith(':' + material))
+      .sort((a, b) => Math.hypot(a.tangent_xz_meters[0] - from[0], a.tangent_xz_meters[1] - from[2]) - Math.hypot(b.tangent_xz_meters[0] - from[0], b.tangent_xz_meters[1] - from[2]))
+    await walk(core, client, 'planet:starter-s000007', [x + 1.2, z])
+    await gather(client, id)
+    await ready(() => (client.last().self.cargo.items[material] ?? 0) >= count, material, 1)
+    await accepted(client, { kind: 'interact', action: 'stop-gathering', targetId: id })
+  }
+  // The clock may bring some more of the first material, and light biomass still leaves room for the rest.
+  await mine('biomass', 2)
+  await mine('mineral', 4)
+  await walk(core, client, inside, [0, 4.8])
+  await walk(core, client, inside, [1, .9])
+  await client.see(ship)
+  await accepted(client, machine(client, 'start-job', { machine: 'bench', recipeId: 'stabilizer:basic' }))
+  await ready(() => ship().bench.output, 'No stabilizer', 5)
+  await accepted(client, machine(client, 'claim-output', { machine: 'bench', jobId: ship().bench.output.jobId }))
+  await walk(core, client, inside, [.7, 4.25])
+  await client.see(({ self }) => self.storage && self.cargo.gear?.some(({ definitionId }) => definitionId === 'stabilizer:basic'))
+  const { cargo, storage: [{ id: containerId, revision: storedRevision }] } = client.last().self
+  const gearId = cargo.gear.find(({ definitionId }) => definitionId === 'stabilizer:basic').id
+  await accepted(client, { kind: 'move-gear', containerId, direction: 'store', gearId, carriedRevision: cargo.revision, storedRevision })
+  return gearId
+}
+
+module.exports = { accepted, act, begin, deployment, entity, makeStabilizer, place, walk }

@@ -17,14 +17,16 @@ const programs = [
 
 interface Props {
   readonly ship: ShipView
-  /** How the Scout beside turns, in degrees each second. */
+  /** The hull beside is a wreck. Nobody owns it, so anyone may turn it and take what is on it. */
+  readonly wreck: boolean
+  /** How the hull beside turns, in degrees each second. */
   readonly turning: string | undefined
   readonly requests: ShipRequests
   readonly state: PanelState
 }
 
-/** From the pilot chair: consent for the own hull, units on it, and the ones that work on the ship beside. */
-export function StabilizerControls({ ship, turning, requests, state: { blocked, closed } }: Props) {
+/** From the pilot chair: consent for the own hull, units on it, and the ones that work on the ship or wreck beside. */
+export function StabilizerControls({ ship, wreck, turning, requests, state: { blocked, closed } }: Props) {
   const { allowed, stored, hull, beside } = ship.stabilizers, shipRevision = ship.revision
   const act = (action: 'allow-stabilizers' | 'refuse-stabilizers' | 'stabilizers-idle' | `stabilizers-${StabilizerProgram}`, done: string) =>
     requests.send({ kind: 'interact', action, targetId: ship.id + ':cockpit' }, done)
@@ -38,8 +40,8 @@ export function StabilizerControls({ ship, turning, requests, state: { blocked, 
     {consent}
     {hull.length > 0 && <div><p>On your hull. Your Scout can only leave when they are off.</p>
       <Units units={hull} label="Take off" title="Stabilizers on your Scout" blocked={blocked} onTake={take} /></div>}
-    {beside && <Beside beside={beside} turning={turning} stored={stored} blocked={blocked} closed={closed} onTake={take} act={act}
-      onSend={(gearId, mount) => requests.send({ kind: 'send-stabilizer', gearId, mount, shipRevision }, 'The stabilizer is on the other Scout.')} />}
+    {beside && <Beside beside={beside} wreck={wreck} turning={turning} stored={stored} blocked={blocked} closed={closed} onTake={take} act={act}
+      onSend={(gearId, mount) => requests.send({ kind: 'send-stabilizer', gearId, mount, shipRevision }, wreck ? 'The stabilizer is on the wreck.' : 'The stabilizer is on the other Scout.')} />}
   </section>
 }
 
@@ -50,19 +52,21 @@ function Units({ units, title, label, blocked, onTake }: { units: readonly Stabi
   </li>)}</ul>
 }
 
-function Beside({ beside: { allowed, hull, program }, turning, stored, blocked, closed, act, onSend, onTake }: {
+function Beside({ beside: { allowed, hull, program }, wreck, turning, stored, blocked, closed, act, onSend, onTake }: {
   beside: NonNullable<ShipView['stabilizers']['beside']>; stored: ShipView['stabilizers']['stored']; onSend: (gearId: string, mount: string) => void
   onTake: (id: string) => void; act: (action: 'stabilizers-idle' | `stabilizers-${StabilizerProgram}`, done: string) => void
-} & Pick<Props, 'turning'> & Pick<PanelState, 'blocked' | 'closed'>) {
-  const own = hull.filter(unit => unit.own), working = own.some(({ remaining }) => remaining !== '0/1')
+} & Pick<Props, 'wreck' | 'turning'> & Pick<PanelState, 'blocked' | 'closed'>) {
+  const own = hull.filter(unit => unit.own), left = wreck ? hull.filter(unit => !unit.own) : [], other = wreck ? 'wreck' : 'other Scout'
+  const working = own.some(({ remaining }) => remaining !== '0/1')
   const mount = mounts.find(place => !hull.some(unit => unit.mount === place))
   // The best unit goes first.
   const [next] = stored.filter(({ remaining }) => remaining !== '0/1').sort((a, b) => wholeHp(b.remaining) - wholeHp(a.remaining))
   const refused = allowed ? undefined : 'The other owner does not allow stabilizers. They can allow it from their pilot chair.'
   return <>
-    <h3>Stabilizers on the Scout beside yours</h3>
-    <p>{turning === undefined ? 'The other Scout does not turn.' : `The other Scout turns ${turning}° each second.`} Stabilizers turn it with energy from yours, and never push it away. You have {stored.length || 'no'} {stored.length === 1 ? 'stabilizer' : 'stabilizers'} in storage.</p>
+    <h3>Stabilizers on the {wreck ? 'wreck' : 'Scout'} beside yours</h3>
+    <p>{turning === undefined ? `The ${other} does not turn.` : `The ${other} turns ${turning}° each second.`} Stabilizers turn it with energy from yours, and never push it away. You have {stored.length || 'no'} {stored.length === 1 ? 'stabilizer' : 'stabilizers'} in storage.</p>
     {own.length > 0 && <Units units={own} label="Take back" title="Stabilizers that you sent" blocked={blocked} onTake={onTake} />}
+    {left.length > 0 && <Units units={left} label="Take" title="Stabilizers that others left" blocked={blocked} onTake={onTake} />}
     {(next || own.length === 0) && <Button variant={own.length ? 'secondary' : 'primary'} unavailable={!!blocked}
       disabledReason={refused ?? (!next ? 'Make a stabilizer at the Gear Crafting Bench and put it into Scout Storage.' : !mount ? 'Every place on its hull is taken.' : undefined)}
       onClick={() => onSend(next!.id, mount!)}>Send a stabilizer</Button>}

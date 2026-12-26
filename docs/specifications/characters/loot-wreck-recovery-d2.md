@@ -54,7 +54,7 @@ The owner approved these points and grades for [#1282](https://github.com/mr-exc
 | Legendary | 50,000 | No such item exists yet |
 
 - Taking something out lowers the grade. The age still counts from the start.
-- A wreck and everything in it share one grade and one lifetime, which counts from the crash.
+- A wreck and everything in it share one grade and one lifetime, which counts from the crash, or from the moment when an [abandoned Scout](#abandoned-scout-in-orbit-approved-2026-12-26) comes into view.
 - Loot and wrecks wait to disappear while anyone is within 100 m.
 - A crowded world removes nothing early. No points lead to the exceptional grade. Only mission-critical items will have it, and none exist yet.
 
@@ -77,6 +77,23 @@ Terminal ship destruction produces a persistent physical wreck with its own iden
 Surviving structural parts and modules retain their identities, damage state and upgrades. A validated outcome can classify each as intact, damaged, destroyed but salvageable, or lost. Surviving storage retains its contents. Destroyed storage may release validated physical loot. Reconcile existing ship-local loot, recoverable material and explicitly lost material with exact item and mass conservation. The conversion generates no items and offers no restoration to the original ship. Resolve any effects on Stasis Pods and characters through their actual D1 bindings and survival state.
 
 **Owner-approved ground crash (2026-12-23):** a Scout that hits the ground above 20 m/s is destroyed as a whole. Everyone aboard dies, and the wreck keeps its cargo. At 20 m/s or less it lands unharmed.
+
+### Abandoned Scout in orbit (approved 2026-12-26)
+
+The owner approved these values for [#1340](https://github.com/mr-exception/salimon/issues/1340). They add one kind of wreck that no crash made. It is a dead hull
+that never belonged to a character, so the rule above for an intact abandoned ship does not apply to it.
+
+| Value | Approved |
+| --- | --- |
+| How many | At most one at a time |
+| When | Each period of 14 days brings at most one, as soon as none is there |
+| Orbit | Round, at the height of the default orbit. Tilted by 10 to 30° against the orbit of the station, and 90 to 270° behind it |
+| Turn | 0.5 to 2° each second about any axis, until someone stops it |
+| Cargo | 30 minerals, 10 biomass and one tier 2 module: temperature, radiation and poison protection in turn |
+| Lifetime | By its [grade](#live-grades-approved-2026-12-25): 30 days while it is full, and 7 days once little is left. It waits while anyone is within 100 m or aboard |
+
+Nobody owns it. Anyone may send stabilizers to it, dock with it and take what it holds, also units that others left on its hull. The
+[flight study](../navigation/flight-physics-and-power.md#visiting-the-wreck-in-orbit-2026-12-26) shows what a visit takes.
 
 ## D2.5 — Public wreck recovery
 
@@ -113,7 +130,7 @@ uses a synthetic bidirectional couple, versioned mount ratings and
 controlled target/approach bodies. These inputs establish an internal test
 envelope. The live world uses the same physical step on Scouts in orbit, with the other
 owner's consent ([live stabilizers](../../architecture/backend/backend-architecture.md#live-stabilizers)).
-Units on wrecks and stations, and upgrades, are not live.
+On the [wreck in orbit](#abandoned-scout-in-orbit-approved-2026-12-26) they need no consent. Units on stations, and upgrades, are not live.
 
 ## Internal Core delivery
 
@@ -168,7 +185,7 @@ The world provider owns station keeping, passage geometry, suit and hazard
 decisions, and transactional checkpoint publication. Scene geometry, playable
 EVA and public transport remain outside this internal boundary.
 
-In the live world, people walk into the wrecks that lie on the ground. The [region
+In the live world, people walk into the wrecks that lie on the ground, and through docked openings into the one in orbit. The [region
 owner](../../architecture/backend/backend-architecture.md#live-wrecks) moves them itself, so the boarding service for
 wrecks in open space stays internal.
 

@@ -111,9 +111,9 @@ test('permitted characters repair the Core and the thrusters in their own places
   await world.collection('ship_custody').updateOne({ shipId }, { $set: { 'state.modules': wear(modules) } })
   await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
     if (chunk.kind !== 'scheduler') return chunk
-    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
     for (const { machines } of entries) machines.modules = wear(machines.modules)
-    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
   }) })
   core = await world.start()
   const [client, partner] = await Promise.all(accounts.map(async account => core.connect(await account.login())))
@@ -283,9 +283,9 @@ test('two people craft from shared stock on shared power and claim each result o
   // Leave energy for less than a third of the next job and the scanner beside it, with ship systems off.
   await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
     if (chunk.kind !== 'scheduler') return chunk
-    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
     for (const { machines } of entries) Object.assign(machines, { systemsWatts: 0, power: { ...machines.power, freeQ: 2000 * 300 } })
-    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
   }) })
   core = await world.start()
   const people = await Promise.all(accounts.map(async account => core.connect(await account.login())))

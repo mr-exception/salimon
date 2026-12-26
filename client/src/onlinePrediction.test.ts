@@ -5,10 +5,10 @@ import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { Gait } from './online/gait.ts'
 import { INTERPOLATION_TICKS, SnapshotHistory } from './online/interpolation.ts'
 import { MovementPrediction, predictStep } from './online/prediction.ts'
-import { atEdge, doorsInReach, ground, GROUND, groundFrameOf, homePlanet, onlineCatalog, placeAt, readSnapshot, spotOf, station, type OnlineView, type Place } from './online/world.ts'
+import { atEdge, doorsInReach, frameOf, ground, GROUND, groundFrameOf, homePlanet, onlineCatalog, placeAt, readSnapshot, spotOf, station, type OnlineView, type Place } from './online/world.ts'
 
 const step = 2.4 / 60
-type Extra = Partial<Pick<VisibleEntity, 'posture' | 'door' | 'flight' | 'locker'>>
+type Extra = Partial<Pick<VisibleEntity, 'posture' | 'door' | 'flight' | 'locker' | 'wreck'>>
 const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = onlineCatalog.groundFrame): VisibleEntity =>
   ({ id, kind, revision: '0', position: { frameId, cells: ['0', '0', '0'], offsets: [String(x), '2741085', String(y)] }, ...extra })
 const me = (point: Point2, frameId?: string, posture: VisibleEntity['posture'] = 'standing') => entity('me', 'character', point, { posture }, frameId)
@@ -241,6 +241,30 @@ test('two docked Scouts share one picture, and a held direction leads across wit
   // The other door is reached through one's own.
   assert.deepEqual(doorsInReach({ space: 'alpha', point: [0, 4.8] }, pair([0, 4.8], 'alpha').scouts).map(({ id }) => id), ['alpha', 'scout'])
   assert.deepEqual(doorsInReach({ space: 'alpha', point: [0, 6.6] }, pair([0, 4.7], 'scout', 'closed').scouts).map(({ id }) => id), ['scout'])
+})
+
+test('a held direction leads from a docked Scout into a wreck and back, and out of one that drifts alone it leads nowhere', () => {
+  const flight = (dockedTo?: string) => ({ status: dockedTo === undefined ? 'orbit' : 'docked', velocity: [0, 0, 0], heading: [0, 1, 0], ...(dockedTo !== undefined && { dockedTo }) } as const)
+  // The one whose ID comes first gives the axes, so the wreck is on either side.
+  for (const [ship, frontOfWreck] of [['scout', true], ['zeta', false]] as const) {
+    const pair = ({ point, shipId }: Place) => snapshot(1, [entity(ship, 'ship', [0, 0], { door: 'open', flight: flight('wreck:1') }),
+      entity('wreck:1', 'object', [11.3, 0], { wreck: true, flight: flight(ship) }), me(point, (shipId === ship ? 'ship:' : 'wreck:') + shipId)])
+    const across: Point2 = [0, frontOfWreck ? 1 : -1], back: Point2 = [0, -across[1]]
+    let place: Place = { shipId: ship, point: [.2, 4.6] }
+    for (let count = 0; count < 60; count++) place = predictStep(pair(place), place, across)
+    assert.equal(place.shipId, 'wreck:1')
+    near(place.point, [-.2, 11.3 - 4.6 - 60 * step])
+    const view = pair(place)
+    assert.equal(frameOf(place, view), 'wreck:wreck:1')
+    assert.deepEqual(doorsInReach(spotOf({ shipId: 'wreck:1', point: [0, 5] }, view.scouts)!, view.scouts).map(({ id }) => id), [ship])
+    for (let count = 0; count < 60; count++) place = predictStep(pair(place), place, back)
+    assert.equal(place.shipId, ship)
+  }
+  let left: Place = { shipId: 'wreck:1', point: [0, 4.6] }
+  const alone = snapshot(1, [entity('wreck:1', 'object', [0, 0], { wreck: true, flight: flight() }), me(left.point, 'wreck:wreck:1')])
+  for (let count = 0; count < 60; count++) left = predictStep(alone, left, [0, 1])
+  assert.equal(left.shipId, 'wreck:1')
+  assert.ok(left.point[1] < 5.65, String(left.point))
 })
 
 test('the station and the Scouts docked there share its deck, and a held direction leads through all of them', () => {

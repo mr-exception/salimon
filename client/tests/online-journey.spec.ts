@@ -629,6 +629,79 @@ test('AC-2 a pilot meets another Scout in orbit, docks with it and walks across'
   await expect(page.locator('[data-scout]')).toHaveCount(1)
 })
 
+test('AC-1 a pilot finds the wreck in orbit, docks with it, takes what lies there and leaves', async ({ browser }, info) => {
+  const pilot = await join(browser, 'Salvager', { width: 1280, height: 800 })
+  const { page } = pilot, cockpit = dialog(pilot, 'Scout cockpit'), answer = cockpit.getByLabel('Server feedback')
+  const sit = async () => {
+    await page.keyboard.press('e')
+    await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+  }
+  const fly = async (name: string) => {
+    await cockpit.getByRole('button', { name: 'Plan ' + name }).click()
+    await cockpit.getByRole('button', { name: 'Start ' + name }).click()
+    await expect(answer).toHaveText(new RegExp(`The ${name} has started`))
+    return Math.ceil((pilot.results.filter(({ kind }) => kind === 'flight-started').at(-1) as unknown as { seconds: number }).seconds)
+  }
+  await takeControls(pilot)
+  await takeOff(pilot)
+  await outage(pilot, 900)
+  await expect.poll(() => ownScout(pilot).flight?.status).toBe('orbit')
+  await sit()
+  await cockpit.getByRole('button', { name: 'Meet a ship or the station' }).click()
+  await cockpit.getByRole('group', { name: 'Where to' }).getByRole('button', { name: /^Wreck in orbit/ }).click()
+  await outage(pilot, await fly('meeting'))
+  await time(pilot, { advanceS: 60 })
+  await expect.poll(() => ownScout(pilot).flight?.status).toBe('holding')
+  const wreck = () => [...pilot.view().scouts.values()].find(({ wreck }) => wreck)!
+  expect(wreck().flight!.spin).toBeDefined()
+  await sit()
+  await expect(cockpit).toContainText('Waiting 50 m behind a wreck')
+  await expect(cockpit).toContainText(/The wreck turns [\d.]+° each second/)
+  await cockpit.getByRole('button', { name: 'Wreck beside you' }).click()
+  await cockpit.getByRole('button', { name: 'Focus selection' }).click()
+  await page.screenshot({ path: info.outputPath('beside-the-wreck-1280x800.png') })
+  await cockpit.getByRole('button', { name: 'Plan docking' }).click()
+  await expect(answer).toHaveText(/It turns too much to dock with it/)
+
+  // Core's own journey stops the turn with stabilizers.
+  await server(pilot, false)
+  await page.request.post('/server/core', { data: { steadyWreck: true } })
+  await server(pilot, true)
+  await live(pilot)
+  await sit()
+  const seconds = await fly('docking')
+  await time(pilot, { advanceS: seconds + 20 })
+  await expect.poll(() => ownScout(pilot).flight?.dockedTo).toBe(wreck().id)
+  await expect(cockpit).toContainText('Docked with a wreck')
+  await page.screenshot({ path: info.outputPath('docked-with-the-wreck-1280x800.png') })
+  await cockpit.getByRole('button', { name: 'Leave the pilot chair' }).click()
+  await expect(page.locator('.online-wreck[data-wreck]')).toHaveCount(1)
+
+  const aboard = (id: string) => (point: Point2) => outOf(pilot.view().scouts.get(id)!, point), mine = ownScout(pilot).id, abandoned = wreck().id
+  await expect.poll(() => pilot.view().characters.get(ownId(pilot))!.posture).toBe('standing')
+  for (const y of [1, 4.8]) await stepTo(pilot, aboard(mine)([0, y]))
+  await page.getByRole('button', { name: 'Open door', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Close door', exact: true })).toBeVisible()
+  await stepTo(pilot, aboard(abandoned)([.7, 4.25]))
+  expect(pilot.view().characters.get(ownId(pilot))!.place.shipId).toBe(abandoned)
+  await page.screenshot({ path: info.outputPath('inside-the-orbiting-wreck-1280x800.png') })
+  await page.keyboard.press('e')
+  const found = dialog(pilot, 'Dropped belongings')
+  await found.getByRole('button', { name: /^Take .*module/i }).first().click()
+  await expect(found.getByLabel('Server feedback')).toHaveText(/^You took the/)
+  await page.screenshot({ path: info.outputPath('orbiting-wreck-belongings-1280x800.png') })
+  await found.getByRole('button', { name: 'Close Dropped belongings' }).click()
+
+  await stepTo(pilot, aboard(mine)([0, 4.8]))
+  await page.getByRole('button', { name: 'Close door', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Open door', exact: true })).toBeVisible()
+  for (const [x, y] of [[0, 1], [.9, -3.6]] as const) await stepTo(pilot, aboard(mine)([x, y]))
+  await sit()
+  await time(pilot, { advanceS: await fly('undocking') + 20 })
+  await expect.poll(() => ownScout(pilot).flight?.status).toBe('holding')
+  await expect(page.locator('.online-wreck[data-wreck]')).toHaveCount(0)
+})
+
 test('AC-2 two Scouts dock with the turning station, and one pilot walks through its hall into the other Scout', async ({ browser }, info) => {
   const pilots = await Promise.all([join(browser, 'Early', { width: 900, height: 700 }), join(browser, 'Late', { width: 1280, height: 800 })])
   const [early, late] = pilots, { page } = late

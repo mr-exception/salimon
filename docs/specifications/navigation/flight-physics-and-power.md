@@ -220,12 +220,28 @@ The owner approved these values for [#1332](https://github.com/mr-exception/sali
 | Range | 60 m from the centre of that ship to the place on the other hull, for sending, running and taking back |
 | Places on a Scout | 4 on the roof, so at most 4 units: bow and stern, port and starboard |
 | Wear | 1,000 points last for 2 MJ. The Gear Crafting Bench repairs a unit like a suit |
-| Where | On a Scout that circles the planet without a flight program, sent from another one that waits 50 m beside it |
+| Where | On a Scout that circles the planet without a flight program, or on the wreck in orbit, sent from a Scout that waits 50 m beside it |
 
 The [study](../../../core/test/ship-balance/stabilizers.mts) turns loaded Scouts about different axes, with units that deliver 90 and 110 % of what was asked. One unit
 stops 1° each second in 0.2 to 1 minute, with 6 to 31 kJ and up to 15 points of wear. It stops 5° in at most 4.2 minutes, 138 kJ and 63 points. Four are about four times
 as fast. Pointing a Scout like another one takes 4 to 14 minutes and up to 174 kJ. Run `node --experimental-strip-types test/ship-balance/stabilizers-report.mts` in `core/`
 for the full table. The mass of units on a hull does not change its flight, because a Scout with units on it starts no flight.
+
+### Visiting the wreck in orbit (2026-12-26)
+
+The owner approved the [wreck that circles the planet](../characters/loot-wreck-recovery-d2.md#abandoned-scout-in-orbit-approved-2026-12-26) for
+[#1340](https://github.com/mr-exception/salimon/issues/1340). It flies, turns and docks like a Scout without engines, with the values above and nothing new. The
+[study](../../../core/test/ship-balance/orbital-wreck.mts) visits the wrecks of the first 12 periods from the starting orbit, with engines and stabilizers that deliver
+90, 100 and 110 % of what was asked. All 36 visits met, stopped and docked:
+
+| Step | Time | Cost |
+| --- | --- | --- |
+| Meeting | 24 to 83 minutes | 0.38 to 2.66 GJ |
+| Stopping its turn with one stabilizer | 0.4 to 1.8 minutes | 12 to 54 kJ and 6 to 27 points of wear |
+| Docking | 2.1 to 3.2 minutes | Like docking with a Scout |
+
+A wreck that nobody visits keeps its height of 100.00 km over a day and never comes closer to the station than 4,011 km. Run
+`node --experimental-strip-types test/ship-balance/orbital-wreck-report.mts` in `core/` for the full table.
 
 ### Internal D2.6 relative-flight qualification
 

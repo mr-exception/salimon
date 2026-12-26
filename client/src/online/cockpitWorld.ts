@@ -4,7 +4,7 @@ import { add, cross, dot, length, normal, scale, sub, type Vec3 } from '../math.
 import type { VisibleObject, VisibleWorld } from '../worldView/model.ts'
 import { selectSite, type Trajectory } from '../worldView/navigation.ts'
 import { SCOUT_PORT_M } from '../../../core/src/movement/scout-geometry.ts'
-import { ground, homePlanet, onlineCatalog, station, type AboardScout, type OnlineContact, type OnlineFlight } from './world.ts'
+import { ground, homePlanet, onlineCatalog, station, type AboardScout, type OnlineContact, type OnlineFlight, type OnlineScout } from './world.ts'
 
 export const SHIP_ID = 'scout', PLANET_ID = 'planet', STAR_ID = 'star', STATION_ID = 'station'
 
@@ -30,18 +30,18 @@ function standing(positionM: Vec3) {
   return { velocityMps: [0, 0, 0] as Vec3, attitude: { ahead: scale(down, -1), up } }
 }
 
-function shipOf({ positionM, flight }: Pick<AboardScout, 'positionM' | 'flight'>, id = SHIP_ID, label = 'Your Scout'): VisibleObject {
+function shipOf({ positionM, flight, wreck }: Pick<OnlineScout, 'positionM' | 'flight' | 'wreck'>, id = SHIP_ID, label = 'Your Scout'): VisibleObject {
   const { down } = ground.chartAt(positionM)
   const flying = flight && { velocityMps: flight.velocityMps,
     // The roof looks away from the planet. A climbing Scout has raised its bow, so its roof looks where its tail was.
     attitude: { ahead: flight.heading, up: square(normal(positionM), flight.heading) ?? square(down, flight.heading) ?? [1, 0, 0] as Vec3 } }
-  return { id, label, kind: 'ship', radiusM: 8, positionM, ...flying ?? standing(positionM) }
+  return { id, label, kind: 'ship', radiusM: 8, positionM, ...flying ?? standing(positionM), ...(wreck && { wreck }) }
 }
 
 /** The last digits of its own identity tell a contact from others of its kind. */
 export function contactName({ id, as, velocity }: Pick<OnlineContact, 'id' | 'as' | 'velocity'>) {
   if (as === 'station') return 'Station'
-  const name = as === 'unknown' ? 'Unknown object' : as === 'wreck' ? 'Wreck' : velocity ? 'Flying Scout' : 'Landed Scout'
+  const name = as === 'unknown' ? 'Unknown object' : as === 'wreck' ? velocity ? 'Wreck in orbit' : 'Wreck' : velocity ? 'Flying Scout' : 'Landed Scout'
   return `${name} ${id.slice(-3).toUpperCase()}`
 }
 
@@ -55,7 +55,7 @@ function besideStation({ positionM, velocityMps }: OnlineFlight, port: string, e
   return stationOf(STATION_ID, sub(positionM, scale(station.sideOf(station.poseAt(epochS), port), station.portM + SCOUT_PORT_M)), velocityMps, epochS)
 }
 
-/** How a flying ship is turned stays unknown. */
+/** How a flying ship or wreck is turned stays unknown. */
 function contactOf(contact: OnlineContact, epochS: number): VisibleObject {
   const { id, as, positionM, velocity } = contact
   if (as === 'station') return stationOf(id, coastedM(contact), velocity ?? [0, 0, 0], epochS)
@@ -89,7 +89,10 @@ export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight' | '
   const docked = beside.find(({ id }) => id === scout.flight?.dockedTo)
   /** Docked ships are joined at their openings, so both bows point away from the other ship. */
   const joined = (ship: VisibleObject, from: Vec3): VisibleObject => ({ ...ship, attitude: { ahead: normal(sub(ship.positionM, from)), up: scout.flight!.heading } })
-  const shown = beside.map(other => other === docked ? joined(shipOf(other, other.id, 'Docked Scout'), scout.positionM) : shipOf(other, other.id, 'Scout beside you'))
+  const shown = beside.map(other => {
+    return other === docked ? joined(shipOf(other, other.id, other.wreck ? 'Docked wreck' : 'Docked Scout'), scout.positionM)
+      : shipOf(other, other.id, other.wreck ? 'Wreck beside you' : 'Scout beside you')
+  })
   const { flight } = scout, port = flight?.status === 'docked' ? flight.port : undefined
   const hall = port === undefined ? undefined : besideStation(flight!, port, epochS), other = docked ?? hall
   const own = other ? joined(shipOf(scout), other.positionM) : shipOf(scout)

@@ -1,9 +1,8 @@
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { test } = require('node:test')
-const { gather, machine } = require('./cargo-fixture.cjs')
 const { settings } = require('./fixture.cjs')
-const { accepted, act, begin, deployment, entity, place, walk: walkOn } = require('./readiness-fixture.cjs')
+const { accepted, act, begin, deployment, entity, makeStabilizer, place, saved, walk: walkOn } = require('./readiness-fixture.cjs')
 const { openStarterCatalog } = require('../../dist/world/catalog')
 
 /** After a kill, the next Core waits until the lease of the last one has ended. */
@@ -13,7 +12,7 @@ const leaseS = settings.simulation.leaseMs / 1000 + 5
 test('a signed-in player turns and stops the Scout of another one with a stabilizer, which then visits the station, through kills of Core', { timeout: 240_000 }, async t => {
   const world = await deployment(t, { simulation: { ...settings.simulation, tickDebt: 86_400 * 60 },
     clock: { ...settings.clock, maxSampleAgeMs: 30_000, maxUncertaintyMs: 30_000 } }, { advancing: true })
-  const { station, world: { resources } } = await openStarterCatalog(), hall = 'station:' + station.id
+  const { station } = await openStarterCatalog(), hall = 'station:' + station.id
   let core = await world.start()
   const people = []
   for (const name of ['Helper', 'Guest']) {
@@ -52,30 +51,7 @@ test('a signed-in player turns and stops the Scout of another one with a stabili
     return found().id
   }
 
-  // The helper mines what a stabilizer takes, makes one and stores it.
-  const mine = async (material, count) => {
-    const from = place(entity(helper.client, helper.runId))
-    const [{ id, tangent_xz_meters: [x, z] }] = resources.outcrops.filter(({ id }) => id.endsWith(':' + material))
-      .sort((a, b) => Math.hypot(a.tangent_xz_meters[0] - from[0], a.tangent_xz_meters[1] - from[2]) - Math.hypot(b.tangent_xz_meters[0] - from[0], b.tangent_xz_meters[1] - from[2]))
-    await walk(helper, 'planet:starter-s000007', [x + 1.2, z])
-    await gather(helper.client, id)
-    await until(() => (helper.client.last().self.cargo.items[material] ?? 0) >= count, material, 1)
-    await accepted(helper.client, { kind: 'interact', action: 'stop-gathering', targetId: id })
-  }
-  // The clock may bring some more of the first material, and light biomass still leaves room for the rest.
-  await mine('biomass', 2)
-  await mine('mineral', 4)
-  await walk(helper, inside(helper), [0, 4.8])
-  await walk(helper, inside(helper), [1, .9])
-  await helper.client.see(() => ship(helper))
-  await accepted(helper.client, machine(helper.client, 'start-job', { machine: 'bench', recipeId: 'stabilizer:basic' }))
-  await until(() => ship(helper).bench.output, 'No stabilizer')
-  await accepted(helper.client, machine(helper.client, 'claim-output', { machine: 'bench', jobId: ship(helper).bench.output.jobId }))
-  await walk(helper, inside(helper), [.7, 4.25])
-  await helper.client.see(({ self }) => self.storage && self.cargo.gear?.some(({ definitionId }) => definitionId === 'stabilizer:basic'))
-  const { cargo, storage: [{ id: containerId, revision: storedRevision }] } = helper.client.last().self
-  const gearId = cargo.gear.find(({ definitionId }) => definitionId === 'stabilizer:basic').id
-  await accepted(helper.client, { kind: 'move-gear', containerId, direction: 'store', gearId, carriedRevision: cargo.revision, storedRevision })
+  const gearId = await makeStabilizer(core, helper)
 
   // Both fly to orbit. Every flight goes on while Core is dead.
   for (const person of people) {
@@ -118,9 +94,7 @@ test('a signed-in player turns and stops the Scout of another one with a stabili
   await helper.client.see(() => ship(helper).stabilizers.beside.program === 'match')
   await core.advance(12)
   // A slow machine writes its checkpoints late, and a kill before one would undo the start of the program.
-  const { tick } = helper.client.last()
-  await until(async () => (await world.db.collection('simulation_checkpoint_manifests').find({}, { projection: { tick: 1 } }).toArray())
-    .some(saved => BigInt(saved.tick) >= BigInt(tick) - 300n), 'No checkpoint', .1)
+  await saved(world, core, helper.client, { behindTicks: 300, stepS: .1 })
   await kill()
   assert.equal(ship(helper)?.stabilizers.beside.program, 'match')
   assert.ok(spin() > .1 && spin() < .9, String(spin()))

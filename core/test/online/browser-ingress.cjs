@@ -87,10 +87,22 @@ async function drop(shipId) {
   }) })
 }
 
-/** Stop or start Core, open a `fresh` world, let a ship fall, or move the clock: `advanceS` while Core runs, `skipS` while it is down. */
-async function setServer({ online, advanceS, skipS, dropShip, fresh }) {
+/** While Core is down, stop the turn of the wreck in orbit, as stabilizers do. */
+async function steadyWreck() {
+  const { db } = await env
+  await rewriteCheckpoint({ db, collection: name => db.collection(name) }, { edit: chunks => chunks.map(chunk => {
+    if (chunk.kind !== 'ships') return chunk
+    const { wrecks, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    for (const { flight } of wrecks) delete flight.spin
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, wrecks })).toString('base64') }
+  }) })
+}
+
+/** Stop or start Core, open a `fresh` world, let a ship fall, steady the wreck, or move the clock: `advanceS` while Core runs, `skipS` while it is down. */
+async function setServer({ online, advanceS, skipS, dropShip, steadyWreck: steady, fresh }) {
   if (fresh) return freshWorld()
   if (dropShip) return drop(dropShip)
+  if (steady) return steadyWreck()
   if (skipS) skip(skipS)
   if (advanceS) return void await (await running).advance(advanceS)
   if (online === undefined) return

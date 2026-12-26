@@ -4,7 +4,7 @@ const { test } = require('node:test')
 const { setTimeout: delay } = require('node:timers/promises')
 const { gameplayPath } = require('../../dist/gameplay-network/protocol')
 const { act, atMachine, drawnBetween, inBay, itemJ, machine, move, newCharacter, prepare, run, systemsJ } = require('./cargo-fixture.cjs')
-const { briefLease, connect, database, entryPoint, rewriteCheckpoint, settings, until } = require('./fixture.cjs')
+const { briefLease, connect, database, entryPoint, notInOrbit, rewriteCheckpoint, settings, until } = require('./fixture.cjs')
 
 const recipeId = 'module:radiation:t1'
 const jobJ = 30_000
@@ -166,16 +166,16 @@ test('killing Core around pod work, sleep and death settles each once and never 
   await delay(6000)
   await restart(() => rewriteCheckpoint({ db: env.db, collection: name => env.db.collection(name) }, { edit: chunks => chunks.map(chunk => {
     if (chunk.kind !== 'scheduler') return chunk
-    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
     for (const { machines } of entries) machines.pod.power.durability = 4 * 60
-    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
   }) }), false)
   await until(async () => (await run(env, runId)).status === 'dead').catch(() => until(async () => (await run(env, runId)).status === 'dead'))
   await restart(undefined, false)
   const { result } = await person.client.ask({ kind: 'enter' })
   assert.deepEqual([result.kind, result.outcome.cause], ['terminal', 'wear'])
   assert.equal(await env.db.collection('character_terminal_outcomes').countDocuments(), 1)
-  const loot = await env.db.collection('character_loot_outcomes').find().toArray()
+  const loot = await env.db.collection('character_loot_outcomes').find(notInOrbit).toArray()
   assert.deepEqual(loot.map(({ frame, items }) => [frame.supportId, items]), [[shipId, { mineral: 1 }]])
   assert.equal((await pods.findOne({ _id: podId })).status, 'disabled')
 })

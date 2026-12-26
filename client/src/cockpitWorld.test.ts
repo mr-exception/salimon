@@ -95,9 +95,9 @@ test('the cockpit shows nothing that the scanner has not found, and does not nam
   assert.deepEqual(cockpitWorld({ positionM: at }, nowMs).contacts, [])
   assert.deepEqual(cockpitWorld({ positionM: at, scanner: { ...scanner, bodies: [starBody] } }, nowMs).contacts.map(({ id }) => id), [STAR_ID])
   const { contacts } = cockpitWorld({ positionM: at, scanner: { ...scanner, contacts: [contact('0a1b', {}), contact('0a1c', { velocity: [0, 0, 9] }),
-    contact('0a1d', { as: 'wreck' }), contact('0a1e', { as: 'unknown' })] } }, nowMs)
-  assert.deepEqual(contacts.slice(2).map(({ label }) => label), ['Landed Scout A1B', 'Flying Scout A1C', 'Wreck A1D', 'Unknown object A1E'])
-  assert.deepEqual(contacts.slice(2).map(({ attitude, velocityMps: [, , z] }) => [!!attitude, z]), [[true, 0], [false, 9], [true, 0], [false, 0]])
+    contact('0a1d', { as: 'wreck' }), contact('0a1e', { as: 'unknown' }), contact('0a1f', { as: 'wreck', velocity: [0, 0, 9] })] } }, nowMs)
+  assert.deepEqual(contacts.slice(2).map(({ label }) => label), ['Landed Scout A1B', 'Flying Scout A1C', 'Wreck A1D', 'Unknown object A1E', 'Wreck in orbit A1F'])
+  assert.deepEqual(contacts.slice(2).map(({ attitude, velocityMps: [, , z] }) => [!!attitude, z]), [[true, 0], [false, 9], [true, 0], [false, 0], [false, 9]])
 })
 
 test('a ship close enough to see is shown once, as it is now, while others stay where the pulse found them', () => {
@@ -117,6 +117,9 @@ test('a ship close enough to see is shown once, as it is now, while others stay 
   const pair = cockpitWorld({ ...scout, flight: { ...scout.flight, status: 'docked', dockedTo: 'other' }, beside: [{ ...beside, positionM: apart }] }, nowMs)
   assert.deepEqual([pair.ship, pair.contacts[2]!].map(({ label, attitude }) => [label, attitude!.ahead.map(Math.round), attitude!.up]),
     [['Your Scout', [0, 0, -1], [0, 1, 0]], ['Docked Scout', [0, 0, 1], [0, 1, 0]]])
+  // An abandoned Scout looks and is called different.
+  const named = (dockedTo?: string) => cockpitWorld({ ...scout, flight: { ...scout.flight, ...(dockedTo && { dockedTo }) }, beside: [{ ...beside, wreck: true }] }, nowMs).contacts[2]!
+  assert.deepEqual([named(), named('other')].map(({ label, wreck }) => [label, wreck]), [['Wreck beside you', true], ['Docked wreck', true]])
 })
 
 test('the station is drawn on its published way, and right behind a Scout that is docked with it', () => {

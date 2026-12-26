@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto')
 const { test } = require('node:test')
 const { gameplayPath } = require('../../dist/gameplay-network/protocol')
 const { act, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
-const { briefLease, connect, database, entryPoint, online, settings, until } = require('./fixture.cjs')
+const { briefLease, connect, database, entryPoint, notInOrbit, online, settings, until } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
 const berth = [-2.2, 0, .5], beside = [-1.2, 0, .5]
@@ -68,7 +68,7 @@ test('entering the pod of a sleeping character warns first, and a confirmed clai
   assert.deepEqual([await holderOf(world, host.podId), await holderOf(world, guest.podId)], [guest.runId, undefined])
   const outcomes = await world.collection('character_terminal_outcomes').find().toArray()
   assert.deepEqual(outcomes.map(({ _id, cause, podId }) => [_id, cause, podId]), [[host.runId, 'reassigned', host.podId]])
-  const [loot] = await world.collection('character_loot_outcomes').find().toArray()
+  const [loot] = await world.collection('character_loot_outcomes').find(notInOrbit).toArray()
   assert.deepEqual([loot.reason, loot.frame.supportId, loot.items.mineral], ['death', host.shipId, 2])
   // The claimant keeps what it carries. The Scout stays with its owner, dead or alive.
   assert.equal(guest.client.last().self.cargo.items.biomass, 1)
@@ -81,7 +81,7 @@ test('entering the pod of a sleeping character warns first, and a confirmed clai
   assert.deepEqual([back.kind, back.podId, back.frame.supportId], ['admitted', host.podId, host.shipId])
   const died = await enter(core, host)
   assert.deepEqual([died.kind, died.outcome.cause], ['terminal', 'reassigned'])
-  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 1)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 1)
   assert.equal(core.simulation.ready(), true)
 })
 
@@ -169,7 +169,7 @@ test('killing Core right after a confirmed claim neither revives the sleeper nor
   assert.equal(entity(guest.client, guest.runId).posture, 'in-pod')
   assert.deepEqual((await guest.client.ask(claim, operationId)).result, result)
   assert.equal((await enter(server, host)).outcome.cause, 'reassigned')
-  for (const name of ['character_terminal_outcomes', 'character_loot_outcomes']) assert.equal(await world.db.collection(name).countDocuments(), 1)
+  for (const name of ['character_terminal_outcomes', 'character_loot_outcomes']) assert.equal(await world.db.collection(name).countDocuments(notInOrbit), 1)
   // The pod wears for its new occupant and nobody else.
   await sleep(guest)
   assert.equal((await enter(server, guest)).podId, host.podId)

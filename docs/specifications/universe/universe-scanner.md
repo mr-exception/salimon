@@ -82,7 +82,7 @@ and the three-hour memory are unchanged.
 | --- | --- |
 | Range for planets and stars | 5 × 10¹¹ m |
 | Range for ships and wrecks | 2 × 10¹¹ m, which is 40% |
-| Detail range | 1,000 km. Within it a contact shows whether it is a ship or a wreck, and landed or flying. Farther away it is an unknown object |
+| Detail range | 1,000 km. Within it a contact shows whether it is a ship or a wreck, and landed or flying. Farther away it is an unknown object. The [wreck in orbit](../characters/loot-wreck-recovery-d2.md#abandoned-scout-in-orbit-approved-2026-12-26) is known at any distance, like the station, so that pilots can choose to meet it |
 | Power | 300 W, plus 1 kJ per pulse |
 
 - A planet or star joins the character's chart at its first successful pulse and stays there. A ship or wreck stays at its last known position until three hours after its last pulse.

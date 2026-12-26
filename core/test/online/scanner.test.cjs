@@ -34,6 +34,15 @@ test('a pulse finds ships and wrecks in range, and tells what they are only up c
   assert.deepEqual(scanner.chart(after, 'flying'), { bodies: [], powered: false })
 })
 
+test('a wreck in orbit is on every scanner with its motion, and a pilot can fly to it', () => {
+  const { detailRangeM } = SCANNER, far = detailRangeM * 5
+  const wreck = (wreckId, x, flight) => ({ wreckId, shipId: wreckId, frame: frame([1, 0, 0]), ...(flight && { flight: { motion: { positionM: [x, 0, 0], velocityMps: [0, 3, 0] } } }) })
+  const state = pulse(world({ own: 0 }, ['own'], { wrecks: { orbiting: wreck('orbiting', far, true), lying: { ...wreck('lying'), frame: frame([-far - 1, 0, 0]) } } }), 300)
+  const { contacts: [first, second] } = scanner.contacts(state, 'own')
+  assert.deepEqual([first.contact, second.contact], [{ as: 'wreck', velocity: [0, 3, 0] }, { as: 'unknown' }])
+  assert.deepEqual([first, second].map(({ id }) => scanner.subjectOf(state, 'own', id)), ['orbiting', undefined])
+})
+
 test('the identity of a contact stays the same between pulses and says nothing about the ship', () => {
   const first = pulse(world({ a: 0, b: 10, c: 20 }, ['a', 'c']), 300)
   const second = pulse({ ...first, ships: { ...first.ships, b: { shipId: 'b', frame: frame([12, 0, 0]) } } }, 600)

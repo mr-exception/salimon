@@ -1,4 +1,4 @@
-import { add, cross, length, normal, rotateVector, scale, sub, type Vec3 } from '../world/vector.ts'
+import { add, cross, length, scale, sub, type Vec3 } from '../world/vector.ts'
 import { attitudeError, localVector, torqueForAngularAcceleration, worldVector, zero, type Body } from '../stabilization/rigid-body.ts'
 import { SCOUT_TURN_RAD_PER_S } from './scout-flight.ts'
 
@@ -31,30 +31,58 @@ export const bodyOf = ({ heading, aft, spin }: Turning, massKg: number): Body =>
 
 const longestStepS = 0.25
 
-/** Turn a hull freely, or under a torque in space. Its angular momentum only changes by that torque. */
+/** Turn a hull freely, or under a torque in space. Its angular momentum only changes by that torque.
+ * After days without Core this takes millions of steps before anybody can play, so it works on plain numbers. */
 export function spinOn(hull: Turning, massKg: number, seconds: number, torqueNm: Vec3 = zero): Turning {
-  const inertia = scoutInertia(massKg)
-  const momentumOf = ({ heading, aft, spin }: Turning) => {
-    const axes = { heading, up: aft }, [x, y, z] = localVector(axes, spin)
-    return worldVector(axes, [x * inertia[0], y * inertia[1], z * inertia[2]])
-  }
-  const spinAt = ({ heading, aft }: Hull, momentum: Vec3) => {
-    const axes = { heading, up: aft }, [x, y, z] = localVector(axes, momentum)
-    return worldVector(axes, [x / inertia[0], y / inertia[1], z / inertia[2]])
-  }
-  const turned = ({ heading, aft }: Hull, spin: Vec3, seconds: number): Hull => {
-    const next = normal(rotateVector(heading, spin, seconds)), rest = rotateVector(aft, spin, seconds)
-    return { heading: next, aft: normal(sub(rest, scale(next, rest[0] * next[0] + rest[1] * next[1] + rest[2] * next[2]))) }
-  }
-  let now: Hull = hull, momentum = momentumOf(hull)
+  const [acrossKgM2, aftKgM2, upKgM2] = scoutInertia(massKg)
+  const [torqueX, torqueY, torqueZ] = torqueNm
+  const axes = { heading: hull.heading, up: hull.aft }, [across, aft, up] = localVector(axes, hull.spin)
+  let [momentumX, momentumY, momentumZ] = worldVector(axes, [across * acrossKgM2, aft * aftKgM2, up * upKgM2])
+  let [headingX, headingY, headingZ] = hull.heading, [aftX, aftY, aftZ] = hull.aft
   for (let left = seconds; left > 1e-9;) {
-    const step = Math.min(left, longestStepS), middle = add(momentum, scale(torqueNm, step / 2))
+    const step = Math.min(left, longestStepS)
+    const middleX = momentumX + torqueX * (step / 2), middleY = momentumY + torqueY * (step / 2), middleZ = momentumZ + torqueZ * (step / 2)
     // The direction halfway keeps the energy of a free tumble, too.
-    now = turned(now, spinAt(turned(now, spinAt(now, middle), step / 2), middle), step)
-    momentum = add(momentum, scale(torqueNm, step))
+    let hx = headingX, hy = headingY, hz = headingZ, ax = aftX, ay = aftY, az = aftZ
+    for (const turnS of [step / 2, step]) {
+      // How fast the hull spins when it points this way.
+      const cx = ay * hz - az * hy, cy = az * hx - ax * hz, cz = ax * hy - ay * hx
+      const aboutAcross = (cx * middleX + cy * middleY + cz * middleZ) / acrossKgM2
+      const aboutAft = (ax * middleX + ay * middleY + az * middleZ) / aftKgM2
+      const aboutUp = (hx * middleX + hy * middleY + hz * middleZ) / upKgM2
+      const spinX = cx * aboutAcross + ax * aboutAft + hx * aboutUp
+      const spinY = cy * aboutAcross + ay * aboutAft + hy * aboutUp
+      const spinZ = cz * aboutAcross + az * aboutAft + hz * aboutUp
+      // Turn both axes from where the step began.
+      hx = headingX; hy = headingY; hz = headingZ; ax = aftX; ay = aftY; az = aftZ
+      const speed = Math.hypot(spinX, spinY, spinZ)
+      if (speed > 0) {
+        const x = spinX * (1 / speed), y = spinY * (1 / speed), z = spinZ * (1 / speed)
+        const cos = Math.cos(speed * turnS), sin = Math.sin(speed * turnS)
+        const headingAlong = (x * headingX + y * headingY + z * headingZ) * (1 - cos)
+        const aftAlong = (x * aftX + y * aftY + z * aftZ) * (1 - cos)
+        hx = headingX * cos + (y * headingZ - z * headingY) * sin + x * headingAlong
+        hy = headingY * cos + (z * headingX - x * headingZ) * sin + y * headingAlong
+        hz = headingZ * cos + (x * headingY - y * headingX) * sin + z * headingAlong
+        ax = aftX * cos + (y * aftZ - z * aftY) * sin + x * aftAlong
+        ay = aftY * cos + (z * aftX - x * aftZ) * sin + y * aftAlong
+        az = aftZ * cos + (x * aftY - y * aftX) * sin + z * aftAlong
+      }
+      // Rounding must not bend the two axes over days.
+      const perHeading = 1 / Math.hypot(hx, hy, hz)
+      hx *= perHeading; hy *= perHeading; hz *= perHeading
+      const shared = ax * hx + ay * hy + az * hz
+      ax -= hx * shared; ay -= hy * shared; az -= hz * shared
+      const perAft = 1 / Math.hypot(ax, ay, az)
+      ax *= perAft; ay *= perAft; az *= perAft
+    }
+    headingX = hx; headingY = hy; headingZ = hz; aftX = ax; aftY = ay; aftZ = az
+    momentumX += torqueX * step; momentumY += torqueY * step; momentumZ += torqueZ * step
     left -= step
   }
-  return { ...now, spin: spinAt(now, momentum) }
+  const heading: Vec3 = [headingX, headingY, headingZ], turnedAft: Vec3 = [aftX, aftY, aftZ], turned = { heading, up: turnedAft }
+  const [x, y, z] = localVector(turned, [momentumX, momentumY, momentumZ])
+  return { heading, aft: turnedAft, spin: worldVector(turned, [x / acrossKgM2, y / aftKgM2, z / upKgM2]) }
 }
 
 /** Turn a hull with its side thrusters towards a goal that itself turns, and what that takes. */

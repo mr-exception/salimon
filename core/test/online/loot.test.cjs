@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto')
 const { setTimeout: delay } = require('node:timers/promises')
 const { gameplayPath } = require('../../dist/gameplay-network/protocol')
 const { act, beside, inBay, mineral, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
-const { briefLease, connect, database, entryPoint, online, settings, until } = require('./fixture.cjs')
+const { briefLease, connect, database, entryPoint, notInOrbit, online, settings, until } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
 const lying = client => client.last().entities.filter(({ loot }) => loot)
@@ -82,7 +82,7 @@ test('a player drops items and loose gear on purpose, and someone else takes the
     const request = { kind: 'gearId' in what ? 'drop-gear' : 'drop-items', ...what, carriedRevision: cargo.revision, ...extra }
     assert.equal((await giver.client.ask(request)).status, 'rejected', JSON.stringify(request))
   }
-  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 0)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 0)
   assert.equal((await run(world, giver.runId)).carried.revision, Number(before.revision))
   assert.equal(core.simulation.ready(), true)
 
@@ -114,7 +114,7 @@ test('a player drops items and loose gear on purpose, and someone else takes the
   assert.equal((await record(world, minerals.id)).recovery.status, 'empty')
   // Asked again after the restart, the first drop still reports its outcome and drops nothing more.
   assert.deepEqual((await giver.client.ask(request, 'drop-1')).result, result)
-  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 2)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 2)
   assert.equal(core.simulation.ready(), true)
 })
 

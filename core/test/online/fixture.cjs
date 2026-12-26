@@ -43,8 +43,8 @@ const settings = {
   clock: { maxSampleAgeMs: 10_000, maxUncertaintyMs: 5000, maxClockDisagreementMs: 5000 },
 }
 
-async function until(check, message = 'Online world did not settle') {
-  for (let attempt = 0; attempt < 500; attempt++) {
+async function until(check, message = 'Online world did not settle', attempts = 500) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     const result = await check()
     if (result) return result
     await delay(10)
@@ -145,7 +145,8 @@ console.log(['C0000201', '192.0.2.1', 2, ((Date.now() + offsetMs) / 1000).toFixe
     await until(async () => {
       assert.equal(child.exitCode, null, output)
       return fetch(`http://127.0.0.1:${port}/api/v1/health/ready`).then(response => response.ok, () => false)
-    }, 'Core did not become ready')
+      // Core first flies everything in orbit through its downtime, which takes a while after days.
+    }, 'Core did not become ready', 3000)
     return { child, exited, output: () => output,
       /** Move Core's clock forward while it runs. MongoDB answers in real time, so wait for each due checkpoint
        * instead of letting a slow machine run Core into its lease and staleness limits. */
@@ -191,13 +192,14 @@ async function online(t, options = {}) {
     // Record a refused final checkpoint so that Core still releases its other connections.
     const owner = { ...simulation, close: () => simulation.close().catch(error => { closeError = error }) }
     const app = await createRuntimeApp(env.config, env.env, owner, gameplay)
-    await app.listen(0, '127.0.0.1')
-    await until(() => gameplay.authority.ready())
-    const url = (await app.getUrl()).replace(/^http/, 'ws') + gameplayPath
     let closed
-    const core = { app, simulation, url, close: () => closed ??= app.close().then(() => closeError), connect: token => connect(url, token) }
-    cleanups.push(core.close)
-    return core
+    const close = () => closed ??= app.close().then(() => closeError)
+    // Also when it never becomes ready. Otherwise it would keep the whole test run waiting.
+    cleanups.push(close)
+    await app.listen(0, '127.0.0.1')
+    await until(() => gameplay.authority.ready(), 'Core did not become ready', 3000)
+    const url = (await app.getUrl()).replace(/^http/, 'ws') + gameplayPath
+    return { app, simulation, url, close, connect: token => connect(url, token) }
   }
 
   /** Advance the shared clock in steps that keep checkpoints fresh. */
@@ -233,9 +235,9 @@ async function rewriteCheckpoint(world, { publication = starterWorldPublication,
 /** An edit for `rewriteCheckpoint` of the entries that one kind of chunk holds. */
 const editEntries = (kind, edit) => chunks => chunks.map(chunk => {
   if (chunk.kind !== kind) return chunk
-  const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+  const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
   edit(entries)
-  return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+  return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
 })
 
 async function connect(url, token, protocol = 'https') {
@@ -253,7 +255,7 @@ async function connect(url, token, protocol = 'https') {
     /** Send one intent and wait for its durable receipt. */
     async ask(intent, operationId = ['enter', 'move', 'walk-to', 'read-notebook', 'follow-marker'].includes(intent.kind) ? undefined : randomUUID()) {
       const id = String(++sequence)
-      ws.send(JSON.stringify({ version: 12, kind: 'command', sequence: id, intent, ...(operationId && { operationId }) }))
+      ws.send(JSON.stringify({ version: 13, kind: 'command', sequence: id, intent, ...(operationId && { operationId }) }))
       return until(() => messages.find(message => message.kind === 'receipt' && message.sequence === id),
         intent.kind + ' was not acknowledged')
     },
@@ -261,4 +263,7 @@ async function connect(url, token, protocol = 'https') {
   }
 }
 
-module.exports = { origin, briefLease, connect, database, editEntries, entryPoint, online, rewriteCheckpoint, settings, wholeZone, until, transport }
+/** Loot of characters and crashed ships only. An abandoned Scout with its own cargo circles in every world. */
+const notInOrbit = { wreckId: { $not: /^wreck:orbital-/ } }
+
+module.exports = { notInOrbit, origin, briefLease, connect, database, editEntries, entryPoint, online, rewriteCheckpoint, settings, wholeZone, until, transport }

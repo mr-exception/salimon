@@ -210,7 +210,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
     <svg ref={viewport} className="top-down-scene" tabIndex={0} role="img" data-tick={view.tick} data-space={space}
       data-render-ready={String(artwork.ready)} viewBox={`${-width / 2} ${-height / 2} ${width} ${height}`}
       shapeRendering="geometricPrecision" textRendering="geometricPrecision"
-      aria-label={grounded ? view.chart.id ? 'Overhead view of the ground' : 'Overhead view of the shared landing zone'  : onStation ? 'Overhead interior of the station' : scouts.length > 1 ? 'Overhead interior of two docked Scouts' : 'Overhead Scout interior in flight'}
+      aria-label={grounded ? view.chart.id ? 'Overhead view of the ground' : 'Overhead view of the shared landing zone'  : onStation ? 'Overhead interior of the station' : scouts.length > 1 ? scouts.some(({ wreck }) => wreck) ? 'Overhead interior of a Scout docked with a wreck' : 'Overhead interior of two docked Scouts' : 'Overhead Scout interior in flight'}
       onContextMenu={event => {
         event.preventDefault()
         const matrix = world.current?.getScreenCTM()

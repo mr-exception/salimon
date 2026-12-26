@@ -22,8 +22,12 @@ const machinePoints: Readonly<Record<string, readonly [number, number]>> = {
   'wreck-utility-locker': lockerPoint,
 }
 
+/** No parts list of the Scout is approved yet, so its dry mass stays one undivided part without a salvage yield. */
+export const scoutPart = { id: partId, definitionId: SCOUT_STRUCTURE, kind: 'structure', materials: { 'scout:undivided': SCOUT_FLIGHT.dryMassKg * 1000 },
+  conditionPermille: 1000, upgradeRank: 0 } as const
+
 /** Attitude of a ship whose Ahead axis is its local up. Flight does not simulate roll. */
-function attitude(heading: Vec3): readonly [number, number, number, number] {
+export function attitude(heading: Vec3): readonly [number, number, number, number] {
   const up: Vec3 = [0, 1, 0], w = 1 + dot(up, heading)
   if (w < 1e-9) return [1, 0, 0, 0]
   const [x, y, z] = cross(up, heading), size = Math.hypot(x, y, z, w)
@@ -46,9 +50,7 @@ export function openCrashes(db: Db, ports: Pick<SafeLogoutPorts, 'transaction' |
     const { motion: { positionM, velocityMps }, heading } = flight!, built = locker && lockerFunded(locker)
     return { ...facts, kind: 'terminal-ship-damage', sourceHistoryRef: facts.eventId,
       pose: { ...frame, position: positionM, velocity: velocityMps, angularVelocity: [0, 0, 0], orientation: attitude(heading), gravityModelId } as Manifest['pose'],
-      // No parts list of the Scout is approved yet, so its dry mass stays one undivided part without a salvage yield.
-      parts: [{ id: partId, definitionId: SCOUT_STRUCTURE, kind: 'structure', materials: { 'scout:undivided': SCOUT_FLIGHT.dryMassKg * 1000 },
-        conditionPermille: 1000, upgradeRank: 0 }, ...(built ? [{ id: lockerPartId, definitionId: UTILITY_LOCKER.definitionId, kind: 'module' as const,
+      parts: [scoutPart, ...(built ? [{ id: lockerPartId, definitionId: UTILITY_LOCKER.definitionId, kind: 'module' as const,
           materials: { 'utility-locker:undivided': lockerGrams(locker) }, conditionPermille: 1000, upgradeRank: 0 }] : [])],
       outcomes: [partId, ...(built ? [lockerPartId] : [])].map(id => ({ id, status: 'destroyed-salvageable' as const, conditionPermille: 0 })),
       coreModuleId: partId, fabricatorModuleId: partId, benchModuleId: partId,

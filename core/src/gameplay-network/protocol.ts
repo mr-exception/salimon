@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 12
-export const gameplaySubprotocol = 'salimon.gameplay.v12'
+export const gameplayVersion = 13
+export const gameplaySubprotocol = 'salimon.gameplay.v13'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -194,10 +194,10 @@ const flightStatuses = ['takeoff', 'orbit', 'landing', 'meeting', 'holding', 'do
  * A drifting ship only follows gravity. A ship that is down hit the ground away from its site. */
 export type FlightStatus = typeof flightStatuses[number]
 
-/** What a pulse found. A ship or wreck beyond the detail range is `unknown`. */
+/** What a pulse found. A ship, or a wreck on the ground, beyond the detail range is `unknown`. */
 export interface ScannerContact {
   readonly as: 'ship' | 'wreck' | 'station' | 'unknown'
-  /** Flying ships and stations only, in m/s along the planet's axes. */
+  /** Flying ships, wrecks in orbit and stations only, in m/s along the planet's axes. */
   readonly velocity?: Direction
 }
 
@@ -216,9 +216,9 @@ export interface VisibleEntity {
   readonly door?: 'open' | 'closed'
   /** Ships only: a planned locker is no obstacle yet. Absent while its mount is empty. */
   readonly locker?: 'planned' | 'built'
-  /** Ships away from their site only. Position, velocity in m/s and heading use the planet's axes. */
+  /** Ships away from their site and wrecks in orbit only. Position, velocity in m/s and heading use the planet's axes. */
   readonly flight?: { readonly status: FlightStatus; readonly velocity: Direction; readonly heading: Direction
-    /** The ship that it is docked to, aft to aft and with the same heading. */
+    /** The ship or wreck that it is docked to, aft to aft and with the same heading. */
     readonly dockedTo?: string
     /** The port of the station that is kept for it, from the start of its way there until it has left the station again. */
     readonly port?: string
@@ -230,7 +230,7 @@ export interface VisibleEntity {
   readonly loot?: true
   /** Field markers in the ground. Whose they are and what they are called is not public. */
   readonly marker?: true
-  /** What is left of a crashed ship. */
+  /** What is left of a crashed or abandoned ship. */
   readonly wreck?: true
   /** Scanner contacts only, for the owner in the pilot seat. The revision is the tick of the pulse that found it there. */
   readonly contact?: ScannerContact
@@ -675,7 +675,7 @@ function validContact(value: unknown) {
   const contact = fields(value)
   const moving = contact !== null && Object.hasOwn(contact, 'velocity')
   return contact !== null && exact(contact, ['as', ...(moving ? ['velocity'] : [])]) && ['ship', 'wreck', 'station', 'unknown'].includes(contact.as as string) &&
-    (!moving || ['ship', 'station'].includes(contact.as as string) && triple(contact.velocity, Number.isFinite))
+    (!moving || ['ship', 'wreck', 'station'].includes(contact.as as string) && triple(contact.velocity, Number.isFinite))
 }
 
 function validEntity(value: unknown) {
@@ -684,7 +684,7 @@ function validEntity(value: unknown) {
     entity?.kind === 'object' ? (['loot', 'marker', 'wreck'] as const).find(name => Object.hasOwn(entity, name)) ?? 'deposit' :
     entity?.kind === 'scanner-contact' ? 'contact' : undefined
   const described = detail !== undefined && entity !== null && Object.hasOwn(entity, detail)
-  const flying = entity?.kind === 'ship' && Object.hasOwn(entity, 'flight'), fitted = entity?.kind === 'ship' && Object.hasOwn(entity, 'locker')
+  const flying = (entity?.kind === 'ship' || detail === 'wreck') && Object.hasOwn(entity!, 'flight'), fitted = entity?.kind === 'ship' && Object.hasOwn(entity, 'locker')
   if (!entity || !exact(entity, ['id', 'kind', 'revision', 'position', ...(described ? [detail] : []), ...(flying ? ['flight'] : []), ...(fitted ? ['locker'] : [])]) ||
       fitted && !['planned', 'built'].includes(entity.locker as string) ||
       flying && !validFlight(entity.flight) ||

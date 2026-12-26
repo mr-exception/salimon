@@ -27,7 +27,7 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v12`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v13`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
@@ -70,7 +70,8 @@ an older client. Only the contents of a receipt's `result` are open.
 *Journey* is the [two-player check](../../../core/test/online/readiness.test.cjs) through the public protocol of the
 compiled Core. *Limits* is its [second part](../../../core/test/online/readiness-limits.test.cjs). *Ships* takes
 two players through [meeting, docking, a visit and a wreck](../../../core/test/online/readiness-ships.test.cjs) with kills of Core.
-*Station* covers [stabilizers and the station](../../../core/test/online/readiness-station.test.cjs) in the same way. Other names are tests in
+*Station* covers [stabilizers and the station](../../../core/test/online/readiness-station.test.cjs) in the same way, and
+*Wreck* a [visit to the wreck in orbit](../../../core/test/online/readiness-wreck.test.cjs). Other names are tests in
 [`core/test/online`](../../../core/test/online).
 
 The last column names the browser checks of the online game. `world` and `journey` play the built page against the
@@ -102,10 +103,11 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |
 | Scanner and contacts | Yes, for the owner in the pilot seat | `scanner`, `landing` | `panels`, unit tests |
 | Wrecks | Yes. Everyone can walk in and take what lies there | `flying`, `scanner`, `wrecks` | `journey`, unit tests and `world-view` |
+| Wreck in orbit | New online. Anyone may meet it, stop its turn, dock with it and take what lies there | Wreck, `orbital-wreck`, `scanner` | `journey`, `panels`, unit tests |
 | Lifetimes of loot and wrecks | Yes, by grade | `scout-policy`, `loot`, `wrecks` | Nothing shows the time left |
 | Docking and walking across | New online, between two Scouts and with the other owner's consent | Ships, `flights`, `walking`, `docking` | `journey`, `panels` |
 | Docking with a station and walking through it | New online | Station, `flights`, `station`, `walking` | `panels`, `journey`, unit tests |
-| Stabilizers | New online, on another Scout in orbit with its owner's consent | Station, `stabilizing`, `stabilizers` | `panels` |
+| Stabilizers | New online, on another Scout in orbit with its owner's consent, and on the wreck there | Station, Wreck, `stabilizing`, `stabilizers` | `panels` |
 | Field markers in the ground | Yes | `notebook`, `marker-custody` | `journey`, `panels` |
 | Building the utility locker | Yes | `ship-machines`, `machine-crash`, `walking`, `flying` | `journey`, `panels` |
 | Marks, notes and visit history | Yes | `notebook`, `fieldwork`, `journal-custody` | `journey`, `panels` |
@@ -176,6 +178,7 @@ Approved: [fresh start without importing local saves, and valid accounts stay](b
 100 m of sight, the [starter Scout balance](../../specifications/navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23) and
 [live rations](../../specifications/spaceships/spaceship-building-and-survival.md#live-rations-approved-2026-12-23) (2026-12-23), and
 wreck boarding and docking later in [#1282](https://github.com/mr-exception/salimon/issues/1282) (2026-12-23), and stations and
-stabilizers after that in [#1332](https://github.com/mr-exception/salimon/issues/1332) (2026-12-25).
+stabilizers after that in [#1332](https://github.com/mr-exception/salimon/issues/1332) (2026-12-25), and the
+wreck in orbit in [#1340](https://github.com/mr-exception/salimon/issues/1340) (2026-12-26).
 
 Open for the owner before the deployment: the new test database proposed above and the production limits, with a [proposal](private-launch-hosting.md#proposed-limits).

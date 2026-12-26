@@ -163,8 +163,11 @@ interior. Beside the aft opening the prompts offer both doors, and with both ope
 the pair aft to aft, without a drawn port. In free flight it still draws the bow along the main thrust, so a Scout seems to turn when it docks. Either owner can undock when both doors are closed. The station is a target like another ship and is drawn as a
 turning square hall. Docked there, its hall and all Scouts at its ports are drawn as one interior, and the character walks from one Scout through the hall into another. A port without a Scout is shut. A Scout that turns freely only offers to stop that first.
 
+The abandoned Scout that circles the planet is a target too, named "Wreck in orbit". Beside it the cockpit view draws its dark hull as it turns, and the texts say that nobody has to allow anything.
+Docked, it is the darkened half of the shared interior, and its opening has no door to use.
+
 The [stabilizer controls](../../client/src/online/StabilizerControls.tsx) stand below the flight programs. They hold the consent for the own hull, and beside another
-Scout they send units, choose what these do and take them back. The unit in the best condition goes first, to the first free place. The world view does not draw the units.
+Scout they send units, choose what these do and take them back. The unit in the best condition goes first, to the first free place. On a wreck they also list what others left there, for anyone to take. The world view does not draw the units.
 
 ### Online cockpit view
 

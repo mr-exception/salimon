@@ -8,7 +8,7 @@ const { freshScoutModules } = require('../../dist/ship/scout-modules')
 const { migrateStarterWorld } = require('../../dist/world/starter-migration')
 const { PLAYTEST_FUEL_CATALOG_VERSION, SCOUT_FUEL_CATALOG_VERSION } = require('../../dist/power/scoutFuelCatalog')
 const { atMachine, itemJ, machine, prepare, systemsJ } = require('./cargo-fixture.cjs')
-const { online, rewriteCheckpoint } = require('./fixture.cjs')
+const { online, rewriteCheckpoint, until } = require('./fixture.cjs')
 
 const region = 'starter-s000007'
 const planet = 'salimon-fiction:awakening.s000007.p00'
@@ -37,8 +37,8 @@ async function asVersion(world, publication) {
   const earlier = earlierMachines(publication)
   const { epoch, tick, watermark } = await rewriteCheckpoint(world, { publication, missing: 1, edit: chunks => chunks.map(chunk => {
     if (chunk.kind !== 'scheduler') return chunk
-    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
-    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries: entries.map(earlier) })).toString('base64') }
+    const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries: entries.map(earlier) })).toString('base64') }
   }) })
   await world.collection('simulation_metadata').updateOne({ _id: 'universe' },
     { $set: { timeline: JSON.stringify([publication, epoch]) } })
@@ -70,6 +70,8 @@ for (const [index, superseded] of supersededStarterPublications.entries()) test(
   const [{ client, shipId }] = settlers
   await prepare(world, settlers[0], atMachine(shipId, 'core'), { mineral: 2 })
   await client.ask({ kind: 'enter' })
+  // The fuel has to be the last outcome.
+  await until(() => world.collection('wreck_custody').countDocuments())
   for (const slot of [0, 1]) {
     await client.see(({ self }) => self?.ship?.revision === String(slot))
     assert.equal((await client.ask(machine(client, 'load-fuel', { slot, itemId: 'mineral' }))).status, 'accepted')

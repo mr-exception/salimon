@@ -49,9 +49,11 @@ async function crew(t, names) {
     await person.client.see(({ self }) => self?.ship)
     assert.equal((await act(person.client, 'sit', person.shipId + ':cockpit')).status, 'accepted')
   }
-  /** Restart Core after some downtime. Everyone takes the chair again, unless `seated` says no. Only those in `entering` come back. */
-  async function restart(seconds, { edit, seated = () => true, entering = people } = {}) {
+  /** Restart Core after some downtime. Everyone takes the chair again, unless `seated` says no. Only those in `entering` come back.
+   * `meanwhile` changes records while Core is down. */
+  async function restart(seconds, { edit, meanwhile, seated = () => true, entering = people } = {}) {
     assert.equal(await core.close(), undefined)
+    await meanwhile?.()
     if (edit) await rewriteCheckpoint(world, { edit })
     world.skip(Math.ceil(seconds))
     core = await world.start()

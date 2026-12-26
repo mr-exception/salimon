@@ -2,18 +2,19 @@ import { createHmac } from 'node:crypto'
 import type { ClientSession, Db } from 'mongodb'
 import type { ScannerContact } from '../gameplay-network/protocol'
 import { pulsesAt } from '../ship/machine-custody'
+import { liveStabilizers } from '../ship/stabilizer-custody'
 import type { SimulationTick } from '../simulation/scheduler'
 import type { Station } from '../world/station'
 import { length, sub, type Vec3 } from '../world/vector'
 import { gradePart, type Wreck } from '../wrecks/terminal-conversion'
-import type { LiveWreck, OnlineState, Sighting } from './region-state'
+import { hullsOf, type LiveWreck, type OnlineState, type Sighting } from './region-state'
 
 /** The approved live scanner. Its power belongs to the ship machines. */
 export const SCANNER = {
   /** Planets and stars. */
   bodyRangeM: 5e11,
   shipRangeM: 2e11,
-  /** Farther away a ship or wreck is only an unknown object. The station is on every chart. */
+  /** Farther away a ship, or a wreck on the ground, is only an unknown object. The station and the wreck in orbit are on every chart. */
   detailRangeM: 1e6,
   memoryTicks: 3 * 3600 * 60,
 } as const
@@ -31,14 +32,19 @@ export interface Contact {
 
 const away = (a: Vec3, b: Vec3) => length(sub(a, b))
 
-/** The wrecks of one region, or one of them. Their records are canonical. */
+/** A wreck on the ground rests, so only its place counts. */
+const placed = ({ regionId, supportId, position, ...pose }: Wreck['pose']): LiveWreck['frame'] =>
+  pose.kind === 'planet-fixed' ? { version: 1, kind: 'planet-fixed', regionId, supportId, position } : { ...pose, regionId, supportId, position }
+
+/** The wrecks of one region, or one of them. Their records are canonical, except for the motion of those that circle the planet. */
 export function openLiveWrecks(db: Db, regionId: string) {
   const records = db.collection<Wreck>('wreck_custody')
   return async (session: ClientSession, only?: string): Promise<OnlineState['wrecks']> => {
-    const rows = await records.find({ regionId, 'pose.kind': 'planet-fixed', expiry: { $exists: false }, ...(only !== undefined && { _id: only }) },
-      { session, projection: { shipId: 1, pose: 1, parts: 1, tick: 1 } }).toArray()
-    return Object.fromEntries(rows.map(({ _id, shipId, pose: { regionId, supportId, position }, parts, tick }): [string, LiveWreck] =>
-      [_id, { wreckId: _id, shipId, frame: { version: 1, kind: 'planet-fixed', regionId, supportId, position }, createdAt: tick.tick, structure: parts.map(gradePart) }]))
+    const rows = await records.find({ regionId, 'pose.kind': { $in: ['planet-fixed', 'open-space'] }, expiry: { $exists: false }, ...(only !== undefined && { _id: only }) },
+      { session, projection: { shipId: 1, pose: 1, parts: 1, tick: 1, stabilizers: 1 } }).toArray()
+    return Object.fromEntries(rows.map(({ _id, shipId, pose, parts, tick, stabilizers }): [string, LiveWreck] =>
+      [_id, { wreckId: _id, shipId, frame: placed(pose), createdAt: tick.tick, structure: parts.map(gradePart),
+        ...(stabilizers?.length && { units: liveStabilizers(stabilizers) }) }]))
   }
 }
 
@@ -55,7 +61,8 @@ export function openScanner(key: Uint8Array, secondsAt: (epoch: SimulationTick['
     const { positionM, velocityMps } = station.poseAt(epochS)
     return [...Object.values(ships).map(({ shipId, frame, flight }): Sighting => ({ shipId, as: 'ship',
       positionM: flight?.motion.positionM ?? frame.position, ...(flight && !flight.down && { velocityMps: flight.motion.velocityMps }) })),
-    ...Object.values(wrecks).map(({ shipId, frame }): Sighting => ({ shipId, as: 'wreck', positionM: frame.position })),
+    ...Object.values(wrecks).map(({ shipId, frame, flight }): Sighting => ({ shipId, as: 'wreck',
+      positionM: flight?.motion.positionM ?? frame.position, ...(flight && !flight.down && { velocityMps: flight.motion.velocityMps }) })),
     { shipId: station.id, as: 'station', positionM, velocityMps }]
   }
 
@@ -63,9 +70,9 @@ export function openScanner(key: Uint8Array, secondsAt: (epoch: SimulationTick['
     'contact:' + createHmac('sha256', key).update(JSON.stringify(['scanner-contact', shipId, subject])).digest('hex').slice(0, 32)
 
   return {
-    /** The ship or station behind a contact of one scanner. */
-    subjectOf: ({ ships }: Pick<OnlineState, 'ships'>, shipId: string, contact: string) =>
-      [station.id, ...Object.keys(ships)].find(subject => subject !== shipId && contactId(shipId, subject) === contact),
+    /** The ship, station or wreck in orbit behind a contact of one scanner. */
+    subjectOf: (world: Pick<OnlineState, 'ships' | 'wrecks'>, shipId: string, contact: string) =>
+      [station.id, ...Object.keys(hullsOf(world))].find(subject => subject !== shipId && contactId(shipId, subject) === contact),
 
     /** Send the pulses of this tick, after the machines paid for them and the ships flew on. */
     pulse(state: OnlineState, { tick, epoch }: Pick<SimulationTick, 'tick' | 'epoch'>): OnlineState {
@@ -103,7 +110,7 @@ export function openScanner(key: Uint8Array, secondsAt: (epoch: SimulationTick['
         .sort((a, b) => a.distanceM - b.distanceM).slice(0, maxContacts)
         .map(({ other: { shipId: subject, as, positionM, velocityMps }, distanceM }): Contact => ({ positionM,
           id: contactId(shipId, subject),
-          contact: distanceM > SCANNER.detailRangeM && as !== 'station' ? { as: 'unknown' } : { as, ...(velocityMps && { velocity: velocityMps }) } }))
+          contact: distanceM > SCANNER.detailRangeM && (as === 'ship' || !velocityMps) ? { as: 'unknown' } : { as, ...(velocityMps && { velocity: velocityMps }) } }))
       return { pulsedAt, contacts }
     },
   }

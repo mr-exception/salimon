@@ -76,7 +76,7 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
 const meetingRefusals: Readonly<Record<MeetingRefusal, string>> = {
   unavailable: 'This ship cannot be met now. Only a ship that circles the planet without a flight program can.',
   occupied: 'Another ship is already on its way to this one, or every port of the station is taken.',
-  turning: 'The other ship turns too much to dock with it. Its pilot can stop that first.',
+  turning: 'It turns too much to dock with it. Its pilot, or stabilizers on its hull, can stop that first.',
   'not-allowed': 'The other owner does not allow docking. They can allow it from their pilot chair.',
 }
 

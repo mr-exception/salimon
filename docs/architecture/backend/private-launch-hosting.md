@@ -153,7 +153,7 @@ Core names the reason in its log, never a secret.
 | --- | --- |
 | `core.invalid_configuration` with a variable | Correct that variable. `AUTH_JWT_KEYRING` means that the private and public key do not match |
 | `core.clock_unsynchronized` | Check the server's clock and outgoing UDP port 123 |
-| `downtime_exceeds_recovery_bound` | Core was off for longer than three days. Raise `simulation.tickDebt` to the downtime in seconds times 60 |
+| `downtime_exceeds_recovery_bound` | Core was off for longer than three days. Raise `simulation.tickDebt` to the downtime in seconds times 60. Starting takes about 1 s for each day and must stay within `simulation.clockGapMs`, so after more than about two weeks raise that and `simulation.leaseMs` for this start, too. At 30 s Core never opens the world, because its last checkpoint is then too old |
 | `core.startup_failed` in phase `gameplay_setup` for more than two minutes | Another Core still runs on this database, the first day in `GAMEPLAY_SETTINGS` changed, or the indexes are missing |
 | `HTTPS required.` when signing in | The proxy's address changed. Update `AUTH_TRUSTED_PROXY_IPS`. This can happen when the proxy is recreated |
 

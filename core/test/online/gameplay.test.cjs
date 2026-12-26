@@ -4,7 +4,7 @@ const { canonicalStarterSiteKey } = require('../../dist/characters/provisioning'
 const { openStarterCatalog } = require('../../dist/world/catalog')
 const { freshSurvival, METER } = require('../../dist/survival/survival')
 const { machine } = require('./cargo-fixture.cjs')
-const { online, until, wholeZone } = require('./fixture.cjs')
+const { notInOrbit, online, until, wholeZone } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
 const presence = (world, runId) => world.collection('presence_records').findOne({ _id: runId })
@@ -82,7 +82,7 @@ test('replacement, revocation and grace expiry settle once and return the charac
   assert.equal((await presence(world, runId)).state, 'online')
   await world.elapse(core, 21)
   await until(async () => (await presence(world, runId)).state === 'offline')
-  const loot = await world.collection('character_loot_outcomes').find().toArray()
+  const loot = await world.collection('character_loot_outcomes').find(notInOrbit).toArray()
   assert.equal(loot.length, 1)
   assert.equal(loot[0].reason, 'unsafe-logout')
   assert.deepEqual(loot[0].frame, landing)
@@ -95,7 +95,7 @@ test('replacement, revocation and grace expiry settle once and return the charac
   const pod = await world.collection('stasis_pods').findOne({ _id: podId })
   assert.deepEqual(returned.result.frame, pod.frame)
   await third.see(({ self, entities }) => self && entities.some(entity => entity.id === shipId) && entities.some(({ id }) => id === 'loot:' + loot[0]._id))
-  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 1)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 1)
 })
 
 test('confirmed logout in the assigned pod keeps gear; leaving elsewhere drops it once', options, async t => {
@@ -125,12 +125,12 @@ test('confirmed logout in the assigned pod keeps gear; leaving elsewhere drops i
   const awake = await core.connect(await account.login())
   assert.deepEqual((await awake.ask({ kind: 'enter' })).result.frame, pod.frame)
   assert.deepEqual((await run(world, runId)).carried, carried)
-  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 0)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 0)
 
   const left = await awake.ask({ kind: 'leave' }, 'leave')
   assert.equal(left.result.kind, 'offline')
   assert.deepEqual((await awake.ask({ kind: 'leave' }, 'leave')).result, left.result)
-  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 1)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 1)
   assert.deepEqual((await run(world, runId)).carried.inventory.equipment.instances, [])
 })
 
@@ -209,7 +209,7 @@ test('restart and crash cost no gear, void the old grace window and resume in pl
   assert.equal((await current.ask({ kind: 'enter' })).result.kind, 'reconnected')
   assert.equal((await presence(world, runId)).grace, undefined)
   assert.deepEqual((await run(world, runId)).carried, carried)
-  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 0)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 0)
 })
 
 test('approved transfer moves the invitee once, drops gear at departure and stores no code', options, async t => {
@@ -253,7 +253,7 @@ test('approved transfer moves the invitee once, drops gear at departure and stor
   assert.equal(arrived.ownedShipId, guest.shipId)
   assert.deepEqual(arrived.carried.inventory.equipment.instances, [])
   assert.deepEqual(await world.collection('field_journals').findOne({ _id: guest.runId }), journal)
-  const loot = await world.collection('character_loot_outcomes').find().toArray()
+  const loot = await world.collection('character_loot_outcomes').find(notInOrbit).toArray()
   assert.equal(loot.length, 1)
   assert.deepEqual(loot[0].frame, departure)
   await host.client.see(({ entities }) => [guest.runId, 'loot:' + loot[0]._id].every(id => entities.some(entity => entity.id === id)))
@@ -370,7 +370,7 @@ test('a new character walks to its own pod, logs out safely and keeps its gear',
   const { confirmationId } = (await client.ask({ kind: 'prepare-logout' })).result
   assert.equal((await client.ask({ kind: 'confirm-logout', confirmationId })).result.kind, 'safe-logout')
   assert.equal((await client.ask({ kind: 'move', x: 1, y: 0 })).status, 'rejected')
-  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 0)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 0)
   assert.deepEqual((await run(world, runId)).carried, carried)
 })
 
@@ -491,7 +491,7 @@ test('a player makes and eats a ration once, and someone who starves dies and le
   assert.deepEqual([dead.status, dead.carried.inventory.items], ['dead', {}])
   const again = (await starving.client.ask({ kind: 'enter' })).result
   assert.deepEqual([again.kind, again.outcome.cause], ['terminal', 'starvation'])
-  assert.equal(await world.collection('character_loot_outcomes').countDocuments(), 1)
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 1)
   assert.equal((await starving.client.ask({ kind: 'provision' })).status, 'accepted')
   assert.equal(core.simulation.ready(), true)
 })

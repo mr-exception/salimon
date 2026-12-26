@@ -119,11 +119,11 @@ test('a Scout without the energy or the thruster life for a flight and its margi
   // Close the door and leave one joule less than takeoff sets aside, of which the scanner takes a little.
   let freeQ = 40e9 * 60, thruster = { durability: '1000/1' }
   const edit = chunks => chunks.map(chunk => {
-    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
     if (chunk.kind === 'ships') entries[0].door = 'closed'
     if (chunk.kind === 'scheduler') Object.assign(entries[0].machines.modules.thruster, thruster)
     if (chunk.kind === 'scheduler') Object.assign(entries[0].machines, { systemsWatts: 0, power: { ...entries[0].machines.power, freeQ } })
-    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
   })
   async function board() {
     await rewriteCheckpoint(world, { edit })
@@ -157,11 +157,11 @@ test('a Scout without the energy or the thruster life for a flight and its margi
 /** Leave the ship falling from 20 km over ground that nobody has qualified, far from its site. */
 const drop = shipId => chunks => chunks.map(chunk => {
   if (chunk.kind !== 'ships') return chunk
-  const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+  const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
   const { flight } = entries.find(ship => ship.shipId === shipId)
   delete flight.program
   Object.assign(flight.motion, { positionM: [2_761_085, 0, 0], velocityMps: [0, 0, 0] })
-  return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+  return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
 })
 
 test('a crash kills everyone aboard once and leaves a wreck that keeps the cargo', { timeout: 120_000 }, async t => {
@@ -184,10 +184,10 @@ test('a crash kills everyone aboard once and leaves a wreck that keeps the cargo
     ['state.stores.' + box]: { id: box, shipId, items: { biomass: 1 }, quantities: {}, capacityGrams: 5000, capacitySlots: 2 } } })
   await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
     if (chunk.kind !== 'characters' && chunk.kind !== 'scheduler') return chunk
-    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
     if (chunk.kind === 'characters') entries.find(({ runId }) => runId === owner.runId).frame.position = [.9, 0, -3.6]
     else entries.find(live => live.shipId === shipId).machines.locker = locker
-    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
   }) })
   core = await world.start()
   const pilot = await core.connect(await accounts[0].login())
@@ -242,16 +242,16 @@ test('a crash kills everyone aboard once and leaves a wreck that keeps the cargo
   const { result } = await again.ask({ kind: 'enter' })
   assert.deepEqual([result.kind, result.outcome.cause], ['terminal', 'crash'])
   assert.equal((await again.ask({ kind: 'provision' })).status, 'accepted')
-  assert.equal(await records('wreck_custody').countDocuments(), 1)
+  assert.equal(await records('wreck_custody').countDocuments({ 'pose.kind': 'planet-fixed' }), 1)
 
   // Someone who comes to the place sees the wreck where it lies, also after a restart.
   assert.equal(await core.close(), undefined)
   const [x, y, z] = wreck.pose.position
   await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
     if (chunk.kind !== 'characters') return chunk
-    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
     entries.find(({ runId }) => runId === bystander.runId).frame.position = [x, y + 20, z]
-    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
   }) })
   core = await world.start()
   const passer = await core.connect(await accounts[2].login())
@@ -273,10 +273,10 @@ test('a crash while Core is down ends the character that slept aboard', { timeou
   await owner.client.see(({ self }) => self?.ship)
   assert.equal(await core.close(), undefined)
   await rewriteCheckpoint(world, { edit: chunks => chunks.map(chunk => {
-    const { version, entries } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
+    const { entries, ...rest } = JSON.parse(Buffer.from(chunk.payload, 'base64').toString())
     if (chunk.kind === 'ships') entries[0].door = 'closed'
     if (chunk.kind === 'characters') entries[0].frame.position = [.9, 0, -3.6]
-    return { ...chunk, payload: Buffer.from(JSON.stringify({ version, entries })).toString('base64') }
+    return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
   }) })
   core = await world.start()
   const client = await core.connect(await account.login())

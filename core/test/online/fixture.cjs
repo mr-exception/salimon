@@ -261,4 +261,4 @@ async function connect(url, token, protocol = 'https') {
   }
 }
 
-module.exports = { briefLease, connect, database, editEntries, entryPoint, online, rewriteCheckpoint, settings, wholeZone, until, transport }
+module.exports = { origin, briefLease, connect, database, editEntries, entryPoint, online, rewriteCheckpoint, settings, wholeZone, until, transport }

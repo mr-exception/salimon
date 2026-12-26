@@ -1,9 +1,10 @@
 const assert = require('node:assert/strict')
 const { randomBytes } = require('node:crypto')
 const { test } = require('node:test')
-const { gameplayPath } = require('../../dist/gameplay-network/protocol')
+const { checkLaunch, send } = require('../../dist/launch-check')
+const { gameplayPath, gameplaySubprotocol } = require('../../dist/gameplay-network/protocol')
 const { loadGameplayRuntimeConfig } = require('../../dist/online/runtime-config')
-const { connect, database, entryPoint, settings, transport, until } = require('./fixture.cjs')
+const { connect, database, entryPoint, origin, settings, transport, until } = require('./fixture.cjs')
 
 const enabled = { AUTH_ENABLED: 'true', GAMEPLAY_ENABLED: 'true',
   GAMEPLAY_TRANSFER_KEY: randomBytes(32).toString('base64'), GAMEPLAY_SETTINGS: JSON.stringify(settings) }
@@ -40,6 +41,13 @@ test('the compiled entry point serves the live world and restarts it', { timeout
   const traefik = await connect(url, await (await env.account('Traefik')).login(), 'wss')
   traefik.ws.close()
   await assert.rejects(connect(url, await (await env.account('Plain')).login(), 'ws'), /not accepted/)
+  // The launch check sees a running world through the proxy, and a client that belongs to it.
+  const core = 'https://core.example.test', built = `"${core}","${gameplaySubprotocol}"`
+  const hosted = (url, headers) => url.startsWith(core) ? send(url.replace(core, `http://127.0.0.1:${port}`), { ...headers, 'x-forwarded-proto': 'https' })
+    : { status: 200, headers: {}, body: url.endsWith('.js') ? built : '<script type="module" src="/assets/index.js"></script>' }
+  const findings = await checkLaunch(core, origin, { send: hosted })
+  assert.deepEqual(findings.filter(({ level }) => level !== 'ok').map(({ level }) => level), ['warning'], JSON.stringify(findings))
+  assert.equal(findings.length, 11)
   first.child.kill('SIGTERM')
   await first.exited
   assert.equal(await client.closed, 1001)

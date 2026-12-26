@@ -98,8 +98,10 @@ test('every delivered protection and gathering icon exports a transparent 256px 
  const inventory = seed.inventory.equipment.instances
  for (const definitionId of Object.keys(GEAR_DEFINITIONS)) {
   if (inventory.some((item: GearInstance) => item.definitionId === definitionId)) continue
+  // Module storage takes modules only. Saved equipment allows a Stabilizer only in the inventory.
+  const kind = GEAR_DEFINITIONS[definitionId]!.kind === 'module' ? 'module-storage' : 'inventory'
   inventory.push({ id: `gear:0:icon-${definitionId.replaceAll(':', '-')}`, definitionId,
-   remaining: definitionId === 'module:poison:t2' ? '400/1' : '1000/1', location: { kind: 'module-storage' } })
+   remaining: definitionId === 'module:poison:t2' ? '400/1' : '1000/1', location: { kind } })
  }
  await page.addInitScript(({ key, raw }) => {
   if (!localStorage.getItem(key)) localStorage.setItem(key, raw)

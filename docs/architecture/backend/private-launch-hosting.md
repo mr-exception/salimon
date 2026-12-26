@@ -111,13 +111,25 @@ Put a password on the client's address in the proxy until the public launch. Do 
 
 ## 5. Check it
 
+First run the [launch check](../../../core/src/launch-check.ts) in the terminal of the Core application. It then compares the client with exactly the deployed Core:
+
+```sh
+LAUNCH_CLIENT_AUTH='user:password' node dist/launch-check.js https://core.salimon.net https://salimon.net
+```
+
+`LAUNCH_CLIENT_AUTH` is the password that you put on the client. Without it the check does not look into the client. It signs nobody in, changes nothing and prints no secret, so its output can go
+into the issue. It covers HTTPS, readiness, the allowed sites, sign-in, the WebSocket route through the proxy, and whether the client belongs to this Core. Each failure names the setting to
+correct. If the container cannot reach its own public address, run `npm ci && npm run build` in `core/` on your computer, at the deployed commit, and then the same command there.
+
+Then play:
+
 1. Two people sign in on two computers, meet, and see each other move.
 2. One closes the browser and returns. The character is where it was.
 3. Restart the database for half a minute while someone plays. The game reports the loss. When the database is back,
    `/api/v1/health/ready` shows `"simulation":"unavailable"` and then `ready` again, without your help.
 4. Restore a backup of the database into a second, disposable database.
 
-Record the commit and the results in [#1220](https://github.com/mr-exception/salimon/issues/1220).
+Record the commit, the output of the check and the results in [#1220](https://github.com/mr-exception/salimon/issues/1220).
 
 ## Automatic restart
 
@@ -171,5 +183,7 @@ On 2026-12-24 on one cloud machine, with Core in a container behind Traefik over
 migrations, signed-in play over the public WebSocket route, a lost database, a killed Core, a killed clock daemon and an orderly stop. With the proposed limits 16 moving players
 kept 59.6 of 60 ticks per second. The client image was built and served. The crash tests used the same code on another base image. The unchanged Core image passed the
 start, play and lost database checks.
+
+The launch check was tested on 2026-12-26 against a running Core behind a simulated proxy, and against a client with a simulated password.
 
 Not tested: Coolify itself, public time servers, real Google sign-in, Turnstile, SES, and a public network.

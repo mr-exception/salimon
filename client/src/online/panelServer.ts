@@ -1,6 +1,7 @@
 export type { Machine } from '../../../core/src/gameplay-network/protocol.ts'
 import type { GameplayIntent, GameplayReceipt, GameplayResult, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
 
+import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import type { Ground } from './notebook.ts'
 import type { AboardScout } from './world.ts'
 
@@ -22,6 +23,13 @@ export interface PodBinding {
   readonly approvedId?: string
 }
 
+/** Someone nearby. Characters have no public name, so only the place tells them apart. */
+export interface Partner {
+  readonly id: string
+  /** From the player's own character, on the screen. */
+  readonly direction: Point2
+}
+
 /** What the ship and inventory panels need from the gameplay connection. */
 export interface PanelServer {
   /** False from the moment the connection drops until the first snapshot of the next one. */
@@ -32,6 +40,8 @@ export interface PanelServer {
   readonly scout: AboardScout | undefined
   /** The ground that the character stands on, outdoors only. */
   readonly ground: Ground | undefined
+  /** Everyone near enough to trade with. */
+  readonly partners: readonly Partner[]
   /** Known since the character entered. */
   readonly binding: PodBinding | undefined
   subscribe(listener: () => void): () => void

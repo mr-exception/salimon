@@ -125,6 +125,7 @@ opens the online versions. The local panels and saves exist only in the developm
 | [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `interact` for the pilot chair, consent and stabilizer programs, `send-stabilizer`, `take-stabilizer`, and `repair-module` and `upgrade-module` for the thrusters |
 | [Stasis pod](../../client/src/online/OnlinePodPanel.tsx) | `interact` to enter, `confirm-claim` and `cancel-claim` for someone else's pod, `unassign-pod`, `confirm-unassign` and `cancel-unassign`, `prepare-logout`, `confirm-logout`, `cancel-logout`, `submit-transfer`, `confirm-transfer-death`, and `repair-module` and `upgrade-module` for the pod |
 | [Stasis transfer](../../client/src/online/OnlineTransferPanel.tsx) | `issue-transfer-code`, `revoke-transfer-code`, `review-transfer`, `commit-transfer` |
+| [Trade](../../client/src/online/OnlineTradePanel.tsx) | `invite-trade`, `accept-trade`, `offer-trade`, `confirm-trade`, `cancel-trade` |
 | [Field notebook](../../client/src/online/OnlineNotebookPanel.tsx) | `record-mark`, `deploy-marker`, `rename-marker`, `read-notebook`, `follow-marker` |
 | World and inventory | `interact` for doors and gathering, `eat`, `leave` |
 
@@ -133,6 +134,10 @@ answers of Core. Settings has the volumes, also on the start screen.
 
 [First-use tips and the help window](../specifications/experience/player-experience.md#online-guidance) have their own
 online topics and progress.
+
+The Trade window opens next to another character that Core lets the player trade with, and from the menu while a trade or a request is open.
+Characters have no public name, so the window tells them apart by their direction on the screen. It shows both offers as Core has them, who
+confirmed them, and whose load would be too full. A present is named as one. Closing the window keeps the trade open.
 
 The Field notebook (**M**) holds the character's notes, visited regions and field markers.
 [`online/notebook.ts`](../../client/src/online/notebook.ts) reads each part again when a snapshot names a newer revision, and

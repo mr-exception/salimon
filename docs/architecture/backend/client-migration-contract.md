@@ -76,7 +76,7 @@ two players through [meeting, docking, a visit and a wreck](../../../core/test/o
 
 The last column names the browser checks of the online game. `world` and `journey` play the built page against the
 compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](../../../client/tests/online-journey.spec.ts)), and so does
-[`pod-claim`](../../../client/tests/online-pod-claim.spec.ts).
+[`pod-claim`](../../../client/tests/online-pod-claim.spec.ts) and [`online-trade`](../../../client/tests/online-trade.spec.ts).
 `panels` uses a [sample server](../../../client/tests/online-panels.spec.ts) with Core's rules.
 
 | Former browser game | Live server | Evidence | Online page |
@@ -99,7 +99,7 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Pod transfer by code | New online | `gameplay` | `journey`, `panels` |
 | Claiming another pod by entering it | New online | `pod-claims` | `pod-claim`, `panels` |
 | Ending the assignment of a pod | New online | `pod-claims` | `pod-claim`, `panels` |
-| Direct trading with someone in reach | New online, on the server only | `trades`, `trading` | Not offered yet ([#1355](https://github.com/mr-exception/salimon/issues/1355)) |
+| Direct trading with someone in reach | New online | `trades`, `trading` | `online-trade`, `panels` |
 | Dropped loot, also dropped on purpose | New online | Journey, `loot`, `wrecks` | `journey`, `panels` |
 | Manual flight and speed-gated landing | **No.** Replaced by flight programs. Free manoeuvres have open decisions | None | Not offered |
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |

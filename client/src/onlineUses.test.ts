@@ -4,7 +4,7 @@ import type { VisibleEntity, VisibleSnapshot } from '../../core/src/gameplay-net
 import { SCOUT_CHAIR_EXITS, type Point2 } from '../../core/src/movement/scout-geometry.ts'
 import type { OnlineFrame } from './online/session.ts'
 import { usesInReach } from './online/uses.ts'
-import { aboardScout, onlineCatalog, readSnapshot, spotOf, station } from './online/world.ts'
+import { aboardScout, onlineCatalog, partnersOf, readSnapshot, spotOf, station } from './online/world.ts'
 
 type Extra = Partial<VisibleEntity>
 const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = onlineCatalog.groundFrame): VisibleEntity =>
@@ -31,6 +31,11 @@ test('what is in reach is offered nearest first, and only aboard a ship that Cor
   const me = entity('me', 'character', [0, 40], { posture: 'standing' }), dropped = entity('bag', 'object', [1, 40], { loot: true })
   assert.deepEqual(names(view([me, outcrop('near', 1.2, 3), outcrop('spent', .5, 0), outcrop('far', 9, 3), dropped])), ['outcrop'])
   assert.deepEqual(names(view([me, outcrop('near', 1.2, 3), dropped], { loot: [{ id: 'bag' }] })), ['loot', 'outcrop'])
+  // Someone to trade with never comes before the work at hand.
+  const other = entity('you', 'character', [.3, 40], { posture: 'standing' }), meeting = view([me, other, outcrop('near', 1.2, 3)], { partners: ['you'] })
+  assert.deepEqual(names(meeting), ['outcrop', 'trade'])
+  assert.deepEqual(partnersOf(meeting).map(({ id, direction }) => [id, direction.map(value => Math.round(value * 10) / 10)]), [['you', [.3, 0]]])
+  assert.deepEqual([names(view([me, other])), partnersOf(view([me, other]))], [[], []])
 })
 
 test('a ship in flight shows its height and speed, keeps its fixtures and has no door to use', () => {

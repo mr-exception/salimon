@@ -5,7 +5,7 @@ import {
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { groundOf } from './notebook.ts'
 import type { PodBinding, QuickIntent } from './panelServer.ts'
-import { aboardScout, readSnapshot, type OnlineView } from './world.ts'
+import { aboardScout, partnersOf, readSnapshot, type OnlineView } from './world.ts'
 
 export type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
 
@@ -85,6 +85,7 @@ export class OnlineConnection {
   get self() { return this.lastSeen?.self }
   get scout() { return this.lastSeen && aboardScout(this.lastSeen, this.shipId) }
   get ground() { return this.lastSeen && groundOf(this.lastSeen) }
+  get partners() { return this.lastSeen ? partnersOf(this.lastSeen) : [] }
 
   subscribe(listener: () => void) {
     this.listeners.add(listener)

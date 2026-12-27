@@ -17,6 +17,7 @@ const topics = {
   cockpit: { category: 'Flight', title: 'Cockpit', text: 'Only the owner can take the pilot chair. It shows the Scout, its planet and its star. Drag to look around, and use the wheel to zoom. The camera never moves the Scout.' },
   flight: { category: 'Flight', title: 'Takeoff and landing', text: 'Close the entry door, take the pilot chair and plan the takeoff to see what it needs. Then start it. The Scout flies by itself, also while you are away. To land, choose a site from the chair and plan the landing. The Scout can return to the site it left, or land on any suitable ground of the planet. In orbit it can also fly to another Scout that its scanner found, and wait beside it. If the other owner allows docking, the two Scouts can dock and you can walk across. Now and then an abandoned Scout circles the planet. Nobody owns it, so anyone may dock with it and take what lies there. Everybody may dock with the station and walk through its hall. If a Scout beside yours cannot stop turning, send it stabilizers from your storage once its owner allows it. A turning wreck needs them too, and there you need no permission.' },
   inventory: { category: 'Survival', title: 'Inventory and equipment', text: 'Your weight and slots are limited. Press I to see your suit and gear. You can change them inside a Scout. The same window lets you drop what you carry. It lies where you stand, and anyone may take it.' },
+  trading: { category: 'Surface', title: 'Trading', text: 'Stand next to another traveler and choose Trade. Both of you offer what you carry, or one gives something away. Nothing changes hands before both confirm the same terms.' },
   notebook: { category: 'Surface', title: 'Field notebook', text: 'Press M outdoors to write down where you stand or to inspect a feature within 12 m. Only you can read your notes. A field marker kit from the Fabricator becomes a marker that everyone sees and that leads you back.' },
 } as const satisfies Guide<string>['topics']
 
@@ -43,9 +44,9 @@ export function guideSignals({ frame: { view: { self }, own }, state: { phase, i
   const pilot = !!scout?.owned && near('cockpit')
   return {
     eligible: { needs: needy, hazards: exposed, movement: true, gathering: near('outcrop'), door: near('door'), pod: near('pod'), crafting: near('fabricator', 'bench'),
-      core: near('core', 'storage'), cockpit: pilot, flight: pilot, inventory: !!self?.cargo?.grams, notebook: !!self?.notebook && near('outcrop') },
+      core: near('core', 'storage'), cockpit: pilot, flight: pilot, inventory: !!self?.cargo?.grams, trading: near('trade'), notebook: !!self?.notebook && near('outcrop') },
     observed: { needs: did('eat') || needy && help, hazards: exposed && help, movement: own.walking, gathering: !!self?.gathering?.targetId, door: did('open') || did('close'),
       pod: open === 'pod', crafting: open === 'fabricator' || open === 'bench', core: open === 'core' || open === 'storage',
-      cockpit: own.posture === 'seated', flight: did('start-flight'), inventory: open === 'equipment', notebook: open === 'notebook' },
+      cockpit: own.posture === 'seated', flight: did('start-flight'), inventory: open === 'equipment', trading: open === 'trade', notebook: open === 'notebook' },
   }
 }

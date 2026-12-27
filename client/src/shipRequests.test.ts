@@ -140,3 +140,33 @@ test('a move is reported only when the character is seen where it went, and a po
   assert.equal(requests.state().phase, 'refused')
   assert.match(requests.state().message, /pod was not offered/)
 })
+
+test('a trade request is done when the trade shows it, and a restart never leaves it waiting', async () => {
+  const { server, requests } = open()
+  server.partners = [{ id: 'run-2', direction: [1, 0] }]
+  server.publish()
+  server.told = [{ kind: 'trade-changed', tradeId: 'trade:9', tradeRevision: '0' }]
+  requests.send({ kind: 'invite-trade', characterId: 'run-2' }, 'You asked.')
+  await settle()
+  assert.equal(requests.state().phase, 'waiting')
+  // The trade began and ended before this page saw it.
+  server.trading = { tradeEnd: { tradeId: 'trade:9', outcome: 'ended' } }
+  server.publish()
+  assert.equal(requests.state().phase, 'done')
+  requests.send({ kind: 'invite-trade', characterId: 'run-2' }, 'You asked.')
+  await settle()
+  assert.deepEqual([requests.state().phase, server.self!.trade!.state], ['done', 'inviting'])
+  const { tradeId } = server.self!.trade!
+  server.told = [{ kind: 'trade-changed', tradeId, tradeRevision: '7' }]
+  requests.send({ kind: 'accept-trade', tradeId }, 'You accepted.')
+  await settle()
+  assert.equal(requests.state().phase, 'waiting')
+  // After a restart of Core there is no trade, and nothing that tells how it ended.
+  server.disconnect()
+  server.trading = {}
+  server.reconnect()
+  assert.equal(requests.state().phase, 'done')
+  requests.send({ kind: 'confirm-trade', tradeId, tradeRevision: '7' }, 'You confirmed.')
+  await settle()
+  assert.match(requests.state().message, /You did not confirm/)
+})

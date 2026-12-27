@@ -1,13 +1,13 @@
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../../core/src/crafting/catalog.ts'
 import { depositGear } from '../../../core/src/crafting/gear-custody.ts'
 import { addCountItem, resourceInventoryUsage } from '../../../core/src/crafting/resourceInventory.ts'
-import type { CargoView, GearView, LootView } from '../../../core/src/gameplay-network/protocol.ts'
+import type { CargoView, LootView } from '../../../core/src/gameplay-network/protocol.ts'
 import { formatCargoKilograms } from '../metricFormat.ts'
-import { EquipmentIcon } from '../rendering/EquipmentIcon.tsx'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
-import { denialOf, durabilityText, gearName, inventoryOf, itemName } from './cargo.ts'
+import { denialOf, inventoryOf, itemName } from './cargo.ts'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
 import { ItemQuantity } from './ItemQuantity.tsx'
+import { LooseGear } from './LooseGear.tsx'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 import '../equipmentUi.css'
 
@@ -42,8 +42,6 @@ function Container({ name, container, cargo, blocked, requests }: {
 }) {
   const { id: lootId, revision: lootRevision, items, grams, gear = [] } = container
   const seen = { lootId, lootRevision, carriedRevision: cargo.revision }
-  const loose = gear.filter(({ location }) => location.kind !== 'installed')
-  const modulesOf = (suit: GearView) => gear.filter(({ location }) => location.kind === 'installed' && location.suitId === suit.id)
   return <section aria-label={name}>
     <h3>{name} · {formatCargoKilograms(grams)} kg</h3>
     <ul className="online-stock">{Object.entries(items).map(([itemId, count]) => {
@@ -52,16 +50,11 @@ function Container({ name, container, cargo, blocked, requests }: {
         denial={fits ? undefined : itemDenial(cargo, itemId, 1)}
         onChoose={taken => requests.send({ kind: 'take-loot', ...seen, itemId, count: taken }, `You took ${taken} ${itemName(itemId)}.`)} />
     })}</ul>
-    <ul className="gear-list">{loose.map(piece => {
-      const modules = modulesOf(piece), label = gearName(piece.definitionId)
+    <LooseGear gear={gear}>{(piece, modules, label) => {
       const denial = denialOf(() => resourceInventoryUsage(depositGear(inventoryOf(cargo),
         [{ ...piece, location: { kind: 'inventory' } }, ...modules]), RESOURCE_CATALOG, WHOLE_ITEM_CATALOG))
-      return <li key={piece.id} data-gear-id={piece.id}>
-        <div className="gear-item-heading"><EquipmentIcon gear={piece} /><strong>{label}</strong></div>
-        <p>{durabilityText(piece.remaining)}{modules.length > 0 && ` · with ${modules.map(({ definitionId }) => gearName(definitionId)).join(' and ')}`}</p>
-        <div className="gear-actions"><Button unavailable={!!blocked} disabledReason={denial}
-          onClick={() => requests.send({ kind: 'take-loot-gear', ...seen, gearId: piece.id }, `You took the ${label}.`)}>Take {label}</Button></div>
-      </li>
-    })}</ul>
+      return <Button unavailable={!!blocked} disabledReason={denial}
+        onClick={() => requests.send({ kind: 'take-loot-gear', ...seen, gearId: piece.id }, `You took the ${label}.`)}>Take {label}</Button>
+    }}</LooseGear>
   </section>
 }

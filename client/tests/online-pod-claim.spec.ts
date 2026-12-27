@@ -57,3 +57,48 @@ test('a traveler takes the pod of a sleeping character after a warning, and lose
   await guest.page.getByRole('button', { name: 'Leave world' }).click()
   await expect(guest.page.getByRole('dialog', { name: 'Leave the world?' })).toContainText('You have no pod. Your character dies for good if you leave.')
 })
+
+test('an owner without a pod gives the one in its Scout to a friend, and the sleeper in it dies only after both agreed', async ({ browser }, info) => {
+  const size = { width: 1280, height: 800 }
+  const [host, sleeper, friend] = await Promise.all(['Host', 'Sleeper', 'Friend'].map(name => join(browser, name, size)))
+  const [x, y] = canonical(host!, ownId(host!)), berth: Point2 = [x - 1.2, y - 14 + .5]
+  await travel(sleeper!, berth)
+  await sleeper!.page.getByRole('button', { name: 'Open Stasis pod' }).click()
+  await press(sleeper!, 'Enter and take this pod')
+  await expect(feedback(sleeper!)).toHaveText('You are in the pod. It is yours now.')
+  await press(sleeper!, 'Prepare to log out')
+  await press(sleeper!, 'Log out now')
+  await expect(sleeper!.page.locator('.online-notice')).toContainText('You logged out safely')
+
+  const transfer = friend!.page.getByRole('dialog', { name: 'Stasis transfer', exact: true }), choose = (name: string) => transfer.getByRole('button', { name }).click()
+  await friend!.page.getByRole('button', { name: 'Stasis transfer' }).click()
+  await choose('Create a code')
+  const code = (await transfer.locator('.transfer-code strong').textContent())!
+  await travel(host!, berth)
+  expect(host!.view().self!.podId).toBeUndefined()
+  await host!.page.getByRole('button', { name: 'Open Stasis pod' }).click()
+  const offer = async () => {
+    await pod(host!).getByLabel('Transfer code').fill(code)
+    await press(host!, 'Offer this pod')
+    await expect(pod(host!)).toContainText('Another character sleeps in this pod')
+  }
+  // The friend rejects the first offer. That changes nothing, and the code still works.
+  await offer()
+  await host!.page.screenshot({ path: info.outputPath('assign-warning-1280x800.png') })
+  await choose('Reject')
+  await expect(transfer.getByLabel('Server feedback')).toHaveText('You rejected the offer.')
+  await offer()
+  await choose('Read the offer')
+  await choose('Accept the offer')
+  // One approval is not enough.
+  await choose('Move now and leave everything behind')
+  await expect(transfer.getByLabel('Server feedback')).toHaveText(/You did not move/)
+  await press(host!, 'Let the sleeping character die')
+  await expect(feedback(host!)).toHaveText(/You confirmed the death/)
+  await choose('Move now and leave everything behind')
+  await expect(transfer.getByLabel('Server feedback')).toHaveText('You moved. This pod is yours now.')
+  // The offers told the host neither who the others are nor where they were.
+  expect(JSON.stringify(host!.results.filter(({ kind }) => kind === 'pending' || kind === 'confirmed'))).not.toMatch(/position|Sleeper|Friend/)
+  await sleeper!.page.getByRole('button', { name: 'Enter again' }).click()
+  await expect(sleeper!.page.locator('.online-notice')).toContainText('Your character has died')
+})

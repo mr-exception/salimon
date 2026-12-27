@@ -128,6 +128,74 @@ test('a warning is void once the sleeper is back, and a pod whose character is a
   assert.equal(core.simulation.ready(), true)
 })
 
+test('an owner without a pod assigns the one in its Scout, and only both approvals end the sleeper in it', options, async t => {
+  const world = await online(t, { visibility: { distanceM: 200 } })
+  const core = await world.start()
+  const [host, sleeper, friend] = [await newCharacter(core, await world.account('Host')), await newCharacter(core, await world.account('Sleeper')), await newCharacter(core, await world.account('Friend'))]
+  await prepare(world, host, aboard(host.shipId, beside))
+  await prepare(world, sleeper, aboard(host.shipId, beside), { mineral: 1 })
+  await enter(core, host)
+  await enter(core, sleeper)
+  assert.equal((await act(sleeper.client, 'enter-pod', host.podId)).result.claimed, true)
+  await sleep(sleeper)
+  await host.client.see(({ self }) => self.pod?.state === 'foreign')
+  await enter(core, friend)
+  assert.deepEqual(pods(host.client.last()), [undefined, 'foreign'])
+  const { result: { code } } = await friend.client.ask({ kind: 'issue-transfer-code' })
+  const offer = async (person = host) => (await person.client.ask({ kind: 'submit-transfer', podId: host.podId, code })).result
+  const review = async ({ request: { proposalId } }, decision) => (await friend.client.ask({ kind: 'review-transfer', proposalId, decision })).result.kind
+  const confirm = async ({ request, offlineDeath }) => (await host.client.ask({ kind: 'confirm-transfer-death', ...request, offlineRunId: offlineDeath })).result.kind
+  const move = ({ request: { proposalId } }) => friend.client.ask({ kind: 'commit-transfer', proposalId })
+  const untouched = async () => {
+    assert.deepEqual([await holderOf(world, host.podId), await holderOf(world, friend.podId)], [sleeper.runId, friend.runId])
+    assert.equal((await run(world, sleeper.runId)).status, 'alive')
+    assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 0)
+  }
+
+  const rejected = await offer()
+  assert.deepEqual([rejected.kind, rejected.offlineDeath], ['pending', sleeper.runId])
+  assert.equal(JSON.stringify(rejected).includes('position'), false)
+  assert.equal(await confirm(rejected), 'confirmed')
+  assert.equal(await review(rejected, 'reject'), 'rejected')
+  assert.equal((await move(rejected)).status, 'rejected')
+  await untouched()
+
+  const agreed = await offer()
+  assert.equal(await review(agreed, 'approve'), 'approved')
+  assert.equal((await move(agreed)).status, 'rejected')
+  await untouched()
+  assert.equal(await confirm(agreed), 'confirmed')
+  const { result } = await move(agreed)
+  assert.equal(result.kind, 'transferred')
+  assert.deepEqual([await holderOf(world, host.podId), await holderOf(world, friend.podId)], [friend.runId, undefined])
+  const outcomes = await world.collection('character_terminal_outcomes').find().toArray()
+  assert.deepEqual(outcomes.map(({ _id }) => _id), [sleeper.runId])
+  assert.deepEqual((await world.collection('character_loot_outcomes').find({ ...notInOrbit, reason: 'death' }).toArray()).map(({ frame, items }) => [frame.supportId, items]),
+    [[host.shipId, { mineral: 1 }]])
+  assert.equal((await enter(core, sleeper)).kind, 'terminal')
+  assert.equal(core.simulation.ready(), true)
+})
+
+test('nobody assigns a pod of a Scout that they do not own, from afar, or while someone awake is in it', options, async t => {
+  const { world, core, host, guest } = await pair(t)
+  const friend = await newCharacter(core, await world.account('Friend'))
+  await prepare(world, host, aboard(host.shipId, [.7, 0, 4.25]))
+  await prepare(world, guest, aboard(host.shipId, beside))
+  for (const person of [host, guest, friend]) await enter(core, person)
+  const { result: { code } } = await friend.client.ask({ kind: 'issue-transfer-code' })
+  const offer = async ({ client }, podId = host.podId) => (await client.ask({ kind: 'submit-transfer', podId, code })).result.kind
+  assert.equal(await offer(guest), 'unavailable')
+  assert.equal(await offer(host), 'unavailable')
+  assert.equal((await act(guest.client, 'enter-pod', host.podId)).result.claimed, true)
+  await host.client.ask({ kind: 'walk-to', frameId: 'ship:' + host.shipId, x: -.9, y: 1.4 })
+  await host.client.see(({ self }) => self.pod?.state === 'occupied')
+  assert.equal(await offer(host), 'unavailable')
+  await guest.client.ask({ kind: 'move', x: 0, y: -1 })
+  await host.client.see(({ self }) => self.pod?.state === 'foreign')
+  await guest.client.ask({ kind: 'move', x: 0, y: 0 })
+  assert.equal(await offer(host), 'pending')
+})
+
 test('a pod without power or condition cannot be claimed', options, async t => {
   const { world, core, host, guest } = await pair(t)
   await prepare(world, guest, aboard(host.shipId, beside))

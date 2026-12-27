@@ -754,6 +754,35 @@ test('the pod warns before a logout that ends in death, and before another chara
   expect((await requests(page)).map(({ kind }) => kind)).not.toContain('confirm-logout')
 })
 
+test('an owner without a pod can assign the one in the own Scout, and only the owner can', async ({ page }, info) => {
+  await open(page, 'pod')
+  const dialog = page.getByRole('dialog', { name: 'Stasis pod' }), button = (name: string) => dialog.getByRole('button', { name })
+  const own = (owned: boolean) => page.evaluate(owned => {
+    const { server } = window
+    server.binding = { podId: null }
+    server.pod = { id: 'pod-1', state: 'foreign' }
+    server.scout = { ...server.scout, owned }
+    server.publish()
+  }, owned)
+  await own(false)
+  await expect(button('Enter and take this pod')).toBeVisible()
+  await expect(dialog.getByLabel('Transfer code')).toHaveCount(0)
+  await own(true)
+  await expect(dialog).toContainText('whoever has it now loses it')
+  await dialog.getByLabel('Transfer code').fill('AbCd1234')
+  await page.evaluate(() => {
+    window.server.told = [{ kind: 'pending', request: { runId: 'guest', proposalId: 'p' }, expiresAt: '2026-01-01T00:00:00.000Z', offlineDeath: 'sleeper' }, { kind: 'confirmed' }]
+  })
+  await button('Offer this pod').click()
+  await expect(dialog).toContainText('Another character sleeps in this pod')
+  await dialog.evaluate(element => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+  await page.screenshot({ path: info.outputPath('foreign-pod-offer.png') })
+  await button('Let the sleeping character die').click()
+  await expect(feedback(page)).toHaveText(/You confirmed the death/)
+  expect(await requests(page)).toEqual([{ kind: 'submit-transfer', podId: 'pod-1', code: 'AbCd1234' },
+    { kind: 'confirm-transfer-death', runId: 'guest', proposalId: 'p', offlineRunId: 'sleeper' }])
+})
+
 test('a pod of someone else says what taking it means, and asks again before a sleeper dies', async ({ page }, info) => {
   await open(page, 'pod')
   const dialog = page.getByRole('dialog', { name: 'Stasis pod' }), button = (name: string) => dialog.getByRole('button', { name })
@@ -763,6 +792,7 @@ test('a pod of someone else says what taking it means, and asks again before a s
   await expect(button('Offer my pod')).toHaveCount(0)
   await reach('broken')
   await expect(dialog).toContainText('This pod does not work.')
+  await expect(button('Offer this pod')).toHaveCount(0)
   await reach('foreign')
   await expect(dialog).toContainText('it becomes yours, and you give up the one that you have now')
   await page.evaluate(() => { window.server.told = [{ kind: 'confirm-claim', podId: 'pod-2', confirmationId: 'c' }, { cancelled: true }, { kind: 'confirm-claim', podId: 'pod-2', confirmationId: 'd' }] })

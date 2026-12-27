@@ -9,7 +9,7 @@ import '../equipmentUi.css'
 
 const title = 'Stasis pod', eyebrow = 'Safe logout and recovery'
 
-/** Rest and log out in the pod, claim someone else's, keep it working, or give it to another traveler. */
+/** Rest and log out in the pod, claim someone else's, keep it working, or give the one in the own Scout to another traveler. */
 export function OnlinePodPanel({ requests, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
   const { self, scout, binding, closed } = state
@@ -27,7 +27,7 @@ export function OnlinePodPanel({ requests, onClose, onCue }: OnlinePanelProps) {
       {here?.state === 'broken' && <p>This pod does not work. {pod?.status === 'broken' ? 'It is worn out. Repair it first.' : 'It has no energy or is worn out.'}</p>}
     </section>}
     {!inside && pod && <ModuleService module="pod" view={pod} requests={requests} state={state} />}
-    {!inside && here && here.id === binding?.podId && scout.owned && <GiveAway podId={here.id} state={state} requests={requests} />}
+    {!inside && scout.owned && (here?.state === 'own' || here?.state === 'foreign') && <GiveAway podId={here.id} own={here.state === 'own'} state={state} requests={requests} />}
   </EquipmentDialog></div>
 }
 
@@ -77,19 +77,21 @@ function Logout({ state: { answer, closed }, requests }: { state: PanelState; re
 
 interface Offer { readonly request: { readonly runId: string; readonly proposalId: string }; readonly expiresAt: string; readonly offlineDeath: string | null }
 
-function GiveAway({ podId, state: { answer, closed }, requests }: { podId: string; state: PanelState; requests: ShipRequests }) {
+/** Assign the pod of the own Scout to someone with a code. It need not be the owner's own pod. */
+function GiveAway({ podId, own, state: { answer, closed }, requests }: { podId: string; own: boolean; state: PanelState; requests: ShipRequests }) {
   const [code, setCode] = useState('')
   const offer = answer?.kind === 'pending' ? answer as unknown as Offer : undefined
   const complete = /^[A-Za-z0-9]{8}$/.test(code)
   return <section className="module-service" aria-label="Give the pod away">
     <h3>Give the pod to another traveler</h3>
-    <p>The other traveler creates a transfer code and tells it to you. If they accept, this pod is no longer yours. Without a pod you cannot log out safely, and your character dies for good when it leaves the world.</p>
+    <p>The other traveler creates a transfer code and tells it to you. {own ? 'If they accept, this pod is no longer yours. Without a pod you cannot log out safely, and your character dies for good when it leaves the world.'
+      : 'If they accept, the pod is theirs, and whoever has it now loses it. Your own pod does not change.'}</p>
     <form className="module-service-row" onSubmit={event => {
       event.preventDefault()
       if (complete) requests.send({ kind: 'submit-transfer', podId, code }, 'The offer was sent. The other traveler has to accept it.')
     }}>
       <label>Transfer code<input value={code} maxLength={8} autoComplete="off" spellCheck={false} onChange={event => setCode(event.target.value.trim())} /></label>
-      <Button type="submit" variant="danger" unavailable={!!closed} disabledReason={complete ? undefined : 'A code has 8 letters and digits.'}>Offer my pod</Button>
+      <Button type="submit" variant="danger" unavailable={!!closed} disabledReason={complete ? undefined : 'A code has 8 letters and digits.'}>{own ? 'Offer my pod' : 'Offer this pod'}</Button>
     </form>
     {offer && <p>The offer is open until {clockTime(offer.expiresAt)}.</p>}
     {offer?.offlineDeath && <>

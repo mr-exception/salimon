@@ -48,6 +48,9 @@ test('nobody who lost health in the last minute gives or takes a pod, also after
   // The guest loses health after both agreed.
   await world.elapse(core, 45)
   await guest.client.see(() => health(guest) < 200)
+  // Both stop seeing the offer without another request.
+  await host.client.see(({ self }) => !self.podOffer)
+  await guest.client.see(({ self }) => !self.transferRequest)
   const before = await run(world, runId)
   assert.equal((await move()).status, 'rejected')
   assert.deepEqual(await run(world, runId), before)

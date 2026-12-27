@@ -46,7 +46,23 @@ export interface Avatar {
   /** The last tick at which it lost health. Exposure that takes no health does not count. */
   readonly damagedAt?: string
   readonly grace?: { readonly expiresAtTick: string }
-  readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
+  /** The open offer of a pod to this character. */
+  readonly transferRequest?: PodOffer
+}
+
+/** One host offers one pod to the character that holds this. Its durable record decides, and this only shows it. */
+export interface PodOffer {
+  readonly proposalId: string
+  readonly expiresAt: string
+  /** The tick at which it ends on the universe clock. */
+  readonly expiresAtTick: string
+  readonly hostRunId: string
+  readonly podId: string
+  readonly shipId: string
+  /** The character asleep in the pod, until the host confirmed its death. */
+  readonly offlineDeath?: string
+  /** Live facts for which the durable record was last found valid. */
+  readonly witness?: string
 }
 
 /** A ship away from its site, as it was at one tick. */
@@ -214,10 +230,21 @@ export type ExpiryRequest = { readonly kind: 'expire-loot' } & ({ readonly lootI
 /** An abandoned Scout comes into view, in a period that brought none yet. */
 export interface OrbitalWreckRequest { readonly kind: 'orbital-wreck'; readonly period: number }
 
+/** An open pod offer that ran out, or for which something changed. */
+export interface OfferCheckRequest {
+  readonly kind: 'check-offer'
+  /** The character that the pod is offered to. */
+  readonly avatar: Avatar
+  readonly proposalId: string
+  readonly expired: boolean
+  readonly witness: string
+  readonly tick: string
+}
+
 type AvatarEvent = { readonly kind: 'disconnect' | 'expire' | 'die'; readonly avatar: Avatar }
 
 export interface LifecycleEffect {
-  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest
+  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest | OfferCheckRequest
   /** Physical facts at the causal tick. No other lifecycle outcome can settle before this one. */
   readonly world: World
   /** Ship machines after their work at the causal tick. */
@@ -360,7 +387,7 @@ export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Av
 /** Admit walking input at once and lifecycle requests one at a time. */
 export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   commands: readonly SimulationCommand<OnlineCommand>[], blocked: ReadonlySet<string>,
-  due: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest } = state => ({ state })) {
+  due: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest | OfferCheckRequest } = state => ({ state })) {
   const queue = [...state.queue]
   const walks = { ...state.walks }
   const tools = { ...state.tools }
@@ -412,6 +439,9 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   return { state: next,
     effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships, wrecks, ...(state.stationM && { stationM: state.stationM }) }, machines: state.machines, loot: state.loot } }] : [] }
 }
+
+/** The published Scout fixtures share this ship-local interaction reach. */
+export const podReachM = 1.9
 
 export const inBerth = ({ kind, position: [x, , z] }: LifecycleFrame) => kind === 'ship-local' && x === SCOUT_POD_BERTH[0] && z === SCOUT_POD_BERTH[1]
 

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { SampleServer } from './online-panels/sampleServer.ts'
 
 const url = '/tests/online-panels.html'
 const feedback = (page: Page) => page.getByRole('status', { name: 'Server feedback' })
@@ -728,6 +729,7 @@ test('the pod warns before a logout that ends in death, and before another chara
   await page.evaluate(() => {
     window.server.told = [{ kind: 'rate-limited', retryAt: '2026-01-01T00:00:00.000Z' },
       { kind: 'pending', request: { runId: 'guest', proposalId: 'p' }, expiresAt: '2026-01-01T00:00:00.000Z', offlineDeath: 'sleeper' }, { kind: 'confirmed' }]
+    window.server.offers = { podOffer: { proposalId: 'p', podId: 'pod-1', expiresAt: '2026-01-01T00:00:00.000Z', confirm: { runId: 'guest', offlineRunId: 'sleeper' } } }
   })
   await button('Offer my pod').click()
   await expect(feedback(page)).toHaveText(/Too many wrong codes. Try again after/)
@@ -772,6 +774,7 @@ test('an owner without a pod can assign the one in the own Scout, and only the o
   await dialog.getByLabel('Transfer code').fill('AbCd1234')
   await page.evaluate(() => {
     window.server.told = [{ kind: 'pending', request: { runId: 'guest', proposalId: 'p' }, expiresAt: '2026-01-01T00:00:00.000Z', offlineDeath: 'sleeper' }, { kind: 'confirmed' }]
+    window.server.offers = { podOffer: { proposalId: 'p', podId: 'pod-1', expiresAt: '2026-01-01T00:00:00.000Z', confirm: { runId: 'guest', offlineRunId: 'sleeper' } } }
   })
   await button('Offer this pod').click()
   await expect(dialog).toContainText('Another character sleeps in this pod')
@@ -781,6 +784,42 @@ test('an owner without a pod can assign the one in the own Scout, and only the o
   await expect(feedback(page)).toHaveText(/You confirmed the death/)
   expect(await requests(page)).toEqual([{ kind: 'submit-transfer', podId: 'pod-1', code: 'AbCd1234' },
     { kind: 'confirm-transfer-death', runId: 'guest', proposalId: 'p', offlineRunId: 'sleeper' }])
+})
+
+test('a pod offer that ended disappears on both sides by itself, and an open one survives closing the panel', async ({ page }, info) => {
+  await open(page, 'pod')
+  const pod = page.getByRole('dialog', { name: 'Stasis pod' }), expiresAt = '2026-01-01T00:00:00.000Z'
+  const offers = (value: SampleServer['offers']) => page.evaluate(value => { window.server.offers = value; window.server.publish() }, value)
+  const podOffer = { proposalId: 'p', podId: 'pod-1', expiresAt, confirm: { runId: 'guest', offlineRunId: 'sleeper' } }
+  await offers({ podOffer })
+  // The panel never saw the answer to the offer. The snapshot alone tells what is open.
+  await expect(pod.getByRole('button', { name: 'Let the sleeping character die' })).toBeVisible()
+  await offers({})
+  await expect(pod.getByRole('button', { name: 'Let the sleeping character die' })).toHaveCount(0)
+  await expect(pod).toContainText('Your offer has ended, and the pod did not change hands.')
+  await pod.evaluate(element => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+  await page.screenshot({ path: info.outputPath('pod-offer-ended.png') })
+  await offers({ podOffer: { ...podOffer, proposalId: 'q' } })
+  await expect(pod).not.toContainText('Your offer has ended')
+
+  await open(page, 'transfer')
+  const transfer = page.getByRole('dialog', { name: 'Stasis transfer' }), button = (name: string) => transfer.getByRole('button', { name })
+  await offers({ transferRequest: { proposalId: 'p', expiresAt } })
+  await page.evaluate(expiresAt => { window.server.told = [{ kind: 'prompt', proposalId: 'p', expiresAt, hostName: 'Ada', shipName: 'Ada’s Scout' }, { kind: 'approved' }] }, expiresAt)
+  await button('Read the offer').click()
+  await button('Accept the offer').click()
+  await expect(feedback(page)).toHaveText(/You accepted/)
+  await offers({})
+  await expect(transfer.getByRole('region', { name: 'Offered pod' })).toHaveCount(0)
+  await expect(transfer).toContainText('The offer has ended. You did not move.')
+  await expect(transfer).not.toContainText('You accepted')
+  await page.screenshot({ path: info.outputPath('transfer-offer-ended.png') })
+  // Whoever rejects an offer knows that it is over.
+  await offers({ transferRequest: { proposalId: 'q', expiresAt } })
+  await page.evaluate(() => { window.server.told = [{ kind: 'rejected' }]; window.server.offers = {} })
+  await button('Reject').click()
+  await expect(feedback(page)).toHaveText('You rejected the offer.')
+  await expect(transfer).not.toContainText('The offer has ended')
 })
 
 test('a pod of someone else says what taking it means, and asks again before a sleeper dies', async ({ page }, info) => {

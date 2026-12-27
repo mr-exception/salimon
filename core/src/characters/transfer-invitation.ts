@@ -4,9 +4,10 @@ import { lockGameplaySession } from '../accounts/gameplay-session'
 import { utcClock, type Clock } from '../accounts/lifecycle'
 import { nonnegative, verifyShipTick, type LiveTick } from '../ship/ship-custody'
 import { POD_TICK_HZ } from './pod-power'
+import { validateCarriedStock } from './provisioning'
 import { assignedPod, gameplayCommand, gameplayRuns, openPresence, operationalPod, ownedRun,
   type GameplayContext, type Presence, type Records, type Run } from './presence'
-import { requireLifecycleIds, type LifecycleAuthority, type PodModule } from './run-persistence'
+import { requireLifecycleIds, RunPersistence, type LifecycleAuthority, type PodModule } from './run-persistence'
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 const inviteMs = 60 * 60 * 1000
@@ -86,6 +87,7 @@ export function openTransferInvitations(db: Db, ports: TransferInvitationPorts, 
   const codes = db.collection<Invitation>('transfer_invitations')
   const guesses = db.collection<GuessLimit>('transfer_guess_limits')
   const presence = openPresence(db)
+  const systemRuns = new RunPersistence(db, ports, validateCarriedStock)
   const verifier = (code: string) => createHmac('sha256', key).update(code).digest('hex')
 
   function execute<Result extends Document>(admitted: GameplayContext, intent: Document,
@@ -281,6 +283,24 @@ export function openTransferInvitations(db: Db, ports: TransferInvitationPorts, 
         }
         await codes.updateOne(filter, { $set: { 'proposal.hostApproved': true } }, { session: records.session })
         return { kind: 'confirmed' as const }
+      })
+    },
+
+    /** Server tick entry point: keep an offer only while it could still settle. Ending it never consumes the code. */
+    recheck(context: GameplayContext, input: ProposalRequest, { expired, tick }: { readonly expired: boolean; readonly tick: string }) {
+      const { runId, proposalId } = requestOf(input)
+      return systemRuns.execute(gameplayCommand(structuredClone(context), { kind: 'check-transfer-offer', runId, proposalId, expired, tick }), async records => {
+        const now = clock.now()
+        const invitee = await records.run(runId)
+        const found = invitee && await findProposal(records, { runId, proposalId }, now)
+        const holds = !expired && found && await validate(records, found.proposal, invitee, now).catch(error => {
+          // The rules refuse unusable facts with a plain error. Nobody asked for this check, so that ends the offer too.
+          if (error instanceof Error && error.constructor === Error) return null
+          throw error
+        })
+        if (holds) return { kind: 'pending' as const }
+        await codes.updateOne(proposalFilter(runId, proposalId), { $unset: { proposal: '' } }, { session: records.session })
+        return { kind: 'ended' as const }
       })
     },
 

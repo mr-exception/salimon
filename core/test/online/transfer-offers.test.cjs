@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { act, newCharacter, prepare, run } = require('./cargo-fixture.cjs')
+const { act, newCharacter, prepare, run, walkRoute } = require('./cargo-fixture.cjs')
 const { notInOrbit, online } = require('./fixture.cjs')
 const { dueOffer } = require('../../dist/online/offers')
 
@@ -96,8 +96,7 @@ test('an offer ends as soon as somebody it depends on walks off, loses the conne
   assert.ok(host.client.last().self.podOffer)
   await host.client.ask({ kind: 'walk-to', frameId: 'ship:' + host.shipId, x: .7, y: 4.25 })
   await ended(walked)
-  await host.client.ask({ kind: 'walk-to', frameId: 'ship:' + host.shipId, x: -.9, y: 1.4 })
-  await host.client.see(({ self }) => self.route === 'arrived')
+  assert.equal(await walkRoute(host.client, 'ship:' + host.shipId, [-.9, 1.4]), 'arrived')
 
   const rejected = await offer()
   assert.equal((await review(rejected.proposalId, 'reject')).result.kind, 'rejected')

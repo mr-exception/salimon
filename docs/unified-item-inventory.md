@@ -20,7 +20,7 @@ Compatibility link only; not a specification. Read [the current document](specif
 
 ## Migration and validation
 
-[Moved section](specifications/inventory/unified-item-inventory.md#migration-and-validation)
+[Moved section](specifications/inventory/unified-item-inventory.md#validation)
 
 ### Isolated foundation
 

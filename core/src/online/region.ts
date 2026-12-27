@@ -318,10 +318,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const die = openLiveDeath(db, ports)
   const crash = openCrashes(db, ports, { lockPresence: safe.lockPresence, die, machinery, loot, wrecks }, kernel.frameId)
   const podLoss = openPodBinding(db, { ...ports, lockPresence: safe.lockPresence,
-    /** Whoever stands next to a pod can claim it, on any ship. Nothing else that this checks is live. */
+    /** Whoever stands next to a pod can claim it or end its assignment, on any ship. Nothing else that this checks is live. */
     async verifyInteraction({ kind }, pod, actor, { fence }) {
       const avatar = actor ? avatarOf(actor) : undefined
-      return kind === 'claim' && inWorld(avatar, fence) && besidePod(avatar, pod) ? { physicalOccupantRunId: occupantOf(pod)?.runId ?? null } : null
+      return (kind === 'claim' || kind === 'unassign') && inWorld(avatar, fence) && besidePod(avatar, pod) ? { physicalOccupantRunId: occupantOf(pod)?.runId ?? null } : null
     },
     async settlePower(pod, _assigned, { tick }) {
       const { request } = current().effect
@@ -332,7 +332,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     async validateLoot(_run, _loot, { tick }) {
       const { request, machines } = current().effect
       const podId = request.kind === 'pod-failure' && machines[request.shipId] ? request.podId
-        : request.kind === 'intent' && request.intent.kind === 'confirm-claim' ? request.intent.podId : undefined
+        : request.kind === 'intent' && (request.intent.kind === 'confirm-claim' || request.intent.kind === 'confirm-unassign') ? request.intent.podId : undefined
       const pod = podId !== undefined && await pods.findOne({ _id: podId }, { session: current().session })
       return pod ? { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick } : null
     },
@@ -436,7 +436,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       }
       case 'confirm-claim':
         return claimPod(avatar, intent.podId, intent.confirmationId, context, session)
-      case 'cancel-claim': {
+      case 'unassign-pod':
+        return unassignPod(avatar, intent.podId, undefined, context, session)
+      case 'confirm-unassign':
+        return unassignPod(avatar, intent.podId, intent.confirmationId, context, session)
+      case 'cancel-claim':
+      case 'cancel-unassign': {
         const { sessionId, ...command } = context
         await requireLive(avatar, session)
         return { result: await podLoss.cancel(command, intent.confirmationId) }
@@ -788,6 +793,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return run
   }
 
+  /** The character that a pod is assigned to, and whether it sleeps there offline. */
+  async function holderOf(podId: string, session: ClientSession) {
+    const runId = (await bindings.findOne({ podId, active: true }, { session }))?.runId
+    return { runId, asleep: runId !== undefined && (await presences.findOne({ _id: runId }, { session }))?.state === 'offline' }
+  }
+
   /** Enter a pod that is not the character's own, which makes it so. If someone sleeps in it offline, that kills them,
    * so the first request changes nothing and only returns a confirmation to give. */
   async function claimPod(avatar: Avatar, podId: string, confirmationId: string | undefined, { sessionId, ...context }: GameplayContext, session: ClientSession):
@@ -798,15 +809,29 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (!pod || !operationalPod(livePod(pod))) throw Error('Only an operational pod can be claimed')
     const { shipId, frame, revision } = pod
     const claim = { kind: 'claim' as const, podId, expectedPodRevision: revision }
-    if (confirmationId === undefined) {
-      const holder = await bindings.findOne({ podId, active: true }, { session })
-      if (holder && (await presences.findOne({ _id: holder.runId }, { session }))?.state === 'offline') {
-        const { confirmationId } = await podLoss.prepare(context, claim)
-        return { result: { kind: 'confirm-claim', podId, confirmationId } }
-      }
+    if (confirmationId === undefined && (await holderOf(podId, session)).asleep) {
+      const { confirmationId } = await podLoss.prepare(context, claim)
+      return { result: { kind: 'confirm-claim', podId, confirmationId } }
     }
     const { terminalRunId } = await podLoss.commit(context, claim, confirmationId)
     return { result: { kind: 'in-pod', podId, claimed: true }, change: { avatars: [{ ...avatar, frame }], assigned: { runId, pod: { podId, shipId } },
+      ...(terminalRunId && { pods: [{ shipId, sleeper: null }], ...await loot.read([terminalRunId], session) }) } }
+  }
+
+  /** End the assignment of a pod, so that nobody has it. It also works on a pod that is broken or in use. The same warning as for a claim comes first. */
+  async function unassignPod(avatar: Avatar, podId: string, confirmationId: string | undefined, { sessionId, ...context }: GameplayContext, session: ClientSession):
+    Promise<{ result: Result; change?: WorldChange }> {
+    await requireLive(avatar, session)
+    const pod = await pods.findOne({ _id: podId, version: 1 }, { session })
+    if (!pod) throw Error('Pod is unavailable')
+    const { shipId, revision } = pod, { runId, asleep } = await holderOf(podId, session)
+    const release = { kind: 'unassign' as const, podId, expectedPodRevision: revision }
+    if (asleep && confirmationId === undefined) {
+      const { confirmationId } = await podLoss.prepare(context, release)
+      return { result: { kind: 'confirm-unassign', podId, confirmationId } }
+    }
+    const { terminalRunId } = await podLoss.commit(context, release, confirmationId)
+    return { result: { kind: 'pod-unassigned', podId }, change: { assigned: { runId: runId!, pod: null },
       ...(terminalRunId && { pods: [{ shipId, sleeper: null }], ...await loot.read([terminalRunId], session) }) } }
   }
 
@@ -1079,7 +1104,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const { runId, frame: { supportId } } = avatar, pod = machines[supportId]?.machines.pod
     if (!pod || posture(avatar) !== 'standing' || !walking.reaches(avatar, supportId, 'pod')) return undefined
     const { podId: id, operational } = pod.power
-    return { id, state: !operational ? 'broken' : Object.values(avatars).some(({ frame }) => frame.supportId === supportId && inBerth(frame)) ? 'occupied'
+    const held = pod.occupant?.presence === 'offline' || Object.values(assigned).some(({ podId }) => podId === id)
+    return { id, ...(held && { assigned: true }), state: !operational ? 'broken' : Object.values(avatars).some(({ frame }) => frame.supportId === supportId && inBerth(frame)) ? 'occupied'
       : assigned[runId]?.podId === id ? 'own' : 'foreign' }
   }
   const lootInReach = (lying: readonly LiveLoot[], avatar: Avatar) => lying.filter(container => loot.reaches(avatar, container))

@@ -27,7 +27,7 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v14`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v15`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
@@ -98,6 +98,7 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Reconnect, 60 s grace, sleep in the pod | New online | Journey, `gameplay`, `pods` | `world`, `journey` |
 | Pod transfer by code | New online | `gameplay` | `journey`, `panels` |
 | Claiming another pod by entering it | New online | `pod-claims` | `pod-claim`, `panels` |
+| Ending the assignment of a pod | New online | `pod-claims` | `pod-claim`, `panels` |
 | Dropped loot, also dropped on purpose | New online | Journey, `loot`, `wrecks` | `journey`, `panels` |
 | Manual flight and speed-gated landing | **No.** Replaced by flight programs. Free manoeuvres have open decisions | None | Not offered |
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |

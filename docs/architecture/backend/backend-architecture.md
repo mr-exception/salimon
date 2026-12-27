@@ -721,7 +721,13 @@ logging out in the new pod stays a separate request.
   either character or pod changed, for example because the sleeper is back.
 
 `self.podId` names the character's own pod in every snapshot, so whoever loses it sees that at once. `self.pod` describes the pod
-that the character stands next to: `own`, `foreign`, `occupied` or `broken`. It does not say whose it is.
+that the character stands next to: `own`, `foreign`, `occupied` or `broken`, and with `assigned` whether anyone has it. It does not say whose it is.
+
+`unassign-pod` ends the assignment of a pod within the same 1.9 m without taking the pod, also of the character's own one, a broken one or
+one that is in use. Physical access is the only condition here too. Nobody has the pod afterwards, and it stays as it was. A character that
+is in the world lives on without a pod. If one sleeps in it, the answer is `confirm-unassign`. Only `confirm-unassign` with that
+`confirmationId` ends the assignment and the sleeper, with the cause `unassigned` and its load as loot at the pod. `cancel-unassign`
+withdraws the warning. A warning about a claim never confirms this, nor the other way around. Dismantling a pod stays with D3.
 
 The owner of a Scout can also assign its pod to someone else with `submit-transfer`, standing next to it, while the pod works and nobody is inside. It
 does not have to be the owner's own pod: it can be unassigned or belong to another character. If that one sleeps in it, the

@@ -26,6 +26,7 @@ export function OnlinePodPanel({ requests, onClose, onCue }: OnlinePanelProps) {
       {here?.state === 'occupied' && <p>Someone is inside this pod.</p>}
       {here?.state === 'broken' && <p>This pod does not work. {pod?.status === 'broken' ? 'It is worn out. Repair it first.' : 'It has no energy or is worn out.'}</p>}
     </section>}
+    {!inside && here?.assigned && <Unassign podId={here.id} own={binding?.podId === here.id} state={state} requests={requests} />}
     {!inside && pod && <ModuleService module="pod" view={pod} requests={requests} state={state} />}
     {!inside && scout.owned && (here?.state === 'own' || here?.state === 'foreign') && <GiveAway podId={here.id} own={here.state === 'own'} state={state} requests={requests} />}
   </EquipmentDialog></div>
@@ -46,6 +47,33 @@ function Claim({ podId, replaces, state: { answer, closed }, requests }: { podId
     <p>This pod is not yours. If you enter it, it becomes yours{replaces && ', and you give up the one that you have now'}. Whoever had it loses it. The Scout stays with its owner.</p>
     <Button unavailable={!!closed} onClick={() => requests.send({ kind: 'interact', action: 'enter-pod', targetId: podId }, done)}>Enter and take this pod</Button>
   </>
+}
+
+/** End an assignment without taking the pod. Core asks again before that kills a character asleep in it. */
+function Unassign({ podId, own, state: { answer, closed }, requests }: { podId: string; own: boolean; state: PanelState; requests: ShipRequests }) {
+  const [asked, setAsked] = useState(false)
+  const done = own ? 'You have no pod now.' : 'The pod belongs to nobody now.'
+  const confirmationId = answer?.kind === 'confirm-unassign' && answer.podId === podId ? String(answer.confirmationId) : undefined
+  return <section className="module-service" aria-label="End the assignment">
+    <h3>End the assignment</h3>
+    {confirmationId !== undefined ? <>
+      <StatusMessage priority="critical">A character sleeps in this pod while its player is away. If you end the assignment, that character dies for good, and everything it carries stays here.</StatusMessage>
+      <div className="gear-actions">
+        <Button variant="danger" unavailable={!!closed} onClick={() => requests.send({ kind: 'confirm-unassign', podId, confirmationId }, done)}>End it and let the character die</Button>
+        <Button variant="secondary" unavailable={!!closed} onClick={() => requests.send({ kind: 'cancel-unassign', confirmationId }, 'You left the assignment alone.')}>Leave the assignment alone</Button>
+      </div>
+    </> : asked && own ? <>
+      <StatusMessage priority="critical">Without a pod you cannot log out safely, and your character dies for good when it leaves the world.</StatusMessage>
+      <div className="gear-actions">
+        <Button variant="danger" unavailable={!!closed} onClick={() => { setAsked(false); requests.send({ kind: 'unassign-pod', podId }, done) }}>Give up my pod</Button>
+        <Button variant="secondary" onClick={() => setAsked(false)}>Keep my pod</Button>
+      </div>
+    </> : <>
+      <p>{own ? 'You can give up this pod without taking another one. It stays here, and anyone can take it.'
+        : 'You can end the assignment without taking the pod. Whoever has it then has no pod, cannot log out safely and dies for good when it leaves the world.'} The Scout stays with its owner.</p>
+      <Button variant="danger" unavailable={!!closed} onClick={() => own ? setAsked(true) : requests.send({ kind: 'unassign-pod', podId }, done)}>{own ? 'Give up my pod…' : 'End the assignment'}</Button>
+    </>}
+  </section>
 }
 
 interface Estimate {

@@ -6,7 +6,7 @@ import {
 
 test('browser and Core use the same lossless gameplay wire codec', () => {
   const snapshot = {
-    version: 14, kind: 'snapshot', tick: '90071992547409931234', catalogRevision: 'world-v1',
+    version: 15, kind: 'snapshot', tick: '90071992547409931234', catalogRevision: 'world-v1',
     entities: [{
       id: 'moving-scout', kind: 'ship', revision: '90071992547409931221',
       position: { frameId: 'inertial', cells: ['9900000000000000123', '-9007199254740998', '0'],
@@ -15,7 +15,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   } as const
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(snapshot)), snapshot)
   const command = {
-    version: 14, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
+    version: 15, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
     intent: { kind: 'interact', action: 'open', targetId: 'target-1' },
   } as const
   assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(command)), command)
@@ -111,7 +111,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   for (const value of [{ ...podOffer, runId: 'run-2' }, { ...podOffer, expiresAt: 'soon' }, { ...podOffer, confirm: { runId: 'run-2' } }, { ...podOffer, confirm: null }]) {
     assert.throws(() => decodeGameplayMessage(own({ podOffer: value })), /Invalid/)
   }
-  const envelope = { version: 14, kind: 'command', sequence: '1' } as const
+  const envelope = { version: 15, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',
     intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const

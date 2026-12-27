@@ -123,7 +123,7 @@ opens the online versions. The local panels and saves exist only in the developm
 | [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit`, `drop-items`, `drop-gear` |
 | [Dropped belongings](../../client/src/online/OnlineLootPanel.tsx) | `take-loot`, `take-loot-gear` |
 | [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `interact` for the pilot chair, consent and stabilizer programs, `send-stabilizer`, `take-stabilizer`, and `repair-module` and `upgrade-module` for the thrusters |
-| [Stasis pod](../../client/src/online/OnlinePodPanel.tsx) | `interact` to enter, `confirm-claim` and `cancel-claim` for someone else's pod, `prepare-logout`, `confirm-logout`, `cancel-logout`, `submit-transfer`, `confirm-transfer-death`, and `repair-module` and `upgrade-module` for the pod |
+| [Stasis pod](../../client/src/online/OnlinePodPanel.tsx) | `interact` to enter, `confirm-claim` and `cancel-claim` for someone else's pod, `unassign-pod`, `confirm-unassign` and `cancel-unassign`, `prepare-logout`, `confirm-logout`, `cancel-logout`, `submit-transfer`, `confirm-transfer-death`, and `repair-module` and `upgrade-module` for the pod |
 | [Stasis transfer](../../client/src/online/OnlineTransferPanel.tsx) | `issue-transfer-code`, `revoke-transfer-code`, `review-transfer`, `commit-transfer` |
 | [Field notebook](../../client/src/online/OnlineNotebookPanel.tsx) | `record-mark`, `deploy-marker`, `rename-marker`, `read-notebook`, `follow-marker` |
 | World and inventory | `interact` for doors and gathering, `eat`, `leave` |
@@ -203,7 +203,8 @@ the pod is warned before leaving, because the other traveler can take it at any 
 as the snapshots do, also after closing the panel, and say so when it ends by itself.
 
 At [someone else's pod](../architecture/backend/backend-architecture.md#claiming-another-pod) the panel says what taking it means.
-If a character sleeps in it, a second warning asks for its death. A player whose character died that way learns why on return.
+If a character sleeps in it, a second warning asks for its death. The panel can also end an assignment without taking the pod. It warns before a player gives up the own pod, and
+before a sleeper dies. A player whose character died in either way learns why on return.
 
 The [browser checks](../../client/tests/online-panels.spec.ts) run with `npm run test:browser:panels`. They use a
 [sample server](../../client/tests/online-panels/sampleServer.ts) that settles requests with Core's own rules and the

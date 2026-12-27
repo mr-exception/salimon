@@ -36,6 +36,21 @@ test('storage moves items and gear only after the server commits', async ({ page
   expect((await requests(page)).map(({ kind }) => kind)).toEqual(['move-items', 'move-gear'])
 })
 
+test('storage takes a gathering tool and a ration, which only the online game has', async ({ page }) => {
+  await page.goto(url)
+  await page.evaluate(() => {
+    const { server } = window
+    server.goods = { ...server.goods, inventory: { ...server.goods.inventory, items: { 'gathering-tool': 1, 'ration:v1': 2 } } }
+    server.publish()
+  })
+  await page.getByRole('button', { name: 'Open storage' }).click()
+  await page.getByRole('button', { name: 'Store 1 Gathering tool' }).click()
+  await page.getByRole('button', { name: 'Confirm store' }).click()
+  await expect(feedback(page)).toHaveText('Stored in Scout Storage.')
+  await expect(page.getByRole('region', { name: 'Scout Storage', exact: true }).getByText('Gathering tool × 1')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Your Inventory' }).getByText('Ration × 2')).toBeVisible()
+})
+
 test('storage refuses what does not fit without asking, and shows changes by others', async ({ page }) => {
   await open(page, 'storage')
   const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true })
@@ -123,6 +138,25 @@ test('a storage upgrade closes the storage until the ship has paid for it', asyn
   await page.evaluate(() => window.server.step(3600))
   await expect(cabinet).toContainText('/ 75000 g')
   await expect(cabinet.getByRole('button', { name: 'Take 1 Banded mineral' })).toBeEnabled()
+})
+
+test('one mineral makes a gathering tool, which can be stored, dropped and weighed like any item', async ({ page }, info) => {
+  await open(page, 'fabricator')
+  const fabricator = page.getByRole('region', { name: 'Fabricator', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
+  await fabricator.getByRole('combobox', { name: 'Recipe' }).selectOption({ label: 'Gathering tool' })
+  await expect(fabricator).toContainText('Makes 1 × Gathering tool of 1 kg')
+  await fabricator.getByRole('button', { name: 'Start fabrication' }).click()
+  await expect(feedback(page)).toHaveText('Gathering tool started.')
+  await page.evaluate(() => window.server.step(1200))
+  await fabricator.getByRole('button', { name: 'Claim output' }).click()
+  await expect(player).toContainText('Gathering tool×1')
+  await expect(player).toContainText('7.5 / 10 kg4 / 12 slots')
+  await page.screenshot({ path: info.outputPath('tool.png') })
+  await page.getByRole('button', { name: 'Close Fabricator' }).click()
+  await page.getByRole('button', { name: 'Open equipment' }).click()
+  await page.getByRole('button', { name: 'Drop 1 Gathering tool' }).click()
+  await expect(feedback(page)).toHaveText('You dropped 1 Gathering tool.')
+  expect(await requests(page)).toMatchObject([{ kind: 'start-job', recipeId: 'gathering-tool' }, { kind: 'claim-output' }, { kind: 'drop-items', itemId: 'gathering-tool', count: 1 }])
 })
 
 test('the Fabricator starts from shared stock, pauses without energy and hands over its output once', async ({ page }, info) => {

@@ -219,7 +219,7 @@ reports progress. A blocked route ends as `failed` where the character stands.
   `stand` returns to the first clear spot beside the chair. An ended connection frees the chair.
   Sitting grants no flight control yet.
 
-- `equip-tool` and `stow-tool` take the gathering tool in and out of hand. `gather` works
+- `equip-tool` and `stow-tool` take a carried gathering tool in and out of hand. `gather` works
   an outcrop with the tool, and `stop-gathering` ends that.
 
 Door, stand, tool and gathering actions settle at their tick. Pod entry and sitting
@@ -473,7 +473,8 @@ standing character with the tool in hand gathers within the
 [shared reach](../../../core/src/crafting/resourceGathering.ts), 2.3 m for mineral and
 1.9 m for biomass, at the rested pace of the R1 playtest catalog. The
 [gathering step](../../../core/src/online/gathering.ts) adds work at the fixed tick.
-Walking, leaving reach, stowing the tool or losing the connection stops it. Partial work
+Walking, leaving reach, stowing the tool or losing the connection stops it, and so does a tool
+that leaves the load (`no-tool`). Partial work
 belongs to one character at one outcrop, grants no item and is checkpointed with
 physical state, so a crash can lose the newest few seconds of it.
 
@@ -490,7 +491,13 @@ on a difference. Every published outcrop lies in the starting zone, which has no
 [hazards](#live-hazards), so gathering has no hazard check. Hunger and tiredness slow gathering,
 and `exhausted` stops it.
 
-`upgrade-tool` improves the character's own gathering tool once, for 2 carried mineral, at the
+The tool is an ordinary carried item under [provisional rules](../../specifications/inventory/unified-item-inventory.md#gathering-tool-as-an-item).
+The region checks the load at every step, and the gather transaction checks it again. The transaction that
+lets a character enter also gives it its first tool and sets `carried.toolIssued` in the same write. The mark stays
+when the tool is gone, so a retry, a reconnect or a restart gives no second one. Characters stored before the
+mark existed get theirs the same way. Without room the mark stays unset, and the next entry tries again.
+
+`upgrade-tool` teaches the character once, for 2 carried mineral, to work faster with any gathering tool, at the
 Gear Bench of a ship it may use. The [playtest recipe](../../../core/src/crafting/gear-recipes.ts)
 raises the pace from 16 to 24 work units per tick. The upgrade stays with the character, also
 after unsafe logout, and a new character starts without it. `self.toolUpgrades` lists it.

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { act, beside, biomass, gather, inBay, mineral, move, newCharacter, prepare, removed, run } = require('./cargo-fixture.cjs')
+const { act, beside, biomass, gather, inBay, mineral, move, newCharacter, prepare, removed, run, tool } = require('./cargo-fixture.cjs')
 const { online, until } = require('./fixture.cjs')
 
 const options = { timeout: 60_000 }
@@ -10,7 +10,7 @@ test('two players empty one outcrop together without overdrawing it', options, a
   const world = await online(t)
   const core = await world.start()
   const people = await Promise.all(['Digger', 'Miner'].map(async name => newCharacter(core, await world.account(name))))
-  await Promise.all(people.map(async (person, index) => prepare(world, person, await beside(biomass, index ? 1 : -1))))
+  await Promise.all(people.map(async (person, index) => prepare(world, person, await beside(biomass, index ? 1 : -1), tool)))
   for (const { client } of people) await client.ask({ kind: 'enter' })
   const [first, second] = people
   await first.client.see(({ self }) => self?.cargo)
@@ -29,7 +29,7 @@ test('two players empty one outcrop together without overdrawing it', options, a
     assert.equal(cargo.revision, String(carried.revision))
     // Each item is its own settlement, so the revision counts them.
     assert.equal(carried.revision, cargo.items.biomass)
-    assert.equal(cargo.grams, 500 * cargo.items.biomass)
+    assert.equal(cargo.grams, 1000 + 500 * cargo.items.biomass)
     return cargo.items.biomass
   }))
   assert.equal(counts[0] + counts[1], 30)
@@ -60,7 +60,7 @@ test('gathering stops at a full load, when walking and when the connection ends,
   const world = await online(t)
   const core = await world.start()
   const person = await newCharacter(core, await world.account('Packer'))
-  await prepare(world, person, await beside(mineral, 2), { mineral: 9 })
+  await prepare(world, person, await beside(mineral, 2), { ...tool, mineral: 8 })
   const { client, runId } = person
   await client.ask({ kind: 'enter' })
   await gather(client, mineral)
@@ -73,7 +73,7 @@ test('gathering stops at a full load, when walking and when the connection ends,
   await client.see(({ self }) => self.gathering.targetId)
   assert.ok(client.last().self.gathering.progress > .4)
   await client.see(({ self }) => self.gathering.stopped === 'full')
-  assert.deepEqual(client.last().self.cargo.items, { mineral: 10 })
+  assert.deepEqual(client.last().self.cargo.items, { ...tool, mineral: 9 })
   assert.equal(await removed(world, mineral), 1000)
   assert.equal((await act(client, 'gather', mineral)).status, 'rejected')
 
@@ -83,7 +83,7 @@ test('gathering stops at a full load, when walking and when the connection ends,
   assert.equal((await back.ask({ kind: 'enter' })).result.kind, 'reconnected')
   await back.see(({ self }) => self?.cargo)
   assert.equal(back.last().self.gathering, undefined)
-  assert.deepEqual(back.last().self.cargo.items, { mineral: 10 })
+  assert.deepEqual(back.last().self.cargo.items, { ...tool, mineral: 9 })
 })
 
 test('a player moves whole items to and from ship storage in reach, once per request', options, async t => {

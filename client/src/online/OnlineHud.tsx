@@ -82,6 +82,7 @@ export function OnlineInventory({ state: { self, closed }, requests, onEquipment
 const endings = {
   moved: '', depleted: 'The outcrop is empty.', full: 'You have no room for another item.',
   refused: 'The last item could not be taken. Try again.', exhausted: 'You are too exhausted to work.',
+  'no-tool': 'You no longer carry a gathering tool.',
 } as const
 
 /** Core works the outcrop and hands over each whole item. */

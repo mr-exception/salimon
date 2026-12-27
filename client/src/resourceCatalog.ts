@@ -1,7 +1,7 @@
 import type { LockerBuild } from './scoutConstructionPlaytest.ts'
 import { type BenchState } from './gearBench.ts'
 import { ENVIRONMENT_PUBLICATION } from './planetEnvironment.ts'
-import { FABRICATOR_ITEMS, RATION_ID, type FabricatorState } from './scoutFabricator.ts'
+import { FABRICATOR_ITEMS, GATHERING_TOOL_ID, RATION_ID, type FabricatorState } from './scoutFabricator.ts'
 import { type ExpeditionJournal } from './expeditionJournal.ts'
 import { type FieldMark } from './exploration.ts'
 import { DEPOSIT_PUBLICATION } from './planetDeposits.ts'
@@ -20,8 +20,8 @@ export const RESOURCE_CATALOG_VERSION = 'landing-resources:v2'
 export const WHOLE_CARGO_VERSION = 'landing-resources:r1-playtest-v2'
 
 export { RESOURCE_CATALOG } from '../../core/src/crafting/catalog.ts'
-// Rations only exist in the live world. Browser saves pin their item definitions.
-export const WHOLE_ITEM_CATALOG = registerCountItems(Object.fromEntries(Object.entries(LIVE_ITEM_CATALOG).filter(([id]) => id !== RATION_ID)))
+// Rations and tools that are items only exist in the live world. Browser saves pin their item definitions.
+export const WHOLE_ITEM_CATALOG = registerCountItems(Object.fromEntries(Object.entries(LIVE_ITEM_CATALOG).filter(([id]) => id !== RATION_ID && id !== GATHERING_TOOL_ID)))
 
 // Trusted manufactured starter item; deployment is an atomic E07 transaction.
 export const ITEM_CATALOG = registerCountItems(FABRICATOR_ITEMS)

@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto')
 const { test } = require('node:test')
 const { setTimeout: delay } = require('node:timers/promises')
 const { gameplayPath } = require('../../dist/gameplay-network/protocol')
-const { beside, biomass, gather, inBay, move, newCharacter, prepare, removed, run } = require('./cargo-fixture.cjs')
+const { beside, biomass, gather, inBay, move, newCharacter, prepare, removed, run, tool } = require('./cargo-fixture.cjs')
 const { briefLease, connect, database, entryPoint, settings, until } = require('./fixture.cjs')
 
 test('killing Core while two players mine and move items never loses, repeats or reverts an item', { timeout: 120_000 }, async t => {
@@ -16,7 +16,7 @@ test('killing Core while two players mine and move items never loses, repeats or
   const [porter, miner] = people
   const { shipId } = porter
   await prepare(env, porter, inBay(shipId), { mineral: 5 })
-  await prepare(env, miner, await beside(biomass, 1))
+  await prepare(env, miner, await beside(biomass, 1), tool)
 
   /** What acknowledged transfers add up to. */
   const expected = { carried: 5, stored: 0, revision: 0 }

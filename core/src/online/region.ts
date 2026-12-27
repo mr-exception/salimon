@@ -375,6 +375,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     }
     if (entered.kind === 'terminal') throw Error('Living run has a terminal outcome')
     const { presenceRevision, frame } = entered
+    await items.issueTool(carrier(run), session)
     const pod = await assignedPodOf(run._id, session)
     const meters = avatar ? avatar.exposure?.meters : run.exposure, { damagedAt } = avatar ?? run
     return { result: { ...entered, shipId: run.ownedShipId, podId: pod?._id ?? null },

@@ -1,3 +1,4 @@
+import { GATHERING_TOOL_ID } from '../../../core/src/crafting/scoutFabricator.ts'
 import type { Guide } from '../firstUseGuide.ts'
 import { conditionsOf } from './condition.ts'
 import type { OnlineFrame } from './session.ts'
@@ -9,7 +10,7 @@ const topics = {
   needs: { category: 'Survival', title: 'Hunger and tiredness', text: 'Make a ration at the Fabricator and eat it from your inventory. Log out in your Stasis pod to rest. A starving character loses health, and an exhausted one cannot work.' },
   hazards: { category: 'Survival', title: 'Conditions outside', text: 'Radiation, heat and cold act on you away from the starting area. The modules in your suit absorb them and wear out. Radiation builds up to 100 and then harms you. Every Scout is a safe place.' },
   movement: { category: 'Surface', title: 'Movement', text: 'Walk with W A S D or right-click the ground. Escape stops you.' },
-  gathering: { category: 'Surface', title: 'Gathering', text: 'Stand next to an outcrop and press E. Your character keeps working and takes one whole item at a time. Walking away or choosing Stop gathering ends the work.' },
+  gathering: { category: 'Surface', title: 'Gathering', text: 'Carry a gathering tool, stand next to an outcrop and press E. Your character keeps working and takes one whole item at a time. Walking away or choosing Stop gathering ends the work. The Fabricator makes a new tool from one mineral.' },
   door: { category: 'Surface', title: 'The entry door', text: 'Every Scout has one door at its stern. Stand next to it and press E to open or close it. Other travelers can walk in through an open door.' },
   pod: { category: 'Survival', title: 'Logging out safely', text: 'Enter your Stasis pod and log out there. Your character keeps everything and rests. If you leave the world anywhere else, everything it carries and wears is dropped, and without a working pod it dies.' },
   crafting: { category: 'Scout', title: 'Fabricator and Gear Crafting Bench', text: 'Choose a recipe and start it. It uses what you carry and what lies in Scout Storage. The job goes on without you while the Scout has energy. Take the output before you start the next one.' },
@@ -41,10 +42,12 @@ export function guideSignals({ frame: { view: { self }, own }, state: { phase, i
   const did = (kind: string) => phase === 'done' && !!intent && (intent.kind === 'interact' ? intent.action : intent.kind) === kind
   const needy = !!self && conditionsOf(self).some(({ id }) => id === 'hunger' || id === 'fatigue')
   const { climate, exposure } = self ?? {}, exposed = !!exposure || !!climate && (climate.radiation > 0 || climate.toxicity > 0 || climate.temperatureC !== 24)
+  // Everybody starts with a tool, which needs no explanation yet.
+  const { cargo } = self ?? {}, carriesMore = !!cargo && cargo.slots > (cargo.items[GATHERING_TOOL_ID] ?? 0)
   const pilot = !!scout?.owned && near('cockpit')
   return {
     eligible: { needs: needy, hazards: exposed, movement: true, gathering: near('outcrop'), door: near('door'), pod: near('pod'), crafting: near('fabricator', 'bench'),
-      core: near('core', 'storage'), cockpit: pilot, flight: pilot, inventory: !!self?.cargo?.grams, trading: near('trade'), notebook: !!self?.notebook && near('outcrop') },
+      core: near('core', 'storage'), cockpit: pilot, flight: pilot, inventory: carriesMore, trading: near('trade'), notebook: !!self?.notebook && near('outcrop') },
     observed: { needs: did('eat') || needy && help, hazards: exposed && help, movement: own.walking, gathering: !!self?.gathering?.targetId, door: did('open') || did('close'),
       pod: open === 'pod', crafting: open === 'fabricator' || open === 'bench', core: open === 'core' || open === 'storage',
       cockpit: own.posture === 'seated', flight: did('start-flight'), inventory: open === 'equipment', trading: open === 'trade', notebook: open === 'notebook' },

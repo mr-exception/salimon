@@ -96,7 +96,7 @@ function ToolUpgrade({ cargo, requests, state: { self, blocked } }: SectionProps
   const cost = Object.entries(recipe.ingredients)
   return <section className="fabricator-readout" aria-label="Gathering tool">
     <h3>Upgrade your gathering tool</h3>
-    <p>Gathers {recipe.workUnitsPerTick / BASE_MINING_WORK} times as fast as a new tool, for {cost.map(([id, count]) => `${count} carried ${itemName(id)}`).join(' and ')}.</p>
+    <p>Gathers {recipe.workUnitsPerTick / BASE_MINING_WORK} times as fast with any gathering tool, for {cost.map(([id, count]) => `${count} carried ${itemName(id)}`).join(' and ')}. You keep this skill if you lose the tool.</p>
     <Button unavailable={!!blocked} disabledReason={cost.some(([id, count]) => (cargo.items[id] ?? 0) < count) ? 'You do not carry enough material.' : undefined}
       onClick={() => requests.send({ kind: 'upgrade-tool', recipeId: recipe.id, carriedRevision: cargo.revision }, 'Gathering tool upgraded.')}>Upgrade gathering tool</Button>
   </section>

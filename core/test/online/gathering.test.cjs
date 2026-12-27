@@ -11,7 +11,9 @@ const inventory = (items = {}) => ({ capacityGrams: 10_000, capacitySlots: 12, q
 const world = (people, extra) => ({ ...emptyWorld, ...extra,
   avatars: Object.fromEntries(Object.entries(people).map(([runId, { frame, ...rest }]) => [runId, { runId, accountId: runId, actorId: runId,
     sessionId: runId, connectionId: runId, presenceRevision: 0, fence, frame, ...rest }])),
-  cargo: Object.fromEntries(Object.entries(people).map(([runId, { items }]) => [runId, { revision: 0, inventory: inventory(items) }])) })
+  // Everyone carries a tool unless a test says otherwise.
+  cargo: Object.fromEntries(Object.entries(people).map(([runId, { items, tool = 1 }]) =>
+    [runId, { revision: 0, inventory: inventory({ ...(tool && { 'gathering-tool': tool }), ...items }) }])) })
 const act = (state, action, targetId, connectionId = 'a') => gathering.act(state, fence, { kind: 'act', token: 't', connectionId, action, targetId })
 const started = (state, targetId, ...runs) => runs.reduce((next, run) =>
   act(act(next, 'equip-tool', 'gathering-tool', run), 'gather', targetId, run), state)
@@ -56,9 +58,31 @@ test('gathering needs the tool in hand, reach, a standing character and room for
   refuse({ frame: at(12) }, 'plate')
   refuse({ frame: at(0, 'ship-local') })
   refuse({ frame: at(0), seated: true })
-  refuse({ frame: at(0), items: { mineral: 10 } })
+  refuse({ frame: at(0), items: { mineral: 9 } })
   refuse({ frame: at(0) }, 'ore', { walks: { a: { connectionId: 'a', sequence: '1', direction: [1, 0] } } })
   refuse({ frame: at(10) }, 'plate', { deposits: { plate: { depositId: 'plate', remaining: 0, work: {} } } })
+})
+
+test('only a carried tool can be taken in hand and used, and learned work goes with the character', () => {
+  const bare = world({ a: { frame: at(0), tool: 0 } })
+  assert.equal(act(bare, 'equip-tool', 'gathering-tool'), null)
+  assert.equal(act({ ...bare, tools: { a: { connectionId: 'a' } } }, 'gather', 'ore'), null)
+
+  // The tool leaves the load at the same tick at which its item would be finished.
+  const start = started(world({ a: { frame: at(0) } }), 'ore', 'a')
+  const almost = run(start, 60).state
+  const { 'gathering-tool': gone, ...rest } = almost.cargo.a.inventory.items
+  assert.equal(gone, 1)
+  const without = applyChange(almost, { cargo: [{ runId: 'a', revision: 1, inventory: inventory(rest) }] })
+  const stopped = run(without, 60)
+  assert.deepEqual(stopped.requests, [])
+  assert.deepEqual(stopped.state.tools.a, { connectionId: 'a', stopped: 'no-tool' })
+  assert.equal(gathering.progress(stopped.state, 'a').stopped, 'no-tool')
+  assert.deepEqual(stopped.state.deposits, almost.deposits)
+
+  // Any other tool finishes that work, as fast as this character has learned to.
+  const again = applyChange(stopped.state, { cargo: [{ runId: 'a', revision: 2, inventory: inventory({ 'gathering-tool': 1 }) }] })
+  assert.equal(run(act(again, 'gather', 'ore'), 1).requests[0].carriedRevision, 2)
 })
 
 test('an item takes its full work, and nothing is credited before its outcome settles', () => {
@@ -106,14 +130,14 @@ test('two characters share one balance and stop when it is spent', () => {
 })
 
 test('moving stops work, keeps partial work for the same character and outcrop, and a full load stops it too', () => {
-  const half = run(started(world({ a: { frame: at(0), items: { mineral: 9 } } }), 'ore', 'a'), 30).state
+  const half = run(started(world({ a: { frame: at(0), items: { mineral: 8 } } }), 'ore', 'a'), 30).state
   const moving = run({ ...half, walks: { a: { connectionId: 'a', sequence: '1', direction: [1, 0] } } }, 5).state
   assert.deepEqual(moving.tools.a, { connectionId: 'a', stopped: 'moved' })
   assert.deepEqual(moving.deposits.ore.work, half.deposits.ore.work)
   const { state, requests: [request] } = run(act({ ...moving, walks: {} }, 'gather', 'ore'), 31)
   const full = run(settled(state, request), 1).state
   assert.equal(full.tools.a.stopped, 'full')
-  assert.equal(full.cargo.a.inventory.items.mineral, 10)
+  assert.equal(full.cargo.a.inventory.items.mineral, 9)
 })
 
 test('ending a connection drops the tool; checkpoints keep balances and partial work only', () => {

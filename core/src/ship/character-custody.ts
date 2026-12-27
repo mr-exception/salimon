@@ -13,8 +13,10 @@ interface CarriedInventory<Inventory extends Document> {
   readonly shipId: string
   readonly revision: number
   readonly inventory: Inventory
-  /** Recipes applied to the character's own gathering tool, in order. */
+  /** What the character learned to do with any gathering tool: the recipes it has paid for, in order. */
   readonly toolUpgrades?: readonly string[]
+  /** The character got the one tool that everybody starts with. It stays set when that tool is gone. */
+  readonly toolIssued?: true
 }
 
 interface Character<Inventory extends Document> {
@@ -59,7 +61,7 @@ export class CharacterCustody<Inventory extends Document> {
   }
 
   async replace(binding: CharacterBinding, revision: number, inventory: Inventory, session: ClientSession,
-    toolUpgrades?: readonly string[]) {
+    learned: Pick<CarriedInventory<Inventory>, 'toolUpgrades' | 'toolIssued'> = {}) {
     if (!session.inTransaction()) throw Error('Character custody requires a transaction')
     if (!Number.isSafeInteger(revision) || revision < 0 || revision === Number.MAX_SAFE_INTEGER) {
       throw Error('Invalid character inventory revision')
@@ -67,7 +69,8 @@ export class CharacterCustody<Inventory extends Document> {
     this.validateInventory(inventory)
     const result = await this.db.collection<Character<Inventory>>('characters').updateOne(
       { ...this.filter(binding), 'carried.revision': revision },
-      { $set: { 'carried.inventory': inventory, ...(toolUpgrades && { 'carried.toolUpgrades': toolUpgrades }) }, $inc: { 'carried.revision': 1 } }, { session },
+      { $set: { 'carried.inventory': inventory, ...(learned.toolUpgrades && { 'carried.toolUpgrades': learned.toolUpgrades }),
+        ...(learned.toolIssued && { 'carried.toolIssued': true }) }, $inc: { 'carried.revision': 1 } } as Document, { session },
     )
     if (result.modifiedCount !== 1) throw Error('Character inventory revision or binding changed')
   }

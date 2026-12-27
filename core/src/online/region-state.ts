@@ -147,7 +147,7 @@ export interface Gathering {
   /** A finished item is waiting for its durable outcome. */
   readonly settling?: true
   /** Why work last ended without the player asking. */
-  readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' | 'exhausted'
+  readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' | 'exhausted' | 'no-tool'
 }
 
 /** An outcrop that someone has worked. Partial work belongs to one character and holds no item. */

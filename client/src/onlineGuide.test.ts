@@ -15,7 +15,8 @@ const eligible = (value: GuideScene) => set(guideSignals(value).eligible), obser
 
 test('a tip fits what the character can do where it stands', () => {
   assert.deepEqual(eligible(scene()), ['movement'])
-  assert.deepEqual(eligible(scene({ uses: [{ kind: 'outcrop', id: 'a', itemId: 'mineral' }], self: { vitals: { ...fine, hunger: .1 }, cargo: { grams: 5 } } })),
+  assert.deepEqual(eligible(scene({ self: { cargo: { slots: 1, items: { 'gathering-tool': 1 } } } })), ['movement'], 'everybody starts with a tool')
+  assert.deepEqual(eligible(scene({ uses: [{ kind: 'outcrop', id: 'a', itemId: 'mineral' }], self: { vitals: { ...fine, hunger: .1 }, cargo: { slots: 2, items: { 'gathering-tool': 1 } } } })),
     ['needs', 'movement', 'gathering', 'inventory'])
   assert.deepEqual(eligible(scene({ uses: [{ kind: 'door', shipId: 's', closed: true }, { kind: 'pod' }, { kind: 'fixture', fixture: 'bench' }, { kind: 'fixture', fixture: 'storage' }] })),
     ['movement', 'door', 'pod', 'crafting', 'core'])

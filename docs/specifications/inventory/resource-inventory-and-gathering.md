@@ -12,6 +12,8 @@ status: mixed-contract
 
 **Fresh browser journeys:** [R1 whole-item cargo](unified-item-inventory.md#fresh-browser-inventory-playtest) governs gathering and Scout Storage. The HUD reports the remaining deposit count and next whole-item work cycle. The gram-based gathering and raw-only storage rules below describe their predecessor. Current machine buffers retain their gram-based behavior until the separate R1 machine work. The [playable Scout Storage interface](#playable-container-interface-785) describes inspection and transfer, including the separate **Your Inventory** companion during transfer. The older native physical-fragment system is historical. See [spacesuits, environmental hazards and gear storage](../characters/spacesuit-and-hazards.md).
 
+In the live world the gathering tool is [an item](unified-item-inventory.md#gathering-tool-as-an-item).
+
 The [R1 legacy deferral](unified-item-inventory.md#deferred-legacy-compatibility) covers source migration.
 
 ## Universal inventory quantities and limits

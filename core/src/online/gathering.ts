@@ -3,12 +3,11 @@ import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { TOOL_UPGRADES } from '../crafting/gear-recipes'
 import { BASE_MINING_WORK, extractionWork, gatherItem, GATHERING_REACH_M } from '../crafting/resourceGathering'
 import type { CountedSource } from '../crafting/resourceInventory'
-import { depositItems, type Deposit } from '../ship/item-custody'
+import { GATHERING_TOOL_ID } from '../crafting/scoutFabricator'
+import { depositItems, holdsTool, type Deposit } from '../ship/item-custody'
 import { inWorld, type ActCommand, type Avatar, type Gathering, type GatherRequest, type OnlineState } from './region-state'
 import { abilities } from './vitals'
 import { posture } from './walking'
-
-export const gatheringTool = 'gathering-tool'
 
 export interface PlacedDeposit extends Deposit {
   readonly itemId: keyof typeof GATHERING_REACH_M
@@ -36,8 +35,15 @@ export function openGathering(published: readonly PlacedDeposit[]) {
       Math.hypot(...frame.position.map((value, axis) => value - at[axis]!)) <= GATHERING_REACH_M[deposit.itemId] + 1e-9
   }
 
+  /** A tool in hand stays part of the load. It can be dropped, stored or traded away at any time. */
+  function carriesTool({ cargo }: OnlineState, runId: string) {
+    const load = cargo[runId]
+    return load !== undefined && holdsTool(load.inventory)
+  }
+
   /** Why the next whole item cannot be taken. */
-  function blocked(state: OnlineState, runId: string, deposit: Deposit): 'depleted' | 'full' | null {
+  function blocked(state: OnlineState, runId: string, deposit: Deposit): 'no-tool' | 'depleted' | 'full' | null {
+    if (!carriesTool(state, runId)) return 'no-tool'
     if (remaining(state, deposit) === 0) return 'depleted'
     const cargo = state.cargo[runId]
     if (!cargo) return 'full'
@@ -65,9 +71,9 @@ export function openGathering(published: readonly PlacedDeposit[]) {
       const { runId } = avatar
       const tool = state.tools[runId]
       const hold = (next: Gathering) => ({ ...state, tools: { ...state.tools, [runId]: next } })
-      if (action === 'equip-tool') return targetId !== gatheringTool ? null : tool ? state : hold({ connectionId })
+      if (action === 'equip-tool') return targetId !== GATHERING_TOOL_ID || !carriesTool(state, runId) ? null : tool ? state : hold({ connectionId })
       if (action === 'stow-tool') {
-        if (targetId !== gatheringTool) return null
+        if (targetId !== GATHERING_TOOL_ID) return null
         const { [runId]: stowed, ...tools } = state.tools
         return stowed ? { ...state, tools } : state
       }

@@ -851,6 +851,47 @@ test('a pod of someone else says what taking it means, and asks again before a s
     { kind: 'interact', action: 'enter-pod', targetId: 'pod-2' }, { kind: 'confirm-claim', podId: 'pod-2', confirmationId: 'd' }])
 })
 
+test('ending an assignment says what it means, and asks again before the own pod or a sleeper is lost', async ({ page }, info) => {
+  await open(page, 'pod')
+  const dialog = page.getByRole('dialog', { name: 'Stasis pod' }), section = dialog.getByRole('region', { name: 'End the assignment' }), button = (name: string) => section.getByRole('button', { name })
+  const pod = (value: SampleServer['pod']) => page.evaluate(value => { window.server.pod = value; window.server.publish() }, value)
+  const still = () => dialog.evaluate(element => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+  await pod({ id: 'pod-1', state: 'foreign' })
+  // Nobody has this pod.
+  await expect(section).toHaveCount(0)
+  await pod({ id: 'pod-1', state: 'own', assigned: true })
+  await button('Give up my pod…').click()
+  await expect(section).toContainText('your character dies for good when it leaves the world')
+  await section.scrollIntoViewIfNeeded()
+  await still()
+  await page.screenshot({ path: info.outputPath('own-pod-warning.png') })
+  await button('Keep my pod').click()
+  expect(await requests(page)).toEqual([])
+  await button('Give up my pod…').click()
+  await page.evaluate(() => { window.server.told = [{ kind: 'pod-unassigned', podId: 'pod-1' }] })
+  await button('Give up my pod').click()
+  await expect(feedback(page)).toHaveText('You have no pod now.')
+
+  // A broken pod or one that is in use can also lose its assignment.
+  for (const state of ['occupied', 'broken', 'foreign'] as const) {
+    await pod({ id: 'pod-2', state, assigned: true })
+    await expect(button('End the assignment')).toBeVisible()
+  }
+  await page.evaluate(() => { window.server.told = [{ kind: 'confirm-unassign', podId: 'pod-2', confirmationId: 'c' }, { cancelled: true }, { kind: 'confirm-unassign', podId: 'pod-2', confirmationId: 'd' }] })
+  await button('End the assignment').click()
+  await expect(section).toContainText('that character dies for good')
+  await expect(feedback(page)).toHaveText('Nothing has changed yet. Read the warning first.')
+  await section.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('sleeper-warning.png') })
+  await button('Leave the assignment alone').click()
+  await expect(feedback(page)).toHaveText('You left the assignment alone.')
+  await button('End the assignment').click()
+  await button('End it and let the character die').click()
+  await expect(feedback(page)).toHaveText(/The assignment stays, because something changed/)
+  expect(await requests(page)).toEqual([{ kind: 'unassign-pod', podId: 'pod-1' }, { kind: 'unassign-pod', podId: 'pod-2' }, { kind: 'cancel-unassign', confirmationId: 'c' },
+    { kind: 'unassign-pod', podId: 'pod-2' }, { kind: 'confirm-unassign', podId: 'pod-2', confirmationId: 'd' }])
+})
+
 test('the vitals show the conditions outside and what the suit does against them', async ({ page }, info) => {
   await page.goto(url)
   const meet = (surroundings: object, remaining: string) => page.evaluate(([surroundings, remaining]) => {

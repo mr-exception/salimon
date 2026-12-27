@@ -106,7 +106,7 @@ export class SampleServer implements PanelServer, NotebookServer {
 
   async request(intent: PlayerIntent, operationId: string): Promise<Answer> {
     const sequence = String(this.requests.length + 1)
-    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 14, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
+    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 15, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
     this.requests.push({ intent: sent, operationId })
     const { network } = this
     if (network === 'busy') return { status: 'unavailable' }
@@ -116,7 +116,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     const answer = this.#answers.get(operationId) ?? this.#settle(sent)
     this.#answers.set(operationId, answer)
     if (network === 'lose') { this.disconnect(); throw Error('Connection lost') }
-    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 14, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
+    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 15, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
     // Core sends the receipt first and the new snapshot right after it.
     setTimeout(() => this.publish())
     return { status, ...(result && { result }) }
@@ -171,7 +171,7 @@ export class SampleServer implements PanelServer, NotebookServer {
       ...(this.binding.podId && { podId: this.binding.podId }), ...(this.pod && { pod: this.pod }), ...this.offers,
       ...(this.inReach && { storage: opened.map(({ id, items = {}, equipment, capacityGrams, capacitySlots = 0 }) =>
         ({ id, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) })) }) }
-    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 14, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
+    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 15, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
     this.#notify()
   }

@@ -13,19 +13,22 @@ const snapshot = (self: Partial<Self>) => ({ version: gameplayVersion, kind: 'sn
   entities: [{ id: 'me', kind: 'character', revision: '0', posture: 'standing', position: { frameId: onlineCatalog.groundFrame, cells: ['0', '0', '0'], offsets: ['0', '2741085', '40'] } }],
   self: { characterId: 'me', lastProcessedInputSequence: '0', ...self } }) as GameplayMessage
 
-test('the codec knows the pod in reach, and both answers to a claim warning', () => {
+test('the codec knows the pod in reach, and the answers to both warnings about a sleeper', () => {
   for (const state of ['own', 'foreign', 'occupied', 'broken'] as const) {
     assert.doesNotThrow(() => decodeGameplayMessage(JSON.stringify(snapshot({ podId: 'pod-1', pod: { id: 'pod-2', state } }))))
+    assert.doesNotThrow(() => decodeGameplayMessage(JSON.stringify(snapshot({ pod: { id: 'pod-2', state, assigned: true } }))))
   }
   // Whose pod it is stays with Core.
-  for (const self of [{ podId: null }, { pod: { id: 'pod-2' } }, { pod: { id: 'pod-2', state: 'free' } }, { pod: { id: 'pod-2', state: 'foreign', runId: 'run-1' } }]) {
+  for (const self of [{ podId: null }, { pod: { id: 'pod-2' } }, { pod: { id: 'pod-2', state: 'free' } }, { pod: { id: 'pod-2', state: 'foreign', runId: 'run-1' } },
+    { pod: { id: 'pod-2', state: 'foreign', assigned: 'run-1' } }, { pod: { id: 'pod-2', state: 'foreign', assigned: false } }]) {
     assert.throws(() => decodeGameplayMessage(JSON.stringify(snapshot(self as Partial<Self>))), /Invalid/)
   }
   const command = (intent: object) => JSON.stringify({ version: gameplayVersion, kind: 'command', sequence: '1', operationId: 'claim-1', intent })
-  for (const intent of [{ kind: 'confirm-claim', podId: 'pod-2', confirmationId: 'c' }, { kind: 'cancel-claim', confirmationId: 'c' }]) {
+  for (const intent of [{ kind: 'confirm-claim', podId: 'pod-2', confirmationId: 'c' }, { kind: 'cancel-claim', confirmationId: 'c' },
+    { kind: 'unassign-pod', podId: 'pod-2' }, { kind: 'confirm-unassign', podId: 'pod-2', confirmationId: 'c' }, { kind: 'cancel-unassign', confirmationId: 'c' }]) {
     assert.deepEqual(decodeGameplayCommand(command(intent)).intent, intent)
   }
-  for (const intent of [{ kind: 'confirm-claim', podId: 'pod-2' }, { kind: 'cancel-claim' }]) assert.throws(() => decodeGameplayCommand(command(intent)), /Invalid/)
+  for (const intent of [{ kind: 'confirm-claim', podId: 'pod-2' }, { kind: 'cancel-claim' }, { kind: 'unassign-pod' }, { kind: 'unassign-pod', podId: 'pod-2', runId: 'run-1' }, { kind: 'confirm-unassign', podId: 'pod-2' }]) assert.throws(() => decodeGameplayCommand(command(intent)), /Invalid/)
 })
 
 test('the page learns from snapshots that its pod changed, and forgets what it accepted', async t => {

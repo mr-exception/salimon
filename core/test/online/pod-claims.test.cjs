@@ -196,6 +196,66 @@ test('nobody assigns a pod of a Scout that they do not own, from afar, or while 
   assert.equal(await offer(host), 'pending')
 })
 
+test('ending an assignment leaves the pod to nobody, and only a confirmed one ends the character asleep in it', options, async t => {
+  const { world, core, host, guest } = await pair(t)
+  await prepare(world, host, aboard(host.shipId, beside), { mineral: 2 })
+  await prepare(world, guest, aboard(host.shipId, [.7, 0, 4.25]))
+  await enter(core, host)
+  await enter(core, guest)
+  const unassign = ({ client }, podId = host.podId, operationId) => client.ask({ kind: 'unassign-pod', podId }, operationId)
+  const pod = () => world.collection('stasis_pods').findOne({ _id: host.podId })
+  // Only someone next to a pod can do it.
+  for (const podId of [host.podId, guest.podId, 'another-pod']) assert.equal((await unassign(guest, podId)).status, 'rejected')
+  await guest.client.ask({ kind: 'walk-to', frameId: 'ship:' + host.shipId, x: -.9, y: 1.4 })
+  await guest.client.see(({ self }) => self.pod)
+  assert.deepEqual(guest.client.last().self.pod, { id: host.podId, assigned: true, state: 'foreign' })
+
+  // The owner is awake: it lives on without a pod, and the pod, the Scout and the guest stay as they were.
+  const { status, frame } = await pod(), ended = await unassign(guest, host.podId, 'end')
+  assert.deepEqual(ended.result, { kind: 'pod-unassigned', podId: host.podId })
+  await host.client.see(({ self }) => self.podId === undefined)
+  assert.deepEqual((await unassign(guest, host.podId, 'end')).result, ended.result)
+  assert.deepEqual([await holderOf(world, host.podId), await holderOf(world, guest.podId)], [undefined, guest.runId])
+  assert.deepEqual([(await pod()).status, (await pod()).frame], [status, frame])
+  assert.deepEqual([(await run(world, host.runId)).status, (await run(world, host.runId)).ownedShipId], ['alive', host.shipId])
+  await guest.client.see(({ self }) => !self.pod.assigned)
+  assert.equal((await unassign(guest)).status, 'rejected')
+  assert.equal((await host.client.ask({ kind: 'prepare-logout' })).status, 'rejected')
+
+  // The owner takes it back and sleeps in it.
+  assert.equal((await act(host.client, 'enter-pod', host.podId)).result.claimed, true)
+  await sleep(host)
+  await guest.client.see(({ self }) => self.pod.assigned && self.pod.state === 'foreign')
+  const confirm = (confirmationId, kind = 'confirm-unassign') => guest.client.ask({ kind, podId: host.podId, confirmationId })
+  const first = (await unassign(guest)).result
+  assert.deepEqual([first.kind, first.podId], ['confirm-unassign', host.podId])
+  assert.equal((await guest.client.ask({ kind: 'cancel-unassign', confirmationId: first.confirmationId })).status, 'accepted')
+  assert.equal((await confirm(first.confirmationId)).status, 'rejected')
+  // Agreeing to end the assignment is not agreeing to take the pod.
+  const other = (await unassign(guest)).result
+  assert.equal((await confirm(other.confirmationId, 'confirm-claim')).status, 'rejected')
+  // The sleeper comes back in time.
+  await enter(core, host)
+  assert.equal((await confirm(other.confirmationId)).status, 'rejected')
+  assert.deepEqual([await holderOf(world, host.podId), (await run(world, host.runId)).status], [host.runId, 'alive'])
+  await sleep(host)
+  assert.equal((await confirm(other.confirmationId)).status, 'rejected')
+  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 0)
+
+  const last = (await unassign(guest)).result
+  assert.equal((await confirm(last.confirmationId)).result.kind, 'pod-unassigned')
+  await guest.client.see(({ self }) => !self.pod.assigned && self.loot?.length)
+  const died = await enter(core, host)
+  assert.deepEqual([died.kind, died.outcome.cause], ['terminal', 'unassigned'])
+  const loot = await world.collection('character_loot_outcomes').find(notInOrbit).toArray()
+  assert.deepEqual(loot.map(({ frame, items }) => [frame.supportId, frame.position, items]), [[host.shipId, frame.position, { mineral: 2 }]])
+  assert.deepEqual([await holderOf(world, host.podId), await holderOf(world, guest.podId)], [undefined, guest.runId])
+  assert.equal((await pod()).status, 'functional')
+  // Nobody has the pod now, so entering it needs no warning.
+  assert.equal((await act(guest.client, 'enter-pod', host.podId)).result.claimed, true)
+  assert.equal(core.simulation.ready(), true)
+})
+
 test('a pod without power or condition cannot be claimed', options, async t => {
   const { world, core, host, guest } = await pair(t)
   await prepare(world, guest, aboard(host.shipId, beside))
@@ -206,7 +266,7 @@ test('a pod without power or condition cannot be claimed', options, async t => {
   assert.equal(await holderOf(world, guest.podId), guest.runId)
 })
 
-test('killing Core right after a confirmed claim neither revives the sleeper nor repeats its death', { timeout: 120_000 }, async t => {
+for (const claims of [true, false]) test(`killing Core right after a confirmed ${claims ? 'claim' : 'unassignment'} neither revives the sleeper nor repeats its death`, { timeout: 120_000 }, async t => {
   const world = await database(t)
   const { port, start } = await entryPoint(world, { simulation: { ...settings.simulation, ...briefLease } })
   let core = await start()
@@ -221,10 +281,10 @@ test('killing Core right after a confirmed claim neither revives the sleeper nor
   const saved = async () => (await world.db.collection('simulation_checkpoint_heads').findOne({})).publishedAt.getTime()
   const before = await saved()
   await until(async () => await saved() !== before, 'No checkpoint was saved')
-  const { result: { confirmationId } } = await act(guest.client, 'enter-pod', host.podId)
-  const claim = { kind: 'confirm-claim', podId: host.podId, confirmationId }, operationId = randomUUID()
+  const { result: { confirmationId } } = claims ? await act(guest.client, 'enter-pod', host.podId) : await guest.client.ask({ kind: 'unassign-pod', podId: host.podId })
+  const claim = { kind: claims ? 'confirm-claim' : 'confirm-unassign', podId: host.podId, confirmationId }, operationId = randomUUID()
   const checkpoint = await saved(), { result } = await guest.client.ask(claim, operationId)
-  assert.equal(result.kind, 'in-pod')
+  assert.equal(result.kind, claims ? 'in-pod' : 'pod-unassigned')
   assert.equal(await saved(), checkpoint)
   assert.ok(core.child.kill('SIGKILL'))
   await core.exited
@@ -233,11 +293,13 @@ test('killing Core right after a confirmed claim neither revives the sleeper nor
   await until(async () => (await world.db.collection('simulation_metadata').findOne({ _id: 'universe' })).expiresAt < new Date())
   core = await start()
   const back = await enter(server, guest)
-  assert.deepEqual([back.podId, back.frame.supportId], [host.podId, host.shipId])
-  assert.equal(entity(guest.client, guest.runId).posture, 'in-pod')
+  assert.deepEqual([back.podId, back.frame.supportId], [claims ? host.podId : guest.podId, host.shipId])
+  if (claims) assert.equal(entity(guest.client, guest.runId).posture, 'in-pod')
+  else assert.deepEqual(guest.client.last().self.pod, { id: host.podId, state: 'foreign' })
   assert.deepEqual((await guest.client.ask(claim, operationId)).result, result)
-  assert.equal((await enter(server, host)).outcome.cause, 'reassigned')
+  assert.equal((await enter(server, host)).outcome.cause, claims ? 'reassigned' : 'unassigned')
   for (const name of ['character_terminal_outcomes', 'character_loot_outcomes']) assert.equal(await world.db.collection(name).countDocuments(notInOrbit), 1)
+  if (!claims) return
   // The pod wears for its new occupant and nobody else.
   await sleep(guest)
   assert.equal((await enter(server, guest)).podId, host.podId)

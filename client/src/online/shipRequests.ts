@@ -36,7 +36,7 @@ interface Pending {
 }
 
 /** What a character can still do when it is exhausted. */
-const restfulKinds: ReadonlySet<PlayerIntent['kind']> = new Set(['eat', 'prepare-logout', 'confirm-logout', 'cancel-logout', 'confirm-claim', 'cancel-claim', 'issue-transfer-code',
+const restfulKinds: ReadonlySet<PlayerIntent['kind']> = new Set(['eat', 'prepare-logout', 'confirm-logout', 'cancel-logout', 'confirm-claim', 'cancel-claim', 'unassign-pod', 'confirm-unassign', 'cancel-unassign', 'issue-transfer-code',
   'revoke-transfer-code', 'submit-transfer', 'review-transfer', 'confirm-transfer-death', 'commit-transfer', 'record-mark', 'rename-marker'])
 const restful = (intent: PlayerIntent) => intent.kind === 'interact' ? !['sit', 'gather'].includes(intent.action) : restfulKinds.has(intent.kind)
 
@@ -51,6 +51,9 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'enter-pod': 'You cannot enter this pod now. It has to be in working order and empty, and you have to stand next to it.',
   'confirm-claim': 'You did not take the pod, because something changed. Enter it again to see what would happen now.',
   'cancel-claim': 'Nothing changed. That warning was already void.',
+  'unassign-pod': 'The assignment stays, because something changed. Stand next to the pod and try again.',
+  'confirm-unassign': 'The assignment stays, because something changed. Ask again to see what would happen now.',
+  'cancel-unassign': 'Nothing changed. That warning was already void.',
   'prepare-logout': 'You can only log out safely inside your own working pod.',
   'confirm-logout': 'You did not log out, because something changed since the estimate. Prepare again.',
   'commit-transfer': 'You did not move. The offer may have ended, the owner may still have to confirm it, or one of you lost health in the last minute.',
@@ -210,7 +213,7 @@ export class ShipRequests {
       }
       const { answer } = pending
       if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision) && noted(self, answer) && arrived(this.#server.scout, answer)) {
-        this.#finish({ phase: 'done', message: answer.kind === 'confirm-claim' ? 'Nothing has changed yet. Read the warning first.' : pending.done, answer, intent: pending.intent })
+        this.#finish({ phase: 'done', message: answer.kind === 'confirm-claim' || answer.kind === 'confirm-unassign' ? 'Nothing has changed yet. Read the warning first.' : pending.done, answer, intent: pending.intent })
         return
       }
       if (resumed && this.#progress.phase === 'unanswered') {

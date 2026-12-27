@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 14
-export const gameplaySubprotocol = 'salimon.gameplay.v14'
+export const gameplayVersion = 15
+export const gameplaySubprotocol = 'salimon.gameplay.v15'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -19,6 +19,11 @@ export type LifecycleIntent =
   /** Answer the warning that entering a pod kills the character asleep in it. Confirming claims the pod and enters it. */
   | { readonly kind: 'confirm-claim'; readonly podId: string; readonly confirmationId: string }
   | { readonly kind: 'cancel-claim'; readonly confirmationId: string }
+  /** End the assignment of the pod in reach, whoever has it. Nobody has it afterwards, and it stays where it is.
+   * If its character sleeps in it, this only returns the warning `confirm-unassign`, which the other two answer. */
+  | { readonly kind: 'unassign-pod'; readonly podId: string }
+  | { readonly kind: 'confirm-unassign'; readonly podId: string; readonly confirmationId: string }
+  | { readonly kind: 'cancel-unassign'; readonly confirmationId: string }
   | { readonly kind: 'submit-transfer'; readonly podId: string; readonly code: string }
   | { readonly kind: 'review-transfer'; readonly proposalId: string; readonly decision: 'read' | 'approve' | 'reject' }
   | { readonly kind: 'confirm-transfer-death'; readonly runId: string; readonly proposalId: string;
@@ -333,6 +338,8 @@ export interface ShipView {
 export interface PodView {
   readonly id: string
   readonly state: typeof podStates[number]
+  /** Some character has this pod, awake or asleep. It does not say who. */
+  readonly assigned?: true
 }
 const podStates = ['own', 'foreign', 'occupied', 'broken'] as const
 
@@ -445,6 +452,9 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['cancel-logout', { confirmationId: id }],
   ['confirm-claim', { podId: id, confirmationId: id }],
   ['cancel-claim', { confirmationId: id }],
+  ['unassign-pod', { podId: id }],
+  ['confirm-unassign', { podId: id, confirmationId: id }],
+  ['cancel-unassign', { confirmationId: id }],
   ['submit-transfer', { podId: id, code: value => typeof value === 'string' && value.length <= 64 }],
   ['review-transfer', { proposalId: id, decision: value => ['read', 'approve', 'reject'].includes(value as string) }],
   ['confirm-transfer-death', { runId: id, proposalId: id, offlineRunId: id }],
@@ -729,7 +739,7 @@ function validGuidance(value: unknown) {
 
 function validPod(value: unknown) {
   const pod = fields(value)
-  return pod !== null && exact(pod, ['id', 'state']) && id(pod.id) && podStates.includes(pod.state as PodView['state'])
+  return pod !== null && exact(pod, ['id', 'state', ...Object.hasOwn(pod, 'assigned') ? ['assigned'] : []]) && (pod.assigned ?? true) === true && id(pod.id) && podStates.includes(pod.state as PodView['state'])
 }
 
 const time = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value))

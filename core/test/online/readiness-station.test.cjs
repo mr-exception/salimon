@@ -92,9 +92,10 @@ test('a signed-in player turns and stops the Scout of another one with a stabili
   for (const person of people) await pilot(person, 'sit')
   await pilot(helper, 'stabilizers-match')
   await helper.client.see(() => ship(helper).stabilizers.beside.program === 'match')
-  await core.advance(12)
-  // A slow machine writes its checkpoints late, and a kill before one would undo the start of the program.
-  await saved(world, core, helper.client, { behindTicks: 300, stepS: .1 })
+  await core.advance(3)
+  // A kill before the next checkpoint would undo the start of the program. Waiting longer than that would let a slow
+  // machine finish the turn before the players are back.
+  await saved(world, core, helper.client, { stepS: .1 })
   await kill()
   assert.equal(ship(helper)?.stabilizers.beside.program, 'match')
   assert.ok(spin() > .1 && spin() < .9, String(spin()))

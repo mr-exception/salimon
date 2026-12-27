@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { setTimeout as settle } from 'node:timers/promises'
 import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayMessage, gameplayVersion, type GameplayMessage, type VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
 import { conditionsOf } from './online/condition.ts'
 import { OnlineConnection } from './online/connection.ts'
 import { ShipRequests } from './online/shipRequests.ts'
 import { onlineCatalog } from './online/world.ts'
-import { SampleServer } from '../tests/online-panels/sampleServer.ts'
+import { SampleServer, settle } from '../tests/online-panels/sampleServer.ts'
 
 type Self = NonNullable<VisibleSnapshot['self']>
 const snapshot = (self: Partial<Self>) => ({ version: gameplayVersion, kind: 'snapshot', tick: '1', catalogRevision: onlineCatalog.revision,
@@ -70,11 +69,11 @@ test('a claim that would kill someone is reported as undecided, and one that suc
   server.publish()
   server.told = [{ kind: 'confirm-claim', podId: 'pod-2', confirmationId: 'c' }, { kind: 'in-pod', podId: 'pod-2', claimed: true }]
   requests.send({ kind: 'interact', action: 'enter-pod', targetId: 'pod-2' }, 'It is yours.')
-  await settle(5)
+  await settle()
   assert.deepEqual([requests.state().phase, requests.state().message], ['done', 'Nothing has changed yet. Read the warning first.'])
   // An exhausted character needs a pod most of all.
   requests.send({ kind: 'confirm-claim', podId: 'pod-2', confirmationId: 'c' }, 'It is yours.')
-  await settle(5)
+  await settle()
   assert.equal(requests.state().phase, 'waiting')
   server.scout = { ...server.scout, posture: 'in-pod' }
   server.publish()

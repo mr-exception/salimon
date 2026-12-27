@@ -93,7 +93,7 @@ test('ship machines run every live tick, catch up after an outcome settles and e
   let state = { ...idle, machines: { scout: ship({ mineral: 1 }) } }
   for (let at = 1; at <= 10; at++) state = stepMachines(state, String(at))
   assert.equal(charge(state), 10 * maxWatts)
-  assert.deepEqual(stepOnline(state, tick(10), [command({ kind: 'intent', token: 'a' })], new Set()).effects[0].payload.machines, state.machines)
+  assert.deepEqual(stepOnline(state, tick(10), [command({ kind: 'intent', token: 'a', intent: { kind: 'eat' } })], new Set()).effects[0].payload.machines, state.machines)
 
   // The outcome was decided from tick 7 and applied after tick 10, so it runs three more ticks.
   const change = JSON.parse(JSON.stringify({ machines: [ship({ mineral: 1 }, { fence: 3, tick: '7' })] }))

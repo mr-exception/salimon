@@ -5,7 +5,7 @@ import type { FieldMarker } from '../exploration/marker-custody'
 import { recordMark, recordRegionVisit } from '../exploration/field-marks'
 import type { FieldMark, RegionVisit } from '../exploration/surface-field'
 import type { LifecycleFrame } from '../characters/run-persistence'
-import type { GameplayIntent, LifecycleIntent, PhysicalAction } from '../gameplay-network/protocol'
+import { isTradeIntent, type GameplayIntent, type LifecycleIntent, type PhysicalAction } from '../gameplay-network/protocol'
 import type { Vec3 } from '../world/vector'
 import type { MeetingProgram } from '../flight/meeting'
 import type { FlightProgram, ShipFlight } from '../flight/scout-flight'
@@ -23,6 +23,7 @@ import { freshSurvival, type SurvivalState } from '../survival/survival'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
 import { unsettled, type Exposure } from './exposure'
 import { crashed, repay } from './flights'
+import { endTrade, putTrade, type Trade, type TradeEnd } from './trades'
 import { fed } from './vitals'
 
 /** One living online character's place in the world. */
@@ -250,6 +251,8 @@ export interface LifecycleEffect {
   /** Ship machines after their work at the causal tick. */
   readonly machines: Machines
   readonly loot: OnlineState['loot']
+  /** What a trade request is decided from. */
+  readonly trading?: Pick<OnlineState, 'trades' | 'tradeEnds' | 'cargo'>
 }
 
 export interface World {
@@ -291,6 +294,10 @@ export interface OnlineState extends World {
   readonly assigned: Readonly<Record<string, AssignedPod>>
   /** Committed private journals of those characters, read again on entering. */
   readonly journals: Readonly<Record<string, FieldJournal>>
+  /** Direct trades between two characters. They reserve nothing, are never checkpointed and end with this owner. */
+  readonly trades: Readonly<Record<string, Trade>>
+  /** How the last trade of each character ended, until its next one. */
+  readonly tradeEnds: Readonly<Record<string, TradeEnd>>
 }
 
 export interface AssignedPod { readonly podId: string; readonly shipId: string }
@@ -335,12 +342,15 @@ export interface WorldChange {
   readonly journal?: FieldJournal & { readonly runId: string }
   /** One new or updated entry of a journal, with the revision that it made. */
   readonly noted?: { readonly runId: string; readonly revision: number } & ({ readonly mark: FieldMark } | { readonly visit: RegionVisit })
+  /** A trade that started or got other terms. */
+  readonly trade?: Trade
+  readonly tradeEnd?: { readonly trade: Trade; readonly outcome: TradeEnd['outcome'] }
   readonly gathered?: { readonly runId: string; readonly depositId: string; readonly remaining: number; readonly work: number }
 }
 
 /** Lifecycle outcomes settle one at a time, so every effect sees the preceding one. */
 export const lifecycleScope = 'character-lifecycle'
-export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, markers: {}, wrecks: {}, scans: {}, sightings: {}, cargo: {}, storage: {}, assigned: {}, journals: {} }
+export const emptyWorld: OnlineState = { avatars: {}, ships: {}, machines: {}, queue: [], thrust: {}, walks: {}, tools: {}, deposits: {}, loot: {}, markers: {}, wrecks: {}, scans: {}, sightings: {}, cargo: {}, storage: {}, assigned: {}, journals: {}, trades: {}, tradeEnds: {} }
 
 type Hulls = Pick<World, 'ships' | 'wrecks'>
 
@@ -437,7 +447,8 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   // No outcome is pending, so what thrust used is already part of these machines.
   next = { ...next, thrust: {} }
   return { state: next,
-    effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships, wrecks, ...(state.stationM && { stationM: state.stationM }) }, machines: state.machines, loot: state.loot } }] : [] }
+    effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships, wrecks, ...(state.stationM && { stationM: state.stationM }) }, machines: state.machines, loot: state.loot,
+      ...(request.kind === 'intent' && isTradeIntent(request.intent) && { trading: { trades: state.trades, tradeEnds: state.tradeEnds, cargo: state.cargo } }) } }] : [] }
 }
 
 /** The published Scout fixtures share this ship-local interaction reach. */
@@ -489,6 +500,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   let assigned = { ...state.assigned }
   const journals = { ...state.journals }
   let loot = { ...state.loot }
+  let { trades } = state, tradeEnds = { ...state.tradeEnds }
   for (const changed of change.avatars ?? []) {
     const { runId, fence } = changed
     const present = avatars[runId]
@@ -514,7 +526,10 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     delete storage[runId]
     delete assigned[runId]
     delete journals[runId]
+    delete tradeEnds[runId]
   }
+  if (change.trade) ({ trades, tradeEnds } = putTrade({ trades, tradeEnds }, change.trade))
+  if (change.tradeEnd) ({ trades, tradeEnds } = endTrade({ trades, tradeEnds }, change.tradeEnd.trade, change.tradeEnd.outcome))
   const { machineTick } = state
   const recovering = machineTick === undefined
   const wrecks = { ...state.wrecks, ...(change.wreck && { [change.wreck.wreckId]: change.wreck }) }
@@ -609,7 +624,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
       tools[runId] = rest
     }
   }
-  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, markers, wrecks, scans, cargo, storage, assigned, journals,
+  return { ...state, avatars, ships, machines, walks, tools, deposits, loot, markers, wrecks, scans, cargo, storage, assigned, journals, trades, tradeEnds,
     ...(change.wreckPeriod !== undefined && { wreckPeriod: change.wreckPeriod }) }
 }
 

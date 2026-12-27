@@ -23,6 +23,7 @@ import { wornInventory, type Exposure } from './exposure'
 import { flightStatus, stationPort } from './flights'
 import { lockerBuilt, UTILITY_LOCKER } from '../ship/utility-locker'
 import { offerOf, requestView } from './offers'
+import { partners, tradeView } from './trades'
 import { openOnlineRegion } from './region'
 import { besideShip, unitViews } from './stabilizing'
 import { posture } from './walking'
@@ -272,6 +273,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const loot = region.lootInReach(lying, own)
       const assigned = world.assigned[own.runId], pod = region.podInReach(world, own)
       const tool = gathering.progress(world, own.runId), offer = offerOf(world, fence, own.runId)
+      const trade = tradeView(world, own.runId), tradeEnd = world.tradeEnds[own.runId], others = partners(world, fence, own)
       return { snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
@@ -281,7 +283,8 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         ...(scanning !== undefined && { scanner: region.scanner.chart(world, scanning) }),
         ...(journal && { notebook: fieldwork.notebook(world, journal, own.runId) }),
         ...(marker && fieldwork.owns(world, own.runId, marker) && { guidance: fieldwork.guidance(world, own, marker) }),
-        ...(own.transferRequest && { transferRequest: requestView(own.transferRequest) }), ...(offer && { podOffer: offer }) } },
+        ...(own.transferRequest && { transferRequest: requestView(own.transferRequest) }), ...(offer && { podOffer: offer }),
+        ...(others.length && { partners: others }), ...(trade && { trade }), ...(tradeEnd && { tradeEnd }) } },
       interest: new Set(seen.map(({ id }) => id)), scanner: new Set(found.map(({ id }) => id)) }
     },
 

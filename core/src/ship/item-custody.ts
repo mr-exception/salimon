@@ -1,6 +1,7 @@
 import type { ClientSession, Db } from 'mongodb'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import type { CraftingStore } from '../crafting/craftingSources'
+import { exchange, offersNothing, type Offer } from '../crafting/exchange'
 import { depositGear, onlyLooseGear, withdrawGear } from '../crafting/gear-custody'
 import { gatherItem, moveItems } from '../crafting/resourceGathering'
 import { resourceInventoryUsage, type CountedSource, type ResourceInventory } from '../crafting/resourceInventory'
@@ -38,6 +39,13 @@ export type ItemTransfer = ({ readonly itemId: string; readonly count: number } 
   /** Balances the requester saw. Any other change to either side refuses the transfer. */
   readonly carriedRevision: number
   readonly storedRevision: number
+}
+
+/** One side of an exchange, with the revision of the load that its owner agreed to. */
+export interface ExchangeSide {
+  readonly binding: CharacterBinding
+  readonly carriedRevision: number
+  readonly offer: Offer
 }
 
 type CargoShip = Ship<{ stores: Readonly<Record<string, CraftingStore>> }>
@@ -125,6 +133,28 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
       } catch (error) { throw new OperationRejected((error as Error).message) }
       await characters.replace(binding, carriedRevision, next.inventory, session, next.toolUpgrades)
       return { ...carried, ...next, revision: carriedRevision + 1 }
+    },
+
+    /** Give each of two characters what the other one offers, or change nothing. Only the final loads have to fit.
+     * The caller has already checked that both agreed to exactly this. */
+    async exchange(sides: readonly [ExchangeSide, ExchangeSide], session: ClientSession): Promise<[Cargo, Cargo]> {
+      const [first, second] = sides
+      if (first.binding.characterId === second.binding.characterId) throw Error('An exchange needs two characters')
+      if (sides.every(({ offer }) => offersNothing(offer))) throw Error('Nothing is offered')
+      const before = [cargoOf(await characters.read(first.binding, session)), cargoOf(await characters.read(second.binding, session))] as const
+      if (sides.some(({ carriedRevision }, side) => before[side]!.revision !== carriedRevision)) throw Error('Stale character inventory revision')
+      let after: [ResourceInventory, ResourceInventory]
+      // Both loads are valid here, so any error comes from what the players offered.
+      try {
+        after = exchange([before[0].inventory, before[1].inventory], [first.offer, second.offer])
+        after.forEach(validateCountedCargo)
+      } catch (error) { throw new OperationRejected((error as Error).message) }
+      const settle = async (side: 0 | 1): Promise<Cargo> => {
+        const { revision } = before[side]
+        await characters.replace(sides[side].binding, revision, after[side], session)
+        return { ...before[side], revision: revision + 1, inventory: after[side] }
+      }
+      return [await settle(0), await settle(1)]
     },
 
     /** Move whole items, or one loose suit or module, between a character and one container it may use. */

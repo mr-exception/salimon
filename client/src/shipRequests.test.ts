@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { setTimeout as settle } from 'node:timers/promises'
-import { SampleServer } from '../tests/online-panels/sampleServer.ts'
+import { SampleServer, settle } from '../tests/online-panels/sampleServer.ts'
 import type { PlayerIntent } from './online/panelServer.ts'
 import { ShipRequests } from './online/shipRequests.ts'
 
@@ -25,7 +24,7 @@ test('a request shows its result only after a snapshot holds it, and blocks othe
   const seen: (number | undefined)[] = []
   requests.subscribe(() => { if (requests.state().phase === 'done') seen.push(requests.state().self!.cargo!.items.mineral) })
   server.release()
-  await settle(5)
+  await settle()
   assert.deepEqual(seen, [2])
   assert.deepEqual([requests.state().message, requests.state().blocked], ['Stored.', undefined])
   requests.clear()
@@ -37,7 +36,7 @@ test('a lost answer is asked again with the same operation and settles once', as
     const { server, requests } = open()
     server.network = network
     requests.send(store(server), 'Stored.')
-    await settle(5)
+    await settle()
     assert.equal(requests.state().phase, 'unanswered')
     assert.match(requests.state().blocked!, /Connection lost/)
     assert.equal(stored(server), before)
@@ -45,7 +44,7 @@ test('a lost answer is asked again with the same operation and settles once', as
     requests.retry()
     assert.equal(server.requests.length, 1)
     server.reconnect()
-    await settle(5)
+    await settle()
     assert.equal(requests.state().phase, 'done')
     assert.equal(stored(server), 1)
     assert.deepEqual(server.requests.map(({ operationId }) => operationId), ['operation-1', 'operation-1'])
@@ -56,13 +55,13 @@ test('a busy server keeps the request open until the player asks again', async (
   const { server, requests } = open()
   server.network = 'busy'
   requests.send(store(server), 'Stored.')
-  await settle(5)
+  await settle()
   assert.equal(requests.state().phase, 'unanswered')
   server.publish()
   assert.equal(server.requests.length, 1)
   server.network = 'up'
   requests.retry()
-  await settle(5)
+  await settle()
   assert.equal(requests.state().phase, 'done')
   assert.equal(stored(server), 1)
 })
@@ -70,13 +69,13 @@ test('a busy server keeps the request open until the player asks again', async (
 test('refusals change nothing and say when the contents changed first', async () => {
   const { server, requests } = open()
   requests.send(store(server, 9), 'Stored.')
-  await settle(5)
+  await settle()
   assert.match(requests.state().message, /Nothing changed/)
   const stale = store(server)
   server.shipRevision++
   server.publish()
   requests.send(stale, 'Stored.')
-  await settle(5)
+  await settle()
   assert.match(requests.state().message, /contents changed first/)
   requests.send(store(server), 'Stored.', 'This does not fit.')
   assert.equal(server.requests.length, 2)
@@ -87,10 +86,10 @@ test('a request never carries over to another character', async () => {
   const { server, requests } = open()
   server.network = 'drop'
   requests.send(store(server), 'Stored.')
-  await settle(5)
+  await settle()
   server.characterId = 'run-2'
   server.reconnect()
-  await settle(5)
+  await settle()
   assert.equal(server.requests.length, 1)
   assert.match(requests.state().message, /another character/)
   server.fatigue = 0
@@ -109,7 +108,7 @@ test('an exhausted character can still eat and use doors, but not work', async (
   requests.send({ kind: 'interact', action: 'gather', targetId: 'outcrop' }, '')
   assert.equal(server.requests.length, 0)
   requests.send({ kind: 'interact', action: 'open', targetId: 'scout-1:entry' }, '')
-  await settle(5)
+  await settle()
   assert.equal(server.requests.length, 1)
   assert.match(requests.state().message, /door did not move/)
 })
@@ -118,10 +117,10 @@ test('a door is not used again after a break, because the character may stand el
   const { server, requests } = open()
   server.network = 'drop'
   requests.send({ kind: 'interact', action: 'close', targetId: 'scout-1:entry' }, '')
-  await settle(5)
+  await settle()
   assert.equal(requests.state().phase, 'unanswered')
   server.reconnect()
-  await settle(5)
+  await settle()
   assert.equal(server.requests.length, 1)
   assert.equal(requests.state().phase, 'idle')
 })
@@ -130,14 +129,14 @@ test('a move is reported only when the character is seen where it went, and a po
   const { server, requests } = open()
   server.told = [{ kind: 'transferred', podId: 'pod-2' }, { kind: 'unavailable' }]
   requests.send({ kind: 'commit-transfer', proposalId: 'p' }, 'You moved.')
-  await settle(5)
+  await settle()
   server.publish()
   assert.equal(requests.state().phase, 'waiting')
   server.scout = { ...server.scout, posture: 'in-pod' }
   server.publish()
   assert.deepEqual([requests.state().phase, requests.state().message], ['done', 'You moved.'])
   requests.send({ kind: 'submit-transfer', podId: 'pod-2', code: 'AbCd1234' }, 'Offered.')
-  await settle(5)
+  await settle()
   assert.equal(requests.state().phase, 'refused')
   assert.match(requests.state().message, /pod was not offered/)
 })

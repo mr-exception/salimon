@@ -105,15 +105,14 @@ async function walk(core, client, frameId, [x, y]) {
 }
 
 /** Wait for a checkpoint of everything that a player has seen, so that a kill can only lose what comes later.
- * Core writes a checkpoint first and names it as the newest one after that. Only then does it count.
- * `behindTicks` accepts one from a little earlier. */
-async function saved({ db }, core, client, { behindTicks = 0, stepS = 1 } = {}) {
+ * Core writes a checkpoint first and names it as the newest one after that. Only then does it count. */
+async function saved({ db }, core, client, { stepS = 1 } = {}) {
   const { tick } = client.last()
   const newest = async () => {
     const { entries: [{ digest }] } = await db.collection('simulation_checkpoint_heads').findOne({})
     return db.collection('simulation_checkpoint_manifests').findOne({ _id: digest }, { projection: { tick: 1 } })
   }
-  const done = async () => BigInt((await newest())?.tick ?? -1) >= BigInt(tick) - BigInt(behindTicks)
+  const done = async () => BigInt((await newest())?.tick ?? -1) >= BigInt(tick)
   for (let steps = 0; !await done() && steps < 120; steps++) await core.advance(stepS)
   assert.ok(await done(), 'No checkpoint')
 }

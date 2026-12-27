@@ -41,6 +41,12 @@ function cargoView(inventory: ResourceInventory, revision: number): CargoView {
     capacityGrams, capacitySlots, ...(gear?.length && { gear }) }
 }
 
+/** Let the server answer and publish. It publishes on the shortest timer, and timers of the same length fire in order,
+ * so this holds on a slow machine too. */
+export async function settle() {
+  for (let turns = 0; turns < 5; turns++) await new Promise(resolve => { setTimeout(resolve) })
+}
+
 /** A stand-in for Core until the game connects to it. It settles requests with Core's own rules, and every message
  * passes through the shared codec. It has no reach, no other players and no database. */
 export class SampleServer implements PanelServer, NotebookServer {

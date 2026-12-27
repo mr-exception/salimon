@@ -4,7 +4,7 @@ import { StatusMessage } from '../ui/Feedback.tsx'
 import { ModuleService } from './ModuleService.tsx'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
 import { clockTime, duration } from './time.ts'
-import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
+import { PanelFeedback, RetryAction, useEndedOffer, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 import '../equipmentUi.css'
 
 const title = 'Stasis pod', eyebrow = 'Safe logout and recovery'
@@ -75,12 +75,11 @@ function Logout({ state: { answer, closed }, requests }: { state: PanelState; re
   </section>
 }
 
-interface Offer { readonly request: { readonly runId: string; readonly proposalId: string }; readonly expiresAt: string; readonly offlineDeath: string | null }
-
 /** Assign the pod of the own Scout to someone with a code. It need not be the owner's own pod. */
-function GiveAway({ podId, own, state: { answer, closed }, requests }: { podId: string; own: boolean; state: PanelState; requests: ShipRequests }) {
+function GiveAway({ podId, own, state, requests }: { podId: string; own: boolean; state: PanelState; requests: ShipRequests }) {
   const [code, setCode] = useState('')
-  const offer = answer?.kind === 'pending' ? answer as unknown as Offer : undefined
+  const { self, closed } = state, open = self?.podOffer, offer = open?.podId === podId ? open : undefined
+  const ended = useEndedOffer(offer?.proposalId, state, requests)
   const complete = /^[A-Za-z0-9]{8}$/.test(code)
   return <section className="module-service" aria-label="Give the pod away">
     <h3>Give the pod to another traveler</h3>
@@ -94,9 +93,10 @@ function GiveAway({ podId, own, state: { answer, closed }, requests }: { podId: 
       <Button type="submit" variant="danger" unavailable={!!closed} disabledReason={complete ? undefined : 'A code has 8 letters and digits.'}>{own ? 'Offer my pod' : 'Offer this pod'}</Button>
     </form>
     {offer && <p>The offer is open until {clockTime(offer.expiresAt)}.</p>}
-    {offer?.offlineDeath && <>
+    <StatusMessage>{ended ? 'Your offer has ended, and the pod did not change hands. The code still works until it expires.' : ''}</StatusMessage>
+    {offer?.confirm && <>
       <StatusMessage priority="critical">Another character sleeps in this pod while its player is away. It dies for good if you give the pod away.</StatusMessage>
-      <Button variant="danger" unavailable={!!closed} onClick={() => requests.send({ kind: 'confirm-transfer-death', ...offer.request, offlineRunId: offer.offlineDeath! },
+      <Button variant="danger" unavailable={!!closed} onClick={() => requests.send({ kind: 'confirm-transfer-death', proposalId: offer.proposalId, ...offer.confirm! },
         'You confirmed the death of the sleeping character. The other traveler can move in now.')}>Let the sleeping character die</Button>
     </>}
   </section>

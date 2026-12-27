@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 13
-export const gameplaySubprotocol = 'salimon.gameplay.v13'
+export const gameplayVersion = 14
+export const gameplaySubprotocol = 'salimon.gameplay.v14'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -336,6 +336,17 @@ export interface PodView {
 }
 const podStates = ['own', 'foreign', 'occupied', 'broken'] as const
 
+export interface TransferRequestView {
+  readonly proposalId: string
+  readonly expiresAt: string
+}
+
+export interface PodOfferView extends TransferRequestView {
+  readonly podId: string
+  /** Present while the owner still has to confirm with `confirm-transfer-death` that a character asleep in the pod dies. */
+  readonly confirm?: { readonly runId: string; readonly offlineRunId: string }
+}
+
 export type ClimateView = Climate
 export interface ExposureView {
   readonly radiation: number
@@ -380,7 +391,10 @@ export interface VisibleSnapshot {
     readonly notebook?: NotebookView
     /** Present while this connection follows a marker. */
     readonly guidance?: GuidanceView
-    readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
+    /** A pod that someone offers this character. It is absent as soon as the offer ended or could not settle any more. */
+    readonly transferRequest?: TransferRequestView
+    /** The open offer that this character made as the owner of a Scout. */
+    readonly podOffer?: PodOfferView
   }
 }
 
@@ -718,6 +732,19 @@ function validPod(value: unknown) {
   return pod !== null && exact(pod, ['id', 'state']) && id(pod.id) && podStates.includes(pod.state as PodView['state'])
 }
 
+const time = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value))
+function validTransferRequest(value: unknown) {
+  const request = fields(value)
+  return request !== null && exact(request, ['proposalId', 'expiresAt']) && id(request.proposalId) && time(request.expiresAt)
+}
+function validPodOffer(value: unknown) {
+  const offer = fields(value)
+  if (!offer || !id(offer.proposalId) || !id(offer.podId) || !time(offer.expiresAt)) return false
+  if (!Object.hasOwn(offer, 'confirm')) return exact(offer, ['proposalId', 'podId', 'expiresAt'])
+  const confirm = fields(offer.confirm)
+  return exact(offer, ['proposalId', 'podId', 'expiresAt', 'confirm']) && confirm !== null && exact(confirm, ['runId', 'offlineRunId']) && id(confirm.runId) && id(confirm.offlineRunId)
+}
+
 function validSelf(value: unknown) {
   const self = fields(value)
   if (!self || !id(self.characterId) || !counter(self.lastProcessedInputSequence)) return false
@@ -726,16 +753,12 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance], ['transferRequest', validTransferRequest], ['podOffer', validPodOffer]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)
   }
-  if (!Object.hasOwn(self, 'transferRequest')) return exact(self, expected)
-  const request = fields(self.transferRequest)
-  return exact(self, [...expected, 'transferRequest']) && request !== null &&
-    exact(request, ['proposalId', 'expiresAt']) && id(request.proposalId) &&
-    typeof request.expiresAt === 'string' && Number.isFinite(Date.parse(request.expiresAt))
+  return exact(self, expected)
 }
 
 export function decodeGameplayMessage(text: string): GameplayMessage {

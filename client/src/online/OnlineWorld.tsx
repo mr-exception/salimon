@@ -73,7 +73,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
   }, [online, input])
 
   const live = status.kind === 'live'
-  const binding = online?.connection.binding
+  const binding = online?.connection.binding, own = client?.requests.state().self
   const { frame } = shown
   /** A lost connection only interrupts. The last character is gone once play has ended. */
   const playing = live || (status.kind === 'connecting' || status.kind === 'offline') && status.returning
@@ -137,7 +137,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
     <Dialog open={leaving} title={onlineText.leaveTitle} initialFocus="heading" dismissLabel={onlineText.stay} onDismiss={() => setLeaving(false)}
       actions={<Button variant="danger" pending={pending} onClick={leave}>{onlineText.leave}</Button>}>
       <p>{onlineText.leaveWarning}</p>
-      <StatusMessage priority="critical">{binding?.podId === null ? onlineText.leaveWithoutPod : binding?.offered ? onlineText.leaveAfterOffer : ''}</StatusMessage>
+      <StatusMessage priority="critical">{binding?.podId === null ? onlineText.leaveWithoutPod : own?.podOffer && own.podOffer.podId === own.podId ? onlineText.leaveAfterOffer : ''}</StatusMessage>
       <StatusMessage priority="error">{refused ? onlineText.leaveRefused : ''}</StatusMessage>
     </Dialog>
   </div>

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
-import { canonical, freshWorld, join, live, ownId, travel, type Player } from './online-world/players.ts'
+import { canonical, freshWorld, join, live, ownId, time, travel, type Player } from './online-world/players.ts'
 
 const pod = ({ page }: Player) => page.getByRole('dialog', { name: 'Stasis pod', exact: true })
 const press = (player: Player, name: string) => pod(player).getByRole('button', { name, exact: true }).click()
@@ -87,6 +87,21 @@ test('an owner without a pod gives the one in its Scout to a friend, and the sle
   await host!.page.screenshot({ path: info.outputPath('assign-warning-1280x800.png') })
   await choose('Reject')
   await expect(transfer.getByLabel('Server feedback')).toHaveText('You rejected the offer.')
+  // The second one runs out, and both sides see that without trying anything. Closing the panel does not hide an open one.
+  await offer()
+  await press(host!, 'Close Stasis pod')
+  await host!.page.getByRole('button', { name: 'Open Stasis pod' }).click()
+  await expect(pod(host!).getByRole('button', { name: 'Let the sleeping character die' })).toBeVisible()
+  await choose('Read the offer')
+  await choose('Accept the offer')
+  await expect(transfer.getByRole('button', { name: 'Move now and leave everything behind' })).toBeVisible()
+  await time(host!, { advanceS: 61 })
+  await expect(transfer.getByRole('region', { name: 'Offered pod' })).toHaveCount(0)
+  await expect(transfer).toContainText('The offer has ended. You did not move.')
+  await expect(pod(host!)).toContainText('Your offer has ended')
+  await expect(pod(host!).getByRole('button', { name: 'Let the sleeping character die' })).toHaveCount(0)
+  await host!.page.screenshot({ path: info.outputPath('offer-ended-host-1280x800.png') })
+  await friend!.page.screenshot({ path: info.outputPath('offer-ended-friend-1280x800.png') })
   await offer()
   await choose('Read the offer')
   await choose('Accept the offer')

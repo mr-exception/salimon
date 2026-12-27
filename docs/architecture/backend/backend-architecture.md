@@ -256,6 +256,13 @@ Transfer is refused while either participant lost health in the last 60 seconds.
 approved, confirmed and committed. The tick is checkpointed and stored like the condition, so neither a restart nor a new visit
 clears it. Nobody can fight yet, so nobody counts as being in combat.
 
+An open offer shows in the snapshots of both sides: the traveler sees `transferRequest`, and the owner of the Scout sees `podOffer`,
+which also asks for the death of a sleeper that it did not confirm yet. [`offers.ts`](../../../core/src/online/offers.ts) ends an
+offer after 60 seconds or with its code. It also compares the live facts that the offer depends on, such as both connections, the
+place of the owner, the pod, its holder and lost health. Only when one of them changes does Core check the stored offer again, so
+an open offer costs no database work. An offer that can no longer settle disappears from both snapshots. It moves nothing, and the
+code stays valid until it expires or is used.
+
 ### Live hazards
 
 The [environmental publication](../../../core/src/world/environment.ts) holds the

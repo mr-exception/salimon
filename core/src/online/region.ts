@@ -54,9 +54,10 @@ import { openGathering, type PlacedDeposit } from './gathering'
 import { openLandingSites } from './landing-sites'
 import { openLifetimes } from './lifetimes'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
+import { dueOffer } from './offers'
 import { openOrbitalWrecks } from './orbital-wrecks'
-import { applyChange, captureOnline, emptyWorld, hullsOf, inBerth, inWorld, restoreOnline, stepMachines, stepOnline, type Avatar,
-  lifecycleScope, type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
+import { applyChange, captureOnline, emptyWorld, hullsOf, inBerth, inWorld, podReachM, restoreOnline, stepMachines, stepOnline, type Avatar,
+  lifecycleScope, type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OfferCheckRequest, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner } from './scanner'
 import { besideShip, isStabilizerAction, linkedShips, openStabilizing, reachesMount } from './stabilizing'
 import { abilities, rested, stepVitals } from './vitals'
@@ -90,8 +91,6 @@ export interface OnlineRegionOptions {
   readonly clock?: Clock
 }
 
-// The published Scout fixtures share this ship-local interaction reach.
-const podReachM = 1.9
 const avatarRadiusM = 0.5
 const surfaceToleranceM = 0.01
 /** Where a ship's container is used. */
@@ -468,8 +467,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'submit-transfer': {
         const result = await invitations.submit(context, runId, intent.podId, intent.code, presenceRevision)
         const invitee = result.kind === 'pending' ? world.avatars[result.request.runId] : undefined
-        return { result, ...(result.kind === 'pending' && invitee && { change: { avatars: [{ ...invitee,
-          transferRequest: { proposalId: result.request.proposalId, expiresAt: result.expiresAt.toISOString() } }] } }) }
+        if (result.kind !== 'pending' || !invitee) return { result }
+        const { request: { proposalId }, expiresAt, offlineDeath } = result, leftMs = Math.max(0, expiresAt.getTime() - clock.now().getTime())
+        return { result, change: { avatars: [{ ...invitee, transferRequest: { proposalId, expiresAt: expiresAt.toISOString(),
+          expiresAtTick: String(BigInt(context.tick.tick) + BigInt(Math.floor(leftMs * 60 / 1000))), hostRunId: runId, podId: intent.podId, shipId: avatar.frame.supportId,
+          ...(offlineDeath !== null && { offlineDeath }) } }] } }
       }
       case 'review-transfer': {
         const result = await invitations.review(context, { runId, proposalId: intent.proposalId }, intent.decision)
@@ -478,7 +480,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       }
       case 'confirm-transfer-death': {
         const { runId: invitee, proposalId, offlineRunId } = intent
-        return { result: await invitations.confirmOfflineDeath(context, { runId: invitee, proposalId }, offlineRunId, true) }
+        const result = await invitations.confirmOfflineDeath(context, { runId: invitee, proposalId }, offlineRunId, true)
+        const offered = world.avatars[invitee], offer = offered?.transferRequest
+        if (result.kind !== 'confirmed' || offer?.proposalId !== proposalId) return { result }
+        const { offlineDeath, ...confirmed } = offer
+        return { result, change: { avatars: [{ ...offered!, transferRequest: confirmed }] } }
       }
       case 'move-items':
       case 'move-gear': {
@@ -650,7 +656,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   async function settleWear({ request, world }: LifecycleEffect, session: ClientSession) {
     for (const { runId, actorId, accountId, ownedShipId, frame, exposure } of Object.values(world.avatars)) {
       const involved = request.kind === 'crash' ? frame.supportId === request.shipId
-        : request.kind !== 'pod-failure' && request.kind !== 'expire-loot' && request.kind !== 'orbital-wreck' && accountId === ('avatar' in request ? request.avatar : request).accountId
+        : request.kind !== 'pod-failure' && request.kind !== 'expire-loot' && request.kind !== 'orbital-wreck' && request.kind !== 'check-offer' && accountId === ('avatar' in request ? request.avatar : request).accountId
       if (!involved || !exposure?.wear || !ownedShipId) continue
       await items.wear({ characterId: runId, actorId, regionId, shipId: ownedShipId }, inventory => wornInventory(inventory, exposure.wear), session)
     }
@@ -870,6 +876,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       avatars: inside.map(avatar => ({ ...avatar, frame: walking.outdoors(world, avatar.frame) })) } }
   }
 
+  /** Keep or end an open pod offer after something that it depends on changed. */
+  async function checkOffer({ avatar, proposalId, expired, witness, tick }: OfferCheckRequest, context: GameplayContext): Promise<{ result: Result; change: WorldChange }> {
+    const { transferRequest, ...rest } = avatar
+    const result = await invitations.recheck(context, { runId: avatar.runId, proposalId }, { expired, tick })
+    return { result, change: { avatars: [result.kind === 'pending' ? { ...rest, transferRequest: { ...transferRequest!, witness } } : rest] } }
+  }
+
   /** An abandoned Scout comes into view. */
   async function appear(request: OrbitalWreckRequest, { session, tick, epoch }: Commit): Promise<{ result: Result; change: WorldChange }> {
     const { operationId } = identify({ request })
@@ -899,6 +912,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       return { accountId: request.accountId, operationId: request.operationId, facts: request.intent }
     }
     const { accountId, runId, presenceRevision, connectionId } = request.avatar
+    if (request.kind === 'check-offer') {
+      const { proposalId, expired, tick } = request
+      return { accountId, facts: { kind: request.kind, proposalId, expired, tick }, operationId: 'check-offer:' + proposalId + ':' + tick }
+    }
     if (request.kind === 'gather') {
       const { depositId, remaining, carriedRevision } = request
       // Each item advances both balances, so one finished item can only ever settle under one identity.
@@ -930,6 +947,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         request.kind === 'pod-failure' ? await failPod(request, context, session) :
         request.kind === 'expire-loot' ? await expire(request, context, active) :
         request.kind === 'orbital-wreck' ? await appear(request, active) :
+        request.kind === 'check-offer' ? await checkOffer(request, context) :
         request.kind === 'gather' ? await settleGathered(request, session) :
         request.kind === 'visit' ? await settleVisit(request, session) :
         await settleAvatar(request.kind, request.avatar, context, session)
@@ -957,6 +975,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const powered = stepMachines(state, tick.tick)
         const flown = scanner.pulse(stabilizing.step(powered, flights.step(powered, tick), tick.tick, blocked.has(lifecycleScope)), tick)
         const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, avatar => climateOf(flown, avatar)), tick, commands, blocked, (state, at) => {
+          const offer = dueOffer(state, tick.fence, at)
+          if (offer) return { state, request: offer }
           const work = gathering.complete(state, at)
           return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) ?? lifetimes.due(work.state, tick) ?? orbital.due(work.state, tick.tick) }
         })

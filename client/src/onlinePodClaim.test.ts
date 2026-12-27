@@ -28,7 +28,7 @@ test('the codec knows the pod in reach, and both answers to a claim warning', ()
   for (const intent of [{ kind: 'confirm-claim', podId: 'pod-2' }, { kind: 'cancel-claim' }]) assert.throws(() => decodeGameplayCommand(command(intent)), /Invalid/)
 })
 
-test('the page learns from snapshots that its pod changed, and forgets what it offered', async t => {
+test('the page learns from snapshots that its pod changed, and forgets what it accepted', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const settled = () => new Promise(resolve => setImmediate(resolve))
   const socket = { sent: [] as { sequence: string; operationId?: string }[], close() {}, onopen: null, onerror: null, onclose: null, onmessage: null as ((event: MessageEvent) => void) | null,
@@ -48,19 +48,14 @@ test('the page learns from snapshots that its pod changed, and forgets what it o
   socket.say(snapshot({ podId: 'pod-1' }))
   const expiresAt = '2026-01-01T00:00:00.000Z', code = { text: 'AbCd1234', expiresAt }
   for (const [intent, result] of [[{ kind: 'issue-transfer-code' }, { kind: 'transfer-code', code: code.text, expiresAt }],
-    [{ kind: 'submit-transfer', podId: 'pod-1', code: 'EfGh5678' }, { kind: 'pending' }]] as const) {
+    [{ kind: 'review-transfer', proposalId: 'p', decision: 'approve' }, { kind: 'approved' }]] as const) {
     const asked = connection.request(intent, 'op')
     await answer(result)
     await asked
   }
   socket.say(snapshot({ podId: 'pod-1' }))
-  assert.deepEqual(connection.binding, { podId: 'pod-1', code, offered: true })
+  assert.deepEqual(connection.binding, { podId: 'pod-1', code, approvedId: 'p' })
   socket.say(snapshot({}))
-  assert.deepEqual(connection.binding, { podId: null, code })
-  // Offering the pod of someone else aboard the own Scout takes nothing from this character.
-  const asked = connection.request({ kind: 'submit-transfer', podId: 'pod-1', code: 'EfGh5678' }, 'op')
-  await answer({ kind: 'pending' })
-  await asked
   assert.deepEqual(connection.binding, { podId: null, code })
   socket.say(snapshot({ podId: 'pod-2' }))
   assert.deepEqual(connection.binding, { podId: 'pod-2', code })

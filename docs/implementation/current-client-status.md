@@ -199,7 +199,8 @@ A safe logout shows Core's estimate of how long the pod lasts before the player 
 is lost, the page asks for its outcome before it enters the world again, so a logout is never undone by reconnecting.
 Snapshots say which pod belongs to the character, and the condition panel warns while it has none. The
 [connection](../../client/src/online/connection.ts) keeps the transfer code, which stays in memory only. An owner who offered
-the pod is warned before leaving, because the other traveler can take it at any moment.
+the pod is warned before leaving, because the other traveler can take it at any moment. Both sides show an offer exactly as long
+as the snapshots do, also after closing the panel, and say so when it ends by itself.
 
 At [someone else's pod](../architecture/backend/backend-architecture.md#claiming-another-pod) the panel says what taking it means.
 If a character sleeps in it, a second warning asks for its death. A player whose character died that way learns why on return.

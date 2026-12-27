@@ -2,7 +2,7 @@ import { Button, EquipmentDialog } from '../ui/primitives.tsx'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
 import { clockTime } from './time.ts'
-import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
+import { PanelFeedback, RetryAction, useEndedOffer, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 import '../equipmentUi.css'
 
 const title = 'Stasis transfer', eyebrow = 'Move into the pod of another Scout'
@@ -12,11 +12,13 @@ const losses = 'Everything that your character carries and wears stays behind wh
 export function OnlineTransferPanel({ requests, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
   const { self, binding, closed } = state
+  const ended = useEndedOffer(self?.transferRequest?.proposalId, state, requests)
   if (!self) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
   const code = binding?.code
   return <div className="expedition-ui online-panel equipment-panel"><EquipmentDialog open title={title} eyebrow={eyebrow} onDismiss={onClose}
     feedback={<PanelFeedback state={state} />} actions={<RetryAction requests={requests} state={state} />}>
     {self.transferRequest && <PodOffer request={self.transferRequest} state={state} requests={requests} />}
+    <StatusMessage>{ended ? 'The offer has ended. You did not move. The owner can offer the pod again with the same code.' : ''}</StatusMessage>
     <section aria-label="Transfer code">
       <p>Create a code and tell it only to the owner of the Scout that you want to move to. The owner enters it at the pod. You decide at the end whether you move.</p>
       {code && <p className="transfer-code">Your code: <strong>{code.text}</strong><small>Valid until {clockTime(code.expiresAt)}. It is shown only here and works once.</small></p>}

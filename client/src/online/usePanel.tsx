@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { InterfaceCue } from '../audio/interfaceAudio.ts'
 import type { FeedbackPriority } from '../ui/feedback.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
@@ -40,6 +40,20 @@ export function usePanel({ requests, onCue }: Pick<OnlinePanelProps, 'requests' 
   useOutcomeCue(state, onCue)
   useEffect(() => () => requests.clear(), [requests])
   return state
+}
+
+const offerKinds = ['submit-transfer', 'review-transfer', 'confirm-transfer-death']
+
+/** Whether the pod offer that this panel showed ended without this player's doing. */
+export function useEndedOffer(proposalId: string | undefined, { phase, intent }: PanelState, requests: ShipRequests) {
+  const [shown, setShown] = useState(proposalId)
+  if (proposalId && proposalId !== shown) setShown(proposalId)
+  // While a request is open or was refused, its own outcome tells what happened.
+  const settled = intent?.kind === 'commit-transfer' || intent?.kind === 'review-transfer' && intent.decision === 'reject'
+  const ended = !!shown && !proposalId && (phase === 'idle' || phase === 'done' && !settled)
+  // What was said about the open offer is out of date now.
+  useEffect(() => { if (ended && intent && offerKinds.includes(intent.kind)) requests.clear() }, [ended])
+  return ended
 }
 
 const priorities: Readonly<Record<PanelState['phase'], FeedbackPriority>> =

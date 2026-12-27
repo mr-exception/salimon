@@ -20,7 +20,7 @@ class FakeSocket {
   send(text: string) { this.sent.push(decodeGameplayCommand(text)) }
   close() { this.closed = true }
   raw(data: string) { this.onmessage?.call(this as unknown as WebSocket, { data } as MessageEvent) }
-  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 13, ...message } as GameplayMessage)) }
+  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 14, ...message } as GameplayMessage)) }
   end(code: number, reason = '') { this.onclose?.call(this as unknown as WebSocket, { code, reason } as CloseEvent) }
   async answer(status: 'accepted' | 'rejected' | 'unavailable', result?: Record<string, unknown>) {
     const { sequence, operationId } = this.sent.at(-1)!
@@ -277,7 +277,7 @@ test('a character that leaves is not entered again, and dies without a pod', asy
   assert.deepEqual(connection.status, { kind: 'no-character', cause: 'unsafe-logout' })
 })
 
-test('the page remembers its transfer code, an offered pod and the pod it moved to', async t => {
+test('the page remembers its transfer code, what it accepted and the pod it moved to', async t => {
   const { connection, latest, pass } = await play(t)
   const ask = async (intent: Parameters<typeof connection.request>[0], result: Record<string, unknown>) => {
     const answer = connection.request(intent, 'op')
@@ -291,8 +291,6 @@ test('the page remembers its transfer code, an offered pod and the pod it moved 
   assert.deepEqual(await ask({ kind: 'issue-transfer-code' }, { kind: 'transfer-code', code: null, expiresAt }), { podId: null })
   assert.deepEqual(await ask({ kind: 'review-transfer', proposalId: 'p', decision: 'approve' }, { kind: 'approved' }), { podId: null, approvedId: 'p' })
   assert.deepEqual(await ask({ kind: 'commit-transfer', proposalId: 'p' }, { kind: 'transferred', podId: 'pod-2' }), { podId: 'pod-2' })
-  assert.deepEqual(await ask({ kind: 'submit-transfer', podId: 'pod-2', code: 'AbCd1234' }, { kind: 'unavailable' }), { podId: 'pod-2' })
-  assert.deepEqual(await ask({ kind: 'submit-transfer', podId: 'pod-2', code: 'AbCd1234' }, { kind: 'pending' }), { podId: 'pod-2', offered: true })
   latest().end(1006)
   await pass(500)
   latest().say({ kind: 'connected', connectionId: 'c2' })

@@ -163,7 +163,6 @@ export class OnlineConnection {
     if (intent.kind === 'issue-transfer-code') this.binding = typeof result.code === 'string'
       ? { ...rest, code: { text: result.code, expiresAt: String(result.expiresAt) } } : rest
     else if (intent.kind === 'revoke-transfer-code') this.binding = rest
-    else if (intent.kind === 'submit-transfer' && result.kind === 'pending' && intent.podId === binding.podId) this.binding = { ...binding, offered: true }
     else if (intent.kind === 'review-transfer' && result.kind === 'approved') this.binding = { ...binding, approvedId: intent.proposalId }
     else if (intent.kind === 'commit-transfer') this.binding = { podId: String(result.podId) }
     return receipt
@@ -283,7 +282,7 @@ export class OnlineConnection {
     if (view.self) {
       this.lastSeen = view
       const { binding } = this, { podId = null } = view.self
-      // Another traveler can take the pod at any time. What was offered or accepted belonged to the old one.
+      // Another traveler can take the pod at any time. What was accepted belonged to the old one.
       if (binding && binding.podId !== podId) this.binding = { podId, ...(binding.code && { code: binding.code }) }
       this.failures = 0
       this.returning = true

@@ -42,6 +42,65 @@ Salimon uses a **persistent shared world**. Multiplayer is not a separate sessio
 - Visiting players may walk inside and interact with other modules, including weapons, repair, cargo and machinery unless a later system-specific rule restricts an interaction.
 - There is no general invitation/role system required for basic access; physical access to the ship is the main gate.
 - When the owner disconnects, remove their avatar and release cockpit authority. Passengers remain aboard and cannot pilot the owner's ship. Ship motion and machinery continue. A friend may build an unassigned pod, redeem a living player's one-hour code and obtain **explicit online approval** for transfer; transfer drops that player's ordinary gear/suit as recoverable loot and switches only pod binding, not ship ownership.
+## Direct trading (approved 2026-12-27)
+
+The owner approved direct trading between players on 2026-12-27, recorded in [#1351](https://github.com/mr-exception/salimon/issues/1351):
+
+- Two players meet in the world and offer each other items or equipment that their characters carry.
+- Both confirm the same terms. Changing an offer takes back both confirmations.
+- The server settles the whole exchange at once, or nothing of it.
+- One side may offer nothing, which makes the trade a gift.
+
+This milestone has no marketplace, no fee, no currency and no trade over a distance. Ships, pods, permissions, tool upgrades, discoveries and other
+progress are not items and cannot be traded. The physical currencies of the [economy model](#confirmed-economy-model) and trades with NPCs stay future work.
+
+[D1.7](../characters/character-lifecycle-d1.md#d17--primary-items) decides what is tradable: every physical item, without exceptions for unique
+or mission-critical ones. [R1](../inventory/unified-item-inventory.md) decides how items are counted and what fits. Neither is repeated here.
+
+### Rules of a trade
+
+The approval sets no numbers. These rules follow from existing contracts and add no distance, time limit or item class.
+
+| Topic | Rule | Follows from |
+| --- | --- | --- |
+| Who | Two different living characters of connected players. Both are in the world, stand, and are awake enough to work. | Taking [public loot](../characters/loot-wreck-recovery-d2.md#d21--public-physical-loot) |
+| Where | Both are on the same ground, or aboard the same ship, wreck or station, as close to each other as loot has to be to take it. A door or hull between two frames separates them. | The same reach as for loot |
+| How many | A character has at most one trade, which starts with the invitation. | The same rule as for a [Stasis Transfer](../characters/character-lifecycle-d1.md#d14--transfer) |
+| Start | One player invites the other. The other accepts or rejects. Nobody can offer anything before that. | |
+| Offer | Whole items and loose gear of the character's own load. A suit brings its installed modules. Worn gear and modules in a worn suit have to be taken off first. A player changes only the own offer. | R1, and the rules for dropping things |
+| Confirm | Each player confirms exactly the terms that the page shows. Any change to an offer needs two new confirmations. An exchange of nothing for nothing cannot be confirmed. | Owner approval |
+| Capacity | Only the two loads after the exchange have to fit, so two full characters can swap. If one would not fit, nothing changes and both offers stay open. | R1 |
+| End | Either player can cancel at any time before the exchange. The trade also ends when one of them moves out of reach, sits down, enters a pod, loses the connection, leaves the world or dies. | |
+
+### Nothing is held back
+
+An offer reserves nothing. The items stay with their owner, who can still eat, drop, store or use them. This needs no new kind of custody, so no end
+of a trade has to give anything back, and nothing can be lost or doubled in between. The price is that an offer can become outdated:
+
+- If an owner no longer carries something that was offered, it leaves the offer.
+- Any change to what either character carries takes back both confirmations, even if the offers stay the same. Wear of gear does not count.
+- At the exchange the server checks both characters, both connections, their places, both loads and the terms once more in the same transaction.
+
+### Failures and repeats
+
+- The exchange changes both loads in one durable transaction. Counts, identities, condition and exact mass are the same before and after.
+- Repeating a request gives its first answer and never trades twice. If an answer is lost, asking again tells what happened.
+- An open trade lives only in the running server. A restart ends it, and nothing has moved. A finished exchange survives.
+- When requests compete, the server settles one after the other. A cancellation that comes after the exchange finds no trade any more.
+
+### What others see
+
+Only the two players see their trade. Each sees both offers, whether each one is confirmed, and what the other offers with its condition. Nobody
+sees what else the other one carries. If the exchange would not fit, both only learn whose load is too full. Everyone nearby sees the characters as before, and
+nothing shows that they trade.
+
+### Limits of this milestone
+
+A trade has no time limit, because distance and connection already end it. Nothing stops a player from inviting the same person again and again. The
+invited one can reject or walk away. Limits against that, a trade history and secure trade over a distance would need new decisions, and nothing depends on them yet.
+
+Delivery is tracked in [#1352](https://github.com/mr-exception/salimon/issues/1352) to [#1355](https://github.com/mr-exception/salimon/issues/1355). See [delivery status](../../STATUS.md) for what works today.
+
 ## PvP and conflict
 PvP is a natural part of the world.
 - Players may damage one another.

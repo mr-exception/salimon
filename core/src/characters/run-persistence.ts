@@ -52,6 +52,8 @@ export interface CharacterRun<Inventory extends Document> {
   readonly vitals?: SurvivalState
   /** Exposure meters at that time. Nothing recovers or builds up out of the world. */
   readonly exposure?: { readonly radiation: string; readonly poison: string }
+  /** Universe tick at which the character last lost health, as of its latest exit. */
+  readonly damagedAt?: string
   readonly carried: { readonly regionId: string; readonly shipId: string; readonly revision: number; readonly inventory: Inventory }
 }
 

@@ -28,10 +28,13 @@ export function stepVitals(state: OnlineState, fence: number, tick: string, clim
   const live = (avatar: Avatar): Avatar => {
     const { exposure, ...rest } = avatar
     const hazards = climateOf && exposeTo(climateOf(avatar), exposure, state.cargo[avatar.runId]?.inventory.equipment)
-    const vitals = { ...advanceSurvival(vitalsOf(avatar, tick), 1, hazards?.damage, liveHungerPerTick), offlineAtMs: timeAt(tick) }
+    const before = vitalsOf(avatar, tick)
+    const vitals = { ...advanceSurvival(before, 1, hazards?.damage, liveHungerPerTick), offlineAtMs: timeAt(tick) }
+    // Starvation starts its count again when it takes health. Natural recovery in the same tick could hide a loss from the health itself.
+    const starved = before.starvationTicks > 0 && before.hunger === 0 && vitals.starvationTicks === 0
     // The dead keep what killed them until their death settles.
     const after = hazards ? hazards.after() : exposure
-    return { ...rest, vitals, ...(after && { exposure: after }) }
+    return { ...rest, vitals, ...(after && { exposure: after }), ...((starved || before.health > 0 && hazards?.after().harm) && { damagedAt: tick }) }
   }
   return { ...state, avatars: Object.fromEntries(Object.entries(state.avatars).map(([runId, avatar]) => [runId, inWorld(avatar, fence) ? live(avatar) : avatar])) }
 }

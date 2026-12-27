@@ -53,7 +53,7 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'cancel-claim': 'Nothing changed. That warning was already void.',
   'prepare-logout': 'You can only log out safely inside your own working pod.',
   'confirm-logout': 'You did not log out, because something changed since the estimate. Prepare again.',
-  'commit-transfer': 'You did not move. The offer may have ended, or the owner still has to confirm it.',
+  'commit-transfer': 'You did not move. The offer may have ended, the owner may still have to confirm it, or one of you lost health in the last minute.',
   'forecast-flight': 'No safe flight was found from here. Nothing has started.',
   'start-flight': 'The flight did not start. Plan it again to see what it needs.',
   'cancel-flight': 'This flight cannot stop safely now. It goes on.',
@@ -87,7 +87,7 @@ function declined({ kind, retryAt, reason }: GameplayResult, intent: PlayerInten
   if (kind === 'rate-limited') return `Too many wrong codes. Try again after ${clockTime(String(retryAt))}.`
   if (kind !== 'unavailable') return undefined
   return intent.kind === 'submit-transfer'
-    ? 'The pod was not offered. Check the code, stand next to your empty pod, and check that the other traveler is online.'
+    ? 'The pod was not offered. Check the code, stand next to your empty pod, and check that the other traveler is online. Neither of you may have lost health in the last minute.'
     : 'This offer has ended or something changed. Nothing moved. Ask for a new offer.'
 }
 

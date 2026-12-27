@@ -57,6 +57,11 @@ test('the page learns from snapshots that its pod changed, and forgets what it o
   assert.deepEqual(connection.binding, { podId: 'pod-1', code, offered: true })
   socket.say(snapshot({}))
   assert.deepEqual(connection.binding, { podId: null, code })
+  // Offering the pod of someone else aboard the own Scout takes nothing from this character.
+  const asked = connection.request({ kind: 'submit-transfer', podId: 'pod-1', code: 'EfGh5678' }, 'op')
+  await answer({ kind: 'pending' })
+  await asked
+  assert.deepEqual(connection.binding, { podId: null, code })
   socket.say(snapshot({ podId: 'pod-2' }))
   assert.deepEqual(connection.binding, { podId: 'pod-2', code })
 })

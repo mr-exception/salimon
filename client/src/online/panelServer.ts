@@ -16,7 +16,7 @@ export type PlayerIntent = Exclude<GameplayIntent, { readonly kind: 'enter' | 'm
 export interface PodBinding {
   /** The assigned pod, or null without one. */
   readonly podId: string | null
-  /** The pod was offered to another traveler, who may have taken it since. */
+  /** This pod was offered to another traveler, who may have taken it since. */
   readonly offered?: true
   /** The character's own transfer code. Core tells it once, and it is never stored. */
   readonly code?: { readonly text: string; readonly expiresAt: string }

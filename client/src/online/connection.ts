@@ -163,7 +163,7 @@ export class OnlineConnection {
     if (intent.kind === 'issue-transfer-code') this.binding = typeof result.code === 'string'
       ? { ...rest, code: { text: result.code, expiresAt: String(result.expiresAt) } } : rest
     else if (intent.kind === 'revoke-transfer-code') this.binding = rest
-    else if (intent.kind === 'submit-transfer' && result.kind === 'pending') this.binding = { ...binding, offered: true }
+    else if (intent.kind === 'submit-transfer' && result.kind === 'pending' && intent.podId === binding.podId) this.binding = { ...binding, offered: true }
     else if (intent.kind === 'review-transfer' && result.kind === 'approved') this.binding = { ...binding, approvedId: intent.proposalId }
     else if (intent.kind === 'commit-transfer') this.binding = { podId: String(result.podId) }
     return receipt

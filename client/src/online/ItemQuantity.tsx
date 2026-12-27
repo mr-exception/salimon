@@ -8,7 +8,7 @@ export function ItemQuantity({ itemId, count, most, verb, blocked, denial, onCho
   itemId: string; count: number
   /** How many can move at once. */
   most: number
-  verb: 'Take' | 'Drop'; blocked: PanelState['blocked']
+  verb: 'Take' | 'Drop' | 'Offer'; blocked: PanelState['blocked']
   /** Why not even one can move. */
   denial?: string | undefined
   onChoose: (count: number) => void
@@ -20,7 +20,7 @@ export function ItemQuantity({ itemId, count, most, verb, blocked, denial, onCho
     {most > 1 && <label>Quantity <select value={chosen} aria-label={`${itemName(itemId)} quantity`} onChange={event => setWanted(Number(event.target.value))}>
       {Array.from({ length: most }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
     </select></label>}
-    <Button variant={verb === 'Take' ? 'primary' : 'secondary'} unavailable={!!blocked} disabledReason={denial}
+    <Button variant={verb === 'Drop' ? 'secondary' : 'primary'} unavailable={!!blocked} disabledReason={denial}
       onClick={() => onChoose(chosen)}>{verb} {chosen || 1} {itemName(itemId)}</Button>
   </li>
 }

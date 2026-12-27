@@ -18,6 +18,7 @@ export interface PanelState extends RequestProgress {
   readonly self: OwnState | undefined
   readonly scout: PanelServer['scout']
   readonly ground: PanelServer['ground']
+  readonly partners: PanelServer['partners']
   readonly binding: PanelServer['binding']
   readonly live: boolean
   /** Why nothing can be requested now, not even by a character that is too tired to work. */
@@ -37,7 +38,7 @@ interface Pending {
 
 /** What a character can still do when it is exhausted. */
 const restfulKinds: ReadonlySet<PlayerIntent['kind']> = new Set(['eat', 'prepare-logout', 'confirm-logout', 'cancel-logout', 'confirm-claim', 'cancel-claim', 'unassign-pod', 'confirm-unassign', 'cancel-unassign', 'issue-transfer-code',
-  'revoke-transfer-code', 'submit-transfer', 'review-transfer', 'confirm-transfer-death', 'commit-transfer', 'record-mark', 'rename-marker'])
+  'revoke-transfer-code', 'submit-transfer', 'review-transfer', 'confirm-transfer-death', 'commit-transfer', 'cancel-trade', 'record-mark', 'rename-marker'])
 const restful = (intent: PlayerIntent) => intent.kind === 'interact' ? !['sit', 'gather'].includes(intent.action) : restfulKinds.has(intent.kind)
 
 const stabilizersRest = 'The stabilizers did not start. The other owner has to allow it, and nobody else may be turning that Scout.'
@@ -57,6 +58,11 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'prepare-logout': 'You can only log out safely inside your own working pod.',
   'confirm-logout': 'You did not log out, because something changed since the estimate. Prepare again.',
   'commit-transfer': 'You did not move. The offer may have ended, the owner may still have to confirm it, or one of you lost health in the last minute.',
+  'invite-trade': 'No trade started. You have to stand close together, and neither of you may be trading already.',
+  'accept-trade': 'The trade did not start. It may have ended because one of you moved.',
+  'offer-trade': 'Your offer did not change. The terms changed first, or the trade ended. Check them and try again.',
+  'confirm-trade': 'You did not confirm. The terms changed first, or the trade ended. Check them before you confirm again.',
+  'cancel-trade': 'This trade was already over. Check what you carry.',
   'forecast-flight': 'No safe flight was found from here. Nothing has started.',
   'start-flight': 'The flight did not start. Plan it again to see what it needs.',
   'cancel-flight': 'This flight cannot stop safely now. It goes on.',
@@ -103,6 +109,17 @@ const shows = (seen: { readonly revision: string } | undefined, committed: unkno
 /** A new mark has its own revision. A new or renamed marker shows with the load or by itself. */
 const noted = ({ notebook }: OwnState, { kind, revision }: GameplayResult) =>
   kind !== 'marked' || !notebook || typeof revision !== 'string' || BigInt(notebook.marks) >= BigInt(revision)
+
+/** A trade shows with the terms of the answer, or it is over. */
+const traded = ({ trade, tradeEnd }: OwnState, { kind, tradeId, tradeRevision }: GameplayResult) =>
+  kind === 'trade-ended' || kind === 'traded' ? trade?.tradeId !== tradeId : kind !== 'trade-changed' || typeof tradeRevision !== 'string' ||
+    (trade ? trade.tradeId !== tradeId || BigInt(trade.revision) >= BigInt(tradeRevision) : tradeEnd?.tradeId === tradeId)
+
+/** What the answer says decides the message, where one request can have different outcomes. */
+const outcomes: Readonly<Record<string, string>> = {
+  'confirm-claim': 'Nothing has changed yet. Read the warning first.', 'confirm-unassign': 'Nothing has changed yet. Read the warning first.',
+  traded: 'The trade is complete. Both of you have what you agreed on.',
+}
 
 /** Where these answers put the character. They name no revision, and older snapshots can still follow them. */
 const places: Readonly<Record<string, AboardScout['posture']>> = { seated: 'seated', 'in-pod': 'in-pod', transferred: 'in-pod' }
@@ -212,8 +229,9 @@ export class ShipRequests {
         return
       }
       const { answer } = pending
-      if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision) && noted(self, answer) && arrived(this.#server.scout, answer)) {
-        this.#finish({ phase: 'done', message: answer.kind === 'confirm-claim' || answer.kind === 'confirm-unassign' ? 'Nothing has changed yet. Read the warning first.' : pending.done, answer, intent: pending.intent })
+      // A restart ends every trade, so a new connection may never show it.
+      if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision) && noted(self, answer) && (resumed || traded(self, answer)) && arrived(this.#server.scout, answer)) {
+        this.#finish({ phase: 'done', message: outcomes[String(answer.kind)] ?? pending.done, answer, intent: pending.intent })
         return
       }
       if (resumed && this.#progress.phase === 'unanswered') {
@@ -233,9 +251,9 @@ export class ShipRequests {
   }
 
   #read(): PanelState {
-    const { self, scout, ground, binding, live } = this.#server
+    const { self, scout, ground, partners, binding, live } = this.#server
     const closed = closedReason(this.#server, this.#progress.phase)
-    return { ...this.#progress, self, scout, ground, binding, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
+    return { ...this.#progress, self, scout, ground, partners, binding, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
   }
 
   #publish() {

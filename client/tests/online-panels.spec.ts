@@ -1022,3 +1022,122 @@ test('the locker takes its materials, gives them back until it has all, and open
   // Crafting counts it with Scout Storage.
   expect((await page.evaluate(() => window.server.self!.ship!.stock)).mineral).toBe(10)
 })
+
+test('a trade shows both offers, takes confirmations back after a change and moves nothing before both confirm', async ({ page }, info) => {
+  await open(page, 'trade')
+  const dialog = page.getByRole('dialog', { name: 'Trade' }), press = (name: string) => dialog.getByRole('button', { name, exact: true }).click()
+  await expect(dialog).toContainText('Nobody is close enough to trade with.')
+  await page.evaluate(() => {
+    const { server } = window
+    server.partners = [{ id: 'run-2', direction: [1.5, 0] }, { id: 'run-3', direction: [0, -1] }]
+    server.publish()
+  })
+  await expect(dialog.getByRole('listitem')).toHaveText([/Traveler → right/, /Traveler ↑ up/])
+  await page.screenshot({ path: info.outputPath('trade-partners.png') })
+  await dialog.getByRole('listitem').filter({ hasText: 'right' }).getByRole('button').click()
+  await expect(feedback(page)).toHaveText('You asked for a trade.')
+  await expect(dialog).toContainText('You asked the other traveler (→ right).')
+  await press('Take the request back')
+  await expect(feedback(page)).toHaveText('You took your request back.')
+  await expect(dialog).not.toContainText('Your last trade')
+  // Now the other one asks.
+  await page.evaluate(() => {
+    const { server } = window, nothing = { items: {}, confirmed: false, overfull: false }
+    server.trading = { trade: { tradeId: 'trade:2', revision: '0', characterId: 'run-3', state: 'invited', own: nothing, other: nothing } }
+    server.publish()
+  })
+  await expect(dialog).toContainText('The other traveler (↑ up) wants to trade with you.')
+  await page.screenshot({ path: info.outputPath('trade-invited.png') })
+  // Everything can be done with the keyboard.
+  await dialog.getByRole('button', { name: 'Accept' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(feedback(page)).toHaveText('You accepted. Now both of you can offer something.')
+  const give = dialog.getByRole('region', { name: 'You give' }), get = dialog.getByRole('region', { name: 'You get' }), confirm = dialog.getByRole('button', { name: 'Confirm these terms' })
+  await expect(confirm).toHaveAttribute('aria-disabled', 'true')
+  await dialog.getByLabel('Banded mineral quantity').selectOption('2')
+  await press('Offer 2 Banded mineral')
+  await expect(feedback(page)).toHaveText('You offer 2 more Banded mineral.')
+  await press('Offer Basic spacesuit')
+  await expect(give).toContainText('Banded mineral × 2')
+  await expect(give).toContainText('with Poison module · Tier 1')
+  await expect(dialog).toContainText('This is a gift. You get nothing in return.')
+  await press('Keep Basic spacesuit')
+  await expect(give).not.toContainText('Basic spacesuit')
+  await page.evaluate(() => { const { server } = window; server.trading = { trade: server.terms(undefined, { items: { biomass: 3 }, gear: [] }) }; server.publish() })
+  await expect(get).toContainText('Plate biomass × 3')
+  await confirm.click()
+  await expect(feedback(page)).toHaveText('You confirmed. The other traveler has to confirm too.')
+  await expect(give).toContainText('confirmed')
+  await dialog.evaluate(element => { element.scrollTop = 0 })
+  await page.screenshot({ path: info.outputPath('trade-confirmed.png') })
+  expect(await page.evaluate(() => window.server.goods.inventory.items)).toEqual({ mineral: 3, biomass: 2 })
+
+  // The other one changes its offer just before this player confirms what it no longer sees.
+  await page.evaluate(() => { const { server } = window; server.trading = { trade: server.terms(undefined, { items: { biomass: 1 }, gear: [] }) }; server.publish() })
+  await expect(give).not.toContainText('confirmed')
+  await page.evaluate(() => {
+    const { server } = window
+    server.network = 'hold'
+    document.querySelectorAll<HTMLElement>('dialog button').forEach(button => { if (button.textContent === 'Confirm these terms') button.click() })
+    server.trading = { trade: server.terms(undefined, { items: { biomass: 5 }, gear: [] }) }
+    server.release()
+    server.network = 'up'
+  })
+  await expect(feedback(page)).toHaveText(/You did not confirm/)
+
+  // A lost answer is asked again and settles once.
+  await page.evaluate(() => {
+    const { server } = window, trade = server.trading.trade!
+    server.trading = { trade: { ...trade, other: { ...trade.other, confirmed: true } } }
+    server.network = 'lose'
+    server.publish()
+  })
+  await expect(dialog).toContainText('Your confirmation completes the exchange.')
+  await confirm.click()
+  await expect(feedback(page)).toHaveText(/Connection lost/)
+  await page.evaluate(() => window.server.reconnect())
+  await expect(feedback(page)).toHaveText('The trade is complete. Both of you have what you agreed on.')
+  expect(await page.evaluate(() => window.server.goods.inventory.items)).toEqual({ mineral: 1, biomass: 7 })
+  const confirmations = await page.evaluate(() => window.server.requests.filter(({ intent }) => intent.kind === 'confirm-trade').map(({ operationId }) => operationId))
+  expect(confirmations.at(-1)).toBe(confirmations.at(-2))
+})
+
+test('a trade that would be too heavy cannot be confirmed, and one that the other player ends says so', async ({ page }, info) => {
+  await page.setViewportSize({ width: 900, height: 600 })
+  await open(page, 'trade')
+  const dialog = page.getByRole('dialog', { name: 'Trade' }), confirm = dialog.getByRole('button', { name: 'Confirm these terms' })
+  await page.evaluate(() => {
+    const { server } = window, nothing = { items: {}, confirmed: false, overfull: false }
+    server.partners = [{ id: 'run-2', direction: [-1, 1] }]
+    server.theirs = { ...server.theirs, items: { mineral: 9 } }
+    server.trading = { trade: { tradeId: 'trade:1', revision: '1', characterId: 'run-2', state: 'open', own: nothing, other: nothing } }
+    server.trading = { trade: server.terms(undefined, { items: { mineral: 4 }, gear: [] }) }
+    server.publish()
+  })
+  await expect(dialog).toContainText('You could not carry everything after this trade.')
+  await expect(confirm).toHaveAttribute('aria-disabled', 'true')
+  await dialog.getByRole('region', { name: 'Agreement' }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('trade-overfull-900x600.png') })
+  await page.evaluate(() => { window.server.fatigue = 0; window.server.publish() })
+  await expect(dialog.getByRole('button', { name: 'Offer 1 Banded mineral' })).toHaveAttribute('aria-disabled', 'true')
+  await page.evaluate(() => {
+    const { server } = window
+    server.fatigue = 1
+    server.trading = { tradeEnd: { tradeId: 'trade:1', outcome: 'ended' } }
+    server.publish()
+  })
+  await expect(dialog).toContainText('Your last trade ended without an exchange. You keep what you offered.')
+  expect(await requests(page)).toEqual([])
+  // This player confirms first, and the other one completes the exchange.
+  await page.evaluate(() => {
+    const { server } = window, nothing = { items: {}, confirmed: false, overfull: false }
+    server.trading = { trade: { tradeId: 'trade:3', revision: '1', characterId: 'run-2', state: 'open', own: nothing, other: nothing } }
+    server.trading = { trade: server.terms({ items: { mineral: 1 }, gear: [] }, undefined) }
+    server.publish()
+  })
+  await confirm.click()
+  await expect(feedback(page)).toHaveText(/The other traveler has to confirm too/)
+  await page.evaluate(() => { const { server } = window; server.trading = { tradeEnd: { tradeId: 'trade:3', outcome: 'completed' } }; server.publish() })
+  await expect(dialog).toContainText('Your last trade is complete.')
+  await expect(feedback(page)).toHaveCount(0)
+})

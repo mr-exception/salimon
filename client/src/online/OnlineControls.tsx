@@ -19,6 +19,7 @@ import { OnlineLootPanel } from './OnlineLootPanel.tsx'
 import { OnlineGuidance, OnlineNotebookPanel } from './OnlineNotebookPanel.tsx'
 import { OnlinePodPanel } from './OnlinePodPanel.tsx'
 import { OnlineStoragePanel } from './OnlineStoragePanel.tsx'
+import { OnlineTradePanel } from './OnlineTradePanel.tsx'
 import { OnlineTransferPanel } from './OnlineTransferPanel.tsx'
 import { onlineGuide } from './guide.ts'
 import type { Notebook } from './notebook.ts'
@@ -32,7 +33,7 @@ import { atEdge } from './world.ts'
 const panels = {
   storage: memo(OnlineStoragePanel), core: memo(OnlineCorePanel), fabricator: memo(OnlineFabricatorPanel),
   cockpit: memo(OnlineCockpitPanel), bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel), loot: memo(OnlineLootPanel), locker: memo(OnlineLockerPanel),
-  pod: memo(OnlinePodPanel), notebook: memo(OnlineNotebookPanel), transfer: memo(OnlineTransferPanel),
+  pod: memo(OnlinePodPanel), notebook: memo(OnlineNotebookPanel), transfer: memo(OnlineTransferPanel), trade: memo(OnlineTradePanel),
 } as const
 const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench', cockpit: 'Scout cockpit', locker: 'Utility locker' } as const
 
@@ -41,6 +42,7 @@ function describe(use: Use): readonly [name: string, action: string] {
     case 'door': return use.across ? ['Door of the other Scout', use.closed ? onlineText.openOtherDoor : onlineText.closeOtherDoor] : ['Aft boarding door', use.closed ? onlineText.openDoor : onlineText.closeDoor]
     case 'fixture': return [fixtureNames[use.fixture], `Open ${fixtureNames[use.fixture]}`]
     case 'pod': return ['Stasis pod', 'Open Stasis pod']
+    case 'trade': return ['Another traveler', 'Trade']
     case 'loot': return ['Dropped belongings', 'Search dropped belongings']
     case 'outcrop': return [itemName(use.itemId), `Gather ${itemName(use.itemId)}`]
   }
@@ -79,7 +81,7 @@ export function OnlineControls({ online, requests, notebook, frame, live, quiet,
   }
   const act = async (use: Use) => {
     if (use.kind === 'fixture') { show(use.fixture); return }
-    if (use.kind === 'loot' || use.kind === 'pod') { show(use.kind); return }
+    if (use.kind === 'loot' || use.kind === 'pod' || use.kind === 'trade') { show(use.kind); return }
     if (use.kind === 'door') {
       requests.send({ kind: 'interact', action: use.closed ? 'open' : 'close', targetId: use.shipId + ':entry' }, '')
       return
@@ -120,6 +122,7 @@ export function OnlineControls({ online, requests, notebook, frame, live, quiet,
     {live && <>
       <OnlineVitals self={self} darkCockpit={cockpitDark(self, frame.own.posture)} />
       <OnlineInventory state={state} requests={requests} onEquipment={() => show('equipment')}>
+        {self?.trade && <Button onClick={() => show('trade')}>{self.trade.state === 'invited' ? 'Someone wants to trade' : 'Go on trading'}</Button>}
         <Button variant={self?.transferRequest ? 'primary' : 'secondary'} onClick={() => show('transfer')}>{self?.transferRequest ? 'Someone offers you a pod' : 'Stasis transfer'}</Button>
         <Button variant="secondary" onClick={() => show('notebook')}>Field notebook <KeyHint>M</KeyHint></Button>
         <Button variant="secondary" onClick={askHelp}>{onlineText.help} <KeyHint>F1</KeyHint></Button>

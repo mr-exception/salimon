@@ -3,12 +3,13 @@ import { freshEquipment, type EquipmentState } from '../../../core/src/crafting/
 import { freshGearBench, gearJobTicks } from '../../../core/src/crafting/gear-bench.ts'
 import { applyGearCommand } from '../../../core/src/crafting/gear-command.ts'
 import { depositGear, withdrawGear } from '../../../core/src/crafting/gear-custody.ts'
+import { exchange, overfull } from '../../../core/src/crafting/exchange.ts'
 import { nextToolUpgrade } from '../../../core/src/crafting/gear-recipes.ts'
 import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { addCountItem, removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
 import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage,
-  NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type MeetingRefusal, type ShipView, type StabilizerProgram, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+  NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type TradeSideView, type MeetingRefusal, type ShipView, type StabilizerProgram, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
 import { describeMark, recordMark } from '../../../core/src/exploration/field-marks.ts'
 import { LANDMARK_LABELS, type FieldMark, type RegionVisit } from '../../../core/src/exploration/surface-field.ts'
 import { MARKER_KIT_ID } from '../../../core/src/crafting/scoutFabricator.ts'
@@ -21,7 +22,7 @@ import { finishLocker, lockerBuilt, lockerStoreId, UTILITY_LOCKER } from '../../
 import { freshScoutModules, moduleView, upgradeView } from '../../../core/src/ship/scout-modules.ts'
 import type { AboardScout } from '../../src/online/world.ts'
 import { placeIdOf, type Ground, type NotebookServer } from '../../src/online/notebook.ts'
-import type { OwnState, PanelServer, QuickIntent, PodBinding, PlayerIntent } from '../../src/online/panelServer.ts'
+import type { OwnState, Partner, PanelServer, QuickIntent, PodBinding, PlayerIntent } from '../../src/online/panelServer.ts'
 
 type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
 type Answer = Pick<Receipt, 'status' | 'result'>
@@ -67,6 +68,10 @@ export class SampleServer implements PanelServer, NotebookServer {
   pod: OwnState['pod'] = { id: 'pod-1', state: 'own' }
   /** The open pod offers that this character made and got. */
   offers: Pick<OwnState, 'podOffer' | 'transferRequest'> = {}
+  partners: readonly Partner[] = []
+  /** The character's trade, and what the other one carries. */
+  trading: Pick<OwnState, 'trade' | 'tradeEnd'> = {}
+  theirs: ResourceInventory = { ...startingResourceInventory(), items: { biomass: 5 } }
   characterId = 'run-1'
   fatigue = 1
   /** Where the character stands, and what that does to it. */
@@ -175,6 +180,7 @@ export class SampleServer implements PanelServer, NotebookServer {
       notebook: { marks: String(this.marks.revision), visits: String(this.visits.revision), markers: String(this.markers.revision) },
       ...(this.followed && { guidance: { markerId: this.followed, distanceM: 0, direction: [0, 0] } }), ship: this.#ship(),
       ...(this.binding.podId && { podId: this.binding.podId }), ...(this.pod && { pod: this.pod }), ...this.offers,
+      ...(this.partners.length && { partners: this.partners.map(({ id }) => id) }), ...this.trading,
       ...(this.inReach && { storage: opened.map(({ id, items = {}, equipment, capacityGrams, capacitySlots = 0 }) =>
         ({ id, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) })) }) }
     const message = decodeGameplayMessage(encodeGameplayMessage({ version: 16, kind: 'snapshot', tick: '1', catalogRevision: 'sample', entities: [], self }))
@@ -210,7 +216,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     try {
       const told = !('carriedRevision' in intent) && this.told.shift()
       if (told) return { status: 'accepted', result: told }
-      const answer = this.#fly(intent) ?? this.#stabilize(intent) ?? this.#write(intent)
+      const answer = this.#trade(intent) ?? this.#fly(intent) ?? this.#stabilize(intent) ?? this.#write(intent)
       if (answer) return answer
       if (!('carriedRevision' in intent) || intent.carriedRevision !== String(this.carriedRevision) || this.fatigue === 0) return { status: 'rejected' }
       const shipSide = 'shipRevision' in intent ? intent.shipRevision : 'storedRevision' in intent ? intent.storedRevision : undefined
@@ -225,6 +231,49 @@ export class SampleServer implements PanelServer, NotebookServer {
       this.toolUpgrades = tool
       return { status: 'rejected' }
     }
+  }
+
+  /** The other character answers only when a test says so. */
+  #trade(intent: PlayerIntent): Answer | undefined {
+    if (!intent.kind.endsWith('-trade')) return
+    const { trade } = this.trading, changed = (next: NonNullable<OwnState['trade']>): Answer => {
+      this.trading = { trade: next }
+      return { status: 'accepted', result: { kind: 'trade-changed', tradeId: next.tradeId, tradeRevision: next.revision } }
+    }
+    if (intent.kind === 'invite-trade') {
+      if (trade || !this.partners.some(({ id }) => id === intent.characterId)) return { status: 'rejected' }
+      const nothing = { items: {}, confirmed: false, overfull: false }
+      return changed({ tradeId: 'trade:1', revision: '0', characterId: intent.characterId, state: 'inviting', own: nothing, other: nothing })
+    }
+    if (!('tradeId' in intent) || trade?.tradeId !== intent.tradeId) return { status: 'rejected' }
+    if (intent.kind === 'cancel-trade') {
+      this.trading = { tradeEnd: { tradeId: trade.tradeId, outcome: 'ended' } }
+      return { status: 'accepted', result: { kind: 'trade-ended', tradeId: trade.tradeId } }
+    }
+    if (intent.kind === 'accept-trade') return changed({ ...trade, state: 'open', revision: String(Number(trade.revision) + 1) })
+    if (intent.tradeRevision !== trade.revision) return { status: 'rejected' }
+    if (intent.kind === 'offer-trade') return changed(this.terms(intent, undefined))
+    if (!trade.other.confirmed) return changed({ ...trade, own: { ...trade.own, confirmed: true } })
+    const gear = (side: TradeSideView) => (side.gear ?? []).filter(({ location }) => location.kind === 'inventory').map(({ id }) => id)
+    const [mine, theirs] = exchange([this.goods.inventory, this.theirs], [{ items: trade.own.items, gear: gear(trade.own) }, { items: trade.other.items, gear: gear(trade.other) }])
+    this.goods = { ...this.goods, inventory: mine }
+    this.theirs = theirs
+    this.carriedRevision++
+    this.trading = { tradeEnd: { tradeId: trade.tradeId, outcome: 'completed' } }
+    return { status: 'accepted', result: { kind: 'traded', tradeId: trade.tradeId, carriedRevision: String(this.carriedRevision) } }
+  }
+
+  /** The open trade with another offer of one side. */
+  terms(own: { readonly items: Readonly<Record<string, number>>; readonly gear: readonly string[] } | undefined, other: { readonly items: Readonly<Record<string, number>>; readonly gear: readonly string[] } | undefined) {
+    const trade = this.trading.trade!, loads = [this.goods.inventory, this.theirs] as const
+    const offers = [trade.own, trade.other].map((side, index) => [own, other][index] ??
+      { items: side.items, gear: (side.gear ?? []).filter(({ location }) => location.kind === 'inventory').map(({ id }) => id) }) as [NonNullable<typeof own>, NonNullable<typeof own>]
+    const after = exchange(loads, offers)
+    const side = (index: 0 | 1): TradeSideView => {
+      const { items, gear } = offers[index], pieces = ((loads[index].equipment?.instances ?? []) as readonly GearView[]).filter(({ id, location }) => gear.includes(id) || location.kind === 'installed' && gear.includes(location.suitId))
+      return { items, ...(pieces.length && { gear: pieces }), confirmed: false, overfull: overfull(after[index]) }
+    }
+    return { ...trade, state: 'open' as const, revision: String(Number(trade.revision) + 1), own: side(0), other: side(1) }
   }
 
   /** Units have no energy or wear here. Only their places change. */

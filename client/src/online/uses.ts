@@ -14,12 +14,14 @@ export type Use =
   | { readonly kind: 'outcrop'; readonly id: string; readonly itemId: string }
   | { readonly kind: 'loot' }
   | { readonly kind: 'pod' }
+  /** Everyone who is near enough to trade with. */
+  | { readonly kind: 'trade' }
 
 /** The published Scout fixtures share this reach. */
 const fixtureReachM = 1.9
 const fixtures = ['storage', 'core', 'fabricator', 'bench', 'cockpit'] as const
 
-/** Everything in reach, nearest first. */
+/** Everything in reach, nearest first. Other people come last, so that nobody gets between a player and its work. */
 export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
   const { self, scouts, objects, characters } = view
   const place = self && characters.get(self.characterId)?.place
@@ -58,5 +60,6 @@ export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
       offer({ kind: 'fixture', fixture: 'locker' }, [SCOUT_LOCKER.x, SCOUT_LOCKER.y], local, SCOUT_LOCKER.reachM)
     }
   }
-  return found.sort((a, b) => a.distanceM - b.distanceM).map(({ use }) => use)
+  const things = found.sort((a, b) => a.distanceM - b.distanceM).map(({ use }) => use)
+  return self.partners?.length || self.trade ? [...things, { kind: 'trade' }] : things
 }

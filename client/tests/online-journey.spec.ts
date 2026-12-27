@@ -4,10 +4,9 @@ import { outOf } from '../../core/src/movement/step.ts'
 import { onlineGuide } from '../src/online/guide.ts'
 import { spotOf, station } from '../src/online/world.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
-import { agrees, canonical, clickGround, distance, free, freshWorld, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
+import { agrees, canonical, carried, clickGround, distance, free, freshWorld, gather, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
 const self = (player: Player) => player.view().self!
-const carried = (player: Player, itemId: string) => self(player).cargo!.items[itemId] ?? 0
 const dialog = ({ page }: Player, name: string) => page.getByRole('dialog', { name, exact: true })
 
 /** A new character stands 14 m behind its own Scout. */
@@ -19,23 +18,6 @@ function home(player: Player) {
 
 /** Spots that Core's own journey uses to reach the fixtures. */
 const spots = { storage: [.7, 4.25], fabricator: [-.6, 3.9], bench: [1.2, -.1], core: [.9, 1.8] } as const satisfies Record<string, Point2>
-
-/** Work the nearest outcrop until the character carries enough. */
-async function gather(player: Player, itemId: string, name: string, count: number) {
-  const { page } = player
-  const start = canonical(player, ownId(player))
-  const [at] = [...player.view().objects.values()].filter(({ deposit }) => deposit?.itemId === itemId && deposit.remaining > count)
-    .map(({ place: { point } }) => point).sort((a, b) => distance(a, start) - distance(b, start))
-  await travel(player, [at![0], at![1] + 1.4])
-  await expect(page.locator('[data-prompt]')).toContainText('Gather ' + name)
-  await page.keyboard.press('e')
-  await expect(page.getByRole('progressbar', { name: 'Next item' })).toBeVisible()
-  await expect.poll(() => carried(player, itemId)).toBeGreaterThanOrEqual(count)
-  await page.screenshot({ path: test.info().outputPath(itemId + '-1280x800.png') })
-  await page.getByRole('button', { name: 'Stop gathering' }).click()
-  await expect(page.getByRole('progressbar', { name: 'Next item' })).toBeHidden()
-  await expect(page.locator(`[data-item="${itemId}"]`)).toContainText(`× ${carried(player, itemId)}`)
-}
 
 test.beforeEach(freshWorld)
 test.afterEach(async ({ browser }) => { for (const context of browser.contexts()) await context.close() })

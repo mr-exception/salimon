@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Browser, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 import { decodeGameplayCommand, decodeGameplayMessage, type GameplayResult } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
@@ -169,4 +169,24 @@ export async function travel(player: Player, goal: Point2) {
     }, { intervals: [50] }).toMatch(/^(arrived|stopped)$/)
   }
   throw Error('Destination was not reached')
+}
+
+/** How many of these items Core lets a character carry now. */
+export const carried = (player: Player, itemId: string) => player.view().self!.cargo!.items[itemId] ?? 0
+
+/** Work the nearest outcrop until the character carries enough. */
+export async function gather(player: Player, itemId: string, name: string, count: number) {
+  const { page } = player
+  const start = canonical(player, ownId(player))
+  const [at] = [...player.view().objects.values()].filter(({ deposit }) => deposit?.itemId === itemId && deposit.remaining > count)
+    .map(({ place: { point } }) => point).sort((a, b) => distance(a, start) - distance(b, start))
+  await travel(player, [at![0], at![1] + 1.4])
+  await expect(page.locator('[data-prompt]')).toContainText('Gather ' + name)
+  await page.keyboard.press('e')
+  await expect(page.getByRole('progressbar', { name: 'Next item' })).toBeVisible()
+  await expect.poll(() => carried(player, itemId)).toBeGreaterThanOrEqual(count)
+  await page.screenshot({ path: test.info().outputPath(itemId + '-1280x800.png') })
+  await page.getByRole('button', { name: 'Stop gathering' }).click()
+  await expect(page.getByRole('progressbar', { name: 'Next item' })).toBeHidden()
+  await expect(page.locator(`[data-item="${itemId}"]`)).toContainText(`× ${carried(player, itemId)}`)
 }

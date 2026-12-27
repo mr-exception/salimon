@@ -4,11 +4,12 @@ import stationPublication from '../../../core/src/world/publications/starter-zon
 import type { FlightStatus, ScannerContact, VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
 import { dot, sub, type Vec3 } from '../math.ts'
 import { beyondHall, mooringAt } from '../../../core/src/movement/hall.ts'
-import { DOCKED, facesBack, into, outOf, type Placing } from '../../../core/src/movement/step.ts'
+import { DOCKED, facesBack, into, minus, outOf, type Placing } from '../../../core/src/movement/step.ts'
 import { LANDING_SITE } from '../../../core/src/world/landing-pad.ts'
 import { openGround, type GroundChart } from '../../../core/src/world/ground.ts'
 import { openStation, type StationPublication } from '../../../core/src/world/station.ts'
 import { SCOUT_ENTRY_REACH_M, SCOUT_POINTS, SCOUT_PORT_M, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
+import type { Partner } from './panelServer.ts'
 
 /** The world this build can draw and predict. Any other catalog needs another build. */
 export const onlineCatalog = {
@@ -163,6 +164,16 @@ export function aboardScout({ self, characters, scouts, contacts }: OnlineView, 
   return scout?.wreck ? undefined : scout && { positionM: scout.positionM, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId,
     ...(beside.length && { beside }),
     ...(self?.scanner && { scanner: { ...self.scanner, contacts } }), posture: own!.posture }
+}
+
+/** Where the characters are that Core lets the player trade with. */
+export function partnersOf({ self, characters, scouts }: OnlineView): readonly Partner[] {
+  const spot = (id: string) => { const place = characters.get(id)?.place; return place && spotOf(place, scouts) }
+  const own = self && spot(self.characterId)
+  return own ? (self.partners ?? []).flatMap(id => {
+    const other = spot(id)
+    return other ? [{ id, direction: minus(other.point, own.point) }] : []
+  }) : []
 }
 
 /** The Scout or wreck that the Scout is docked to, or else the closest one. */

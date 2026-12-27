@@ -31,12 +31,14 @@ export function groundOf({ self, characters, objects }: OnlineView): Ground | un
 }
 
 const directions = ['↑ up', '↗ up and right', '→ right', '↘ down and right', '↓ down', '↙ down and left', '← left', '↖ up and left']
-/** The way to a marker on the screen. The overhead view never turns. */
+/** A direction on the screen. The overhead view never turns. */
+export const onScreen = ([x, y]: readonly [number, number]) => directions[(Math.round(Math.atan2(x, -y) / (Math.PI / 4)) + 8) % 8]!
+/** The way to a marker. */
 export function guidanceText(name: string, guidance: { readonly distanceM: number; readonly direction: readonly [number, number] } | { readonly unavailable: true }) {
   if ('unavailable' in guidance) return `${name}: no guidance here. It works outdoors, up to 384 m away.`
-  const { distanceM, direction: [x, y] } = guidance
+  const { distanceM, direction } = guidance
   if (distanceM < 1) return `${name}: you are at the marker.`
-  return `${name}: ${directions[(Math.round(Math.atan2(x, -y) / (Math.PI / 4)) + 8) % 8]} · ${Math.round(distanceM)} m`
+  return `${name}: ${onScreen(direction)} · ${Math.round(distanceM)} m`
 }
 
 /** The other five sides of the planet, by axis and sign. The landing zone is in the middle of the first one. */

@@ -555,6 +555,16 @@ while Core is down.
 A new Scout can be placed over loot on a free
 site. The loot is kept, but nobody can reach the part of the ground under a hull.
 
+#### Trading
+
+[`trades.ts`](../../../core/src/online/trades.ts) holds the steps of a [direct trade](../../specifications/multiplayer/multiplayer-and-npc-interaction.md#direct-trading-approved-2026-12-27)
+as plain functions of the world: `decide` answers one request, and `keepTrades` ends trades whose characters are apart and takes back
+confirmations after a load changed. A trade has a revision that grows with every change of its terms, and each confirmation names the one that its
+player saw. Open trades reserve nothing, so they live only in the running region and are not in checkpoints.
+
+The second confirmation settles the [exchange of both loads](backend-persistence-recovery.md) in one transaction with the revisions of both loads.
+A repeated operation returns the first receipt.
+
 ### Live field journals
 
 Every living character has one private journal ([#1299](https://github.com/mr-exception/salimon/issues/1299)). The

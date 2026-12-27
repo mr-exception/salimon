@@ -250,6 +250,12 @@ Hunger waits while a character is out of the world. An empty stomach costs 1 HP 
 so a healthy character starves in about 33 minutes. Its death settles as a server event that no pod
 prevents: it ends the run with the cause `starvation` and leaves the carried items where it died.
 
+Each character also keeps the tick at which it last lost health to hunger or a hazard. Exposure that a suit absorbs, or that
+only builds up, does not count. As [D1.4](../../specifications/characters/character-lifecycle-d1.md#d14--transfer) requires, a Stasis
+Transfer is refused while either participant lost health in the last 60 seconds. Core checks both when the offer is made, read,
+approved, confirmed and committed. The tick is checkpointed and stored like the condition, so neither a restart nor a new visit
+clears it. Nobody can fight yet, so nobody counts as being in combat.
+
 ### Live hazards
 
 The [environmental publication](../../../core/src/world/environment.ts) holds the

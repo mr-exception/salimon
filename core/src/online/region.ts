@@ -283,8 +283,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       return { revision: ship.revision, hostName: account.username, shipName: account.username + '’s Scout',
         physicalOccupantRunId: occupantOf(pod)?.runId ?? null }
     },
-    // No live system can start combat or deal damage yet. Its owner must supply these facts when it is composed.
-    async combat() { return { active: false, lastDamageTick: null } },
+    // No live system can start combat yet. Its owner must supply that fact when it is composed.
+    async combat(run) {
+      const avatar = avatarOf(run)
+      return avatar ? { active: false, lastDamageTick: avatar.damagedAt ?? null } : null
+    },
     async arrival(_run, pod, tick) {
       return { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick.tick, ready: !occupantOf(pod),
         habitable: operationalPod(pod), outsideUnsafe: unsafeOutside(pod) }
@@ -373,13 +376,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     if (entered.kind === 'terminal') throw Error('Living run has a terminal outcome')
     const { presenceRevision, frame } = entered
     const pod = await assignedPodOf(run._id, session)
-    const meters = avatar ? avatar.exposure?.meters : run.exposure
+    const meters = avatar ? avatar.exposure?.meters : run.exposure, { damagedAt } = avatar ?? run
     return { result: { ...entered, shipId: run.ownedShipId, podId: pod?._id ?? null },
       change: { ...await resting(run._id, session), assigned: { runId: run._id, pod: pod && { podId: pod._id, shipId: pod.shipId } }, cargo: [{ runId: run._id, ...await items.carried(carrier(run), session) }],
         access: { runId: run._id, storage: await items.stored(regionId, run.actorId, session) },
         journal: { runId: run._id, ...await journals.read(run, session) },
         avatars: [{ runId: run._id, accountId, actorId: run.actorId, sessionId, connectionId, presenceRevision,
-          fence: context.tick.fence, frame, ownedShipId: run.ownedShipId, vitals: rested(avatar ?? run, context.tick.tick), ...(meters && { exposure: { meters } }) }] } }
+          fence: context.tick.fence, frame, ownedShipId: run.ownedShipId, vitals: rested(avatar ?? run, context.tick.tick), ...(meters && { exposure: { meters } }), ...(damagedAt !== undefined && { damagedAt }) }] } }
   }
 
   async function perform(request: Intent, context: GameplayContext, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
@@ -638,9 +641,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** Keep the condition of a character that leaves the world alive, so that its time away counts as rest. */
-  async function retire({ runId, vitals, exposure: { meters } = {} }: Avatar, session: ClientSession) {
+  async function retire({ runId, vitals, exposure: { meters } = {}, damagedAt }: Avatar, session: ClientSession) {
     if (vitals) await runs.updateOne({ _id: runId, version: 1, status: 'alive' },
-      { $set: { vitals, ...(meters && { exposure: meters }) }, ...(!meters && { $unset: { exposure: '' } }) }, { session })
+      { $set: { vitals, ...(meters && { exposure: meters }), ...(damagedAt !== undefined && { damagedAt }) }, ...(!meters && { $unset: { exposure: '' } }) }, { session })
   }
 
   /** Commit the module wear of everyone whose inventory this outcome can move, before it does. */

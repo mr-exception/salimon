@@ -43,6 +43,8 @@ export interface Avatar {
   readonly vitals?: SurvivalState
   /** Absent while no hazard has left a trace. */
   readonly exposure?: Exposure
+  /** The last tick at which it lost health. Exposure that takes no health does not count. */
+  readonly damagedAt?: string
   readonly grace?: { readonly expiresAtTick: string }
   readonly transferRequest?: { readonly proposalId: string; readonly expiresAt: string }
 }
@@ -461,9 +463,9 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     const { runId, fence } = changed
     const present = avatars[runId]
     // The character stayed awake while the outcome settled. During recovery the outcome is the later one.
-    const { exposure, ...others } = changed
+    const { exposure, damagedAt, ...others } = changed
     const avatar = present?.vitals && present.vitals.activeTicks > (changed.vitals?.activeTicks ?? 0)
-      ? { ...others, vitals: present.vitals, ...(present.exposure && { exposure: present.exposure }) } : changed
+      ? { ...others, vitals: present.vitals, ...(present.exposure && { exposure: present.exposure }), ...(present.damagedAt !== undefined && { damagedAt: present.damagedAt }) } : changed
     if (present?.fence === fence && change.inPlace?.includes(runId)) {
       const { seated, ...rest } = avatar
       avatars[runId] = { ...rest, frame: present.frame, ...(present.seated && { seated: true }) }

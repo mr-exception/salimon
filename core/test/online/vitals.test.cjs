@@ -65,6 +65,28 @@ test('an outcome never takes a character back to an earlier condition', () => {
   assert.equal(applyChange(state, { avatars: [back] }).avatars.a.vitals.fatigue, METER)
 })
 
+test('only lost health counts as damage, whatever else the tick does, and it is remembered', () => {
+  const run = (avatars, climate, ticks = 1) => {
+    let state = world(...avatars)
+    for (let tick = 1; tick <= ticks; tick++) state = stepVitals(state, fence, String(tick), () => climate)
+    return state
+  }
+  const safe = { temperatureC: 24, radiation: 0, toxicity: 0 }, radiant = { ...safe, radiation: 1 }
+  const hungry = { ...freshSurvival(), hunger: 0, starvationTicks: 598 }
+  const starved = run([avatar('a', { vitals: hungry }), avatar('b')], safe, 3)
+  assert.deepEqual([starved.avatars.a.vitals.health, starved.avatars.a.damagedAt, starved.avatars.b.damagedAt], [199, '2', undefined])
+  // Radiation first builds up without taking health.
+  const exposed = run([avatar('a')], radiant)
+  assert.ok(exposed.avatars.a.exposure.meters)
+  assert.equal(exposed.avatars.a.damagedAt, undefined)
+  const full = { exposure: { meters: { radiation: '100/1', poison: '0/1' } } }
+  assert.equal(run([avatar('a', full)], radiant, 2).avatars.a.damagedAt, '2')
+
+  assert.equal(restoreOnline(captureOnline(starved)).avatars.a.damagedAt, '2')
+  // An outcome that began before the damage does not hide it.
+  assert.equal(applyChange(starved, { avatars: [avatar('a', { vitals: { ...hungry, activeTicks: 1 } })] }).avatars.a.damagedAt, '2')
+})
+
 test('tiredness slows walking and gathering, and exhaustion ends work but not walking', () => {
   const radiusM = 100, walking = openWalking({ regionId: 'zone', planetId: 'planet', groundM: ([x, y, z]) => [x / y * radiusM, radiusM, z / y * radiusM],
     ground: openGround({ radiusM, zoneLimitM: 50, outerLimitM: 90 }) })

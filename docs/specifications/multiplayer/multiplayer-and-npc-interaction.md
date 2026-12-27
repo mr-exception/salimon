@@ -13,15 +13,20 @@ status: mixed-contract
 
 ## Current implementation and 2D presence boundary
 
-**No multiplayer server or NPC world exists in the current browser.** The local cockpit owner/chair reservation and Web Lock are **not** authoritative online admission, player presence, anti-cheat or reconnect. This document is future multiplayer design; implement authoritative actor/ship state separately before marking any session-crossing scenario complete.
+**The online game is a shared world with Core as its authority.** Players see each other, move, trade, dock and board in one world, and Core decides every
+result. [Delivery status](../../STATUS.md) and the [feature parity table](../../architecture/backend/client-migration-contract.md#feature-parity) name what works today. Public hosting is
+not established. There are no NPCs, no combat, no economy and no factions yet. Those parts of this document are design for later. In the local development build, the
+cockpit owner/chair reservation and Web Lock are **not** online admission, player presence or anti-cheat.
 
-When implemented, the world appearance remains overhead 2D: a pilot using the 3D radar stays seated and visible to others; disconnect removes the avatar and releases interactions. **Future login is at the assigned [Stasis Pod](../characters/stasis-pod-and-transfer.md), not the previous planet/ship position.** Pod loss while offline means death/fresh run; the last physical ship location alone does not determine pod-loss death. Combat damage stays ship-wide; deliberate modular dismantling is separate future construction.
+The world stays overhead 2D: a pilot in the cockpit stays seated and visible to others. After 60 seconds without a connection the avatar leaves the world and releases its
+interactions. **A character that left comes back at its assigned [Stasis Pod](../characters/stasis-pod-and-transfer.md), not at its last position.** Losing the pod while offline means death and a new
+run; the last place of the ship alone does not decide that. Combat damage stays ship-wide; deliberate modular dismantling is separate future construction.
 
 
 > Historical native evidence is available in the [archive](../../decisions/2d-migration-register.md); current delivery is tracked in [browser status](../../implementation/current-client-status.md).
 
 
-> **Updated player presence (2026-11-04):** The approved [cockpit, disconnect and reconnect contract](../navigation/cockpit-navigation-and-reconnect.md) supersedes any implication below that an **offline avatar stays visible** or a disconnected player retains an occupied ship chair. Individual room/module damage is deferred; ship-wide damage/destruction governs the new 2D gameplay scope. No multiplayer backend is implemented in the current navigation-only client.
+> **Updated player presence (2026-11-04):** The approved [cockpit, disconnect and reconnect contract](../navigation/cockpit-navigation-and-reconnect.md) supersedes any implication below that an **offline avatar stays visible** or a disconnected player retains an occupied ship chair. Individual room/module damage is deferred; ship-wide damage/destruction governs the new 2D gameplay scope.
 
 
 ## Multiplayer direction

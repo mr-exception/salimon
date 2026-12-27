@@ -20,7 +20,7 @@ status: mixed-contract
 - Every phase must have a clear goal and a bounded set of tasks.
 ## Current playable implementation
 
-See [current browser status](../implementation/current-client-status.md) for verified functionality; the authoritative backend and redesigned flight programs are not yet shipped.
+See [current browser status](../implementation/current-client-status.md) for verified functionality. The shipped client is an online game: it requires a sign-in, and Core owns the world, including the redesigned flight programs of the starter planet. Public hosting is not established. The Jump Drive is [not in the first online release](navigation/jump-drive-and-interstellar-travel.md#not-in-the-first-online-release-approved-2026-12-26). See [delivery status](../STATUS.md).
 
 ## Planning rule
 A phase should produce a demonstrable improvement to the playable application. Avoid phases that are only broad infrastructure projects unless that infrastructure is required to unlock the next playable goal.

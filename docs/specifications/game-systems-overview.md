@@ -37,13 +37,13 @@ This list mostly describes long-term direction. See the [current browser status]
 15. **Multiplayer** — persistent shared world, natural encounters and ship boarding; on disconnect release interactions and apply [Stasis Pod rules](characters/stasis-pod-and-transfer.md), including death on loss of the assigned pod for offline players.
 16. **Combat** — ship combat and on-foot PvE/PvP with backend-authoritative outcomes.
 17. **Networking & authority** — local state broadcasting, server validation, protected canonical world state and anti-cheat-sensitive actions.
-18. **Performance & streaming** — browser presentation and bounded local resource streaming; larger spatial hierarchies, LOD, asset streaming and region scheduling remain future work.
+18. **Performance & streaming** — browser presentation and bounded local resource streaming; the online world is one region of Core so far; larger spatial hierarchies, LOD, asset streaming and scheduling of several regions remain future work.
 19. **Audio, UI & feedback** — top-down HUD, compass/home-ship marker, ship instrumentation, environmental feedback and physical interaction affordances.
 ## Design principle
 Game systems should be independently understandable and versioned domains. Their public contracts, invariants, persistence rules and authority boundaries must be explicit so autonomous AI agents can safely change one area without reasoning over the entire codebase.
 ## Technical architecture
 Implementation strategy is documented in [Technical Architecture & AI Maintenance](../architecture/client/technical-architecture.md).
-Current architecture: React/TypeScript browser domain models and renderer-only navigation presentation. Future NestJS/TypeScript and MongoDB authority is specified in [backend architecture](../architecture/backend/backend-architecture.md). Use [flight physics and power](navigation/flight-physics-and-power.md) for retained rules.
+Current architecture: a React/TypeScript client that presents the world, and an authoritative NestJS/TypeScript Core with MongoDB, specified in [backend architecture](../architecture/backend/backend-architecture.md). The former browser domain models serve only as a local development and test build. Use [flight physics and power](navigation/flight-physics-and-power.md) for retained rules.
 
 ## Approved future travel systems — not implemented
 

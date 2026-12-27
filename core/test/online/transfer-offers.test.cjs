@@ -77,9 +77,13 @@ test('an offer ends by itself after 60 seconds, or earlier with its code', optio
 
   // A committed transfer is no expired offer, and repeating it reports the same outcome.
   await issue()
+  assert.deepEqual(guest.client.last().self.cargo.items, { 'gathering-tool': 1 })
   const agreed = await offer(), moved = await move(agreed.proposalId, 'move')
   assert.equal(moved.result.kind, 'transferred')
   await host.client.see(({ self }) => !self.podOffer && self.podId === undefined)
+  // Everything stayed where the guest left from, also the tool. Nobody gets a second one.
+  await guest.client.see(({ self }) => self?.cargo && !Object.keys(self.cargo.items).length)
+  assert.equal((await act(guest.client, 'equip-tool', 'gathering-tool')).status, 'rejected')
   assert.deepEqual((await move(agreed.proposalId, 'move')).result, moved.result)
   assert.equal(await holder(host.podId), guest.runId)
 })

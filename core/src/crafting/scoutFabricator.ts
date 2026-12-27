@@ -4,6 +4,7 @@ export const FABRICATOR_INPUT_ID = 'scout:fabricator:input'
 export const MARKER_KIT_ID = 'field-marker-kit:v1'
 export const FABRICATOR_RECIPE_ID = MARKER_KIT_ID
 export const RATION_ID = 'ration:v1'
+export const GATHERING_TOOL_ID = 'gathering-tool'
 export const FABRICATOR_GRAMS = 1000
 export const FABRICATOR_TICKS = 1200
 export const FABRICATOR_WATTS = 5000
@@ -12,6 +13,7 @@ export const FABRICATOR_ITEMS = { [MARKER_KIT_ID]: { name: 'Field marker kit', g
 export const FABRICATOR_RECIPES = {
   [MARKER_KIT_ID]: { materials: { mineral: FABRICATOR_GRAMS }, grams: FABRICATOR_GRAMS },
   [RATION_ID]: { materials: { biomass: 500 }, grams: 500 },
+  [GATHERING_TOOL_ID]: { materials: { mineral: 1000 }, grams: 1000 },
 } as const
 export type FabricatorProductId = keyof typeof FABRICATOR_RECIPES
 export function fabricatorRecipe(id: unknown) {

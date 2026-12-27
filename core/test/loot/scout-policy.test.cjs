@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { GEAR_DEFINITIONS } = require('../../dist/crafting/equipment')
-const { RATION_ID } = require('../../dist/crafting/scoutFabricator')
+const { GATHERING_TOOL_ID, RATION_ID } = require('../../dist/crafting/scoutFabricator')
 const { WHOLE_ITEM_CATALOG } = require('../../dist/crafting/catalog')
 const { LIVE_LOOT_POLICY, liveLootRetention, SCOUT_STRUCTURE } = require('../../dist/loot/scout-policy')
 
@@ -24,7 +24,7 @@ test('the approved examples get the approved grades and lifetimes', () => {
 })
 
 test('every item that the live game can drop has a value, and anything else never expires', () => {
-  for (const id of [...Object.keys(GEAR_DEFINITIONS), 'mineral', 'biomass', RATION_ID]) assert.ok(grade(item(id))[1], id)
+  for (const id of [...Object.keys(GEAR_DEFINITIONS), 'mineral', 'biomass', RATION_ID, GATHERING_TOOL_ID]) assert.ok(grade(item(id))[1], id)
   assert.deepEqual(Object.keys(WHOLE_ITEM_CATALOG).filter(id => !Object.hasOwn(LIVE_LOOT_POLICY.items, id)), [])
   assert.equal(policy.evaluate([item('unknown:thing'), item('mineral')], '0').canExpire, false)
 })
@@ -39,5 +39,5 @@ test('more contents never shorten a lifetime', () => {
 })
 
 test('a changed policy needs a new version, because records name the one that graded them', () => {
-  assert.deepEqual([policy.version, policy.digest], ['live-loot:v2', '6c194ec22fa36a60315f80dcbb583bcec2fe37c678e1b41b2736e1c3cc017201'])
+  assert.deepEqual([policy.version, policy.digest], ['live-loot:v3', 'a16244dfbf83b5feb9e3acc940f6e9092e6cc02222847d0a26d373f411de2c07'])
 })

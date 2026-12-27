@@ -12,9 +12,10 @@ const regionId = 'zone', shipId = 'scout', containerId = 'cargo:scout', siteId =
 const mineral = { id: 'zone:mineral', itemId: 'mineral', initialGrams: 60_000 }
 const biomass = { id: 'zone:biomass', itemId: 'biomass', initialGrams: 15_000 }
 const binding = name => ({ characterId: name, actorId: 'actor-' + name, regionId, shipId: 'ship-of-' + name })
+const tool = { 'gathering-tool': 1 }
 const inventory = (items = {}) => ({ capacityGrams: 10_000, capacitySlots: 12, quantities: {}, items })
 
-async function custody(t, people = { a: {}, b: {} }, stored = {}) {
+async function custody(t, people = { a: tool, b: tool }, stored = {}) {
   const { db } = await fixture(t)
   await db.collection('characters').insertMany(Object.entries(people).map(([name, items]) => ({ _id: name, actorId: 'actor-' + name,
     status: 'alive', version: 1, accountId: name, carried: { regionId, shipId: 'ship-of-' + name, revision: 0, inventory: inventory(items) } })))
@@ -67,21 +68,22 @@ test('two people racing for the last item share one balance, and only one is cre
 })
 
 test('a full inventory, a stale revision and a rolled back write leave both sides unchanged', async t => {
-  const world = await custody(t, { a: { mineral: 10 }, b: { biomass: 1 } })
+  const world = await custody(t, { a: { ...tool, mineral: 9 }, b: { ...tool, biomass: 1 }, c: {} })
   await assert.rejects(world.gather('a', mineral, 60, 0), /capacity/)
   await assert.rejects(world.gather('b', biomass, 30, 1), /Stale character inventory/)
   await assert.rejects(world.gather('b', biomass, 29, 0), /Stale outcrop balance/)
+  await assert.rejects(world.gather('c', biomass, 30, 0), /needs a tool/)
   await assert.rejects(world.transact(async session => {
     await world.items.gather(binding('b'), biomass, { remaining: 30, carriedRevision: 0 }, session)
     throw Error('Lost before commit')
   }), /Lost before commit/)
   assert.equal(await world.db.collection('world_outcrop_depletion').countDocuments(), 0)
   const { revision, inventory: kept } = await world.held('b')
-  assert.deepEqual({ revision, kept }, { revision: 0, kept: inventory({ biomass: 1 }) })
+  assert.deepEqual({ revision, kept }, { revision: 0, kept: inventory({ ...tool, biomass: 1 }) })
 
   const gathered = await world.gather('b', biomass, 30, 0)
   assert.equal(gathered.remaining, 29)
-  assert.deepEqual(gathered.carried, { revision: 1, inventory: inventory({ biomass: 2 }) })
+  assert.deepEqual(gathered.carried, { revision: 1, inventory: inventory({ ...tool, biomass: 2 }) })
   assert.deepEqual((await world.held('b')).inventory, gathered.carried.inventory)
   assert.equal(await world.left(biomass), 29)
   // The same settlement can never apply twice.
@@ -115,7 +117,7 @@ test('transfers check the grant, both revisions, stock and capacity, and change 
 })
 
 test('simultaneous transfers of the same stock settle once and conserve every item', async t => {
-  const world = await custody(t, { a: { biomass: 3 }, b: {} }, { mineral: 1 })
+  const world = await custody(t, { a: { ...tool, biomass: 3 }, b: tool }, { mineral: 1 })
   const before = await Promise.all(['mineral', 'biomass'].map(world.total))
   const take = { direction: 'take', carriedRevision: 0, storedRevision: 0 }
   const race = await Promise.allSettled(['a', 'b'].map(name => world.transfer(name, take)))
@@ -139,4 +141,29 @@ test('simultaneous transfers of the same stock settle once and conserve every it
   }
   assert.ok(settled > 20)
   assert.deepEqual(await Promise.all(['mineral', 'biomass'].map(world.total)), before)
+})
+
+test('a character gets one tool ever, as soon as it has room for it', async t => {
+  const world = await custody(t, { a: {}, b: { mineral: 10 }, c: tool })
+  const issue = name => world.transact(session => world.items.issueTool(binding(name), session))
+  const leave = (name, items, more) => world.transact(async session =>
+    world.items.rearrange(binding(name), (await world.held(name)).revision, session, () => ({ inventory: inventory(items), ...more })))
+  await Promise.all([issue('a'), issue('a')])
+  const { revision, inventory: { items } } = await world.held('a')
+  assert.deepEqual([items, revision], [tool, 1])
+  await leave('a', {})
+  await issue('a')
+  assert.deepEqual((await world.held('a')).inventory.items, {})
+
+  // A full load keeps the tool owed. Nothing else about the character changes.
+  const full = await world.held('b')
+  await issue('b')
+  assert.deepEqual(await world.held('b'), full)
+  await leave('b', { mineral: 9 }, { toolUpgrades: ['learned'] })
+  await issue('b')
+  assert.deepEqual([(await world.held('b')).inventory.items, (await world.held('b')).toolUpgrades], [{ mineral: 9, ...tool }, ['learned']])
+
+  // A tool that somebody else gave away counts as any other item.
+  await issue('c')
+  assert.equal((await world.held('c')).inventory.items['gathering-tool'], 2)
 })

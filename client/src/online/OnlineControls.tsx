@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { GATHERING_TOOL_ID } from '../../../core/src/crafting/scoutFabricator.ts'
 import { acceptsFlightShortcut } from '../input.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { menuText, onlineText } from '../ui/interfaceText.ts'
@@ -36,6 +37,8 @@ const panels = {
   pod: memo(OnlinePodPanel), notebook: memo(OnlineNotebookPanel), transfer: memo(OnlineTransferPanel), trade: memo(OnlineTradePanel),
 } as const
 const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench', cockpit: 'Scout cockpit', locker: 'Utility locker' } as const
+
+const noTool = 'You carry no gathering tool. Take one from Scout Storage, or make one at the Fabricator from 1 Banded mineral.'
 
 function describe(use: Use): readonly [name: string, action: string] {
   switch (use.kind) {
@@ -87,12 +90,13 @@ export function OnlineControls({ online, requests, notebook, frame, live, quiet,
       return
     }
     onStop()
+    const denial = self?.cargo?.items[GATHERING_TOOL_ID] ? undefined : noTool
     // The tool is taken in hand first. That can be repeated without effect.
-    if (!self?.gathering) {
-      try { await online.connection.request({ kind: 'interact', action: 'equip-tool', targetId: 'gathering-tool' }, crypto.randomUUID()) }
+    if (!denial && !self?.gathering) {
+      try { await online.connection.request({ kind: 'interact', action: 'equip-tool', targetId: GATHERING_TOOL_ID }, crypto.randomUUID()) }
       catch (error) { if (error instanceof ConnectionLost) return; throw error }
     }
-    requests.send({ kind: 'interact', action: 'gather', targetId: use.id }, '')
+    requests.send({ kind: 'interact', action: 'gather', targetId: use.id }, '', denial)
   }
 
   const keys = useRef<(code: string) => void>(() => {})

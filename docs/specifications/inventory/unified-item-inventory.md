@@ -26,6 +26,22 @@ Fresh **New Journey** expeditions enable this provisional catalog under [#1101](
 | Basic suit repair, also for a [stabilizer](../navigation/flight-physics-and-power.md#stabilizers-approved-2026-12-25) | 1 mineral per up to 1,000 requested HP | Preserves the existing full-repair material mass, suit identity, exact requested HP and exact power cost. Partial repairs also spend a whole unit, so small repairs have a material tradeoff during the playtest. |
 | Gathering tool upgrade | 2 mineral | Increases rested work from 16 to 24 units per tick. A mineral cycle falls from 60 to 40 ticks and biomass from 30 to 20. The earlier 120 ticks of mineral gathering are recovered in six subsequent mineral cycles at the rested pace. Existing partial work remains source-bound. |
 
+### Gathering tool as an item
+
+**Provisional since 2026-12-27 ([#1360](https://github.com/mr-exception/salimon/issues/1360)).** The owner has not chosen these values. They follow the existing items and recipes, add no new pace, and stay open for balancing. They hold in the live world only. The local development game keeps its implicit tool.
+
+| Question | Provisional rule |
+| --- | --- |
+| Item | `gathering-tool`, 1 kg, a counted item that never stacks. It has no condition and no identity of its own. |
+| In hand | A tool in hand stays part of the load and keeps its slot and mass. |
+| First tool | Every character gets one tool when it first enters the world, once ever. |
+| Characters from before | They get theirs in the same way, at their first entry after the update. No separate migration runs. If a full load has no room, the tool stays owed until a later entry finds room. |
+| Loss | It is stored, dropped, traded and looted like any other item. Unsafe logout, Stasis Transfer and death leave it in the loot. Nothing replaces it by itself. |
+| New tool | The Fabricator makes one from 1 mineral, in the time and with the power of its other recipes. |
+| Upgrade | What the upgrade recipe gives is learned by the character. It works with every tool, does not travel with one, and cannot be traded. The approved pace of 16 and 24 units per tick is unchanged. |
+
+A character without a tool and without mineral cannot gather the material for a new one. It can take or trade for a tool or a mineral, for example from its own Scout Storage, from another player or from a wreck. There is no slower gathering by hand, because that would be a new balance value for the owner to decide.
+
 See the [locker build contract](../spaceships/scout-and-modular-construction.md#browser-utility-locker-playtest). Recipes in production still reference stable IDs for saved receipts. All three interactions use carried counts and the same expedition revision as the inventory and deposit ledgers.
 
 ## Energy Core

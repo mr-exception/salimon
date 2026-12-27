@@ -129,7 +129,7 @@ test('two signed-in players share one world through mining, crafting, flight, cr
   for (const [itemId, count] of Object.entries(load.items)) {
     const { cargo, loot: [{ id, revision }] } = guest.client.last().self
     await accepted(guest.client, { kind: 'take-loot', lootId: id, lootRevision: revision, itemId, count, carriedRevision: cargo.revision })
-    await guest.client.see(({ self }) => self.cargo.items[itemId] === count)
+    await guest.client.see(({ self }) => self.cargo.items[itemId] === (cargo.items[itemId] ?? 0) + count)
   }
 
   // Every mined item is in the guest's load, the hold or the finished kit.

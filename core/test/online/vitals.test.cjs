@@ -95,7 +95,7 @@ test('tiredness slows walking and gathering, and exhaustion ends work but not wa
     const state = { ...world(avatar('a', { vitals: tired(fatigue) })), walks: { a: { connectionId: 'a', sequence: '1', direction: [1, 0] } } }
     const metres = walking.walk(state, fence).avatars.a.frame.position[0]
     const working = { ...state, walks: {}, tools: { a: { connectionId: 'a', depositId: 'ore' } },
-      cargo: { a: { revision: 0, inventory: { capacityGrams: 10_000, capacitySlots: 12, quantities: {}, items: {} } } } }
+      cargo: { a: { revision: 0, inventory: { capacityGrams: 10_000, capacitySlots: 12, quantities: {}, items: { 'gathering-tool': 1 } } } } }
     const worked = gathering.work(working, fence)
     const started = gathering.act({ ...working, tools: { a: { connectionId: 'a' } } }, fence, { connectionId: 'a', action: 'gather', targetId: 'ore' })
     return [Math.round(metres / .04 * 100), worked.deposits.ore?.work.a, worked.tools.a.stopped, started !== null]

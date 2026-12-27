@@ -1,6 +1,6 @@
 import { GEAR_DEFINITIONS } from '../crafting/equipment'
 import { COUNTED_GEAR_INGREDIENTS } from '../crafting/gear-recipes'
-import { MARKER_KIT_ID, RATION_ID } from '../crafting/scoutFabricator'
+import { GATHERING_TOOL_ID, MARKER_KIT_ID, RATION_ID } from '../crafting/scoutFabricator'
 import { UTILITY_LOCKER } from '../ship/utility-locker'
 import { compileLootRetention } from './valuation'
 
@@ -21,9 +21,9 @@ const common = { rarity: 'common', upgradeRank: 0, specialWeight: 1 }
 
 /** Grades of the live world (#1282), with the lifetimes that the owner approved on 2026-12-21. */
 export const LIVE_LOOT_POLICY = {
-  version: 'live-loot:v2',
+  version: 'live-loot:v3',
   items: { mineral: { base: gathered, ...common }, biomass: { base: gathered, ...common }, [RATION_ID]: { base: gathered, ...common },
-    [MARKER_KIT_ID]: { base: gathered, ...common }, ...Object.fromEntries(gear),
+    [MARKER_KIT_ID]: { base: gathered, ...common }, [GATHERING_TOOL_ID]: { base: gathered, ...common }, ...Object.fromEntries(gear),
     // Destroyed parts count half, by the condition floor below.
     [SCOUT_STRUCTURE]: { base: 200, ...common }, [UTILITY_LOCKER.definitionId]: { base: (mineral + biomass) * gathered, ...common } },
   rarityWeights: { common: 1, uncommon: 2, rare: 5, epic: 20, legendary: 5_000 },

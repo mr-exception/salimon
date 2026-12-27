@@ -4,7 +4,8 @@ import type { CraftingStore } from '../crafting/craftingSources'
 import { exchange, offersNothing, type Offer } from '../crafting/exchange'
 import { depositGear, onlyLooseGear, withdrawGear } from '../crafting/gear-custody'
 import { gatherItem, moveItems } from '../crafting/resourceGathering'
-import { resourceInventoryUsage, type CountedSource, type ResourceInventory } from '../crafting/resourceInventory'
+import { addCountItem, resourceInventoryUsage, type CountedSource, type ResourceInventory } from '../crafting/resourceInventory'
+import { GATHERING_TOOL_ID } from '../crafting/scoutFabricator'
 import { OperationRejected } from '../simulation/critical-operations'
 import type { outcropDepletion } from '../world/outcrop-depletion'
 import { CharacterCustody, type CharacterBinding } from './character-custody'
@@ -14,7 +15,7 @@ import { commitShipCustody, shipKey, type Ship } from './ship-custody'
 export interface Cargo {
   readonly revision: number
   readonly inventory: ResourceInventory
-  /** Characters only: upgrades of their own gathering tool. */
+  /** Characters only: what they learned to do with any gathering tool. */
   readonly toolUpgrades?: readonly string[]
 }
 
@@ -32,6 +33,8 @@ export interface Deposit {
   readonly itemId: keyof typeof WHOLE_ITEM_CATALOG
   readonly initialGrams: number
 }
+
+export const holdsTool = ({ items }: Pick<ResourceInventory, 'items'>) => (items[GATHERING_TOOL_ID] ?? 0) > 0
 
 export type ItemTransfer = ({ readonly itemId: string; readonly count: number } | { readonly gearId: string }) & {
   readonly containerId: string
@@ -89,6 +92,15 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
       return cargoOf(await characters.read(binding, session))
     },
 
+    /** Give a character its first gathering tool, once ever. Without room for it, the character gets it at a later entry. */
+    async issueTool(binding: CharacterBinding, session: ClientSession): Promise<void> {
+      const { revision, inventory, toolIssued } = await characters.read(binding, session)
+      if (toolIssued) return
+      let next: ResourceInventory
+      try { next = addCountItem(inventory, GATHERING_TOOL_ID, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG) } catch { return }
+      await characters.replace(binding, revision, next, session, { toolIssued: true })
+    },
+
     /** Commit wear of a character's gear without a new revision. */
     wear: (binding: CharacterBinding, change: (inventory: ResourceInventory) => ResourceInventory, session: ClientSession) =>
       characters.wear(binding, change, session),
@@ -112,6 +124,7 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
       const carried = cargoOf(await characters.read(binding, session))
       const { revision, inventory } = carried
       if (revision !== observed.carriedRevision) throw Error('Stale character inventory revision')
+      if (!holdsTool(inventory)) throw Error('Gathering needs a tool')
       const source: CountedSource = { id: deposit.id, resourceId: deposit.itemId, remainingCount: observed.remaining }
       const next = gatherItem(inventory, source, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
       const { gramsPerItem } = WHOLE_ITEM_CATALOG[deposit.itemId]!
@@ -131,7 +144,7 @@ export function openItemCustody(db: Db, depletion: ReturnType<typeof outcropDepl
         next = change(carried)
         validateCountedCargo(next.inventory)
       } catch (error) { throw new OperationRejected((error as Error).message) }
-      await characters.replace(binding, carriedRevision, next.inventory, session, next.toolUpgrades)
+      await characters.replace(binding, carriedRevision, next.inventory, session, { toolUpgrades: next.toolUpgrades })
       return { ...carried, ...next, revision: carriedRevision + 1 }
     },
 

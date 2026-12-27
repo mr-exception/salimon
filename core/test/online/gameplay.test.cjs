@@ -477,9 +477,9 @@ test('a player makes and eats a ration once, and someone who starves dies and le
   assert.equal((await client.ask(eat(ration))).status, 'rejected')
   await client.see(({ self }) => self.vitals.hunger > vitals.hunger)
   const { self } = client.last()
-  assert.deepEqual(self.cargo.items, { biomass: 1 })
+  assert.deepEqual(self.cargo.items, { biomass: 1, 'gathering-tool': 1 })
   assert.ok(self.vitals.hunger > .88 && self.vitals.hunger < .9)
-  assert.deepEqual((await run(world, runId)).carried.inventory.items, { biomass: 1 })
+  assert.deepEqual((await run(world, runId)).carried.inventory.items, { biomass: 1, 'gathering-tool': 1 })
 
   const starving = await newCharacter(core, await world.account('Lost'))
   await setVitals(starving, { hunger: 0, health: 1 }, { mineral: 2 })
@@ -491,7 +491,8 @@ test('a player makes and eats a ration once, and someone who starves dies and le
   assert.deepEqual([dead.status, dead.carried.inventory.items], ['dead', {}])
   const again = (await starving.client.ask({ kind: 'enter' })).result
   assert.deepEqual([again.kind, again.outcome.cause], ['terminal', 'starvation'])
-  assert.equal(await world.collection('character_loot_outcomes').countDocuments(notInOrbit), 1)
+  const [left, ...others] = await world.collection('character_loot_outcomes').find(notInOrbit).toArray()
+  assert.deepEqual([left.items, others.length], [{ mineral: 2, 'gathering-tool': 1 }, 0])
   assert.equal((await starving.client.ask({ kind: 'provision' })).status, 'accepted')
   assert.equal(core.simulation.ready(), true)
 })

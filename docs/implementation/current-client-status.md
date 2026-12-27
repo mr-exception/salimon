@@ -104,7 +104,7 @@ opens the online versions. The local panels and saves exist only in the developm
   Core's published distances, and Core checks each use again.
 - [`online/OnlineHud.tsx`](../../client/src/online/OnlineHud.tsx) shows health, hunger, fatigue and the carried items
   from the latest snapshot. Eating works anywhere. **I** opens the equipment panel.
-- Gathering takes the tool in hand by itself. Core does the work and hands over each whole item.
+- Gathering takes a carried tool in hand by itself. Without one, nothing is asked and a message says where to get one. Core does the work and hands over each whole item.
 - [`online/panelServer.ts`](../../client/src/online/panelServer.ts) is all that the panels need from the gameplay
   connection of [#1217](https://github.com/mr-exception/salimon/issues/1217).
 - [`online/shipRequests.ts`](../../client/src/online/shipRequests.ts) sends one request at a time with the revisions

@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 16
-export const gameplaySubprotocol = 'salimon.gameplay.v16'
+export const gameplayVersion = 17
+export const gameplaySubprotocol = 'salimon.gameplay.v17'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -424,7 +424,7 @@ export interface VisibleSnapshot {
     readonly pod?: PodView
     /** Present while the gathering tool is in hand. Work that ends by itself says why. */
     readonly gathering?: { readonly targetId?: string; readonly progress?: number;
-      readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' | 'exhausted' }
+      readonly stopped?: 'moved' | 'depleted' | 'full' | 'refused' | 'exhausted' | 'no-tool' }
     /** Health in HP out of 200. Hunger is the food left and fatigue the rest left, from 0 to 1. */
     readonly vitals?: { readonly health: number; readonly hunger: number; readonly fatigue: number }
     /** Conditions outside the hull, or where the character stands on the ground. Radiation and toxicity are in HP/s.
@@ -716,7 +716,7 @@ function validGathering(value: unknown) {
   const stopped = Object.hasOwn(gathering, 'stopped')
   return exact(gathering, [...(working ? ['targetId', 'progress'] : []), ...(stopped ? ['stopped'] : [])]) &&
     (!working || id(gathering.targetId) && axis(gathering.progress) && (gathering.progress as number) >= 0) &&
-    (!stopped || ['moved', 'depleted', 'full', 'refused', 'exhausted'].includes(gathering.stopped as string))
+    (!stopped || ['moved', 'depleted', 'full', 'refused', 'exhausted', 'no-tool'].includes(gathering.stopped as string))
 }
 
 function validVitals(value: unknown) {

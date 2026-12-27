@@ -12,11 +12,12 @@ async function newCharacter(core, account) {
   return { client, account, ...result }
 }
 
-/** Skip the walk and earlier work: set a character's place and load before it enters. */
+const tool = { 'gathering-tool': 1 }
+/** Skip the walk and earlier work: set a character's place and load before it enters. It has had its first tool, and may have lost it. */
 async function prepare(world, { runId }, frame, items = {}) {
   const { frame: landing } = await run(world, runId)
   await world.db.collection('characters').updateOne({ _id: runId },
-    { $set: { frame: { ...landing, ...frame }, 'carried.inventory.items': items } })
+    { $set: { frame: { ...landing, ...frame }, 'carried.inventory.items': items, 'carried.toolIssued': true } })
 }
 async function beside(id, metres) {
   const { source, world } = await openStarterCatalog()
@@ -68,4 +69,4 @@ const drawnBetween = (before, after) => {
   return (to - from) * 5300 / 60 + 1000 * (Math.floor(to / 300) - Math.floor(from / 300))
 }
 
-module.exports = { act, atMachine, beside, biomass, drawnBetween, gather, inBay, itemJ, machine, mineral, move, newCharacter, prepare, removed, reserveJ, run, systemsJ, walkRoute }
+module.exports = { act, atMachine, beside, biomass, drawnBetween, gather, inBay, itemJ, machine, mineral, move, newCharacter, prepare, removed, reserveJ, run, systemsJ, tool, walkRoute }

@@ -159,7 +159,7 @@ test('a hard contact settles as one crash before anything else, and a contact at
   const landed = launched(reserveQ), { flight } = landed.ships.scout
   const { program, ...free } = flight
   const crash = speedMps => stepOnline({ ...landed, ships: { scout: { ...landed.ships.scout, flight: { ...free, down: { speedMps } } } },
-    queue: [{ kind: 'intent', token: 'later' }] }, at(1), [], new Set())
+    queue: [{ kind: 'intent', token: 'later', intent: { kind: 'eat' } }] }, at(1), [], new Set())
   assert.deepEqual(crash(20.01).effects[0].payload.request, { kind: 'crash', shipId, tick: '0' })
   assert.equal(crash(20.01).state.queue.length, 1)
   assert.equal(crash(20).effects[0].payload.request.token, 'later')

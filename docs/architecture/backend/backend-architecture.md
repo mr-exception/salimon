@@ -565,6 +565,18 @@ player saw. Open trades reserve nothing, so they live only in the running region
 The second confirmation settles the [exchange of both loads](backend-persistence-recovery.md) in one transaction with the revisions of both loads.
 A repeated operation returns the first receipt.
 
+| Request | Answer |
+| --- | --- |
+| `invite-trade` with a `characterId` | `trade-changed` with the `tradeId`. The trade waits for the invited character |
+| `accept-trade`, `cancel-trade` with the `tradeId` | `trade-changed`, or `trade-ended`. Rejecting an invitation is a cancellation |
+| `offer-trade` with the `tradeRevision`, `items` and `gear` | Replaces the character's own offer and takes back both confirmations |
+| `confirm-trade` with the `tradeRevision` | `trade-changed` for the first confirmation, and `traded` with the new `carriedRevision` for the second |
+
+Each request is a durable lifecycle request and settles in the world's order. The second confirmation checks both live sessions and
+presences in its transaction. `self.partners` names the characters in reach, `self.trade` shows both offers to the two characters of a trade,
+and `self.tradeEnd` how their last one ended: `completed` or `ended`. Snapshots of everyone else contain none of it. The
+[live trade tests](../../../core/test/online/trading.test.cjs) cover a third player, a lost connection, a restart and kills of Core around the last confirmation.
+
 ### Live field journals
 
 Every living character has one private journal ([#1299](https://github.com/mr-exception/salimon/issues/1299)). The

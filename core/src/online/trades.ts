@@ -1,5 +1,6 @@
 import type { ClientSession } from 'mongodb'
 import { emptyOffer, exchange, offersNothing, overfull, type Offer } from '../crafting/exchange'
+import type { GearView, TradeIntent, TradeSideView, TradeView } from '../gameplay-network/protocol'
 import type { Cargo, openItemCustody } from '../ship/item-custody'
 import type { CharacterBinding } from '../ship/character-custody'
 import { inHandsReach } from './loot'
@@ -29,14 +30,6 @@ export interface TradeEnd {
   readonly tradeId: string
   readonly outcome: 'completed' | 'ended'
 }
-
-export type TradeIntent =
-  | { readonly kind: 'invite-trade'; readonly characterId: string }
-  | { readonly kind: 'accept-trade'; readonly tradeId: string }
-  | { readonly kind: 'cancel-trade'; readonly tradeId: string }
-  /** Replaces the character's own offer. */
-  | Offer & { readonly kind: 'offer-trade'; readonly tradeId: string; readonly tradeRevision: string }
-  | { readonly kind: 'confirm-trade'; readonly tradeId: string; readonly tradeRevision: string }
 
 export interface TradeWorld {
   readonly avatars: Readonly<Record<string, Avatar>>
@@ -105,6 +98,20 @@ export function putTrade({ trades, tradeEnds }: Pick<TradeWorld, 'trades' | 'tra
   if (revision && !Object.hasOwn(trades, tradeId)) return { trades, tradeEnds }
   const { [one]: _, [other]: __, ...ends } = tradeEnds
   return { trades: { ...trades, [tradeId]: trade }, tradeEnds: ends }
+}
+
+/** What one side of a trade sees of it. It shows nothing of the other load except the offer. */
+export function tradeView(world: TradeWorld, runId: string): TradeView | undefined {
+  const trade = tradeOf(world, runId), loads = trade && loadsOf(world, trade)
+  if (!trade || !loads) return undefined
+  const { tradeId, revision, open, between, offers, confirmed } = trade, own = between[0] === runId ? 0 : 1, other = own ? 0 : 1
+  const full = overfullAfter(world, trade)
+  const side = (index: 0 | 1): TradeSideView => {
+    const { items, gear } = offers[index], instances = loads[index].inventory.equipment?.instances ?? []
+    const offered = instances.filter(({ id, location }) => gear.includes(id) || location.kind === 'installed' && gear.includes(location.suitId)) as readonly GearView[]
+    return { items, ...(offered.length && { gear: offered }), confirmed: confirmed.includes(between[index]), overfull: full[index] }
+  }
+  return { tradeId, revision: String(revision), characterId: between[other], state: open ? 'open' : own ? 'invited' : 'inviting', own: side(own), other: side(other) }
 }
 
 /** Decide one request of a character in the world. A request that the rules refuse throws. */

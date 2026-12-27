@@ -1,4 +1,4 @@
-import { createHash, createHmac } from 'node:crypto'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import type { ClientSession, Db } from 'mongodb'
 import { lockGameplaySession } from '../accounts/gameplay-session'
 import { utcClock, type Clock } from '../accounts/lifecycle'
@@ -60,6 +60,7 @@ import { applyChange, captureOnline, emptyWorld, hullsOf, inBerth, inWorld, podR
   lifecycleScope, type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OfferCheckRequest, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner } from './scanner'
 import { besideShip, isStabilizerAction, linkedShips, openStabilizing, reachesMount } from './stabilizing'
+import { decide, keepTrades, settleTrade } from './trades'
 import { abilities, rested, stepVitals } from './vitals'
 import { hullOf, openWalking, posture } from './walking'
 
@@ -515,6 +516,23 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         return { result: { kind: 'loot-taken', lootId, ...item, lootRevision: String(taken.lootRevision), carriedRevision: String(taken.carriedRevision) },
           change: { cargo: [{ runId, ...await items.carried(carrier(run), session) }], ...await loot.read([taken.lootId], session) } }
       }
+      case 'invite-trade':
+      case 'accept-trade':
+      case 'offer-trade':
+      case 'confirm-trade':
+      case 'cancel-trade': {
+        const run = await requireLive(avatar, session)
+        const trading = { ...commit.effect.trading!, avatars: world.avatars }
+        const step = await refusing(async () => decide(trading, context.tick.fence, runId, intent, () => 'trade:' + randomUUID()))
+        if ('ended' in step) return { result: { kind: 'trade-ended', tradeId: step.ended.tradeId }, change: { tradeEnd: { trade: step.ended, outcome: 'ended' } } }
+        if ('trade' in step) return { result: { kind: 'trade-changed', tradeId: step.trade.tradeId, tradeRevision: String(step.trade.revision) }, change: { trade: step.trade } }
+        const { agreed } = step, otherId = agreed.between.find(id => id !== runId)!
+        const other = await requireLive(world.avatars[otherId]!, session)
+        const [inviter, invited] = agreed.between[0] === runId ? [run, other] : [other, run]
+        const [first, second] = await settleTrade(items, agreed, [carrier(inviter), carrier(invited)], session)
+        return { result: { kind: 'traded', tradeId: agreed.tradeId, carriedRevision: String((run === inviter ? first : second).revision) },
+          change: { cargo: [{ runId: inviter._id, ...first }, { runId: invited._id, ...second }], tradeEnd: { trade: agreed, outcome: 'completed' } } }
+      }
       case 'drop-items':
       case 'drop-gear': {
         const { kind, carriedRevision, ...item } = intent
@@ -658,11 +676,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** Commit the module wear of everyone whose inventory this outcome can move, before it does. */
-  async function settleWear({ request, world }: LifecycleEffect, session: ClientSession) {
+  async function settleWear({ request, world, trading }: LifecycleEffect, session: ClientSession) {
+    // Both loads change when a trade settles.
+    const traders = request.kind === 'intent' && request.intent.kind === 'confirm-trade' ? trading?.trades[request.intent.tradeId]?.between : undefined
     for (const { runId, actorId, accountId, ownedShipId, frame, exposure } of Object.values(world.avatars)) {
       const involved = request.kind === 'crash' ? frame.supportId === request.shipId
         : request.kind !== 'pod-failure' && request.kind !== 'expire-loot' && request.kind !== 'orbital-wreck' && request.kind !== 'check-offer' && accountId === ('avatar' in request ? request.avatar : request).accountId
-      if (!involved || !exposure?.wear || !ownedShipId) continue
+      if (!(involved || traders?.includes(runId)) || !exposure?.wear || !ownedShipId) continue
       await items.wear({ characterId: runId, actorId, regionId, shipId: ownedShipId }, inventory => wornInventory(inventory, exposure.wear), session)
     }
   }
@@ -999,7 +1019,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         // Machines run first, so a request at this tick builds on the work that this tick paid for.
         const powered = stepMachines(state, tick.tick)
         const flown = scanner.pulse(stabilizing.step(powered, flights.step(powered, tick), tick.tick, blocked.has(lifecycleScope)), tick)
-        const next = stepOnline(stepVitals(flown, tick.fence, tick.tick, avatar => climateOf(flown, avatar)), tick, commands, blocked, (state, at) => {
+        // Trades follow the loads that the last outcome left before anyone sees or answers them.
+        const traded = keepTrades(flown, tick.fence)
+        const next = stepOnline(stepVitals(traded, tick.fence, tick.tick, avatar => climateOf(traded, avatar)), tick, commands, blocked, (state, at) => {
           const offer = dueOffer(state, tick.fence, at)
           if (offer) return { state, request: offer }
           const work = gathering.complete(state, at)
@@ -1020,7 +1042,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       initialState: emptyWorld,
       capture: captureOnline,
       restore: restoreOnline,
-      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {}, assigned: {}, journals: {}, thrust: {}, machineTick: undefined }),
+      clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {}, assigned: {}, journals: {}, trades: {}, tradeEnds: {}, thrust: {}, machineTick: undefined }),
       apply: (state, recovery) => applyChange(state, JSON.parse(recovery) as WorldChange),
       /** Every recovered avatar belongs to an earlier owner and stays withdrawn. Ships in flight fly on through
        * the downtime, and machines earn no progress for it. */

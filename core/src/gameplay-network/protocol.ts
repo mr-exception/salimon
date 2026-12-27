@@ -6,11 +6,23 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 15
-export const gameplaySubprotocol = 'salimon.gameplay.v15'
+export const gameplayVersion = 16
+export const gameplaySubprotocol = 'salimon.gameplay.v16'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
+
+/** Steps of a direct trade with someone in reach. Nothing changes hands before both confirmed the same revision. */
+export type TradeIntent =
+  | { readonly kind: 'invite-trade'; readonly characterId: string }
+  | { readonly kind: 'accept-trade'; readonly tradeId: string }
+  /** Reject an invitation, or stop at any time before the exchange. */
+  | { readonly kind: 'cancel-trade'; readonly tradeId: string }
+  /** Replace the character's own offer: whole items by count, and loose gear by identity. A suit brings its modules. */
+  | { readonly kind: 'offer-trade'; readonly tradeId: string; readonly tradeRevision: string;
+      readonly items: Readonly<Record<string, number>>; readonly gear: readonly string[] }
+  /** Agree to the terms of this revision. The second confirmation exchanges the offers. */
+  | { readonly kind: 'confirm-trade'; readonly tradeId: string; readonly tradeRevision: string }
 
 /** Durable character requests. The server resolves the character and physical facts. */
 export type LifecycleIntent =
@@ -82,6 +94,7 @@ export type LifecycleIntent =
   /** Wear one carried suit and carry the named worn one, together. */
   | { readonly kind: 'switch-suit'; readonly gearId: string; readonly wornId: string; readonly carriedRevision: string }
   | MachineRevisions & { readonly kind: 'claim-output'; readonly machine: Machine; readonly jobId: number }
+  | TradeIntent
 
 const flightPrograms = ['takeoff', 'landing', 'meeting', 'docking', 'undocking', 'steadying'] as const
 /** `takeoff` ends in the default orbit, and `landing` returns from there to a site. `meeting` flies from there to another
@@ -348,6 +361,33 @@ export interface TransferRequestView {
   readonly expiresAt: string
 }
 
+/** What one side of a trade offers. */
+export interface TradeSideView {
+  readonly items: Readonly<Record<string, number>>
+  readonly gear?: readonly GearView[]
+  /** Its player agreed to this revision. */
+  readonly confirmed: boolean
+  /** Its load would be too full after the exchange. */
+  readonly overfull: boolean
+}
+
+export interface TradeView {
+  readonly tradeId: string
+  readonly revision: string
+  /** The other character. */
+  readonly characterId: string
+  /** `inviting` waits for the answer of the other one, and `invited` for one's own. */
+  readonly state: typeof tradeStates[number]
+  readonly own: TradeSideView
+  readonly other: TradeSideView
+}
+const tradeStates = ['inviting', 'invited', 'open'] as const
+
+export interface TradeEndView {
+  readonly tradeId: string
+  readonly outcome: 'completed' | 'ended'
+}
+
 export interface PodOfferView extends TransferRequestView {
   readonly podId: string
   /** Present while the owner still has to confirm with `confirm-transfer-death` that a character asleep in the pod dies. */
@@ -402,6 +442,12 @@ export interface VisibleSnapshot {
     readonly transferRequest?: TransferRequestView
     /** The open offer that this character made as the owner of a Scout. */
     readonly podOffer?: PodOfferView
+    /** Characters near enough to trade with. */
+    readonly partners?: readonly string[]
+    /** The character's one trade. Nobody else sees it. */
+    readonly trade?: TradeView
+    /** How its last trade ended, until the next one starts. */
+    readonly tradeEnd?: TradeEndView
   }
 }
 
@@ -463,6 +509,12 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
     count: value => amount(value) && value !== 0, carriedRevision: counter, storedRevision: counter }],
   ['move-gear', { containerId: id, direction: value => ['store', 'take'].includes(value as string), gearId: id,
     carriedRevision: counter, storedRevision: counter }],
+  ['invite-trade', { characterId: id }],
+  ['accept-trade', { tradeId: id }],
+  ['cancel-trade', { tradeId: id }],
+  ['offer-trade', { tradeId: id, tradeRevision: counter, items: value => validItems(value),
+    gear: value => Array.isArray(value) && value.every(id) && new Set(value).size === value.length }],
+  ['confirm-trade', { tradeId: id, tradeRevision: counter }],
   ['take-loot', { itemId: id, count: value => amount(value) && value !== 0, ...lootRevisions }],
   ['take-loot-gear', { gearId: id, ...lootRevisions }],
   ['drop-items', { itemId: id, count: value => amount(value) && value !== 0, carriedRevision: counter }],
@@ -491,6 +543,9 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['start-job', { machine: value => machines.includes(value as Machine), recipeId: id, ...machineRevisions }],
   ['claim-output', { machine: value => machines.includes(value as Machine), jobId: amount, ...machineRevisions }],
 ])
+
+const tradeKinds: ReadonlySet<string> = new Set(['invite-trade', 'accept-trade', 'cancel-trade', 'offer-trade', 'confirm-trade'] satisfies TradeIntent['kind'][])
+export const isTradeIntent = (intent: GameplayIntent): intent is TradeIntent => tradeKinds.has(intent.kind)
 
 /** Parameters that a request can leave out. */
 const optional = new Set(['site', 'targetId'])
@@ -755,6 +810,21 @@ function validPodOffer(value: unknown) {
   return exact(offer, ['proposalId', 'podId', 'expiresAt', 'confirm']) && confirm !== null && exact(confirm, ['runId', 'offlineRunId']) && id(confirm.runId) && id(confirm.offlineRunId)
 }
 
+function validTradeSide(value: unknown) {
+  const side = fields(value)
+  return side !== null && exact(side, ['items', 'confirmed', 'overfull', ...Object.hasOwn(side, 'gear') ? ['gear'] : []]) && validItems(side.items) &&
+    (!Object.hasOwn(side, 'gear') || Array.isArray(side.gear) && side.gear.every(validGear)) && typeof side.confirmed === 'boolean' && typeof side.overfull === 'boolean'
+}
+function validTrade(value: unknown) {
+  const trade = fields(value)
+  return trade !== null && exact(trade, ['tradeId', 'revision', 'characterId', 'state', 'own', 'other']) && id(trade.tradeId) && counter(trade.revision) && id(trade.characterId) &&
+    tradeStates.includes(trade.state as TradeView['state']) && validTradeSide(trade.own) && validTradeSide(trade.other)
+}
+function validTradeEnd(value: unknown) {
+  const end = fields(value)
+  return end !== null && exact(end, ['tradeId', 'outcome']) && id(end.tradeId) && (end.outcome === 'completed' || end.outcome === 'ended')
+}
+
 function validSelf(value: unknown) {
   const self = fields(value)
   if (!self || !id(self.characterId) || !counter(self.lastProcessedInputSequence)) return false
@@ -763,7 +833,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance], ['transferRequest', validTransferRequest], ['podOffer', validPodOffer]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance], ['transferRequest', validTransferRequest], ['podOffer', validPodOffer], ['partners', (value: unknown) => Array.isArray(value) && value.every(id)], ['trade', validTrade], ['tradeEnd', validTradeEnd]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

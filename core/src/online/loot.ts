@@ -1,5 +1,6 @@
 import type { ClientSession, Db } from 'mongodb'
 import type { LootOutcome } from '../characters/loot-custody'
+import type { LifecycleFrame } from '../characters/run-persistence'
 import { exactLoot } from '../loot/physical-recovery'
 import { lootSubjects, type LootRetention } from '../loot/valuation'
 import type { Avatar, LiveLoot, OnlineState } from './region-state'
@@ -7,6 +8,13 @@ import { posture } from './walking'
 
 /** The published Scout fixtures share this interaction reach. */
 const lootReachM = 1.9
+
+/** Whether someone stands near enough to take something from a place, or to hand something over. */
+export function inHandsReach(avatar: Avatar, frame: LifecycleFrame) {
+  const at = avatar.frame
+  return posture(avatar) === 'standing' && at.kind === frame.kind && at.supportId === frame.supportId &&
+    Math.hypot(...at.position.map((value, axis) => value - frame.position[axis]!)) <= lootReachM + 1e-9
+}
 
 /** The entity ID of a container. The container of a dead character has that character's own ID in its record. */
 export const lootEntityId = (id: string) => 'loot:' + id
@@ -43,10 +51,6 @@ export function openLiveLoot(db: Db, regionId: string, retention: LootRetention)
       return { loot: rows.map(live) }
     },
     /** Physical access is the only condition. It does not matter whose things these were. */
-    reaches(avatar: Avatar, { frame }: LiveLoot) {
-      const at = avatar.frame
-      return posture(avatar) === 'standing' && at.kind === frame.kind && at.supportId === frame.supportId &&
-        Math.hypot(...at.position.map((value, axis) => value - frame.position[axis]!)) <= lootReachM + 1e-9
-    },
+    reaches: (avatar: Avatar, { frame }: LiveLoot) => inHandsReach(avatar, frame),
   }
 }

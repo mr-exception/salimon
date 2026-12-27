@@ -70,7 +70,7 @@ The approval sets no numbers. These rules follow from existing contracts and add
 | Offer | Whole items and loose gear of the character's own load. A suit brings its installed modules. Worn gear and modules in a worn suit have to be taken off first. A player changes only the own offer. | R1, and the rules for dropping things |
 | Confirm | Each player confirms exactly the terms that the page shows. Any change to an offer needs two new confirmations. An exchange of nothing for nothing cannot be confirmed. | Owner approval |
 | Capacity | Only the two loads after the exchange have to fit, so two full characters can swap. If one would not fit, nothing changes and both offers stay open. | R1 |
-| End | Either player can cancel at any time before the exchange. The trade also ends when one of them moves out of reach, sits down, enters a pod, loses the connection, leaves the world or dies. | |
+| End | Either player can cancel at any time before the exchange. The trade also ends when one of them moves out of reach, sits down, enters a pod, is too exhausted to work, loses the connection, leaves the world or dies. | |
 
 ### Nothing is held back
 

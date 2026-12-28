@@ -37,6 +37,8 @@ Core stays the only authority for identity, registration, sessions and admission
   A reload keeps that form until the registration expires. The hint only chooses the words of a message.
 - Nobody enters the world without **Enter the world**. Nothing about the account is stored in the browser.
 - Linking Google is under **Manage account** and still opens its own tab.
+- The policies open in their own tab at `/terms` and `/privacy`. These [static pages](private-launch-hosting.md#policies) run no script and ask Core
+  for nothing, so anybody can read them.
 
 ## Messages
 

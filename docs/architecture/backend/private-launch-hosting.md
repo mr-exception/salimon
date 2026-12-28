@@ -81,7 +81,7 @@ Add these variables and deploy again.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From Google Cloud |
 | `GOOGLE_REDIRECT_URI` | `https://core.salimon.net/api/v1/auth/google/callback`, the same in Google Cloud |
 | `TURNSTILE_SECRET_KEY` | From Cloudflare. The widget must allow `salimon.net` |
-| `TERMS_VERSION`, `PRIVACY_POLICY_VERSION` | Your version names, for example `private-1` |
+| `TERMS_VERSION`, `PRIVACY_POLICY_VERSION` | `private-1` for both, the versions of the [policy pages](#policies) |
 | `MAIL_PROVIDER`, `AWS_REGION` | `ses`, `us-east-1` |
 | `GAMEPLAY_TIME_SERVERS` | Optional. Your time servers, separated by spaces. The default is `pool.ntp.org` |
 
@@ -163,8 +163,24 @@ Deploy the client from the same commit as Core. Set these as build variables, be
 | --- | --- |
 | `VITE_ONLINE_API_ORIGIN` | `https://core.salimon.net`. The build stops without it |
 | `VITE_B1_TURNSTILE_SITE_KEY` | The public key of the Turnstile widget |
-| `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION` | The same as in Core |
-| `VITE_B1_TERMS_URL`, `VITE_B1_PRIVACY_URL` | The pages with your texts |
+| `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION` | `private-1` for both, the same as in Core. The build stops if the page shows another version |
+| `VITE_B1_TERMS_URL` | `https://salimon.net/terms` |
+| `VITE_B1_PRIVACY_URL` | `https://salimon.net/privacy` |
+
+### Policies
+
+The client serves the Terms of Service at `/terms` and the Privacy Policy at `/privacy`, without the game or an account. **Both texts are drafts.** Each open decision in them starts with
+"To be decided". They become final only when you have approved them and had them legally reviewed. Until then, use them for private tests and do not open registration to the public.
+
+The texts are in [`client/policies`](../../../client/policies), one file for each version. Accounts record the version that they accepted, so never change a file after real players
+have accepted it. To publish a new version:
+
+1. Copy the current file to a new name, for example `client/policies/terms/2027-02.html`, and edit the copy. Remove the draft notice only from an approved text. Keep the old file.
+2. Name the new version in [`policy-pages.ts`](../../../client/scripts/policy-pages.ts) and merge.
+3. Change `TERMS_VERSION` or `PRIVACY_POLICY_VERSION` on Core and the matching `VITE_B1_*_VERSION` on the client.
+4. Deploy Core, then rebuild the client. Between the two, Core refuses new registrations, because the old page still sends the old version. Sign-in and play go on.
+
+Core asks for consent only at registration. It does not ask existing players to accept a new version.
 
 **Keep it private.** Core has no invitation list. Anyone who opens the client can register, and the world has room for 16 characters in all.
 Put a password on the client's address in the proxy until the public launch. Do not put one on Core, because it would block the game's own requests.

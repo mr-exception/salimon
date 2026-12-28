@@ -27,7 +27,7 @@ The owner confirmed `https://core.salimon.net` as the production API origin. The
 | Cloudflare Turnstile | Site key and secret key for each environment, permitted hostnames | Real anti-abuse staging test |
 | MongoDB | Connection URI, database name, restricted application credentials, replica-set configuration with TLS/authentication as appropriate, backup and restore plan | Backend staging deployment |
 | Coolify | Independent core service, deployment environment, secret injection access, API hostname and HTTPS routing; client service remains independent | Deployment smoke tests |
-| Legal/public registration | Approved privacy policy, terms of service, policy version identifiers, minimum age policy and support contact | Public launch, not initial development |
+| Legal/public registration | Approval of the [drafted](private-launch-hosting.md#policies) privacy policy and terms of service with their open points, policy version identifiers, minimum age policy and support contact | Public launch, not initial development |
 
 Do not request root AWS credentials. SES sender permissions should be scoped to required sending actions and verified identity where supported; separate provisioning and runtime identities. Use short-lived credentials where practical, otherwise rotate a dedicated restricted access key. Google scopes are limited to openid, email and profile. No Google API refresh token storage is required.
 
@@ -45,7 +45,7 @@ Owner-reported on 2026-12-22. **Configured** means the owner says the resource o
 | IAM SES sender | Restricted sending user/access key created following scoped SES v2 send-only setup. | Inject credentials into the mail worker only (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optional `AWS_SESSION_TOKEN` for temporary credentials), or use appropriate restricted role; verify scope and rotate safely. Key not reported as installed. |
 | Automated SNS delivery | The SQS consumer from [#1237](https://github.com/mr-exception/salimon/issues/1237) is implemented as the `mail-events` staging service. No queue or consumer deployment reported. Existing one-shot SNS stdin command remains supported. | Follow the [setup and verification steps](../../../core/B1-validation.md#automatic-bounce-and-complaint-intake-1237): Standard queue and DLQ, restricted SNS subscription without raw delivery, dedicated SQS credentials and `SES_SQS_QUEUE_URL`; deploy and verify retry, acknowledgment and suppression. |
 | Server signing and shared secrets | Not yet generated/configured. | Generate `AUTH_JWT_KEY_ID`, `AUTH_JWT_PRIVATE_KEY`, `AUTH_JWT_PUBLIC_KEYS` and five independent Base64 32-byte secrets (`AUTH_ABUSE_KEY`, `AUTH_CSRF_KEY`, `AUTH_OIDC_FLOW_KEY`, `MAIL_PAYLOAD_KEY`, `MAIL_SUPPRESSION_KEY`). Share only the appropriate keys with the mail services per runbook. |
-| Ingress, policy and client preview | Current public origins known; remaining auth configuration deferred. | Determine literal immediate reverse proxy addresses (`AUTH_TRUSTED_PROXY_IPS`) and restrict ingress; set approved `TERMS_VERSION`, `PRIVACY_POLICY_VERSION`, minimum age, support/contact and policy URLs. Add remaining client build variables `VITE_B1_PREVIEW_API_ORIGIN`, `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION`, `VITE_B1_TERMS_URL`, `VITE_B1_PRIVACY_URL` for the private preview. |
+| Ingress, policy and client preview | Current public origins known; remaining auth configuration deferred. | Determine literal immediate reverse proxy addresses (`AUTH_TRUSTED_PROXY_IPS`) and restrict ingress; set `TERMS_VERSION` and `PRIVACY_POLICY_VERSION` to the versions of the [policy pages](private-launch-hosting.md#policies) (drafts `private-1`), approve their text, minimum age, support/contact and policy URLs. Add remaining client build variables `VITE_B1_PREVIEW_API_ORIGIN`, `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION`, `VITE_B1_TERMS_URL`, `VITE_B1_PRIVACY_URL` for the private preview. |
 | Runtime and qualification | Existing Core remains health-only for this rollout; no auth activation/restart or mail-worker deployment reported. | Apply account migration explicitly, run independent mail worker and notification intake, enable auth only in private staging after preflight, rebuild preview, perform revision-bound live tests and record results. Public activation remains gated on [B1 validation](../../../core/B1-validation.md#owner-staging-qualification-1202) and launch policy. |
 
 ### Deferred security hardening: MongoDB runtime identities (2026-12-28)
@@ -138,7 +138,8 @@ gameplay eligibility from Core.
 
 To expose registration, provide the public `VITE_B1_TURNSTILE_SITE_KEY`,
 `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION`, `VITE_B1_TERMS_URL`, and
-`VITE_B1_PRIVACY_URL`. The versions must match Core. The preview and the game
+`VITE_B1_PRIVACY_URL`. The versions must match Core and the client's own
+[policy pages](private-launch-hosting.md#policies), or the build stops. The preview and the game
 share their [sign-in screens](client-migration-contract.md#sign-in-screens-1402).
 Google opens in the same tab and returns to `/auth/google/return` in the game or
 `/account-preview/google/return` in the preview. The client's host must answer

@@ -154,11 +154,9 @@ The Dockerfile declares them before the Vite build; no backend secrets belong
 in those arguments. Rebuild the client when these values change. The
 Docker build also needs [Core's origin](#client-build-for-online-play).
 
-The isolated browser check builds Core and the preview, then runs
-`node client/scripts/private-preview-smoke.cjs` against the standard disposable
-Core Mongo replica. Set the preview API origin, `VITE_ONLINE_API_ORIGIN` and policy links to
-`https://127.0.0.1:27401` (with paths for the policy links), policy versions to
-`fixture-terms` and `fixture-privacy`, and the public site key to `fixture-site`.
+The isolated browser check is `npm run test:browser:accounts` in `client`. It
+builds Core and the client with fixture settings and needs the standard
+disposable Core Mongo replica. The nightly Core run includes it.
 The script generates local TLS and signing material and replaces only provider
 responses. `PLAYWRIGHT_CHROMIUM_EXECUTABLE`, `PREVIEW_CAPTURE_PATH` and
 `CAPTURE_DIR`, a folder for pictures of every screen, are optional. No staged or public provider is used.

@@ -29,6 +29,8 @@ export interface MailWorkerOptions {
   readonly signal: AbortSignal
   /** Hears what the worker does next, for the record of a failure. */
   readonly onPhase?: (phase: MailWorkerPhase) => void
+  /** Hears that every step of a round went through. */
+  readonly onRound?: () => void
 }
 
 export const openMailProvider = ({ mode, configurationSet, region, mailpitPort }: MailConfig): MailProvider =>
@@ -36,7 +38,7 @@ export const openMailProvider = ({ mode, configurationSet, region, mailpitPort }
 
 /** Send the queued mail and look after reminders, resets, recovery and deleted accounts, one thing at a time, until stopped.
  * A stop lets the running step finish. An error ends the worker, and everything it was doing is still in the database. */
-export async function runMailWorker({ repository, outbox, provider, apiOrigin, abuseKey, ingressKey, signal, onPhase }: MailWorkerOptions) {
+export async function runMailWorker({ repository, outbox, provider, apiOrigin, abuseKey, ingressKey, signal, onPhase, onRound }: MailWorkerOptions) {
   const options = { outbox, ingressKey, screenPassword: pwnedPasswordsRange() }
   const verification = verificationMail(repository, outbox, apiOrigin)
   const passwords = accountPasswords(repository, abuseKey, apiOrigin, options)
@@ -59,6 +61,7 @@ export async function runMailWorker({ repository, outbox, provider, apiOrigin, a
     const reset = await step('password_resets', () => passwords.processNextReset())
     const recovery = await step('account_recovery', () => lifecycle.processNextRecovery())
     const sent = await step('delivery', () => outbox.deliverNext(provider))
+    if (!signal.aborted) onRound?.()
     if (!reset && !recovery && !sent) {
       await delay(mailWorkerLimits.idleMs, undefined, { signal }).catch(error => {
         if (!signal.aborted) throw error

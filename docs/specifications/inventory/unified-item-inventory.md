@@ -28,9 +28,9 @@ Fresh **New Journey** expeditions enable this provisional catalog under [#1101](
 
 ### Gathering tool as an item
 
-**Provisional since 2026-12-27 ([#1360](https://github.com/mr-exception/salimon/issues/1360)).** The owner has not chosen these values. They follow the existing items and recipes, add no new pace, and stay open for balancing. They hold in the live world only. The local development game keeps its implicit tool.
+**Owner-approved 2026-12-28 ([#1360](https://github.com/mr-exception/salimon/issues/1360)).** These values follow the existing items and recipes and add no new pace. They hold in the live world only. The local development game keeps its implicit tool.
 
-| Question | Provisional rule |
+| Question | Rule |
 | --- | --- |
 | Item | `gathering-tool`, 1 kg, a counted item that never stacks. It has no condition and no identity of its own. |
 | In hand | A tool in hand stays part of the load and keeps its slot and mass. |

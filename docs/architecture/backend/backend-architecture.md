@@ -491,7 +491,7 @@ on a difference. Every published outcrop lies in the starting zone, which has no
 [hazards](#live-hazards), so gathering has no hazard check. Hunger and tiredness slow gathering,
 and `exhausted` stops it.
 
-The tool is an ordinary carried item under [provisional rules](../../specifications/inventory/unified-item-inventory.md#gathering-tool-as-an-item).
+The tool is an ordinary carried item under [approved rules](../../specifications/inventory/unified-item-inventory.md#gathering-tool-as-an-item).
 The region checks the load at every step, and the gather transaction checks it again. The transaction that
 lets a character enter also gives it its first tool and sets `carried.toolIssued` in the same write. The mark stays
 when the tool is gone, so a retry, a reconnect or a restart gives no second one. Characters stored before the

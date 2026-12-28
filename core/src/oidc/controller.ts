@@ -150,11 +150,11 @@ export class OidcController {
   @HttpCode(201)
   async register(@Body() body: unknown, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     this.origin(req)
-    const ok = await this.safe(() => this.oidc.register(cookie(req, ticketCookie), cookie(req, browserCookie), {
+    const credentials = await this.safe(() => this.oidc.register(cookie(req, ticketCookie), cookie(req, browserCookie), {
       username: field(body, 'username'), termsVersion: field(body, 'termsVersion'), privacyVersion: field(body, 'privacyVersion'),
     }, req.ip))
-    if (!ok) throw new BadRequestException(genericAuthFailure)
-    res.setHeader('Set-Cookie', [noTicket])
+    if (!credentials) throw new BadRequestException(genericAuthFailure)
+    writeCookies(res, credentials.access, credentials.refresh, [noTicket])
     return { outcome: 'registered' }
   }
 

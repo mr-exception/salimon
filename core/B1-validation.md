@@ -66,9 +66,22 @@ needs this Core.
 `npm run test:auth:local` covers this with a synthetic provider and a disposable
 replica set, in `test/oidc-return.test.cjs`.
 
+### Session after Google registration (#1401)
+
+A successful POST `complete-registration` also sets the normal session cookies
+and clears the ticket. The answer stays `{ "outcome": "registered" }`, so an older
+client keeps working and only learns of the session at its next `me`. Account,
+identity and session come from one transaction. If any of them fails, none
+exists and the same ticket works again until it expires.
+
+Core refuses a taken username, a taken email address, wrong policy versions and a
+used or expired ticket with the same 400. GET `google/pending` tells whether
+another try can work. If the answer to a successful request gets lost, continuing
+with Google signs in to the new account.
+
 ### Browser OAuth UX redesign (approved, not yet delivered)
 
-The [approved same-tab browser continuation](../docs/architecture/backend/backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28) also defines immediate federated session issuance on completion and the client screens, which are not delivered. Update this implementation record and its focused OIDC/API/browser verification matrix when delivered; do not treat the target as live behavior yet.
+The [approved same-tab browser continuation](../docs/architecture/backend/backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28) also defines the client screens, which are not delivered. Update this implementation record and its focused OIDC/API/browser verification matrix when delivered; do not treat the target as live behavior yet.
 
 ## Internal runtime activation
 

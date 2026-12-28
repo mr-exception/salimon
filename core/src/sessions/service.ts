@@ -75,6 +75,10 @@ export async function accountSessions(options: SessionOptions) {
 
   return {
     context,
+    /** The first session of an account that the same transaction creates. Nothing else can hold that account yet. */
+    openRegistered(accountId: string, identityId: string, session: ClientSession) {
+      return createSession(accountId, session, identityId)
+    },
     async issueFederated(accountId: string, identityId: string, challengedLogin = false) {
       return repository.transaction(async session => {
         const locked = await accounts.updateOne(activeAccount(accountId), { $inc: { sessionRevision: 1 } }, { session })

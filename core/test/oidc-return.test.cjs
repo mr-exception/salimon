@@ -113,7 +113,7 @@ async function fixture(t) {
     const pending = async () => (await call('google/pending')).json()
     return { jar, call, start, approve, back, pending }
   }
-  return { base, core, time, repository, browser, codes }
+  return { base, core, time, repository, browser }
 }
 
 async function lands(response, hint, { at = origin, path = gamePath } = {}) {
@@ -146,12 +146,13 @@ test('a browser sign-in returns to the client in the same tab', { timeout: 20000
   assert.equal((await thief.call('complete-registration', consent('Thief'))).status, 400)
   assert.equal((await pilot.call('complete-registration', consent('FirstPilot'))).status, 201)
   assert.deepEqual(await pilot.pending(), { pending: false })
+  assert.ok(!pilot.jar.has(ticketName))
 
   const known = browser()
   await lands(await known.back(known.approve(await known.start({ returnTo: 'account-preview' }, { from: previewOrigin }),
     'first', 'first@verified.example.test')), 'signed-in', { at: previewOrigin, path: previewPath })
   assert.equal((await (await known.call('me')).json()).username, 'FirstPilot')
-  assert.equal(await sessions.countDocuments(), 1)
+  assert.equal(await sessions.countDocuments(), 2)
 
   // An unfinished registration ends when the same browser starts again or signs in.
   const second = browser()
@@ -259,4 +260,98 @@ test('a refused or forged return signs nobody in and leaks nothing', { timeout: 
     assert.ok(!written.some(line => line.includes(secret)), 'a log record holds private data')
   }
   assert.ok(!JSON.stringify(await oidcFlows.find().lean()).includes(secrets[0]))
+})
+
+test('a completed Google registration is signed in at once', { timeout: 20000 }, async t => {
+  const { repository, browser, time } = await fixture(t)
+  const { accounts, identities, sessions, outbox, limits, oidcFlows } = repository.models
+  const arrive = async (subject, email, extra) => {
+    const pilot = browser()
+    await lands(await pilot.back(pilot.approve(await pilot.start(), subject, email, extra)), 'registration')
+    // Attempts of this test share one address, and their limit has its own test.
+    await limits.deleteMany({})
+    return pilot
+  }
+  const counts = async () => Promise.all([accounts, identities, sessions].map(model => model.countDocuments()))
+
+  const trusted = await arrive('trusted', 'trusted@verified.example.test')
+  const ticket = trusted.jar.get(ticketName)
+  // What a player can correct leaves the ticket in place.
+  for (const wrong of [consent('x'), { ...consent('Trusted'), body: { ...consent('Trusted').body, termsVersion: 't0' } },
+    { ...consent('Trusted'), body: { ...consent('Trusted').body, privacyVersion: '' } }]) {
+    assert.equal((await trusted.call('complete-registration', wrong)).status, 400)
+    assert.deepEqual(await trusted.pending(), { pending: true })
+  }
+  assert.equal((await trusted.call('complete-registration', { ...consent('Trusted'), from: 'https://outside.example.test' })).status, 403)
+  assert.deepEqual(await counts(), [0, 0, 0])
+  const created = await trusted.call('complete-registration', consent('Trusted'))
+  assert.equal(created.status, 201)
+  assert.deepEqual(await created.json(), { outcome: 'registered' })
+  const cookies = created.headers.getSetCookie()
+  assert.equal(cookies.length, 3)
+  assert.equal(cookies.filter(line => /; SameSite=Strict/.test(line)).length, 2)
+  const me = await (await trusted.call('me')).json()
+  assert.equal(me.username, 'Trusted')
+  assert.equal(me.emailVerified, true)
+  assert.equal(me.gameplayAccess, true)
+  const identity = await identities.findOne({ subject: 'trusted' })
+  assert.equal(identity.accountId, me.accountId)
+  assert.equal((await sessions.findOne({ accountId: me.accountId })).identityId, identity.id)
+  await limits.deleteMany({})
+  trusted.jar.set(ticketName, ticket)
+  assert.equal((await trusted.call('complete-registration', consent('Replayed'))).status, 400)
+  assert.deepEqual(await counts(), [1, 1, 1])
+  assert.equal((await trusted.call('logout', { method: 'POST', csrf: me.csrf })).status, 204)
+  assert.equal((await trusted.call('me')).status, 401)
+
+  // An address that the provider does not vouch for keeps the grace period and gets the verification mail.
+  const unproven = await arrive('unproven', 'unproven@example.test')
+  assert.equal((await unproven.call('complete-registration', consent('Unproven'))).status, 201)
+  const grace = await (await unproven.call('me')).json()
+  assert.equal(grace.emailVerified, false)
+  assert.equal(grace.gameplayAccess, true)
+  assert.equal(await outbox.countDocuments({ kind: 'verification', accountId: grace.accountId }), 1)
+
+  // Neither a taken name nor a taken address opens the account that holds it.
+  const before = await counts()
+  const named = await arrive('named', 'named@verified.example.test')
+  assert.equal((await named.call('complete-registration', consent('tRuStEd'))).status, 400)
+  assert.equal((await named.call('me')).status, 401)
+  const matching = await arrive('matching', 'trusted@verified.example.test')
+  assert.equal((await matching.call('complete-registration', consent('Matching'))).status, 400)
+  assert.equal((await matching.call('me')).status, 401)
+  assert.equal(await identities.countDocuments({ subject: 'matching' }), 0)
+  assert.deepEqual(await counts(), before)
+  assert.equal((await named.call('complete-registration', consent('Named'))).status, 201)
+  assert.equal((await (await named.call('me')).json()).username, 'Named')
+
+  // Two submissions, or two browsers with one identity, make one account and one session.
+  const twice = await arrive('twice', 'twice@verified.example.test')
+  const answers = await Promise.all(['Twice', 'Twice'].map(name => twice.call('complete-registration', consent(name))))
+  assert.deepEqual(answers.map(answer => answer.status).sort(), [201, 400])
+  const left = await arrive('shared', 'shared@verified.example.test'), right = await arrive('shared', 'other@verified.example.test')
+  const both = await Promise.all([left.call('complete-registration', consent('Left')), right.call('complete-registration', consent('Right'))])
+  assert.deepEqual(both.map(answer => answer.status).sort(), [201, 400])
+  for (const subject of ['twice', 'shared']) {
+    const { accountId } = await identities.findOne({ subject })
+    assert.equal(await identities.countDocuments({ subject }), 1)
+    assert.equal(await sessions.countDocuments({ accountId }), 1)
+  }
+  assert.equal(await accounts.countDocuments(), await identities.countDocuments())
+
+  // Without a session there is no account either, and the same ticket works afterwards.
+  const unlucky = await arrive('unlucky', 'unlucky@verified.example.test')
+  const steady = await counts()
+  t.mock.method(sessions, 'create', async () => { throw new Error('synthetic session failure') }, { times: 1 })
+  assert.equal((await unlucky.call('complete-registration', consent('Unlucky'))).status, 400)
+  assert.deepEqual(await counts(), steady)
+  assert.deepEqual(await unlucky.pending(), { pending: true })
+  assert.equal((await unlucky.call('complete-registration', consent('Unlucky'))).status, 201)
+
+  const late = await arrive('late', 'late@verified.example.test')
+  time.now = new Date(+time.now + 15 * 60_000)
+  assert.equal((await late.call('complete-registration', consent('Late'))).status, 400)
+  assert.ok(!late.jar.has(accessName))
+  assert.equal(await accounts.countDocuments({ usernameKey: 'late' }), 0)
+  assert.equal(await oidcFlows.countDocuments({ subject: 'late' }), 1)
 })

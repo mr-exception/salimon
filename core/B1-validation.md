@@ -255,15 +255,16 @@ restart once the cause is gone. The worker stays `degraded` until SES takes a ma
 
 ### Test the single application (#1387)
 
-Both need Docker and the disposable MongoDB of `docker compose up -d --wait mongo`, and contact no provider. From `core/`:
+All three need Docker and the disposable MongoDB of `docker compose up -d --wait mongo`, and contact no provider. From `core/`:
 
 ```sh
 npm ci && npm run build && docker build --tag salimon-core:qualify .
 npm run test:single-app          # about 1 minute
 npm run test:single-app:compare  # about 4 minutes
+npm run test:backup              # under 1 minute
 ```
 
-The first runs the unchanged image as Coolify would, against a loopback SES, SNS and SQS and a local time server. It covers play, reminders, deleted accounts,
+The last one makes and checks [backups](../docs/architecture/backend/backup-and-restore.md) on MongoDB servers of its own. The first runs the unchanged image as Coolify would, against a loopback SES, SNS and SQS and a local time server. It covers play, reminders, deleted accounts,
 password resets, signed and forged bounces, faults, a stop and a kill during a delivery, and the way back to separate commands. The second compares one application with
 three, with 8 moving players and 2 mails and 2 bounces per second. On 2026-12-28 one application needed 214 MB of memory and three needed 351 MB,
 39 % less, at the same 60 ticks per second and the same answer times. [The pull request](https://github.com/mr-exception/salimon/pull/1394) has all values. Two short runs each on a shared

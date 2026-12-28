@@ -101,8 +101,8 @@ The published zone has 16 landing sites. A Scout keeps its site after its owner
 dies, so a database supports 16 runs in total.
 
 A database first activated with an earlier publication of the zone needs one move to
-the current one. Core refuses to activate gameplay on it until then. Stop Core, take a
-backup, then run:
+the current one. Core refuses to activate gameplay on it until then. Stop Core, make a
+[backup and check it](../docs/architecture/backend/backup-and-restore.md), then run:
 
 ```sh
 npm run build

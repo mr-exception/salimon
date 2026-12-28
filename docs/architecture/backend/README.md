@@ -6,6 +6,7 @@
 - [backend authentication](backend-authentication.md)
 - [backend b1 configuration](backend-b1-configuration.md)
 - [backend persistence recovery](backend-persistence-recovery.md)
+- [backup and restore](backup-and-restore.md)
 - [client migration contract](client-migration-contract.md)
 - [private launch hosting](private-launch-hosting.md)
 

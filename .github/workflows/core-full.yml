@@ -27,6 +27,28 @@ jobs:
       - name: Exercise packaged Core and MongoDB lifecycle
         run: bash scripts/test-compose.sh
 
+  core-backup:
+    name: Backup and restore check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: core/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: docker build --tag salimon-core:qualify .
+      - name: Back up a running world and restore it into disposable servers
+        run: npm run test:backup
+
   gameplay-browsers:
     name: Two browsers on live gameplay
     runs-on: ubuntu-24.04

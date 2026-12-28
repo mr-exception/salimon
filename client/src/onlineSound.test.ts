@@ -16,7 +16,7 @@ const ship = { id: 'scout', chargeJ: 5, fabricator: { job }, bench: { job: { ...
 function frame({ point = [0, 4.6], outside = false, self = {}, tick = 1, scout = {}, walking = false }: {
   point?: Point2; outside?: boolean; self?: object; tick?: number; scout?: Partial<VisibleEntity>; walking?: boolean
 }): OnlineFrame {
-  const view = readSnapshot({ tick: String(tick), catalogRevision: onlineCatalog.revision, entities: [
+  const view = readSnapshot({ tick: String(tick), epochS: 0, catalogRevision: onlineCatalog.revision, entities: [
     { id: 'scout', kind: 'ship', door: 'open', ...at([-30, 0]), ...scout },
     { id: 'rock', kind: 'object', deposit: { itemId: 'biomass', remaining: 3 }, ...at([0, 40]) },
     { id: 'me', kind: 'character', posture: 'standing', ...at(point, outside ? undefined : 'ship:scout') },

@@ -21,7 +21,7 @@ import { nextToolUpgrade } from '../crafting/gear-recipes'
 import { GATHERING_REACH_M } from '../crafting/resourceGathering'
 import { removeCountItem } from '../crafting/resourceInventory'
 import { RATION_ID } from '../crafting/scoutFabricator'
-import { isFreeProgram, type FreeRefusal } from '../flight/free-flight'
+import { isFreeProgram, type FreeProgram } from '../flight/free-flight'
 import type { Machine, PodView } from '../gameplay-network/protocol'
 import { openFieldJournals } from '../exploration/journal-custody'
 import { openFieldMarkers } from '../exploration/marker-custody'
@@ -32,7 +32,7 @@ import { openLootRetention } from '../loot/retention'
 import { openLootRecovery } from '../loot/physical-recovery'
 import { openItemCustody } from '../ship/item-custody'
 import { installedPod, type LivePod } from '../ship/live-pod'
-import { committedMachines, continuesCommitted, openMachineCustody } from '../ship/machine-custody'
+import { committedMachines, continuesCommitted, openMachineCustody, type LiveMachines } from '../ship/machine-custody'
 import { aboardGrams, machineLoadPhases, storeUsable, type MachineRequest } from '../ship/machines'
 import { energyLeft, SCOUT_MODULE_BALANCE } from '../ship/scout-modules'
 import { lockerBuilt, lockerStoreId } from '../ship/utility-locker'
@@ -57,9 +57,10 @@ import { openLandingSites } from './landing-sites'
 import { openLifetimes } from './lifetimes'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
 import { dueOffer } from './offers'
+import { AUTOPILOT, autopilotOf, dueProgram, holdView, programFrom, type Hold, type QueuedProgram, type QueueEdit } from './autopilot'
 import { openOrbitalWrecks } from './orbital-wrecks'
 import { applyChange, captureOnline, emptyWorld, hullsOf, inBerth, inWorld, podReachM, restoreOnline, stepMachines, stepOnline, type Avatar,
-  lifecycleScope, type ExpiryRequest, type FreeFlightIntent, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OfferCheckRequest, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
+  lifecycleScope, type ExpiryRequest, type GatherRequest, type LandedShip, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OfferCheckRequest, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type QueuedStartRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner } from './scanner'
 import { besideShip, isStabilizerAction, linkedShips, openStabilizing, reachesMount } from './stabilizing'
 import { decide, keepTrades, settleTrade } from './trades'
@@ -71,6 +72,7 @@ type StarterShip = StabilizedShip & { readonly state: { readonly starter: { read
 const fitted = (units: readonly LiveStabilizer[] = []) => units.map(({ id, mount, originId }) => [id, mount, originId].join()).sort().join(';')
 type Intent = Extract<LifecycleRequest, { kind: 'intent' }>
 type FlightIntent = Extract<Intent['intent'], { kind: 'forecast-flight' | 'start-flight' | 'cancel-flight' }>
+type FreeIntent = Extract<Intent['intent'], { kind: 'forecast-free' | 'start-free' | 'queue-free' | 'drop-queued' | 'resume-queue' }>
 type Result = Readonly<Record<string, unknown>>
 type Point = LifecycleFrame['position']
 
@@ -604,7 +606,10 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'start-flight':
       case 'cancel-flight': return planFlight(avatar, intent, commit)
       case 'forecast-free':
-      case 'start-free': return flyFree(avatar, intent, commit)
+      case 'start-free':
+      case 'queue-free':
+      case 'drop-queued':
+      case 'resume-queue': return flyFree(avatar, intent, operationId, commit)
       case 'eat': {
         const { itemId, carriedRevision } = intent
         if (itemId !== RATION_ID) throw Error('Item is not food')
@@ -686,7 +691,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const traders = request.kind === 'intent' && request.intent.kind === 'confirm-trade' ? trading?.trades[request.intent.tradeId]?.between : undefined
     for (const { runId, actorId, accountId, ownedShipId, frame, exposure } of Object.values(world.avatars)) {
       const involved = request.kind === 'crash' ? frame.supportId === request.shipId
-        : request.kind !== 'pod-failure' && request.kind !== 'expire-loot' && request.kind !== 'orbital-wreck' && request.kind !== 'check-offer' && accountId === ('avatar' in request ? request.avatar : request).accountId
+        : request.kind !== 'pod-failure' && request.kind !== 'expire-loot' && request.kind !== 'orbital-wreck' && request.kind !== 'check-offer' && request.kind !== 'start-queued' && accountId === ('avatar' in request ? request.avatar : request).accountId
       if (!(involved || traders?.includes(runId)) || !exposure?.wear || !ownedShipId) continue
       await items.wear({ characterId: runId, actorId, regionId, shipId: ownedShipId }, inventory => wornInventory(inventory, exposure.wear), session)
     }
@@ -745,35 +750,103 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     return { committed, goodsKg: (aboardGrams({ stores: committed.state.stores, machines: effect.machines[shipId]!.machines }) + deckGrams(effect, shipId)) / 1000 }
   }
 
-  /** Forecast or start a free program. What the ship still has must pay for it and for the way back to the default orbit. */
-  async function flyFree(avatar: Avatar, intent: FreeFlightIntent, { session, tick, effect }: Commit): Promise<{ result: Result; change?: WorldChange }> {
-    const { shipId, ship, live } = pilotedShip(avatar, effect)
-    if (!isFreeProgram(intent.program)) throw Error('This program is not possible')
-    const run = await requireLive(avatar, session), shown = scanner.shown(effect.sensed!, shipId)
-    const { goodsKg } = await loadedShip(effect, shipId, session)
-    const refuse = (reason: FreeRefusal) => {
-      const why = typeof reason === 'string' ? { reason } : { reason: 'in-the-way', contactId: shown.find(({ shipId: subject }) => subject === reason.inTheWay)!.id }
-      if (intent.kind === 'start-free') throw Error('This program cannot start now: ' + why.reason)
+  /** A change of what a ship still has to fly, together with the ship and its machines as the change found them. */
+  const requeued = (effect: LifecycleEffect, shipId: string, edit: QueueEdit): WorldChange => {
+    const { powered = [], ...flown } = flownWith(effect, shipId), live = effect.machines[shipId]
+    return { queues: [{ shipId, edit }], ...flown, powered: live && flown.flown ? [...powered, live] : powered }
+  }
+
+  /** Look ahead at a free program. What the ship still has must pay for it and for the way back to the default orbit. */
+  async function prepareFree(ship: LandedShip, program: FreeProgram, id: string, when: string | undefined, { session, effect }: Commit) {
+    const { machines } = effect.machines[ship.shipId]!, { goodsKg } = await loadedShip(effect, ship.shipId, session)
+    const known = scanner.shown(effect.sensed!, ship.shipId).map(({ shipId: subject }) => subject)
+    const ready = await flights.free(ship, program, goodsKg, { ships: hullsOf(effect.world), known, id, when })
+    if (typeof ready === 'string' || 'inTheWay' in ready) return ready
+    const { reserveQ, returnQ } = ready.forecast
+    return Math.min(machines.power.freeQ, energyLeft(machines.modules, 'thruster')) < ready.queuedQ + reserveQ + returnQ ? 'no-way-back' : ready
+  }
+  type Ready = Exclude<Awaited<ReturnType<typeof prepareFree>>, string | { inTheWay: string }>
+
+  /** Set the energy of a program aside and start it. */
+  async function startFree(run: Run, ship: LandedShip, live: LiveMachines, { flight, forecast: { reserveQ } }: Ready, shipRevision: number | null, { session, tick, effect }: Commit) {
+    const reserved = reserveQ ? await machinery.setAside(carrier(run), live, reserveQ, shipRevision, tick, session)
+      : await machinery.giveBack(carrier(run), live, shipRevision, false, tick, session)
+    return { shipRevision: String(reserved.revision),
+      change: { ...flownWith(effect, ship.shipId), ships: [{ ...ship, flight }], machines: [reserved.live], stored: reserved.stored } satisfies WorldChange }
+  }
+
+  /** Forecast or start a free program, or change the queue of those that start later. */
+  async function flyFree(avatar: Avatar, intent: FreeIntent, operationId: string, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
+    const { session, tick, effect } = commit, { shipId, ship, live } = pilotedShip(avatar, effect)
+    const run = await requireLive(avatar, session), { revision, entries } = autopilotOf(ship)
+    if ('queueRevision' in intent && Number(intent.queueRevision) !== revision) throw Error('Stale flight queue revision')
+    const changed = (edit: QueueEdit) => ({ result: { kind: intent.kind, queueRevision: String(revision + 1) }, change: requeued(effect, shipId, edit) })
+    if (intent.kind === 'resume-queue') {
+      if (autopilotOf(ship).held === undefined) throw Error('The queue is not held')
+      return changed({ kind: 'resume' })
+    }
+    if (intent.kind === 'drop-queued') {
+      const { programId } = intent
+      if (programId === undefined ? !entries.length : !entries.some(({ id }) => id === programId)) throw Error('This program is not queued')
+      return changed({ kind: 'drop', ...(programId !== undefined && { id: programId }) })
+    }
+
+    const shown = scanner.shown(effect.sensed!, shipId)
+    const refuse = (reason: Hold) => {
+      const why = holdView(reason, subject => shown.find(({ shipId }) => shipId === subject)!.id)
+      if (intent.kind !== 'forecast-free') throw Error('This program cannot start: ' + why.reason)
       return { result: { kind: 'free-refused', ...why } as const }
     }
-    let { program } = intent
-    if ('frame' in program && program.frame.kind === 'target') {
-      // Players know others only as contacts of their scanner.
-      const { targetId } = program.frame, target = shown.find(({ id, unknown }) => id === targetId && !unknown)
-      if (!target) return refuse('no-target')
-      program = { ...program, frame: { kind: 'target', targetId: target.shipId } }
+    let hidden = false
+    // Players know others only as contacts of their scanner.
+    const program = programFrom(intent.program, targetId => {
+      const target = shown.find(({ id, unknown }) => id === targetId && !unknown)
+      hidden ||= !target
+      return target?.shipId ?? targetId
+    })
+    if (!isFreeProgram(program)) throw Error('This program is not possible')
+    if (hidden) return refuse('no-target')
+    const start = intent.kind === 'queue-free' ? intent.start : intent.kind === 'forecast-free' ? intent.when : undefined
+    if (start !== undefined && start !== 'next') {
+      const at = BigInt(start), now = BigInt(tick.tick), last = entries.reduce((last, { startTick }) => startTick ?? last, '0')
+      if (at <= now || at > now + BigInt(AUTOPILOT.farthestTicks)) throw Error('A program starts within the next seven days')
+      if (at < BigInt(last)) throw Error('Queued programs start in their order')
     }
-    const ready = await flights.free(ship, program, goodsKg, hullsOf(effect.world), shown.map(({ shipId: subject }) => subject))
+    if (start !== undefined && entries.length >= AUTOPILOT.mostPrograms) throw Error('The queue is full')
+    if (intent.kind === 'queue-free') {
+      if (!flights.canQueue(ship)) return refuse('busy')
+      const entry: QueuedProgram = { id: operationId, runId: run._id, program, ...(start !== 'next' && { startTick: start }) }
+      const { result, change } = changed({ kind: 'add', entry })
+      return { result: { ...result, id: operationId }, change }
+    }
+    const ready = await prepareFree(ship, program, operationId, start, commit)
     if (typeof ready === 'string' || 'inTheWay' in ready) return refuse(ready)
     const { seconds, thrustQ, reserveQ, returnQ, ended, path, lap } = ready.forecast
-    if (Math.min(live.machines.power.freeQ, energyLeft(live.machines.modules, 'thruster')) < reserveQ + returnQ) return refuse('no-way-back')
-    const quoted = { program: program.kind, seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60), returnJ: Math.ceil(returnQ / 60), ended }
-    if (intent.kind === 'forecast-free') return { result: { kind: 'free-forecast', ...quoted, tick: ready.flight.tick, path, lap } }
-    const revision = Number(intent.shipRevision)
-    const reserved = reserveQ ? await machinery.setAside(carrier(run), live, reserveQ, revision, tick, session)
-      : await machinery.giveBack(carrier(run), live, revision, false, tick, session)
-    return { result: { kind: 'free-started', ...quoted, shipRevision: String(reserved.revision) },
-      change: { ...flownWith(effect, shipId), ships: [{ ...ship, flight: ready.flight }], machines: [reserved.live], stored: reserved.stored } }
+    const quoted = { program: program.kind, startTick: ready.flight.tick, seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60), returnJ: Math.ceil(returnQ / 60), ended,
+      freeJ: Math.floor((live.machines.power.freeQ - ready.queuedQ) / 60), thrusterWear: thrustQ / 60 / SCOUT_MODULE_BALANCE.thrusterLifeJ * SCOUT_MODULE_BALANCE.points }
+    if (intent.kind === 'forecast-free') {
+      // Whole metres from the planet's centre, and seconds after the start.
+      const places = (way: typeof path) => way.map(([seconds, at]) => [Math.round(seconds * 10) / 10, ...at.map(Math.round)])
+      return { result: { kind: 'free-forecast', ...quoted, path: places(path), lap: places(lap) } }
+    }
+    const { shipRevision, change } = await startFree(run, ship, live, ready, Number(intent.shipRevision), commit)
+    return { result: { kind: 'free-started', id: operationId, ...quoted, shipRevision }, change }
+  }
+
+  /** Start the next queued program with the mass, energy, target and traffic of now. Its owner need not be there. What cannot start
+   * holds the queue. */
+  async function startQueued({ shipId, programId }: QueuedStartRequest, commit: Commit): Promise<{ result: Result; change: WorldChange }> {
+    const { session, effect } = commit, ship = effect.world.ships[shipId]!, live = effect.machines[shipId], [entry] = autopilotOf(ship).entries
+    const settled = (kind: string, edit: QueueEdit) => ({ result: { kind, shipId, programId }, change: requeued(effect, shipId, edit) })
+    const run = await runs.findOne({ _id: entry!.runId, version: 1, status: 'alive', ownedShipId: shipId }, { session })
+    if (!run) return settled('queue-dropped', { kind: 'drop' })
+    const hold = (why: Hold) => settled('queue-held', { kind: 'hold', why })
+    if (ship.door !== 'closed') return hold('door-open')
+    if (!live) return hold('busy')
+    const ready = await prepareFree(ship, entry!.program, programId, undefined, commit)
+    if (typeof ready === 'string' || 'inTheWay' in ready) return hold(ready)
+    const { change } = await startFree(run, ship, live, ready, null, commit)
+    return { result: { kind: 'queued-started', shipId, programId }, change: { ...change, queues: [{ shipId, edit: { kind: 'drop', id: programId } }] } }
   }
 
   /** Forecast, start or cancel a flight between the ground, the default orbit, other ships and the station. Cancelling also ends a free program. */
@@ -785,9 +858,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       if (!flight) throw Error('This flight cannot stop safely now')
       const settled = await machinery.giveBack(carrier(run), live, Number(intent.shipRevision), !!flight.program, tick, session)
       return { result: { kind: 'flight-cancelled', shipRevision: String(settled.revision) },
-        change: { ...flownWith(effect, shipId), ships: [{ ...ship, flight }], machines: [settled.live], stored: settled.stored } }
+        change: { ...flownWith(effect, shipId), ships: [flights.stopped(ship, flight)], machines: [settled.live], stored: settled.stored } }
     }
     const { program } = intent
+    // Both would fly the ship.
+    if (autopilotOf(ship).entries.length && !['undocking', 'steadying'].includes(program)) throw Error('Take the queued programs out first')
     // The units would hold on to a hull that flies away, or be crushed at a port.
     if (ship.units?.length && !['undocking', 'steadying'].includes(program)) throw Error('Take the stabilizers off the hull first')
     const { committed, goodsKg } = await loadedShip(effect, shipId, session)
@@ -1001,6 +1076,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       const id = 'orbital-wreck:' + request.period
       return { accountId: id, operationId: id, facts: { ...request } }
     }
+    if (request.kind === 'start-queued') {
+      // Every try after a hold sees another revision.
+      const { shipId, programId, revision } = request
+      return { accountId: shipId, facts: { ...request }, operationId: 'start-queued:' + createHash('sha256').update(JSON.stringify([shipId, programId, revision])).digest('hex') }
+    }
     if (request.kind === 'intent') {
       return { accountId: request.accountId, operationId: request.operationId, facts: request.intent }
     }
@@ -1040,6 +1120,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         request.kind === 'pod-failure' ? await failPod(request, context, session) :
         request.kind === 'expire-loot' ? await expire(request, context, active) :
         request.kind === 'orbital-wreck' ? await appear(request, active) :
+        request.kind === 'start-queued' ? await startQueued(request, active) :
         request.kind === 'check-offer' ? await checkOffer(request, context) :
         request.kind === 'gather' ? await settleGathered(request, session) :
         request.kind === 'visit' ? await settleVisit(request, session) :
@@ -1072,7 +1153,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const traded = keepTrades(flown, tick.fence)
         const next = stepOnline(stepVitals(traded, tick.fence, tick.tick, avatar => climateOf(traded, avatar)), tick, commands, blocked, (state, at) => {
           const offer = dueOffer(state, tick.fence, at)
-          if (offer) return { state, request: offer }
+          const due = offer ?? dueProgram(state.ships, at)
+          if (due) return { state, request: due }
           const work = gathering.complete(state, at)
           return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) ?? lifetimes.due(work.state, tick) ?? orbital.due(work.state, tick.tick) }
         })

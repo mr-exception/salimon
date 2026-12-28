@@ -23,6 +23,7 @@ const programNames = { takeoff: 'takeoff', landing: 'landing', meeting: 'meeting
 const situations = {
   takeoff: 'Taking off into orbit', orbit: 'In orbit', landing: 'On its way to a landing',
   meeting: 'On its way to another Scout or a wreck', holding: 'Waiting 50 m behind another Scout', docking: 'Docking with another Scout', docked: 'Docked with another Scout', undocking: 'Backing away from another Scout', settling: 'Returning to a round orbit', steadying: 'Stopping its turn',
+  orient: 'Turning to a new direction', burn: 'Burning', coast: 'Coasting until its next program', velocity: 'Changing its velocity', capture: 'Returning to the default orbit',
   drifting: 'Drifting without thrust', down: 'Down away from its site',
 } as const satisfies Record<FlightStatus, string>
 

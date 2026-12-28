@@ -204,7 +204,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
         }
         const entities = visible.entities.filter(entity =>
           (entity.kind === 'scanner-contact' ? scanner : interest).has(entity.id))
-        if (send({ version: gameplayVersion, kind: 'snapshot', tick: visible.tick,
+        if (send({ version: gameplayVersion, kind: 'snapshot', tick: visible.tick, epochS: visible.epochS,
           catalogRevision: visible.catalogRevision, entities, ...(visible.self && { self: visible.self }) })) {
           lastSnapshotTick = tick
           catalogRevision = visible.catalogRevision

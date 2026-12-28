@@ -20,7 +20,7 @@ class FakeSocket {
   send(text: string) { this.sent.push(decodeGameplayCommand(text)) }
   close() { this.closed = true }
   raw(data: string) { this.onmessage?.call(this as unknown as WebSocket, { data } as MessageEvent) }
-  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 17, ...message } as GameplayMessage)) }
+  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 18, ...message } as GameplayMessage)) }
   end(code: number, reason = '') { this.onclose?.call(this as unknown as WebSocket, { code, reason } as CloseEvent) }
   async answer(status: 'accepted' | 'rejected' | 'unavailable', result?: Record<string, unknown>) {
     const { sequence, operationId } = this.sent.at(-1)!
@@ -28,7 +28,7 @@ class FakeSocket {
     await settled()
   }
   world(tick: number, self: Partial<NonNullable<VisibleSnapshot['self']>> | null = {}, extra: Partial<VisibleSnapshot> = {}) {
-    this.say({ kind: 'snapshot', tick: String(tick), catalogRevision: onlineCatalog.revision,
+    this.say({ kind: 'snapshot', tick: String(tick), epochS: 0, catalogRevision: onlineCatalog.revision,
       entities: self ? [{ id: 'me', kind: 'character', revision: '0', posture: 'standing',
         position: { frameId: onlineCatalog.groundFrame, cells: ['0', '0', '0'], offsets: ['0', '2741085', '40'] } }] : [],
       ...(self && { self: { characterId: 'me', lastProcessedInputSequence: '0', ...self } }), ...extra })

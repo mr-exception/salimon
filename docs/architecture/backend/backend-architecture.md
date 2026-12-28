@@ -302,14 +302,26 @@ emergency reserve, and a flight whose forecast does not end safely.
 
 Core can also fly [free programs](../../../core/src/flight/free-flight.ts) under the
 [approved values](../../specifications/navigation/flight-physics-and-power.md#free-flight-approved-2026-12-28): a turn to a direction, a burn
-with Ahead or Reverse, a coast, a velocity in a frame, which also brakes and matches a target, and the capture back into the default orbit. They pass the same checks as a flight, use the same saved state, energy and wear, and run in the same tick. No client
-can ask for them before [#1377](https://github.com/mr-exception/salimon/issues/1377), and until then a ship in one shows as `orbit` or `drifting`.
+with Ahead or Reverse, a coast, a velocity in a frame, which also brakes and matches a target, and the capture back into the default orbit. They pass the same checks as a flight, use the same saved state, energy and wear, and run in the same tick. The ship's status is the kind of its program:
+`orient`, `burn`, `coast`, `velocity` or `capture`.
 A program that ends for any reason leaves the ship its motion and records why it ended. The remaining energy goes back.
 `cancel-flight` ends one too.
 
 A forecast of a free program flies the same model to its end and back to the default orbit, and changes nothing. It answers with the time, the energy, the
 place of the ship along the program and for one lap after it, in the frame of the region and in seconds after its `tick`, or with the reason for a refusal. It
 [looks for others in the way](../../../core/src/flight/traffic.ts) only among the contacts of the ship's own scanner, and names them only as such.
+
+| Request of the seated owner | What it does |
+| --- | --- |
+| `forecast-free` | Forecasts a program from now, or with `when` after everything queued (`next`) or not before a tick. It first flies what is queued before it |
+| `start-free` | Starts a program now. A waiting queue goes on after it |
+| `queue-free` | Adds a program that starts by itself, `next` or not before a tick |
+| `drop-queued`, `resume-queue` | Take one program or all of them out of the queue, or let a held queue go on |
+
+`self.ship.autopilot` shows the running program, the queue, why it is held, and the last 8 outcomes with their energy. Every change of the queue names the `queueRevision` that the player saw.
+The [queue](../../../core/src/online/autopilot.ts) is part of the ship in the checkpoint. The live tick finds a program that is due and settles its start like any other request, once and in one
+durable outcome, whether its owner is there or not. It starts only while that character lives and owns the ship, and never while the entry door is open or something holds the hull. Takeoffs, landings, meetings and
+dockings refuse to start while programs wait in the queue. Snapshots carry `epochS`, the universe clock at their tick, so that clients can place everything in time without their own clock.
 
 A landing without a `site` returns to the site that the ship left. `site` is `home`, the ship's own place in the starting
 zone, or the direction of any other place from the planet's centre. That ground has to meet the

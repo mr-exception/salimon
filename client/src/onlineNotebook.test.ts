@@ -102,7 +102,7 @@ test('guidance is asked for again after a reconnect, and a refusal rests before 
 test('the ground names what is in reach outdoors, and a spot has the identity that Core gives it', () => {
   const position = (x: number, z: number) => ({ frameId: onlineCatalog.groundFrame, cells: ['0', '0', '0'] as const, offsets: [String(x), '2741085', String(z)] as const })
   const outcrop = (id: string, x: number, itemId: string) => ({ id, kind: 'object' as const, revision: '0', position: position(x, 0), deposit: { itemId, remaining: 1 } })
-  const snapshot = (posture: 'standing' | 'in-pod'): VisibleSnapshot => ({ tick: '1', catalogRevision: onlineCatalog.revision, self: { characterId: 'run-1', lastProcessedInputSequence: '0' },
+  const snapshot = (posture: 'standing' | 'in-pod'): VisibleSnapshot => ({ tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision, self: { characterId: 'run-1', lastProcessedInputSequence: '0' },
     entities: [{ id: 'run-1', kind: 'character', revision: '0', position: position(0, 0), posture }, outcrop('far', 13, 'mineral'), outcrop('b', 9, 'biomass'), outcrop('a', -3, 'mineral'),
       { id: 'marker:1', kind: 'object', revision: '0', position: position(1, 0), marker: true }] })
   const ground = groundOf(readSnapshot(snapshot('standing')))!

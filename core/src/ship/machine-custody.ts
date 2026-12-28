@@ -145,8 +145,8 @@ export function openMachineCustody(db: Db) {
         live: { shipId, since: tick, machines: next.machines } }
     },
 
-    /** Set energy aside for one flight program of the acting character's ship. */
-    async setAside({ regionId, actorId }: Pilot, live: LiveMachines, quanta: number, shipRevision: number, tick: LiveTick, session: ClientSession) {
+    /** Set energy aside for one flight program of a character's ship. A program that starts by itself saw no revision. */
+    async setAside({ regionId, actorId }: Pilot, live: LiveMachines, quanta: number, shipRevision: number | null, tick: LiveTick, session: ClientSession) {
       const { power } = live.machines
       // A program that follows another one replaces what that one still had.
       const released = releaseFlight(power, power.revision, THRUST_ID), { state: free } = released
@@ -159,7 +159,7 @@ export function openMachineCustody(db: Db) {
     },
 
     /** Return what is left of the energy that a cancelled program set aside, unless the ship still `needs` it. */
-    async giveBack({ regionId, actorId }: Pilot, live: LiveMachines, shipRevision: number, needs: boolean, tick: LiveTick, session: ClientSession) {
+    async giveBack({ regionId, actorId }: Pilot, live: LiveMachines, shipRevision: number | null, needs: boolean, tick: LiveTick, session: ClientSession) {
       const { power } = live.machines
       const released = releaseFlight(power, power.revision, THRUST_ID)
       const { ship, revision, live: next } = await commitLive(regionId, live, shipRevision, tick, session, () => released.kind === 'accepted' && !needs ? released.state : power)

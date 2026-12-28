@@ -8,7 +8,7 @@ import { onlineCatalog } from './online/world.ts'
 import { SampleServer, settle } from '../tests/online-panels/sampleServer.ts'
 
 type Self = NonNullable<VisibleSnapshot['self']>
-const snapshot = (self: Partial<Self>) => ({ version: gameplayVersion, kind: 'snapshot', tick: '1', catalogRevision: onlineCatalog.revision,
+const snapshot = (self: Partial<Self>) => ({ version: gameplayVersion, kind: 'snapshot', tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision,
   entities: [{ id: 'me', kind: 'character', revision: '0', posture: 'standing', position: { frameId: onlineCatalog.groundFrame, cells: ['0', '0', '0'], offsets: ['0', '2741085', '40'] } }],
   self: { characterId: 'me', lastProcessedInputSequence: '0', ...self } }) as GameplayMessage
 

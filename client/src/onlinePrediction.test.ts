@@ -14,7 +14,7 @@ const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: 
 const me = (point: Point2, frameId?: string, posture: VisibleEntity['posture'] = 'standing') => entity('me', 'character', point, { posture }, frameId)
 const scout = (door: 'open' | 'closed' = 'open') => entity('scout', 'ship', [-30, 0], { door })
 const snapshot = (tick: number, entities: readonly VisibleEntity[], acknowledged = 0, self: Partial<NonNullable<VisibleSnapshot['self']>> = {}) =>
-  readSnapshot({ tick: String(tick), catalogRevision: onlineCatalog.revision, entities,
+  readSnapshot({ tick: String(tick), epochS: 0, catalogRevision: onlineCatalog.revision, entities,
     self: { characterId: 'me', lastProcessedInputSequence: String(acknowledged), ...self } })
 const near = (actual: Point2 | undefined, expected: Point2, tolerance = 1e-6) => {
   assert.ok(actual && Math.hypot(actual[0] - expected[0], actual[1] - expected[1]) <= tolerance, `${actual} is not ${expected}`)
@@ -124,7 +124,7 @@ test('prediction stops when Core stays silent', () => {
 })
 
 test('a snapshot from another catalog, frame or without its own character is refused', () => {
-  const base = { tick: '1', catalogRevision: onlineCatalog.revision, entities: [me([0, 0])] }
+  const base = { tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision, entities: [me([0, 0])] }
   assert.throws(() => readSnapshot({ ...base, catalogRevision: 'starter-zone-s000007-v3' }), /catalog/)
   assert.throws(() => readSnapshot({ ...base, entities: [me([0, 0], 'ship:gone')] }), /frame/)
   assert.throws(() => readSnapshot({ ...base, self: { characterId: 'you', lastProcessedInputSequence: '0' } }), /own character/)
@@ -197,7 +197,7 @@ test('the ground is flat around the character wherever it is, and its axes stay 
     return { ...entity, position: { ...entity.position, offsets: to.map(value => String(value * share)) as unknown as VisibleEntity['position']['offsets'] } }
   }
   const [x, y] = ground.pointOn(start, direction.map(value => value * homePlanet.radiusM) as unknown as [number, number, number])!
-  const look = (point: Point2, earlier?: OnlineView) => readSnapshot({ tick: '1', catalogRevision: onlineCatalog.revision,
+  const look = (point: Point2, earlier?: OnlineView) => readSnapshot({ tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision,
     entities: [placed(scout(), [x, y]), placed(me([0, 0]), point), entity('zone', 'ship', [-30, 0], { door: 'open' })], self: { characterId: 'me', lastProcessedInputSequence: '0' } }, earlier?.chart)
   const view = look([x, y + 14])
   assert.equal(groundFrameOf(view.chart), `${onlineCatalog.groundFrame}:${start.id}`)

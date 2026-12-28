@@ -7,7 +7,7 @@ import type { FieldMark, RegionVisit } from '../exploration/surface-field'
 import type { LifecycleFrame } from '../characters/run-persistence'
 import { isTradeIntent, type GameplayIntent, type LifecycleIntent, type PhysicalAction } from '../gameplay-network/protocol'
 import type { Vec3 } from '../world/vector'
-import type { FreeEnd, FreeProgram } from '../flight/free-flight'
+import type { FreeProgram } from '../flight/free-flight'
 import type { MeetingProgram } from '../flight/meeting'
 import type { FlightProgram, ShipFlight } from '../flight/scout-flight'
 import { SCOUT_LOCKER, SCOUT_POD_BERTH, type Point2 } from '../movement/scout-geometry'
@@ -23,6 +23,7 @@ import type { StabilizerProgram } from '../stabilization/scout-units'
 import { freshSurvival, type SurvivalState } from '../survival/survival'
 import type { SimulationCommand, SimulationTick } from '../simulation/scheduler'
 import { unsettled, type Exposure } from './exposure'
+import { editQueue, type Autopilot, type QueueEdit } from './autopilot'
 import { crashed, repay } from './flights'
 import { endTrade, putTrade, type Trade, type TradeEnd } from './trades'
 import { fed } from './vitals'
@@ -71,8 +72,8 @@ export interface PodOffer {
 export interface LiveFlight extends Omit<ShipFlight, 'program'> {
   readonly tick: string
   readonly program?: FlightProgram | MeetingProgram | FreeProgram
-  /** How the last free program ended, until another program starts. */
-  readonly ended?: { readonly kind: FreeProgram['kind']; readonly why: FreeEnd | 'cancelled' }
+  /** The free program that runs: which one it is, what its owner asked for, when it started, and the energy that it used so far. */
+  readonly run?: { readonly id: string; readonly asked: FreeProgram; readonly startTick: string; readonly usedQ: number }
   /** Where its aft opening faces. Absent until a program beside another ship has turned it. */
   readonly aft?: Vec3
   /** The other site that it is landing on. That site is taken from the start of the landing. */
@@ -101,6 +102,8 @@ export interface LandedShip {
   readonly stabilizers?: 'allowed'
   /** Stabilizers on this hull. Its record holds them too, with the wear of its last change. */
   readonly units?: readonly LiveStabilizer[]
+  /** Its free flight. Absent until its first free program. */
+  readonly autopilot?: Autopilot
   /** What the stabilizers that this ship sent do on another hull. */
   readonly stabilizing?: { readonly hullId: string; readonly program: StabilizerProgram }
 }
@@ -111,14 +114,9 @@ interface Admission {
   readonly connectionId: string
 }
 
-/** Free flight from the pilot chair. The protocol has no such intents before #1377, so no client can send one. */
-export type FreeFlightIntent =
-  | { readonly kind: 'forecast-free'; readonly program: FreeProgram }
-  | { readonly kind: 'start-free'; readonly program: FreeProgram; readonly shipRevision: string }
-
 export type LifecycleRequest =
   | Admission & { readonly kind: 'intent'; readonly token: string; readonly operationId: string;
-      readonly intent: LifecycleIntent | FreeFlightIntent | Extract<GameplayIntent, { kind: 'enter' | 'interact' }> }
+      readonly intent: LifecycleIntent | Extract<GameplayIntent, { kind: 'enter' | 'interact' }> }
   | { readonly kind: 'lost' | 'outage'; readonly connectionId: string }
 
 /** Held walking input. It lasts until the same connection replaces it or ends. */
@@ -250,10 +248,13 @@ export interface OfferCheckRequest {
   readonly tick: string
 }
 
+/** A queued free program whose time has come. */
+export interface QueuedStartRequest { readonly kind: 'start-queued'; readonly shipId: string; readonly programId: string; readonly revision: number }
+
 type AvatarEvent = { readonly kind: 'disconnect' | 'expire' | 'die'; readonly avatar: Avatar }
 
 export interface LifecycleEffect {
-  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest | OfferCheckRequest
+  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest | OfferCheckRequest | QueuedStartRequest
   /** Physical facts at the causal tick. No other lifecycle outcome can settle before this one. */
   readonly world: World
   /** Ship machines after their work at the causal tick. */
@@ -268,6 +269,8 @@ export interface LifecycleEffect {
 export interface World {
   /** Where the station is at this tick. It follows from the universe clock and is never stored. */
   readonly stationM?: Vec3
+  /** The universe clock at this tick, in seconds from the reference epoch of the published motion. It is never stored either. */
+  readonly epochS?: number
   readonly avatars: Readonly<Record<string, Avatar>>
   readonly ships: Readonly<Record<string, LandedShip>>
   /** Their records are canonical. Only the motion of those that circle the planet is checkpointed. */
@@ -327,6 +330,8 @@ export interface WorldChange {
   readonly access?: { readonly runId: string; readonly storage: readonly StoredCargo[] }
   readonly stored?: readonly StoredCargo[]
   readonly machines?: readonly LiveMachines[]
+  /** Changes of what ships still have to fly. The ships fly on meanwhile. */
+  readonly queues?: readonly { readonly shipId: string; readonly edit: QueueEdit }[]
   /** Ships in flight at the causal tick, for the machines above, each with the hull it is docked to. Live ships have flown on since then. */
   readonly flown?: readonly LandedShip[]
   /** Machines of the ships above that this outcome did not change. Only recovery needs them. */
@@ -407,7 +412,7 @@ export const inWorld = (avatar: Avatar | undefined, fence: number): avatar is Av
 /** Admit walking input at once and lifecycle requests one at a time. */
 export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   commands: readonly SimulationCommand<OnlineCommand>[], blocked: ReadonlySet<string>,
-  due: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest | OfferCheckRequest } = state => ({ state })) {
+  due: (state: OnlineState, tick: string) => { state: OnlineState; request?: GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest | OfferCheckRequest | QueuedStartRequest } = state => ({ state })) {
   const queue = [...state.queue]
   const walks = { ...state.walks }
   const tools = { ...state.tools }
@@ -459,7 +464,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   return { state: next,
     effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships, wrecks, ...(state.stationM && { stationM: state.stationM }) }, machines: state.machines, loot: state.loot,
       ...(request.kind === 'intent' && isTradeIntent(request.intent) && { trading: { trades: state.trades, tradeEnds: state.tradeEnds, cargo: state.cargo } }),
-      ...(request.kind === 'intent' && (request.intent.kind === 'forecast-free' || request.intent.kind === 'start-free') && { sensed: { scans: state.scans, sightings: state.sightings } }) } }] : [] }
+      ...((request.kind === 'start-queued' || request.kind === 'intent' && ['forecast-free', 'start-free', 'queue-free'].includes(request.intent.kind)) && { sensed: { scans: state.scans, sightings: state.sightings } }) } }] : [] }
 }
 
 /** The published Scout fixtures share this ship-local interaction reach. */
@@ -549,6 +554,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
     if (wreck) wrecks[ship.shipId] = wreckAs(wreck, ship)
     else ships[ship.shipId] = ship
   }
+  for (const { shipId, edit } of change.queues ?? []) if (ships[shipId]) ships[shipId] = editQueue(ships[shipId], edit)
   const refitted = <Hull extends LandedShip | LiveWreck>({ units: _, ...hull }: Hull, units: readonly LiveStabilizer[]) => ({ ...hull, ...(units.length && { units }) })
   for (const { shipId, units } of change.hulls ?? []) {
     const wreck = wrecks[shipId]

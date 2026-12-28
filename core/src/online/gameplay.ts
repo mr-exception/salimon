@@ -28,6 +28,7 @@ import { partners, tradeView } from './trades'
 import { openOnlineRegion } from './region'
 import { besideShip, unitViews } from './stabilizing'
 import { posture } from './walking'
+import { autopilotView } from './autopilot'
 import { hullsOf, inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type LiveFlight, type LiveLoot, type OnlineCommand, type OnlineState, type World } from './region-state'
 
 type Simulation = Awaited<ReturnType<typeof openCheckpointedSimulation>>
@@ -92,9 +93,9 @@ function stabilizersView(stores: readonly StoredCargo[], world: World, shipId: s
 }
 
 /** What the ship's own panels show aboard. */
-function shipView(stores: readonly StoredCargo[], machines: ShipMachines, world: World): ShipView {
+function shipView(stores: readonly StoredCargo[], machines: ShipMachines, world: World, contactId: (shipId: string, subject: string) => string): ShipView {
   const { power, fuel, fabricator, bench, modules, pod, locker } = machines
-  const { shipId, revision } = stores[0]!
+  const { shipId, revision } = stores[0]!, own = world.ships[shipId]
   const stock: Record<string, number> = {}
   // Machines take from every store that is in use.
   for (const { containerId, inventory: { items } } of stores) {
@@ -107,7 +108,8 @@ function shipView(stores: readonly StoredCargo[], machines: ShipMachines, world:
     fabricator: machineView(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
     bench: machineView(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray),
     modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) },
-    docking: world.ships[shipId]?.docking ?? 'refused', stabilizers: stabilizersView(stores, world, shipId),
+    ...(own && (own.autopilot || own.flight?.run) && { autopilot: autopilotView(own, subject => contactId(shipId, subject)) }),
+    docking: own?.docking ?? 'refused', stabilizers: stabilizersView(stores, world, shipId),
     ...(locker && { locker: { items: locker.items, progress: locker.completedTicks / UTILITY_LOCKER.ticks } }) }
 }
 
@@ -240,7 +242,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       if (!view) throw Error('Online world has not been published')
       const { tick, fence, world } = view
       const own = ownAvatar({ accountId, connectionId })
-      const snapshot = { tick, catalogRevision: starterWorldPublication.revision }
+      const snapshot = { tick, epochS: world.epochS ?? 0, catalogRevision: starterWorldPublication.revision }
       if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
       // Each position stays in its own support frame. The snapshot holds every ship and wreck that a frame names.
       const { gathering, fieldwork } = region
@@ -284,7 +286,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       return { snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
-          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world) }), ...(assigned && { podId: assigned.podId }), ...(pod && { pod }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
+          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world, region.scanner.contactId) }), ...(assigned && { podId: assigned.podId }), ...(pod && { pod }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
         ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),
         ...(climate && { climate }), ...(own.exposure && (own.exposure.meters || own.exposure.harm) && { exposure: exposureView(own.exposure) }),
         ...(scanning !== undefined && { scanner: region.scanner.chart(world, scanning) }),

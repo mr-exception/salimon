@@ -3,7 +3,7 @@ import { angleBetween, orbitPlane, orbitRange, SCOUT_FLIGHT, type FlightWorld, t
 import { isRound, SCOUT_MEETING, type MeetingFlight, type Neighbour } from '../../src/flight/meeting.ts'
 import { spinOn, steer, type Turning } from '../../src/flight/spin.ts'
 
-/** Candidate values for #1374. Nothing in the game uses them before the owner approves them. */
+/** Values for #1374 that the owner approved on 2026-12-28. */
 export const FREE_FLIGHT = {
   /** The free orbit of a Scout stays between these heights at every moment, so it is safe wherever a program ends. */
   lowestM: 50_000, highestM: 5_000_000,

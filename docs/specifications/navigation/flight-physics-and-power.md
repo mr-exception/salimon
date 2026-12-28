@@ -227,13 +227,13 @@ stops 1° each second in 0.2 to 1 minute, with 6 to 31 kJ and up to 15 points of
 as fast. Pointing a Scout like another one takes 4 to 14 minutes and up to 174 kJ. Run `node --experimental-strip-types test/ship-balance/stabilizers-report.mts` in `core/`
 for the full table. The mass of units on a hull does not change its flight, because a Scout with units on it starts no flight.
 
-### Free flight (proposed 2026-12-28)
+### Free flight (approved 2026-12-28)
 
-**Not approved yet.** These are candidates for [#1374](https://github.com/mr-exception/salimon/issues/1374). Nothing in the live game uses them before the
-owner approves them. N2 and N3 already approve the programs themselves, and everything that is not listed here keeps its approved value: mass, thrust, turn rate,
+The owner approved these values for [#1374](https://github.com/mr-exception/salimon/issues/1374). The live game does not use them yet
+([#1375](https://github.com/mr-exception/salimon/issues/1375) to [#1378](https://github.com/mr-exception/salimon/issues/1378)). Everything that is not listed here keeps its approved value: mass, thrust, turn rate,
 emergency reserve, default orbit, landing limits, wear and side thrusters.
 
-| Value | Proposed |
+| Value | Approved |
 | --- | --- |
 | Limits | The free orbit of the ship stays between 50 km and 5,000 km above the starting planet at every moment. Thrust stops before it would leave them |
 | Turning | Side thrusters turn the hull with real torque, as near a station: at most half of their power, and at most 5° per second. The hull stops turning before a program ends |
@@ -254,7 +254,7 @@ emergency reserve, default orbit, landing limits, wear and side thrusters.
 - **Checks at the start.** Each queued program is forecast again when it is due, with the mass, energy, target and traffic of that moment. A refusal or an interruption holds the rest of the queue until its owner continues or clears it.
 - **Deferred.** Leaving the limits, close passes of other ships, and hull contact between ships stay out, because their collisions and recovery are not qualified.
 
-The [study](../../../core/test/ship-balance/free-flight.mts) flies the [candidate programs](../../../core/test/ship-balance/free-flight-program.mts) around the live starting planet with 100 t and 160 t and with
+The [study](../../../core/test/ship-balance/free-flight.mts) flies the [programs](../../../core/test/ship-balance/free-flight-program.mts) around the live starting planet with 100 t and 160 t and with
 engines that deliver 90, 100 and 110 % of what was asked. After every step of all 60 outings the free orbit was inside the limits. From each end the ship came back to the default orbit in at most
 61 minutes with at most 0.13 GJ, and the live landing accepted it. The slowest way back inside the limits is half a lap, 1.8 hours. An orbit between the limits loses up to 5 km of its lowest height in 30 days, because the star pulls on it. With 10,000 km as
 the upper limit it would lose 16 km, and with 20,000 km it hits the ground. The fastest speed inside the limits is below 5 km/s, so the speed of light is never near. The study uses a point ship. Run

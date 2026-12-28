@@ -15,6 +15,19 @@ interface RecoveryCheckpoint {
   readonly publication: WorldPublicationReference
 }
 
+/** Counters start again with each start of Core. */
+export interface CheckpointMetrics {
+  readonly checkpointAgeMs: number
+  /** How long the last successful checkpoint took to write. */
+  readonly checkpointWriteMs: number
+  readonly checkpointFailedAttempts: number
+  readonly blockedAdmissions: number
+  readonly durableWatermark: string
+  /** The checkpoint that Core opened the region from, and how long that took. */
+  readonly restoredTick: string
+  readonly reconciliationMs: number
+}
+
 interface RecoveryClock {
   readonly maxTicks: number
   readonly maxEffectsPerTick: number
@@ -235,7 +248,7 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
           const state = definition.checkpoint.clearTransient(current.state)
           await checkpoint(current.tick, state, true)
         },
-        metrics() {
+        metrics(): CheckpointMetrics {
           return { checkpointAgeMs: elapsedMs(verified), checkpointWriteMs: writeMs, checkpointFailedAttempts: failedAttempts,
             blockedAdmissions, durableWatermark: watermark, restoredTick: recovered.restoredTick,
             reconciliationMs: recovered.reconciliationMs }

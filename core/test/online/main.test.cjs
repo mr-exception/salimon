@@ -24,7 +24,7 @@ test('live gameplay stays off by default and rejects incomplete activation', () 
 
 test('the compiled entry point serves the live world and restarts it', { timeout: 60_000 }, async t => {
   const env = await database(t)
-  const { port, start } = await entryPoint(env)
+  const { port, start } = await entryPoint({ ...env, env: { ...env.env, HEALTH_LOG_SECONDS: '5' } })
 
   const account = await env.account('Operator')
   const url = `ws://127.0.0.1:${port}${gameplayPath}`
@@ -48,6 +48,14 @@ test('the compiled entry point serves the live world and restarts it', { timeout
   const findings = await checkLaunch(core, origin, { send: hosted })
   assert.deepEqual(findings.filter(({ level }) => level !== 'ok').map(({ level }) => level), ['warning'], JSON.stringify(findings))
   assert.equal(findings.length, 11)
+  const health = await until(() => first.output().split('\n').filter(line => line.includes('"core.health"')).map(JSON.parse).at(-1), 'No health record', 700)
+  assert.deepEqual([health.level, health.database, health.simulation.ready, health.simulation.regionCount], ['info', 'ready', true, 1])
+  const [region] = health.simulation.regions
+  // A busy test machine can run behind, but the rate is measured and never above what the clock allows for long.
+  assert.ok(region.ticksPerSecond > 0 && region.ticksPerSecond < 120, JSON.stringify(health))
+  assert.ok(region.checkpointAgeMs < 30_000 && region.checkpointFailures === 0 && region.lagTicks >= 0)
+  assert.ok(health.process.rssBytes > health.process.heapUsedBytes && health.process.cpuPercent > 0)
+  assert.doesNotMatch(JSON.stringify(health), new RegExp([result.runId, 'Operator', 'mongodb', env.mongodbDatabase, '://', '@'].join('|')))
   first.child.kill('SIGTERM')
   await first.exited
   assert.equal(await client.closed, 1001)

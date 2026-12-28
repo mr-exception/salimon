@@ -23,6 +23,12 @@ test('local defaults bind to loopback with OpenAPI closed', () => {
   assert.equal(loadConfig({ NODE_ENV: 'test', OPENAPI_ENABLED: 'true' }).openApi, true);
 });
 
+test('the health summary has a default interval, can be turned off and stays within bounds', () => {
+  const seconds = value => loadConfig({ HEALTH_LOG_SECONDS: value }).healthLogSeconds;
+  assert.deepEqual([undefined, '', '0', '5', '3600'].map(seconds), [60, 60, 0, 5, 3600]);
+  for (const value of ['1', '4', '3601', '-60', '60.5', '1e3', ' 60', 'off']) assert.throws(() => seconds(value), { variable: 'HEALTH_LOG_SECONDS' });
+});
+
 test('valid production configuration accepts explicit HTTPS and authenticated TLS MongoDB', () => {
   const config = loadConfig(production);
   assert.equal(config.host, '0.0.0.0');

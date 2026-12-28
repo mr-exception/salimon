@@ -498,6 +498,40 @@ fixed words and item names. Log through `log()` and pass the caught error.
 Use `occasionalLog()` for what a client can repeat at will. It counts what it
 leaves out in `repeated`.
 
+### Health summary
+
+A running Core logs one `core.health` record each minute, written by [`health-log.ts`](src/health-log.ts). `HEALTH_LOG_SECONDS` changes the interval, from `5` to
+`3600` seconds. `0` turns the summary off. The first record comes one interval after `core.listening`. The summary only reads values that Core keeps in memory, and asks MongoDB one
+`hello` for each record. It changes neither the readiness answer nor the game, and it has no address of its own.
+
+`level` is `info` while all is well. It is `warn` when `degraded` names a part: `database`, `simulation`, `checkpoint` or `mail`.
+
+| Field | Meaning |
+| --- | --- |
+| `seconds` | The time that this record covers. All rates are averages over it |
+| `uptimeSeconds` | Since the start of the process. A small number that comes back means restarts |
+| `degraded`, `missing` | Parts with a fault, and parts that could not be read. Absent when there are none |
+| `database` | `ready` or `unavailable`, the same check as the readiness answer |
+| `simulation.ready`, `regionCount` | Whether the world runs, and how many regions this Core has. `regions` lists at most the first eight |
+| `ready`, `reason` | For one region: whether it runs, and otherwise why not. The words are those of [the table below](#find-the-cause-of-a-failure) |
+| `ticksPerSecond` | Measured. The world is meant to run at 60. It is more while Core catches up |
+| `lagTicks` | How far the world is behind its clock now. 60 ticks are one second |
+| `queuedCommands`, `pendingEffects` | Requests that wait for a tick, and results that wait for the database |
+| `checkpointAgeMs`, `checkpointWriteMs` | The age of the last checkpoint, and how long it took to write. The target is a new one every 5 seconds. At 30 seconds the world stops |
+| `checkpointFailures`, `newCheckpointFailures` | Failed checkpoints since the start, and since the last record. Only new ones count as `degraded` |
+| `blockedAdmissions` | Requests since the start that the world could not take |
+| `recoveryMs` | How long Core took to open the region from its last checkpoint. 0 for a new world |
+| `mail` | The state of each [mail role inside Core](B1-validation.md#mail-inside-core-1384). Absent when Core runs none |
+| `process.rssBytes`, `heapUsedBytes`, `heapTotalBytes`, `externalBytes` | Memory of the Core process alone. `rssBytes` is all that it holds, `heap…` the part for JavaScript, `external…` buffers |
+| `process.cpuPercent` | Of one processor core. More than 100 is possible |
+| `process.eventLoopPercent` | How busy the one thread is that runs the world and answers requests. Near 100 the world falls behind |
+| `container.memoryBytes`, `memoryLimitBytes` | Everything in the container: Core, its clock daemon and cached files. Without a limit the second one is absent, and without a control group both are |
+
+A value that Core cannot measure is absent, never 0. None of these numbers is an approved production limit.
+
+In a test on 2026-12-28 with three characters, Core wrote 49 records each second, about 3,000 times the default. CPU time stayed at 0.52 to 0.56 s per second, against 0.55 to 0.61 s without the
+summary, and the world kept 60 ticks per second. So the cost at the default interval is too small to measure. This says nothing about how many players a server can hold.
+
 ### Phases and categories
 
 Core starts in the phases `configuration`, `gameplay_setup`, `application_setup` and `listen`. A mail command goes through `command`,
@@ -527,6 +561,7 @@ In Coolify, open **Logs** of the application and look for the last record with `
 | Symptom | Records | What they tell |
 | --- | --- | --- |
 | The world stopped | `core.region_failed`, `core.simulation_suspended` | `reason`: `domain` is a fault in a game rule, `storage` a failed write, `debt` ticks that came too late, `clock`, `ownership` or `checkpoint` the named safeguard. `gapMs` is how long the process stood still |
+| The game feels slow | `core.health` | `ticksPerSecond` below 60, `lagTicks`, and whether the thread, the database or memory is the cause |
 | `simulation: unavailable` | `core.simulation_not_ready` | The state of every region, with its delay and its checkpoints |
 | World does not open | `core.checkpoint_rejected`, `core.clock_failed` | Why each retained checkpoint or the clock was refused |
 | Progress at risk | `core.checkpoint_failed` | How old the last checkpoint is. The world stops at `staleAfterMs` |

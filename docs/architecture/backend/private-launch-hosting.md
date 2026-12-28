@@ -221,6 +221,29 @@ Docker's restart policy starts it again. Coolify needs no extra service for this
 
 After a kill the log shows a few `core.startup_failed` lines, until the dead process's claim on the world runs out.
 
+## Watch a running Core
+
+Core logs one `core.health` line each minute, so Coolify needs no extra service. Open **Logs** of the Core application and search for `core.health`. [Health summary](../../../core/README.md#health-summary)
+explains every field.
+
+| To know | Look at |
+| --- | --- |
+| Whether the API answers | `/api/v1/health/live`. No new `core.health` line for some minutes also means that the process is stuck or gone |
+| Whether the world runs | `simulation.ready`, then `ticksPerSecond` (60) and `lagTicks` (near 0) |
+| Whether progress is saved | `checkpointAgeMs` (mostly below 6,000) and `newCheckpointFailures` (0) |
+| Whether the database answers | `database`. If the world stopped but this says `ready`, read `reason` |
+| Whether mail goes out | `mail`. A fault here never stops the game |
+| Whether the server is too small | `eventLoopPercent` and `cpuPercent` for the processor. `container.memoryBytes` for memory, against `memoryLimitBytes` or the size of the server |
+
+If you want alerts, start with these. They are suggestions, not measured limits:
+
+- Coolify's own notifications for a container that stops or becomes unhealthy.
+- An outside check of `/api/v1/health/ready` every minute, with an alert after three failures in a row.
+- When you read the log by hand, search for `"degraded"`. One such line can be a short fault. Several in a row need you.
+- Compare `process.rssBytes` of today with last week. Steady growth without more players is a leak.
+
+`HEALTH_LOG_SECONDS` changes the interval or turns the summary off with `0`. Leave it unset for one minute.
+
 ## When it does not start
 
 Core names the reason in its log, never a secret. [Find the cause of a failure](../../../core/README.md#find-the-cause-of-a-failure) lists the records for a running game, and [phases and categories](../../../core/README.md#phases-and-categories) tells where to look when Core or the mail worker does not start.

@@ -94,7 +94,7 @@ Follow the steps below to prepare the services for [owner qualification](#owner-
    `docker compose -f compose.staging.yml run --rm account-migrate` using
    `CORE_STAGING_MIGRATION_URI` only for this operation. Verify the additive
    indexes and rehearse restore against a disposable database.
-3. Start `mail-worker` with the `auth-mail` Compose profile and the
+3. Run the mail roles [inside Core](#mail-inside-core-1384), or start `mail-worker` with the `auth-mail` Compose profile and the
    staging image used by Core. Set `CORE_STAGING_WORKER_MONGODB_URI` for its
    restricted database identity. Give the worker the restricted SES
    sending identity. Share `MAIL_PAYLOAD_KEY`, `MAIL_SUPPRESSION_KEY`, and
@@ -159,6 +159,7 @@ Core can run both roles itself, so that they need no process, database pool or c
   the AWS credentials in Core's environment. Core opens no other port for them.
 - On SIGTERM they start nothing new and end their waits and long polls at once. Core gives the running step up to 40 seconds before it closes
   the accounts. A step that takes longer is left with `core.mail_role_abandoned`, and its mail or message is taken up again after the start.
+- The [hosting guide](../docs/architecture/backend/private-launch-hosting.md#mail) has the AWS policy, the move from separate applications and the way back.
 - Run each role in one place. The commands `worker` and `sqs` refuse to start with an environment that gives their role to Core.
 
 **Faults (#1385).** A fault of SES, SQS or one role never stops Core, the game or the other role. `GET /api/v1/health/ready` answers as without
@@ -178,7 +179,7 @@ restart once the cause is gone. The worker stays `degraded` until SES takes a ma
 
 ## Automatic bounce and complaint intake (#1237)
 
-The `mail-events` Compose service runs `node dist/mail/main.js sqs`
+Core can run this consumer [itself](#mail-inside-core-1384). Otherwise the `mail-events` Compose service runs `node dist/mail/main.js sqs`
 (`npm run mail:sqs`). It long-polls one SQS queue that is subscribed to the
 SES events topic, and replaces relaying envelopes to `mail-sns` by hand. It
 opens no listener. Each message body goes unchanged to the same SNS verifier

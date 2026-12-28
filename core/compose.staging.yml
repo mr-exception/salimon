@@ -15,6 +15,9 @@ x-staging-mail: &staging-mail
   MAIL_SUPPRESSION_KEY: ${MAIL_SUPPRESSION_KEY:-}
   SES_CONFIGURATION_SET: ${SES_CONFIGURATION_SET:-}
   SES_SNS_TOPIC_ARN: ${SES_SNS_TOPIC_ARN:-}
+  # Shared on purpose. With `true` Core runs the role, and the service for it below refuses to start.
+  MAIL_WORKER_EMBEDDED: ${MAIL_WORKER_EMBEDDED:-false}
+  MAIL_EVENTS_EMBEDDED: ${MAIL_EVENTS_EMBEDDED:-false}
 
 services:
   core:
@@ -41,6 +44,11 @@ services:
       GAMEPLAY_TRANSFER_KEY: ${GAMEPLAY_TRANSFER_KEY:-}
       GAMEPLAY_SETTINGS: ${GAMEPLAY_SETTINGS:-}
       GAMEPLAY_TIME_SERVERS: ${GAMEPLAY_TIME_SERVERS:-pool.ntp.org}
+      # Only for the mail roles inside Core. Leave these three keys empty in split mode, so that Core cannot use AWS.
+      SES_SQS_QUEUE_URL: ${SES_SQS_QUEUE_URL:-}
+      AWS_ACCESS_KEY_ID: ${CORE_STAGING_MAIL_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${CORE_STAGING_MAIL_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${CORE_STAGING_MAIL_SESSION_TOKEN:-}
     expose:
       - "3000"
     restart: unless-stopped

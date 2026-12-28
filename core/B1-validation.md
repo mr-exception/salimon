@@ -177,6 +177,24 @@ the role itself ended, mostly because of the database. It starts again after 1 s
 of credentials, rights or a missing resource needs the owner, because trying again cannot help. The role still tries, so it recovers without a
 restart once the cause is gone. The worker stays `degraded` until SES takes a mail. The retries of each mail and each message stay as they are.
 
+### Test the single application (#1387)
+
+Both need Docker and the disposable MongoDB of `docker compose up -d --wait mongo`, and contact no provider. From `core/`:
+
+```sh
+npm ci && npm run build && docker build --tag salimon-core:qualify .
+npm run test:single-app          # about 1 minute
+npm run test:single-app:compare  # about 4 minutes
+```
+
+The first runs the unchanged image as Coolify would, against a loopback SES, SNS and SQS and a local time server. It covers play, reminders, deleted accounts,
+password resets, signed and forged bounces, faults, a stop and a kill during a delivery, and the way back to separate commands. The second compares one application with
+three, with 8 moving players and 2 mails and 2 bounces per second. On 2026-12-28 one application needed 214 MB of memory and three needed 351 MB,
+39 % less, at the same 60 ticks per second and the same answer times. [The pull request](https://github.com/mr-exception/salimon/pull/1394) has all values. Two short runs each on a shared
+machine show the saving, not what a server can carry.
+
+Not covered: production mode with a TLS database (the test uses test mode), real AWS, and Coolify.
+
 ## Automatic bounce and complaint intake (#1237)
 
 Core can run this consumer [itself](#mail-inside-core-1384). Otherwise the `mail-events` Compose service runs `node dist/mail/main.js sqs`

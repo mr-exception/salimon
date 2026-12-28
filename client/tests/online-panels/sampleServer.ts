@@ -65,7 +65,7 @@ export class SampleServer implements PanelServer, NotebookServer {
   live = true
   self: OwnState | undefined
   scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: false,
-    scanner: { bodies: [publication.planet.id, publication.star.id], powered: true, contacts: [] } }
+    scanner: { bodies: [publication.planet.id, publication.star.id], powered: true, chart: { bodies: '0', routes: '0' }, contacts: [] } }
   clock: Pick<OnlineView, 'tick' | 'epochS'> = { tick: 1, epochS: 0 }
   /** The free flight of the ship, once it has any. */
   autopilot: ShipView['autopilot']
@@ -135,7 +135,7 @@ export class SampleServer implements PanelServer, NotebookServer {
 
   async request(intent: PlayerIntent, operationId: string): Promise<Answer> {
     const sequence = String(this.requests.length + 1)
-    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 19, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
+    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 20, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
     this.requests.push({ intent: sent, operationId })
     const { network } = this
     if (network === 'busy') return { status: 'unavailable' }
@@ -145,7 +145,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     const answer = this.#answers.get(operationId) ?? this.#settle(sent, operationId)
     this.#answers.set(operationId, answer)
     if (network === 'lose') { this.disconnect(); throw Error('Connection lost') }
-    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 19, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
+    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 20, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
     // Core sends the receipt first and the new snapshot right after it.
     setTimeout(() => this.publish())
     return { status, ...(result && { result }) }

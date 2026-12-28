@@ -253,9 +253,9 @@ async function connect(url, token, protocol = 'https') {
   return {
     ws, messages, closed, last,
     /** Send one intent and wait for its durable receipt. */
-    async ask(intent, operationId = ['enter', 'move', 'walk-to', 'read-notebook', 'follow-marker'].includes(intent.kind) ? undefined : randomUUID()) {
+    async ask(intent, operationId = ['enter', 'move', 'walk-to', 'read-notebook', 'read-chart', 'follow-marker'].includes(intent.kind) ? undefined : randomUUID()) {
       const id = String(++sequence)
-      ws.send(JSON.stringify({ version: 19, kind: 'command', sequence: id, intent, ...(operationId && { operationId }) }))
+      ws.send(JSON.stringify({ version: 20, kind: 'command', sequence: id, intent, ...(operationId && { operationId }) }))
       return until(() => messages.find(message => message.kind === 'receipt' && message.sequence === id),
         intent.kind + ' was not acknowledged')
     },

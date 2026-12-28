@@ -83,7 +83,7 @@ test('the foreseen way is drawn where Core puts it, and joins its lap', () => {
 })
 
 test('a forecast is dropped as soon as it no longer tells what would happen', () => {
-  const now = { tick: 1200, queue: emptyQueue, scout: { flight, scanner: { bodies: [], powered: true, contacts: [other] } } }
+  const now = { tick: 1200, queue: emptyQueue, scout: { flight, scanner: { bodies: [], powered: true, chart: { bodies: '0', routes: '0' }, contacts: [other] } } }
   const target = plan({ program: { kind: 'velocity', frame: { kind: 'target', targetId: other.id }, velocityMps: [0, 0, 0] } })
   assert.deepEqual([outdated(plan(), '0', now), outdated(target, '0', now), outdated(plan({ when: 'next' }), '0', { ...now, scout: { flight: { ...flight, status: 'burn' } } })], [undefined, undefined, undefined])
   assert.match(outdated(plan(), '0', { ...now, tick: 4601 })!, /passed/)

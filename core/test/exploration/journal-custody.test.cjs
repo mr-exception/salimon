@@ -20,7 +20,7 @@ async function custody(t) {
 
 test('marks and visits persist apart from each other, and marking again updates one record', async t => {
   const { journals, transact, read, records } = await custody(t)
-  assert.deepEqual(await read(a), { marks: { revision: 0, entries: [] }, visits: { revision: 0, entries: [] } })
+  assert.deepEqual(await read(a), { marks: { revision: 0, entries: [] }, visits: { revision: 0, entries: [] }, routes: { revision: 0, entries: [] } })
   assert.equal(await records.countDocuments(), 0)
   assert.equal(await transact(session => journals.visit(a, 0, visit('one'), session)), 1)
   assert.equal(await transact(session => journals.keep(a, mark('x'), session)), 1)
@@ -45,6 +45,26 @@ test('stale, repeated, excessive and rolled back changes leave the journal as it
   assert.deepEqual(await records.findOne({ _id: a._id }), before)
   assert.equal(await transact(session => journals.keep(a, mark('old-1', 'Kept'), session)), 1)
   assert.equal((await read(a)).marks.entries.length, 256)
+})
+
+test('routes are added once to the list that was seen, also in a journal from before routes', async t => {
+  const { journals, transact, read, records } = await custody(t)
+  const route = name => ({ name, note: '', frameId: 'planet:zone', catalogRevision: 'v', recordedAtTick: '9', origin: { positionM: [1, 0, 0], observedAtTick: '9' }, destination: { bodyId: 'star', positionM: [0, 1, 0], observedAtTick: '3' } })
+  const add = (observed, name) => transact(session => journals.route(a, observed, route(name), session))
+  await transact(session => journals.keep(a, mark('x'), session))
+  await records.updateOne({ _id: a._id }, { $unset: { routes: 1 } })
+  assert.deepEqual((await read(a)).routes, { revision: 0, entries: [] })
+  // Two requests at once saw the same list, so only one of them is kept.
+  const both = await Promise.allSettled([add(0, 'One'), add(0, 'Two')])
+  assert.deepEqual(both.map(({ status }) => status).sort(), ['fulfilled', 'rejected'])
+  await assert.rejects(add(0, 'Late'), /Stale/)
+  assert.deepEqual(await add(1, 'Three'), { revision: 2, route: { id: 'route:2', ...route('Three') } })
+  const { routes, marks } = await read(a)
+  assert.deepEqual([routes.revision, routes.entries.map(({ id }) => id), marks.revision], [2, ['route:1', 'route:2'], 1])
+  await records.updateOne({ _id: a._id }, { $set: { 'routes.entries': Array(128).fill(route('Old')) } })
+  await assert.rejects(add(2, 'More'), /full/)
+  await records.updateOne({ _id: a._id }, { $set: { 'routes.entries': Array(129).fill(route('Old')) } })
+  await assert.rejects(read(a), /Invalid field journal/)
 })
 
 test('no other account and no dead run can read or change a journal', async t => {

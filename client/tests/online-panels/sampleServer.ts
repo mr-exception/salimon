@@ -9,7 +9,7 @@ import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { addCountItem, removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
 import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage,
-  NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type TradeSideView, type MeetingRefusal, type ShipView, type StabilizerProgram, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+  NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type FreeFlightEnd, type FreeFlightHold, type FreeFlightProgram, type TradeSideView, type MeetingRefusal, type ShipView, type StabilizerProgram, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
 import { describeMark, recordMark } from '../../../core/src/exploration/field-marks.ts'
 import { LANDMARK_LABELS, type FieldMark, type RegionVisit } from '../../../core/src/exploration/surface-field.ts'
 import { MARKER_KIT_ID } from '../../../core/src/crafting/scoutFabricator.ts'
@@ -20,7 +20,7 @@ import { installedPod, podView } from '../../../core/src/ship/live-pod.ts'
 import { requestMachines, stepShipMachines, storeUsable, type MachineGoods, type MachineRequest } from '../../../core/src/ship/machines.ts'
 import { finishLocker, lockerBuilt, lockerStoreId, UTILITY_LOCKER } from '../../../core/src/ship/utility-locker.ts'
 import { freshScoutModules, moduleView, upgradeView } from '../../../core/src/ship/scout-modules.ts'
-import type { AboardScout } from '../../src/online/world.ts'
+import type { AboardScout, OnlineView } from '../../src/online/world.ts'
 import { placeIdOf, type Ground, type NotebookServer } from '../../src/online/notebook.ts'
 import type { OwnState, Partner, PanelServer, QuickIntent, PodBinding, PlayerIntent } from '../../src/online/panelServer.ts'
 
@@ -48,6 +48,17 @@ export async function settle() {
   for (let turns = 0; turns < 5; turns++) await new Promise(resolve => { setTimeout(resolve) })
 }
 
+type Point = readonly [number, number, number]
+/** A sixth of a circle for the program, and then a full one that is a little higher. The numbers only have the right shape. */
+function sampleWay(from: Point, velocity: Point) {
+  const speed = Math.hypot(...velocity), radiusM = Math.hypot(...from)
+  const arc = (first: number, last: number, higher: (share: number) => number) => Array.from({ length: 33 }, (_, step) => {
+    const angle = first + (last - first) * step / 32, reach = radiusM * (1 + higher(step / 32))
+    return [step * 100, ...from.map((value, axis) => Math.round(value / radiusM * reach * Math.cos(angle) + velocity[axis]! / speed * reach * Math.sin(angle)))]
+  })
+  return { path: arc(0, 1, share => share * .05), lap: arc(1, 1 + 2 * Math.PI, () => .05) }
+}
+
 /** A stand-in for Core until the game connects to it. It settles requests with Core's own rules, and every message
  * passes through the shared codec. It has no reach, no other players and no database. */
 export class SampleServer implements PanelServer, NotebookServer {
@@ -55,6 +66,11 @@ export class SampleServer implements PanelServer, NotebookServer {
   self: OwnState | undefined
   scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: false,
     scanner: { bodies: [publication.planet.id, publication.star.id], powered: true, contacts: [] } }
+  clock: Pick<OnlineView, 'tick' | 'epochS'> = { tick: 1, epochS: 0 }
+  /** The free flight of the ship, once it has any. */
+  autopilot: ShipView['autopilot']
+  /** What Core would say about the next free program. */
+  freeRefusal: FreeFlightHold | undefined
   ground: Ground | undefined = { positionM: [31, 2_741_085, 18], landmarks: [{ id: 'west:mineral', label: LANDMARK_LABELS.mineral! }] }
   marks: { revision: number; entries: readonly FieldMark[] } = { revision: 0, entries: [] }
   visits: { revision: number; entries: readonly RegionVisit[] } = { revision: 1, entries: [{ regionId: 'site:surface:v1:planet:1:1:0:0', position: [31, 2_741_085, 18] }] }
@@ -124,7 +140,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     if (network === 'drop') { this.disconnect(); throw Error('Connection lost') }
     if (network === 'hold') await new Promise<void>(resolve => { this.#held.push(resolve) })
     // A repeated operation reports its first outcome.
-    const answer = this.#answers.get(operationId) ?? this.#settle(sent)
+    const answer = this.#answers.get(operationId) ?? this.#settle(sent, operationId)
     this.#answers.set(operationId, answer)
     if (network === 'lose') { this.disconnect(); throw Error('Connection lost') }
     const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 18, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
@@ -183,7 +199,7 @@ export class SampleServer implements PanelServer, NotebookServer {
       ...(this.partners.length && { partners: this.partners.map(({ id }) => id) }), ...this.trading,
       ...(this.inReach && { storage: opened.map(({ id, items = {}, equipment, capacityGrams, capacitySlots = 0 }) =>
         ({ id, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) })) }) }
-    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 18, kind: 'snapshot', tick: '1', epochS: 0, catalogRevision: 'sample', entities: [], self }))
+    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 18, kind: 'snapshot', tick: String(this.clock.tick), epochS: this.clock.epochS, catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
     this.#notify()
   }
@@ -199,7 +215,7 @@ export class SampleServer implements PanelServer, NotebookServer {
         remaining: 1 - Number(slot.generatedJ60) / (60 * scoutFuelCatalog(fuel.catalogVersion).get(slot.itemId).yieldJoules) }),
       fabricator: machine(fabricator.job, FABRICATOR_TICKS, fabricator.tray && { jobId: fabricator.tray.jobId, recipeId: fabricator.tray.itemId }),
       bench: machine(bench.job, bench.job ? gearJobTicks(bench.job) : 1, bench.tray && { jobId: bench.tray.jobId, recipeId: bench.tray.recipeId }),
-      modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) }, docking: this.docking, stabilizers: this.stabilizers,
+      modules: { core: moduleView(modules, 'core'), thruster: moduleView(modules, 'thruster'), storage: upgradeView(modules, 'storage'), pod: podView(pod!) }, docking: this.docking, stabilizers: this.stabilizers, ...(this.autopilot && { autopilot: this.autopilot }),
       ...(locker && { locker: { items: locker.items, progress: locker.completedTicks / UTILITY_LOCKER.ticks } }) }
   }
 
@@ -211,12 +227,12 @@ export class SampleServer implements PanelServer, NotebookServer {
     return stock
   }
 
-  #settle(intent: PlayerIntent): Answer {
+  #settle(intent: PlayerIntent, operationId: string): Answer {
     const before = this.goods, tool = this.toolUpgrades
     try {
       const told = !('carriedRevision' in intent) && this.told.shift()
       if (told) return { status: 'accepted', result: told }
-      const answer = this.#trade(intent) ?? this.#fly(intent) ?? this.#stabilize(intent) ?? this.#write(intent)
+      const answer = this.#trade(intent) ?? this.#fly(intent) ?? this.#flyFreely(intent, operationId) ?? this.#stabilize(intent) ?? this.#write(intent)
       if (answer) return answer
       if (!('carriedRevision' in intent) || intent.carriedRevision !== String(this.carriedRevision) || this.fatigue === 0) return { status: 'rejected' }
       const shipSide = 'shipRevision' in intent ? intent.shipRevision : 'storedRevision' in intent ? intent.storedRevision : undefined
@@ -322,9 +338,47 @@ export class SampleServer implements PanelServer, NotebookServer {
     if (intent.kind === 'forecast-flight' && this.meetingRefusal && ['meeting', 'docking'].includes(intent.program)) return answer({ kind: 'meeting-refused', reason: this.meetingRefusal, ...(targetId && { targetId }) })
     if (intent.kind === 'forecast-flight') return answer({ kind: 'flight-forecast', program: intent.program, ...(site && { site }), ...(targetId && { targetId }), ...quote, freeJ: Math.floor(this.goods.machines.power.freeQ / 60) })
     this.shipRevision++
+    if (intent.kind === 'cancel-flight' && this.autopilot?.active) {
+      this.endFree('cancelled')
+      return answer({ kind: 'flight-cancelled', shipRevision: String(this.shipRevision) })
+    }
     const positionM = [0, 2_742_285, 0] as const
     this.scout = { ...scout, positionM, flight: { status: intent.kind === 'cancel-flight' ? 'orbit' : intent.program, altitudeM: 1200, speedMps: 90, positionM, velocityMps: [90, 0, 0], heading: [0, 1, 0] } }
     return answer({ kind: intent.kind === 'cancel-flight' ? 'flight-cancelled' : 'flight-started', shipRevision: String(this.shipRevision) })
+  }
+
+  /** The programs run no time here. A test says when one ends. */
+  #flyFreely(intent: PlayerIntent, id: string): Answer | undefined {
+    if (!['forecast-free', 'start-free', 'queue-free', 'drop-queued', 'resume-queue'].includes(intent.kind)) return
+    const { scout, clock, autopilot = { revision: '0', queue: [], outcomes: [] } } = this, { flight } = scout
+    if (!scout.owned || scout.posture !== 'seated' || !scout.closed || 'queueRevision' in intent && intent.queueRevision !== autopilot.revision) return { status: 'rejected' }
+    const queued = (queue: typeof autopilot.queue): Answer => {
+      const { held, ...rest } = autopilot, revision = String(Number(autopilot.revision) + 1)
+      this.autopilot = { ...rest, revision, queue, ...(held && queue.length && intent.kind !== 'resume-queue' && { held }) }
+      return { status: 'accepted', result: { kind: intent.kind, queueRevision: revision, ...(intent.kind === 'queue-free' && { id }) } }
+    }
+    if (intent.kind === 'resume-queue') return autopilot.held ? queued(autopilot.queue) : { status: 'rejected' }
+    if (intent.kind === 'drop-queued') return queued(intent.programId === undefined ? [] : autopilot.queue.filter(({ id }) => id !== intent.programId))
+    if (intent.kind === 'queue-free') return queued([...autopilot.queue, { id, program: intent.program, ...(intent.start !== 'next' && { startTick: intent.start }) }])
+    if (intent.kind !== 'forecast-free' && intent.kind !== 'start-free') return
+    if (this.freeRefusal) return intent.kind === 'start-free' ? { status: 'rejected' } : { status: 'accepted', result: { kind: 'free-refused', ...this.freeRefusal } }
+    const startTick = intent.kind === 'forecast-free' && intent.when && intent.when !== 'next' ? intent.when : String(clock.tick)
+    const quote = { program: intent.program.kind, startTick, seconds: 45, energyJ: 4e8, reserveJ: 5e8, returnJ: 2e8, ended: 'done', freeJ: Math.floor(this.goods.machines.power.freeQ / 60), thrusterWear: 2 }
+    if (intent.kind === 'forecast-free') return { status: 'accepted', result: { kind: 'free-forecast', ...quote, ...sampleWay(flight!.positionM, flight!.velocityMps) } }
+    if (autopilot.active || intent.shipRevision !== String(this.shipRevision)) return { status: 'rejected' }
+    this.shipRevision++
+    this.autopilot = { ...autopilot, active: { id, program: intent.program, startTick, usedJ: 0 } }
+    this.scout = { ...scout, flight: { ...flight!, status: intent.program.kind } }
+    return { status: 'accepted', result: { kind: 'free-started', id, ...quote, shipRevision: String(this.shipRevision) } }
+  }
+
+  /** The running program ends, and what waits is held unless all went well. */
+  endFree(why: FreeFlightEnd, left?: FreeFlightProgram) {
+    const { active, held, ...autopilot } = this.autopilot!, { id, program, startTick } = active!
+    this.autopilot = { ...autopilot, revision: String(Number(autopilot.revision) + 1), ...(autopilot.queue.length && why !== 'done' && { held: { reason: why } }),
+      outcomes: [...autopilot.outcomes, { id, program: left ?? program, why, startTick, endTick: String(this.clock.tick), usedJ: 4e8 }] }
+    this.scout = { ...this.scout, flight: { ...this.scout.flight!, status: 'drifting' } }
+    this.publish()
   }
 
   #write(intent: PlayerIntent): Answer | undefined {

@@ -91,6 +91,7 @@ export class OnlineConnection {
   get live() { return this.status.kind === 'live' }
   /** The character's own latest state, kept as last known while not live. */
   get self() { return this.lastSeen?.self }
+  get clock() { return this.lastSeen }
   get scout() { return this.lastSeen && aboardScout(this.lastSeen, this.shipId) }
   get ground() { return this.lastSeen && groundOf(this.lastSeen) }
   get partners() { return this.lastSeen ? partnersOf(this.lastSeen) : [] }

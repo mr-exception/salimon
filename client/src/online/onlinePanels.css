@@ -32,6 +32,12 @@
 /* Two coordinates share a line in the narrow side of the cockpit. */
 .expedition-ui .landing-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 12rem)); }
 .expedition-ui .landing-coordinates input { width: 100%; box-sizing: border-box; }
+.expedition-ui .flight-vector { display: grid; grid-template-columns: repeat(3, minmax(0, 8rem)); }
+.expedition-ui .flight-vector input { width: 100%; box-sizing: border-box; padding-inline: 8px; }
+.expedition-ui .flight-queue { display: grid; gap: 8px; justify-items: start; margin-top: 12px; }
+.expedition-ui .flight-queue :is(p, h3) { margin: 0; }
+.expedition-ui .free-flight { display: grid; gap: 12px; }
+.expedition-ui .free-flight p { margin: 0; }
 .expedition-ui .flight-program [role="group"] { width: 100%; }
 .expedition-ui .flight-plan { display: grid; gap: 6px; margin-block: 0 12px; }
 .expedition-ui .flight-plan div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; border-bottom: 1px solid var(--ui-surface); }

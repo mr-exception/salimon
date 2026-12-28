@@ -101,7 +101,8 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Ending the assignment of a pod | New online | `pod-claims` | `pod-claim`, `panels` |
 | Direct trading with someone in reach | New online | `trades`, `trading` | `online-trade`, `panels` |
 | Dropped loot, also dropped on purpose | New online | Journey, `loot`, `wrecks` | `journey`, `panels` |
-| Manual flight and speed-gated landing | **No.** Replaced by flight programs. Free manoeuvres have open decisions | None | Not offered |
+| Free flight with a queue | New online. Turns, burns, coasts, velocities and the return to orbit are programs, not steering by hand | `free-flight`, `autopilot`, `readiness-free-flight` | `journey`, `panels`, unit tests |
+| Manual flight and speed-gated landing | **No.** Replaced by flight programs and free flight. Nobody steers by hand | None | Not offered |
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |
 | Scanner and contacts | Yes, for the owner in the pilot seat | `scanner`, `landing` | `panels`, unit tests |
 | Wrecks | Yes. Everyone can walk in and take what lies there | `flying`, `scanner`, `wrecks` | `journey`, unit tests and `world-view` |

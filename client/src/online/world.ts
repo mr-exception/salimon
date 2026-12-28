@@ -118,6 +118,8 @@ export interface OnlineObject {
 /** One authoritative snapshot in the axes of the overhead view. A landed Scout's bow points up. */
 export interface OnlineView {
   readonly tick: number
+  /** Core's time of this tick, in seconds after the reference moment of the published motion. */
+  readonly epochS: number
   /** The axes of the ground in this view. */
   readonly chart: GroundChart
   readonly characters: ReadonlyMap<string, OnlineCharacter>
@@ -183,7 +185,7 @@ export function besideScout({ positionM, flight, beside = [] }: Pick<AboardScout
 }
 
 /** Read a decoded snapshot. Throws when this build cannot represent it. `earlier` is the chart of the view before it. */
-export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleSnapshot, earlier?: GroundChart): OnlineView {
+export function readSnapshot({ tick, epochS, catalogRevision, entities, self }: VisibleSnapshot, earlier?: GroundChart): OnlineView {
   if (catalogRevision !== onlineCatalog.revision) throw Error('Unsupported world catalog')
   const ships = new Map(entities.filter(({ kind, wreck }) => kind === 'ship' || wreck).map(entity => [entity.id, entity]))
   const shipOf = ({ position: { frameId } }: VisibleEntity) => /^(ship|wreck|station):/.test(frameId) ? frameId.slice(frameId.indexOf(':') + 1) : null
@@ -224,7 +226,7 @@ export function readSnapshot({ tick, catalogRevision, entities, self }: VisibleS
     if (kind === 'character') characters.set(id, { id, place, posture, ...(place.shipId === null && { positionM: offsetsOf(entity) }) })
     else objects.set(id, { id, place, ...(deposit && { deposit }), ...(marker && { marker }) })
   }
-  return { tick: Number(tick), chart, characters, scouts, objects, contacts, ...(self && { self }) }
+  return { tick: Number(tick), epochS, chart, characters, scouts, objects, contacts, ...(self && { self }) }
 }
 
 /** Resolve a place for drawing, or nothing when its Scout is not in view. */

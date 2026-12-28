@@ -8,11 +8,11 @@ import type { AboardScout, OnlineContact } from './world.ts'
 export const meetable = ({ scanner }: Pick<AboardScout, 'scanner'>): readonly OnlineContact[] =>
   scanner?.contacts.filter(({ as, velocity }) => as !== 'unknown' && velocity) ?? []
 
-/** Where the Scout should fly to. Core judges it when the flight is planned. */
-export function MeetingTargets({ scout, chosen, onChoice }: { scout: AboardScout; chosen: string | undefined; onChoice: (id: string) => void }) {
+/** What a flight aims at. Core judges it when the flight is planned. */
+export function MeetingTargets({ label = 'Where to', scout, chosen, onChoice }: { label?: string; scout: AboardScout; chosen: string | undefined; onChoice: (id: string) => void }) {
   const targets = meetable(scout)
-  return <div role="group" aria-label="Where to">
-    <p>Where to</p>
+  return <div role="group" aria-label={label}>
+    <p>{label}</p>
     {targets.length ? <div className="module-service-row">{targets.map(contact =>
       <Button key={contact.id} variant="secondary" active={contact.id === chosen} onClick={() => onChoice(contact.id)}>
         {`${contactName(contact)} · ${formatDistance(length(sub(coastedM(contact), scout.positionM)))}`}</Button>)}</div>

@@ -1,9 +1,9 @@
-import type { FreeEnd, FreeProgram, FreeRefusal } from '../flight/free-flight'
+import { FREE_FLIGHT, type FreeEnd, type FreeProgram, type FreeRefusal } from '../flight/free-flight'
 import type { AutopilotView, FreeFlightHold, FreeFlightProgram } from '../gameplay-network/protocol'
 import type { LandedShip, LiveFlight } from './region-state'
 
 /** The approved queue of free flight. */
-export const AUTOPILOT = { mostPrograms: 8, farthestTicks: 7 * 86_400 * 60, outcomes: 8 } as const
+export const AUTOPILOT = { mostPrograms: FREE_FLIGHT.mostQueued, farthestTicks: FREE_FLIGHT.longestAheadS * 60, outcomes: 8 } as const
 
 /** One accepted free program. Its ID is the operation that asked for it. */
 export interface QueuedProgram {

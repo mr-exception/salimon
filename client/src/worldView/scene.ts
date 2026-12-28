@@ -4,6 +4,8 @@ import { selectSite, siteBody, siteDirection, type SiteSelection, type Trajector
 import { visibleObject, visibleObjects, type VisibleObject, type VisibleWorld, type ViewState } from './model.ts'
 
 const units = 1e6
+/** The same as the swatches in viewport.css. */
+const trailColors = { ship: '#78e9fa', body: '#e8bc7e', plan: '#ff8ad1', after: '#ff8ad1' } as const satisfies Record<Trajectory['kind'], string>
 /** Without a star in view, bodies are lit from here. */
 const defaultLight = new Three.Vector3(-.64, .49, .67).normalize()
 const sphere = () => new Three.SphereGeometry(1, 192, 128)
@@ -156,8 +158,9 @@ export function createScene(canvas: HTMLCanvasElement) {
     for (const trail of trails) {
       if (trail.positionsM.length < 2) continue
       const path = new Three.BufferGeometry().setFromPoints(trail.positionsM.map(vector))
-      const material = new Three.LineBasicMaterial({ color: trail.kind === 'ship' ? '#78e9fa' : '#e8bc7e' })
-      lines.add(new Three.Line(path, material))
+      const color = trailColors[trail.kind]
+      const line = new Three.Line(path, trail.kind === 'after' ? new Three.LineDashedMaterial({ color, dashSize: .12, gapSize: .1 }) : new Three.LineBasicMaterial({ color }))
+      lines.add(trail.kind === 'after' ? line.computeLineDistances() : line)
     }
   }
 

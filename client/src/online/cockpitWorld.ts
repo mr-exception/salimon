@@ -81,10 +81,10 @@ export function siteMark({ contacts }: VisibleWorld, direction: Vec3) {
 }
 
 /** What the cockpit shows: the Scout as Core reports it, with everything that its scanner found. The published motion places
- * the planet, the star and the station as they are now. Ships and wrecks stay where the last pulse found them, unless they are close
+ * the planet, the star and the station as they are at Core's time `epochS`. Ships and wrecks stay where the last pulse found them, unless they are close
  * enough to see. */
-export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight' | 'scanner' | 'beside'>, nowMs: number): VisibleWorld {
-  const epochS = nowMs / 1000 - motion.reference_unix_seconds, phase = phaseAt(epochS), speed = 2 * Math.PI * orbitM / periodS
+export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight' | 'scanner' | 'beside'>, epochS: number): VisibleWorld {
+  const phase = phaseAt(epochS), speed = 2 * Math.PI * orbitM / periodS
   const { bodies = [], contacts = [] } = scout.scanner ?? {}, { beside = [] } = scout
   const docked = beside.find(({ id }) => id === scout.flight?.dockedTo)
   /** Docked ships are joined at their openings, so both bows point away from the other ship. */
@@ -134,5 +134,9 @@ export function coastingPath({ positionM, velocityMps }: Pick<OnlineFlight, 'pos
   return path(positions)
 }
 
-/** Only a Scout without thrust follows its coasting path. */
-export const coasts = (flight: OnlineFlight | undefined): flight is OnlineFlight => flight?.status === 'orbit' || flight?.status === 'drifting'
+/** In orbit and in free flight the coasting path is where the Scout goes without more thrust. Other programs do not leave it to coast. */
+export const coasts = (flight: OnlineFlight | undefined): flight is OnlineFlight =>
+  !!flight && ['orbit', 'drifting', 'orient', 'burn', 'coast', 'velocity', 'capture'].includes(flight.status)
+
+/** Core's time as a moment of the calendar, `inS` seconds from then. */
+export const momentAt = (epochS: number, inS = 0) => new Date((motion.reference_unix_seconds + epochS + inS) * 1000).toISOString()

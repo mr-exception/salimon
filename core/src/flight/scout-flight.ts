@@ -128,7 +128,7 @@ export function inOrbit(motion: FlightState, world: FlightWorld, plan: FlightPla
 
 /** The orbit's plane of a plan, as the direction around which the ship circles. */
 const planeOf = ({ up, along }: FlightPlan) => cross(up, along)
-export const orbitPlane = ({ positionM, velocityMps }: FlightState) => normal(cross(positionM, velocityMps))
+export const orbitPlane = ({ positionM, velocityMps }: Pick<FlightState, 'positionM' | 'velocityMps'>) => normal(cross(positionM, velocityMps))
 /** What the ship lacks to circle in its plan's plane at its present height. */
 function missingMps({ motion: { positionM, velocityMps }, plan }: ShipFlight, { muM3PerS2 }: FlightWorld): Vec3 {
   return sub(scale(normal(cross(planeOf(plan), positionM)), Math.sqrt(muM3PerS2 / length(positionM))), velocityMps)

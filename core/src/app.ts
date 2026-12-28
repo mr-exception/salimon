@@ -23,7 +23,7 @@ import { ACCOUNT_PASSWORDS, PASSWORD_API_ORIGIN, PasswordController } from './pa
 import { accountPasswords, type PasswordOptions } from './passwords/service'
 import { ACCOUNT_EMAIL_CHANGES, EMAIL_CHANGE_API_ORIGIN, EmailChangeController } from './email-change/controller'
 import { accountEmailChanges, type EmailChangeOptions } from './email-change/service'
-import { OIDC, OidcController } from './oidc/controller'
+import { OIDC, OIDC_CLIENT_ORIGIN, OidcController } from './oidc/controller'
 import { localOidc, type OidcOptions } from './oidc/service'
 
 import { databaseErrorCategory, readinessCategory } from './diagnostics'
@@ -256,7 +256,7 @@ async function assembleApp(
   }
   if (oidc && sessions) {
     module.controllers!.push(OidcController)
-    module.providers!.push({
+    module.providers!.push({ provide: OIDC_CLIENT_ORIGIN, useValue: config.clientPublicUrl }, {
       provide: OIDC, inject: [ACCOUNT_SESSIONS],
       useFactory: (auth: Awaited<ReturnType<typeof accountSessions>>) =>
         localOidc(oidc, auth, config.apiPublicUrl, sessions.abuseKey, sessions.validateCaptcha, lifecycleService?.offerRecovery),

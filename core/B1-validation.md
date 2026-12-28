@@ -20,7 +20,7 @@ standalone link pages remove those fragments and use no third-party assets.
 | --- | --- |
 | Manual registration | POST `register`, `resend-verification`, `correct-unverified-email`, and GET/POST `verify-email`. Registration requires Turnstile. The original seven-day gameplay grace deadline stays fixed. Verification links last 24 hours. Account access remains available after grace expires. |
 | Password and sessions | POST `login`, `refresh`, `logout`, `logout-all`, GET `csrf`, `me`, `sessions`, DELETE `sessions/:id`. Access JWTs last six hours and refresh secrets roll for seven days. Cookies are Secure, HttpOnly, SameSite=Strict and host-only. Refresh uses CSRF and `X-Refresh-Request`. A duplicate request ID during the grace period returns a conflict without issuing divergent cookies. A distinct replay revokes the affected family. |
-| Federated access | POST `google`, GET `google/callback`, POST `complete-registration`, POST `google/link`, POST `google/link/complete`, DELETE `google/link`. Signed OIDC claims, state, nonce and PKCE are checked. Explicit linking requires recent authentication and unlink preserves a usable login method. Matching email alone never links accounts. |
+| Federated access | POST `google`, GET `google/callback`, GET `google/pending`, POST `complete-registration`, POST `google/link`, POST `google/link/complete`, DELETE `google/link`. Signed OIDC claims, state, nonce and PKCE are checked. Explicit linking requires recent authentication and unlink preserves a usable login method. Matching email alone never links accounts. |
 | Password lifecycle | POST `set-password`, `change-password`, `forgot-password`, GET/POST `reset-password`. Set-first requires recent linked-provider authentication. Change preserves the current session and revokes others. Reset requires the current verified address and an existing password, consumes a 30-minute link and revokes all sessions. Anonymous requests give generic acceptance. |
 | Email change | POST `request-email-change`, GET/POST `confirm-email-change`. Request requires recent authentication. Confirmation requires the initiating session and a one-hour link. The original address stays authoritative until the unique-address transaction commits. Other sessions are revoked and a notice goes to the prior address. |
 | Deletion and recovery | POST `delete-account`, POST `request-reactivation`, GET/POST `reactivate-account`. Explicit deletion with recent authentication revokes all sessions. Recovery requires a one-hour token and must complete before the exact 28-day deadline. For an unverified address, the separate deletion-time proof and a new screened password are required. Recovery issues no session. Purge releases email/provider identifiers and preserves the username reservation. |
@@ -33,9 +33,42 @@ verification expiry, revocation, suspension or deletion. Socket disconnect,
 character/ship ownership transitions and recovery semantics belong to later
 gameplay modules. Account registration creates no gameplay entities.
 
+### Same-tab Google return (#1400)
+
+POST `google` accepts an optional `returnTo`, which names the client screen that
+started the sign-in. Any other value gets a 400. A request without it keeps the
+JSON callback, and so does explicit linking.
+
+| `returnTo` | Return path |
+| --- | --- |
+| `game` | `/auth/google/return` |
+| `account-preview` | `/account-preview/google/return` |
+
+- The state carries the choice, and Core stores the Origin of the request next to
+  it. The callback answers with a 303 to that origin, or to `CLIENT_PUBLIC_URL`
+  if the origin is unknown or no longer in `CORS_ALLOWED_ORIGINS`. A request can
+  supply no address. The callback URL registered at Google is unchanged.
+- The return address holds one hint, `?google=` with `signed-in`, `registration`,
+  `canceled` or `failed`. It proves nothing. Invalid, expired and replayed states,
+  provider errors and accounts that cannot sign in all give `failed`. Core logs an
+  internal failure as `core.google_return_failed` without the request values.
+- `signed-in` comes with the normal session cookies. `registration` comes with
+  the 15-minute ticket in its HttpOnly cookie. Starting again in the same browser
+  drops an unfinished ticket.
+- GET `google/pending` answers `{ "pending": true }` while this browser can still
+  complete a registration. It needs the ticket and the browser cookie, uses
+  nothing up and tells nothing about the identity.
+
+Core goes first in a rollout: an older client never sends `returnTo`. A Core from
+before this change ignores `returnTo` and answers with JSON, so a newer client
+needs this Core.
+
+`npm run test:auth:local` covers this with a synthetic provider and a disposable
+replica set, in `test/oidc-return.test.cjs`.
+
 ### Browser OAuth UX redesign (approved, not yet delivered)
 
-The current HTTP contract above describes delivered endpoints and the existing JSON callback. The [approved same-tab browser continuation](../docs/architecture/backend/backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28) defines the next client/backend change, including compatible redirect mode, authoritative pending-registration status and immediate federated session issuance on completion. Update this implementation record and its focused OIDC/API/browser verification matrix when delivered; do not treat the target as live behavior yet.
+The [approved same-tab browser continuation](../docs/architecture/backend/backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28) also defines immediate federated session issuance on completion and the client screens, which are not delivered. Update this implementation record and its focused OIDC/API/browser verification matrix when delivered; do not treat the target as live behavior yet.
 
 ## Internal runtime activation
 

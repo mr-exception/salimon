@@ -13,7 +13,7 @@ export const accessCookie = '__Host-salimon-access'
 const refreshCookie = '__Host-salimon-refresh'
 type Sessions = Awaited<ReturnType<typeof accountSessions>>
 export type Request = { headers: Record<string, string | string[] | undefined>; ip: string }
-export type Response = { setHeader(name: string, value: string[]): void; once(event: 'finish', listener: () => void): void }
+export type Response = { setHeader(name: string, value: string | string[]): void; status(code: number): unknown; once(event: 'finish', listener: () => void): void }
 
 export function header(request: Request, name: string) {
   const value = request.headers[name]
@@ -26,11 +26,12 @@ export function cookie(request: Request, name: string) {
   return values.length === 1 ? values[0]!.slice(name.length + 1) : ''
 }
 
-export function writeCookies(response: Response, access = '', refresh = '') {
+export function writeCookies(response: Response, access = '', refresh = '', others: readonly string[] = []) {
   const directive = 'Path=/; HttpOnly; Secure; SameSite=Strict'
   response.setHeader('Set-Cookie', [
     `${accessCookie}=${access}; ${directive}; Max-Age=${access ? accessLifetime / 1000 : 0}`,
     `${refreshCookie}=${refresh}; ${directive}; Max-Age=${refresh ? refreshLifetime / 1000 : 0}`,
+    ...others,
   ])
 }
 

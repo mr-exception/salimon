@@ -1,5 +1,6 @@
 import { report } from '../clientLog.ts'
 import { previewApiOrigin } from './config.ts'
+import type { GoogleEntry } from './googleReturn.ts'
 
 export interface PreviewAccount {
   readonly username: string
@@ -48,7 +49,7 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
   const origin = previewApiOrigin(apiOrigin)
   if (!origin) throw new Error('Invalid private account preview API origin')
   const prefix = origin + '/api/v1/auth/'
-  const send = async (route: 'me' | 'csrf' | 'refresh' | 'login' | 'logout' | 'google' | 'google/link' | 'sessions' | `sessions/${string}` | AccountAction['route'], options: RequestInit = {}) => {
+  const send = async (route: 'me' | 'csrf' | 'refresh' | 'login' | 'logout' | 'google' | 'google/link' | 'google/pending' | 'sessions' | `sessions/${string}` | AccountAction['route'], options: RequestInit = {}) => {
     // The rest of the address of a session is its ID.
     const details = { route: route.split('/')[0] === 'sessions' ? 'sessions' : route, method: options.method ?? 'GET' }
     try {
@@ -122,7 +123,9 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
 
   let pending: Promise<PreviewSession> | undefined
   return {
-    async beginGoogle(link: boolean, captcha: string): Promise<string | ActionResult> {
+    /** Ask for Google's address: to link the signed-in account, or to come back to the screen that a sign-in starts from. */
+    async beginGoogle(purpose: 'link' | GoogleEntry, captcha: string): Promise<string | ActionResult> {
+      const link = purpose === 'link'
       try {
         const headers = new Headers({ 'content-type': 'application/json' })
         if (link) {
@@ -132,12 +135,22 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
           if (!csrf) return 'unavailable'
           headers.set('x-csrf-token', csrf)
         }
-        const result = await send(link ? 'google/link' : 'google', { method: 'POST', headers, body: JSON.stringify({ captcha }) })
+        const result = await send(link ? 'google/link' : 'google', { method: 'POST', headers, 
+          body: JSON.stringify({ ...(captcha && { captcha }), ...(!link && { returnTo: purpose }) }) })
         if (!result.ok) return result.status < 500 ? 'rejected' : 'unavailable'
         const { authorizationUrl } = await result.json() as { authorizationUrl?: string }
         const url = new URL(authorizationUrl ?? '')
         return url.origin === 'https://accounts.google.com' && url.pathname === '/o/oauth2/v2/auth' &&
           !url.username && !url.password && !url.hash ? url.href : 'rejected'
+      } catch { return 'unavailable' }
+    },
+    /** Whether this browser came back from Google as a new player and can still choose a username. */
+    async pendingRegistration(): Promise<boolean | 'unavailable'> {
+      try {
+        const response = await send('google/pending')
+        if (!response.ok) return response.status < 500 ? false : 'unavailable'
+        const { pending } = await response.json() as { pending?: unknown }
+        return pending === true
       } catch { return 'unavailable' }
     },
     unlinkGoogle() {
@@ -194,3 +207,4 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
     },
   }
 }
+export type AccountTransport = ReturnType<typeof openPreviewSession>

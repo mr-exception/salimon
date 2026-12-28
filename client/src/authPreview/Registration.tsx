@@ -1,102 +1,91 @@
-import { useState, type FormEvent } from 'react'
-import { turnstileSiteKey as sitekey, useTurnstile } from './turnstile.ts'
+import { useRef, useState, type FormEvent } from 'react'
 import { StatusMessage } from '../ui/Feedback.tsx'
-import type { ActionResult, openPreviewSession } from './session.ts'
+import { Button } from '../ui/primitives.tsx'
+import { Consent, policies, UsernameField } from './policies.tsx'
+import type { AccountTransport } from './session.ts'
+import { turnstileSiteKey, useTurnstile } from './turnstile.ts'
+import { useTask } from './useTask.ts'
 
-type Transport = ReturnType<typeof openPreviewSession>
-function publicLink(value: unknown) {
-  if (typeof value !== 'string') return
-  try { const url = new URL(value); if (url.protocol === 'https:' && !url.username && !url.password) return url.href } catch { return }
+const outage = 'The account service is unavailable. Try again.'
+export const canRegister = Boolean(turnstileSiteKey && policies)
+
+/** A new account with a password. Core never says whether a name or an address is taken. */
+export function Registration({ transport, onRequested }: { transport: AccountTransport; onRequested(): void }) {
+  const [message, setMessage] = useState('')
+  const { busy, run } = useTask()
+  const password = useRef<HTMLInputElement>(null)
+  const { element, token, error, reset } = useTurnstile('register')
+  if (!policies) return null
+  const accepted = policies
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!token) return
+    const data = new FormData(event.currentTarget)
+    void run(async () => {
+      setMessage('')
+      if (password.current) password.current.value = ''
+      const result = await transport.act({ route: 'register', protected: false, body: {
+        username: String(data.get('username')), email: String(data.get('email')), password: String(data.get('password')),
+        captcha: token, termsVersion: accepted.termsVersion, privacyVersion: accepted.privacyVersion,
+      } })
+      if (result === 'accepted') { onRequested(); return }
+      reset()
+      setMessage(result === 'unavailable' ? outage : 'Unable to create the account. Check your details and try again.')
+    })
+  }
+
+  return <form onSubmit={submit}>
+    {message && <StatusMessage priority="error">{message}</StatusMessage>}
+    <UsernameField />
+    <label>Email<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
+    <div className="account-field">
+      <label htmlFor="new-password">Password</label>
+      <input id="new-password" ref={password} name="password" type="password" autoComplete="new-password" required minLength={15} maxLength={256}
+        aria-describedby="password-rule" />
+      <small id="password-rule">At least 15 characters.</small>
+    </div>
+    <Consent to={accepted} />
+    <div ref={element} />
+    {error && <>
+      <StatusMessage priority="error">The check is unavailable.</StatusMessage>
+      <Button variant="secondary" onClick={reset}>Retry the check</Button>
+    </>}
+    <Button type="submit" className="account-wide" pending={busy} unavailable={!token}>Create account</Button>
+  </form>
 }
 
-const termsVersion = import.meta.env.VITE_B1_TERMS_VERSION as string | undefined
-const privacyVersion = import.meta.env.VITE_B1_PRIVACY_VERSION as string | undefined
-const terms = publicLink(import.meta.env.VITE_B1_TERMS_URL)
-const privacy = publicLink(import.meta.env.VITE_B1_PRIVACY_URL)
-const policies = terms && privacy && termsVersion && privacyVersion ? { termsVersion, privacyVersion, terms, privacy } : undefined
-
-export function Registration({ transport, authenticated, onSession, onAnonymous }: {
-  transport: Transport; authenticated: boolean; onSession(): Promise<void>; onAnonymous(): void
+/** The last step for a new Google player. Google already supplied the email address. */
+export function GoogleRegistration({ transport, onSettled }: {
+  transport: AccountTransport
+  /** Ask Core how things stand and show it. `retry` says that this form can still be sent again. */
+  onSettled(accepted: boolean): Promise<'retry' | 'done' | 'unavailable'>
 }) {
-  const [mode, setMode] = useState<'register' | 'google' | 'complete'>()
   const [message, setMessage] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [authorization, setAuthorization] = useState('')
-  const { element, token: captcha, error, reset } = useTurnstile(
-    mode === 'register' ? 'register' : mode === 'google' ? 'oidc' : undefined)
+  const { busy, run } = useTask()
+  if (!policies) return <StatusMessage priority="error">This build cannot create accounts.</StatusMessage>
+  const accepted = policies
 
-  function report(result: ActionResult, accepted: string) {
-    if (result === 'anonymous') onAnonymous()
-    setMessage(result === 'accepted' ? accepted : result === 'unavailable' ?
-      'The account service is unavailable. Try again.' : 'Unable to complete the request. Check your details or start again.')
-  }
-  function select(next: typeof mode) {
-    reset(); setAuthorization(''); setMessage(''); setMode(next)
-  }
-  async function register(event: FormEvent<HTMLFormElement>) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!policies) return
-    const form = event.currentTarget
-    const data = new FormData(form)
-    const policy = { username: String(data.get('username')), termsVersion: policies.termsVersion, privacyVersion: policies.privacyVersion }
-    const request = mode === 'register' ? transport.act({ route: 'register', protected: false,
-      body: { ...policy, email: String(data.get('email')), password: String(data.get('password')), captcha } }) :
-      transport.act({ route: 'complete-registration', protected: false, body: policy })
-    form.reset()
-    setBusy(true)
-    report(await request, mode === 'register' ? 'If registration can be completed, check your email for further instructions.' :
-      'Account created. Continue with Google to sign in.')
-    reset()
-    setBusy(false)
-  }
-  async function startGoogle() {
-    setBusy(true); setAuthorization(''); setMessage('')
-    const result = await transport.beginGoogle(authenticated, captcha)
-    if (result.startsWith('https://')) setAuthorization(result)
-    else report(result as ActionResult, '')
-    reset()
-    setBusy(false)
-  }
-  async function linkGoogle(unlink: boolean) {
-    setBusy(true)
-    report(await (unlink ? transport.unlinkGoogle() :
-      transport.act({ route: 'google/link/complete', protected: true, body: {} })), unlink ? 'Google unlinked.' : 'Google linked.')
-    setBusy(false)
+    const username = String(new FormData(event.currentTarget).get('username'))
+    void run(async () => {
+      setMessage('')
+      const result = await transport.act({ route: 'complete-registration', protected: false,
+        body: { username, termsVersion: accepted.termsVersion, privacyVersion: accepted.privacyVersion } })
+      // After an outage nobody knows whether the account exists, so Core has the last word here too.
+      const next = await onSettled(result === 'accepted')
+      if (next === 'done') return
+      setMessage(result === 'unavailable' || next === 'unavailable' ? outage :
+        'Unable to create this account. Try another username. If you already have an account, sign in to it and link Google there.')
+    })
   }
 
-  return <section className="account-preview__management" aria-label="Registration and Google">
-    <div className="account-preview__actions">
-      {!authenticated && sitekey && policies && <button className="ui-button" disabled={busy} onClick={() => select('register')}>Create account</button>}
-      <button className="ui-button" disabled={busy} onClick={() => select('google')}>{authenticated ? 'Link Google' : 'Continue with Google'}</button>
-      {authenticated && <button className="ui-button ui-button--secondary" disabled={busy} onClick={() => { void linkGoogle(true) }}>Unlink Google</button>}
-    </div>
-    {mode === 'google' && <>
-      {sitekey && <div ref={element} />}
-      {!authorization && <button className="ui-button" disabled={busy} onClick={() => { void startGoogle() }}>Start Google authorization</button>}
-      {authorization && <>
-        <a className="ui-button" href={authorization} target="_blank" rel="noopener noreferrer">Open Google in a new tab</a>
-        <p>After Google returns an outcome, return here to continue. If authorization failed, start again.</p>
-        <div className="account-preview__actions">
-          {authenticated ? <button className="ui-button" disabled={busy} onClick={() => { void linkGoogle(false) }}>Confirm Google link</button> : <>
-            <button className="ui-button" disabled={busy} onClick={() => { void onSession() }}>Check Google sign-in</button>
-            {policies && <button className="ui-button" disabled={busy} onClick={() => select('complete')}>Finish Google registration</button>}
-          </>}
-          <button className="ui-button ui-button--secondary" disabled={busy} onClick={() => select('google')}>Start again</button>
-        </div>
-      </>}
-    </>}
-    {!authenticated && policies && (mode === 'register' || mode === 'complete') &&
-      <form key={mode} onSubmit={event => { void register(event) }}>
-        <label>New username<input name="username" autoComplete="username" required maxLength={32} /></label>
-        {mode === 'register' && <>
-          <label>New account email<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
-          <label>New account password<input name="password" type="password" autoComplete="new-password" required maxLength={256} /></label>
-          <div ref={element} />
-        </>}
-        <label><input name="consent" type="checkbox" required /> I accept the <a href={policies.terms} target="_blank" rel="noreferrer">terms</a> and <a href={policies.privacy} target="_blank" rel="noreferrer">privacy policy</a>.</label>
-        <button className="ui-button" disabled={busy || (mode === 'register' && !captcha)}>{mode === 'register' ? 'Register account' : 'Create Google account'}</button>
-      </form>}
-    {error && <StatusMessage priority="error">Verification unavailable. Start again.</StatusMessage>}
-    {message && <StatusMessage>{message}</StatusMessage>}
-  </section>
+  return <form onSubmit={submit}>
+    <p>Google confirmed your identity. Choose a username to finish.</p>
+    {message && <StatusMessage priority="error">{message}</StatusMessage>}
+    <UsernameField />
+    <Consent to={accepted} />
+    <Button type="submit" className="account-wide" pending={busy}>Create account</Button>
+  </form>
 }

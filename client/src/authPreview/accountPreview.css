@@ -9,8 +9,8 @@
   background: var(--ui-void);
 }
 .account-preview__panel { width: min(100%, 31rem); }
-.account-preview__panel h2 { margin-top: 0; }
-.account-preview__panel form, .account-preview__panel label { display: grid; gap: .5rem; }
+.account-preview__panel h2:focus { outline: none; }
+.account-preview__panel form, .account-preview__panel label, .account-field { display: grid; gap: .5rem; }
 .account-preview__panel form { gap: 1rem; }
 .account-preview__panel input {
   padding: .65rem;
@@ -20,8 +20,36 @@
   border: 1px solid var(--ui-muted);
   border-radius: var(--ui-radius);
   font: inherit;
+  font-size: 1rem;
 }
+.account-preview__panel form p { margin: 0; }
+.account-preview__panel a:not(.ui-button) { color: var(--ui-active); }
+/* A name keeps the letters that its player chose. */
+.expedition-ui .account-preview__panel .account-name { text-transform: none; }
 .account-preview__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 
 .account-preview__management { display: grid; gap: 1rem; margin-top: 1rem; }
 .account-preview__management select { padding: .65rem; color: inherit; background: var(--ui-void); }
+
+.account-preview__panel small { color: var(--ui-muted); }
+.account-preview__panel form .ui-control:has(.account-wide), .account-google .ui-control:has(.account-wide) { display: flex; }
+.account-preview__panel .account-wide { width: 100%; font-weight: 600; }
+.account-preview__panel .account-consent { font-size: 1rem; display: flex; align-items: center; min-height: 44px; }
+.account-preview__panel .account-consent input { flex: none; width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; }
+.account-preview__panel .account-link {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-active);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.account-or { display: flex; align-items: center; gap: .75rem; margin-block: .75rem; color: var(--ui-muted); }
+.account-or::before, .account-or::after { content: ''; flex: 1; border-top: 1px solid currentColor; opacity: .5; }
+.account-other { display: grid; margin-top: .75rem; }
+.account-other p { margin: 0; }
+.account-manage { margin-top: 1rem; }
+.account-manage summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; }

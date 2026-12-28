@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { StatusMessage } from '../ui/Feedback.tsx'
-import { type AccountAction, type ActionResult, type ListedSession, type openPreviewSession } from './session.ts'
+import { useTask } from './useTask.ts'
+import type { AccountAction, AccountTransport, ActionResult, ListedSession } from './session.ts'
 
-type Transport = ReturnType<typeof openPreviewSession>
 type Field = { name: string; label: string; type?: 'email' | 'password' | 'checkbox' }
 interface Action {
   readonly label: string
@@ -17,6 +17,8 @@ const email = { name: 'email', label: 'Email', type: 'email' } as const
 const password = { name: 'password', label: 'Password', type: 'password' } as const
 const emailMessage = 'If the request can be completed, further instructions will be sent.'
 
+const passwordReset: Action = { label: 'Request password reset', fields: [email], accepted: emailMessage,
+  make: fields => ({ route: 'forgot-password', body: { email: value(fields, 'email') }, protected: false }) }
 const anonymousActions: Action[] = [
   { label: 'Resend verification email', fields: [email], accepted: emailMessage,
     make: fields => ({ route: 'resend-verification', body: { email: value(fields, 'email') }, protected: false }) },
@@ -24,8 +26,6 @@ const anonymousActions: Action[] = [
     accepted: emailMessage,
     make: fields => ({ route: 'correct-unverified-email', protected: false,
       body: { email: value(fields, 'email'), newEmail: value(fields, 'newEmail'), password: value(fields, 'password') } }) },
-  { label: 'Request password reset', fields: [email], accepted: emailMessage,
-    make: fields => ({ route: 'forgot-password', body: { email: value(fields, 'email') }, protected: false }) },
   { label: 'Request account reactivation', fields: [{ name: 'identifier', label: 'Username or email' }], accepted: emailMessage,
     make: fields => ({ route: 'request-reactivation', body: { identifier: value(fields, 'identifier') }, protected: false }) },
 ]
@@ -44,8 +44,44 @@ const authenticatedActions: Action[] = [
     make: () => ({ route: 'delete-account', body: { confirm: true }, protected: true }) },
 ]
 
+const failure = (result: ActionResult) => result === 'rejected' ?
+  'Unable to complete the request. Check your information or sign in again.' : 'The account service is unavailable. Try again.'
+
+function ActionForm({ action, busy, onSubmit }: {
+  action: Action; busy: boolean; onSubmit(event: FormEvent<HTMLFormElement>, action: Action): void
+}) {
+  return <form onSubmit={event => onSubmit(event, action)}>
+    {action.fields.map(field => <label key={field.name} className={field.type === 'checkbox' ? 'account-consent' : undefined}>
+      {field.type !== 'checkbox' && field.label}<input name={field.name}
+        type={field.type ?? 'text'} required maxLength={field.type === 'password' ? 256 : 254}
+        autoComplete={field.type === 'password' ? field.name === 'oldPassword' ? 'current-password' : 'new-password' : undefined} />
+      {field.type === 'checkbox' && <span>{field.label}</span>}</label>)}
+    <button className="ui-button" disabled={busy}>{action.label}</button>
+  </form>
+}
+
+/** The one action that the sign-in screen offers directly. */
+export function PasswordReset({ transport }: { transport: AccountTransport }) {
+  const [status, setStatus] = useState('')
+  const { busy, run } = useTask()
+  function submit(event: FormEvent<HTMLFormElement>, action: Action) {
+    event.preventDefault()
+    const request = action.make(new FormData(event.currentTarget))
+    void run(async () => {
+      setStatus('')
+      const result = await transport.act(request)
+      setStatus(result === 'accepted' ? emailMessage : failure(result))
+    })
+  }
+  return <>
+    <p>Enter the email address of your account.</p>
+    <ActionForm action={passwordReset} busy={busy} onSubmit={submit} />
+    {status && <StatusMessage>{status}</StatusMessage>}
+  </>
+}
+
 export function AccountActions({ transport, authenticated, onAnonymous }: {
-  transport: Transport; authenticated: boolean; onAnonymous(): void
+  transport: AccountTransport; authenticated: boolean; onAnonymous(): void
 }) {
   const actions = authenticated ? authenticatedActions : anonymousActions
   const [index, setIndex] = useState('')
@@ -56,9 +92,7 @@ export function AccountActions({ transport, authenticated, onAnonymous }: {
 
   function report(result: ActionResult, accepted = 'Request completed.') {
     if (result === 'anonymous') onAnonymous()
-    else setStatus(result === 'accepted' ? accepted :
-      result === 'rejected' ? 'Unable to complete the request. Check your information or sign in again.' :
-        'The account service is unavailable. Try again.')
+    else setStatus(result === 'accepted' ? accepted : failure(result))
   }
 
   async function submit(event: FormEvent<HTMLFormElement>, selected: Action) {
@@ -106,12 +140,7 @@ export function AccountActions({ transport, authenticated, onAnonymous }: {
       <option value="">Choose an action</option>
       {actions.map((entry, i) => <option key={entry.label} value={i}>{entry.label}</option>)}
     </select></label>
-    {action && <form key={action.label} onSubmit={event => { void submit(event, action) }}>
-      {action.fields.map(field => <label key={field.name}>{field.label}<input name={field.name}
-        type={field.type ?? 'text'} required maxLength={field.type === 'password' ? 256 : 254}
-        autoComplete={field.type === 'password' ? field.name === 'oldPassword' ? 'current-password' : 'new-password' : undefined} /></label>)}
-      <button className="ui-button" disabled={busy}>{action.label}</button>
-    </form>}
+    {action && <ActionForm key={action.label} action={action} busy={busy} onSubmit={(event, selected) => { void submit(event, selected) }} />}
     {status && <StatusMessage>{status}</StatusMessage>}
   </section>
 }

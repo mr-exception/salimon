@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { googleReturn } from './authPreview/googleReturn.ts'
 import { openPreviewSession } from './authPreview/session.ts'
 
 const origin = 'https://core.example.invalid'
@@ -76,4 +77,51 @@ test('password login sends optional verification only for the current request', 
     { identifier: 'pilot', password: 'fixture-password', captcha: 'fixture-verification' },
     { identifier: 'pilot', password: 'fixture-password' },
   ])
+})
+
+test('a Google sign-in names the screen that it returns to, and a link does not', async () => {
+  const sent: Array<{ route: string; body: unknown }> = []
+  const google = 'https://accounts.google.com/o/oauth2/v2/auth?state=fixture'
+  let authorizationUrl = google
+  const session = openPreviewSession(origin, async (input, options) => {
+    const route = new URL(String(input)).pathname.replace('/api/v1/auth/', '')
+    if (route === 'csrf') return Response.json({ csrf: 'c'.repeat(43) })
+    sent.push({ route, body: JSON.parse(String(options?.body)) })
+    return Response.json({ authorizationUrl })
+  })
+  assert.equal(await session.beginGoogle('game', ''), google)
+  assert.equal(await session.beginGoogle('account-preview', 'fixture-check'), google)
+  assert.equal(await session.beginGoogle('link', 'fixture-check'), google)
+  assert.deepEqual(sent, [
+    { route: 'google', body: { returnTo: 'game' } },
+    { route: 'google', body: { captcha: 'fixture-check', returnTo: 'account-preview' } },
+    { route: 'google/link', body: { captcha: 'fixture-check' } },
+  ])
+  for (authorizationUrl of ['https://accounts.google.com.evil.invalid/o/oauth2/v2/auth', 'http://accounts.google.com/o/oauth2/v2/auth',
+    'https://accounts.google.com/elsewhere', 'https://name@accounts.google.com/o/oauth2/v2/auth']) {
+    assert.equal(await session.beginGoogle('game', ''), 'rejected', authorizationUrl)
+  }
+})
+
+test('only Core says whether a Google registration is open', async () => {
+  const answer = (response: Response) => openPreviewSession(origin, async input => {
+    assert.equal(String(input), origin + '/api/v1/auth/google/pending')
+    return response
+  }).pendingRegistration()
+  assert.equal(await answer(Response.json({ pending: true })), true)
+  assert.equal(await answer(Response.json({ pending: false })), false)
+  assert.equal(await answer(Response.json({ pending: 'yes' })), false)
+  assert.equal(await answer(new Response(null, { status: 404 })), false)
+  assert.equal(await answer(new Response(null, { status: 503 })), 'unavailable')
+  assert.equal(await openPreviewSession(origin, async () => { throw Error('network unavailable') }).pendingRegistration(), 'unavailable')
+})
+
+test('a hint counts only on the return address of its own screen', () => {
+  const at = (pathname: string, search = '') => ({ pathname, search })
+  assert.deepEqual(googleReturn('game', at('/auth/google/return', '?google=registration')), { hint: 'registration' })
+  assert.deepEqual(googleReturn('game', at('/auth/google/return', '?google=%3Cscript%3E')), { hint: undefined })
+  assert.deepEqual(googleReturn('game', at('/auth/google/return')), { hint: undefined })
+  assert.equal(googleReturn('game', at('/', '?google=signed-in')), undefined)
+  assert.equal(googleReturn('game', at('/account-preview/google/return', '?google=signed-in')), undefined)
+  assert.deepEqual(googleReturn('account-preview', at('/account-preview/google/return', '?google=canceled')), { hint: 'canceled' })
 })

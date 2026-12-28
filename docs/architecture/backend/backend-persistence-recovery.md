@@ -287,7 +287,7 @@ Test with a real MongoDB replica-set fixture, transaction fault injection, actua
 
 - Verified checkpoint **5-second target and 30-second maximum age** are approved. Initial global gameplay suspension is approved; future regional suspension and measurement/retry budgets remain TBD.
 - Chunked immutable checkpoint manifests and reuse of unchanged validated chunks are approved. Benchmark chunk size limits, compression and performance parameters; specify checksum canonicalization and safe incomplete-candidate cleanup. Verified checkpoint retention is approved: twelve newest verified generations, pruned only after safe publication; preserve required durable history independently.
-- MongoDB topology, majority semantics under failover, transaction retry budget and backup/restore/RPO/RTO operational targets.
+- MongoDB topology, majority semantics under failover, transaction retry budget and backup/restore/RPO/RTO operational targets. The [backup scripts](backup-and-restore.md) exist, but the owner has set no targets.
 - Domain-specific physical codecs, recovery anchors and safe offline advancement for the live gameplay owners.
 - Deployment qualification of Chrony’s upstream sources, clock-health limits and ephemeris coverage for server-wide offline catch-up.
 - Qualify exact safe Stasis Pod geometry and departure-loot placement under the approved D1/D2 fail-closed custody policy; session grace follows D1.

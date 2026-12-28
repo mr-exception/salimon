@@ -203,7 +203,7 @@ Then play:
 2. One closes the browser and returns. The character is where it was.
 3. Restart the database for half a minute while someone plays. The game reports the loss. When the database is back,
    `/api/v1/health/ready` shows `"simulation":"unavailable"` and then `ready` again, without your help.
-4. Restore a backup of the database into a second, disposable database.
+4. Make a [backup and check it](backup-and-restore.md). The check restores it into a disposable server of its own.
 
 Record the commit, the output of the check and the results in [#1220](https://github.com/mr-exception/salimon/issues/1220).
 
@@ -260,7 +260,7 @@ Core names the reason in its log, never a secret. [Find the cause of a failure](
 
 - **Rebuild Core without the build cache before 2027-06-28.** The image holds the official list of leap seconds, which expires. The game stops when it does.
   A list published in early 2027 carries the next date.
-- **Updates.** Take a backup, deploy Core, then the client from the same commit.
+- **Updates.** [Make a backup and check it](backup-and-restore.md), deploy Core, then the client from the same commit.
 - **Going back.** Follow the [rollback steps](client-migration-contract.md#rollback).
 
 ## Proposed limits

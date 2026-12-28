@@ -227,6 +227,39 @@ stops 1° each second in 0.2 to 1 minute, with 6 to 31 kJ and up to 15 points of
 as fast. Pointing a Scout like another one takes 4 to 14 minutes and up to 174 kJ. Run `node --experimental-strip-types test/ship-balance/stabilizers-report.mts` in `core/`
 for the full table. The mass of units on a hull does not change its flight, because a Scout with units on it starts no flight.
 
+### Free flight (proposed 2026-12-28)
+
+**Not approved yet.** These are candidates for [#1374](https://github.com/mr-exception/salimon/issues/1374). Nothing in the live game uses them before the
+owner approves them. N2 and N3 already approve the programs themselves, and everything that is not listed here keeps its approved value: mass, thrust, turn rate,
+emergency reserve, default orbit, landing limits, wear and side thrusters.
+
+| Value | Proposed |
+| --- | --- |
+| Limits | The free orbit of the ship stays between 50 km and 5,000 km above the starting planet at every moment. Thrust stops before it would leave them |
+| Turning | Side thrusters turn the hull with real torque, as near a station: at most half of their power, and at most 5° per second. The hull stops turning before a program ends |
+| Small corrections | Side thrusters may also close the last 2 m/s of a velocity in any direction, as in a meeting |
+| Thrust | Ahead or Reverse at 1 to 100 % of the approved maximum. A burn lasts at most 1 hour, and a coast at most 1 day |
+| Reached | Within 0.2° of a direction, and within 0.1 m/s of a velocity plus what gravity changes in one second. A program that needs more than 10 minutes cannot get there |
+| Energy set aside | Forecast plus 25%, as for takeoff. The rest outside the emergency reserve must also pay for the way back to the default orbit plus 25% |
+| Distance to others | A flight is refused if its path, or one lap after it, comes within 500 m of a ship, wreck or station that the ship's scanner shows. Moving away from one that is closer is fine |
+| Queue | At most 8 programs, each starting at most 7 days ahead |
+
+- **Where it starts.** From an orbit inside the limits, without another program: the default orbit, or any orbit that an earlier free program left. Not on the ground, docked, or in a waiting place, and not with an open door.
+- **Frames.** A direction or velocity is stated in one of three frames. `planet` has the planet's fixed axes and its velocity. `orbit` points ahead, up and to the side, and moves
+  like a round orbit at the ship's height. `target` points towards another ship or station, up and to the side, and moves with it. The plane of `orbit` stays the one in which the program started.
+- **Braking** aims at zero in one of these frames. Beside another ship this matches its velocity. In `orbit` it makes the orbit round. Standing still above the planet would be a fall, so it is refused.
+- **Capture** flies half an ellipse from the present place to the height of the default orbit and makes it round there. The existing landing starts from it.
+- **Interruption.** Without energy, on cancelling, or at the limits, thrust stops and the ship keeps its motion, which is always a safe orbit. Nothing resumes by itself. A turn that nobody paid to stop goes on until the next program stops it.
+- **Mass** counts at the start of each program, as in the approved flights.
+- **Checks at the start.** Each queued program is forecast again when it is due, with the mass, energy, target and traffic of that moment. A refusal or an interruption holds the rest of the queue until its owner continues or clears it.
+- **Deferred.** Leaving the limits, close passes of other ships, and hull contact between ships stay out, because their collisions and recovery are not qualified.
+
+The [study](../../../core/test/ship-balance/free-flight.mts) flies the [candidate programs](../../../core/test/ship-balance/free-flight-program.mts) around the live starting planet with 100 t and 160 t and with
+engines that deliver 90, 100 and 110 % of what was asked. After every step of all 60 outings the free orbit was inside the limits. From each end the ship came back to the default orbit in at most
+61 minutes with at most 0.13 GJ, and the live landing accepted it. The slowest way back inside the limits is half a lap, 1.8 hours. An orbit between the limits loses up to 5 km of its lowest height in 30 days, because the star pulls on it. With 10,000 km as
+the upper limit it would lose 16 km, and with 20,000 km it hits the ground. The fastest speed inside the limits is below 5 km/s, so the speed of light is never near. The study uses a point ship. Run
+`node --experimental-strip-types test/ship-balance/free-flight-report.mts` in `core/` for the full table.
+
 ### Visiting the wreck in orbit (2026-12-26)
 
 The owner approved the [wreck that circles the planet](../characters/loot-wreck-recovery-d2.md#abandoned-scout-in-orbit-approved-2026-12-26) for

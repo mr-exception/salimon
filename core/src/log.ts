@@ -104,14 +104,14 @@ export function occasionalLog(intervalMs = 60_000) {
 }
 
 /** The end of a command. A configuration error names its variable. */
-export function logCommandFailure(event: string, error: unknown) {
-  log('error', event, error instanceof ConfigError ? { variable: error.variable } : {}, error)
+export function logCommandFailure(event: string, error: unknown, fields: Fields = {}) {
+  log('error', event, { ...fields, ...(error instanceof ConfigError && { category: 'configuration_invalid', variable: error.variable }) }, error)
 }
 
 /** Node would print the message of a fatal error as it is, which can hold a connection address. */
-export function logCrashes() {
+export function logCrashes(fields: Fields = { component: 'core' }) {
   process.on('uncaughtException', (error, origin) => {
-    log('error', 'core.crashed', { origin }, error)
+    log('error', 'core.crashed', { ...fields, origin }, error)
     process.exit(1)
   })
 }

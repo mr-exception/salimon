@@ -44,7 +44,7 @@ async function qualified({ chrony, clock }: NonNullable<ReturnType<typeof loadGa
 }
 
 async function host() {
-  logCrashes()
+  logCrashes({ component: 'hosting' })
   let gameplay: ReturnType<typeof loadGameplayRuntimeConfig> = null
   // Core itself reports an invalid configuration.
   try { gameplay = loadGameplayRuntimeConfig(process.env) } catch { /* see above */ }

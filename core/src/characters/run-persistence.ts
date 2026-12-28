@@ -197,7 +197,7 @@ export class RunPersistence<Inventory extends Document> {
     const id = shipKey(command.accountId, command.operationId)
     const commit = async (session: ClientSession) => {
       if (!await this.db.collection<{ _id: string }>('lifecycle_schema').findOne({ _id: schemaId }, { session })) {
-        throw Error('Character lifecycle indexes require migration')
+        throw Object.assign(Error('Character lifecycle indexes require migration'), { code: 'SCHEMA_OUTDATED' })
       }
       if (!await this.authority.authorize(command, session)) throw Error('Lifecycle operation not authorized')
       const receipts = this.db.collection<Receipt<Intent, Result>>('character_operation_receipts')

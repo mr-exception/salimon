@@ -28,3 +28,28 @@ test('CA and hello diagnostics keep private inputs out of categories', () => {
   assert.equal(readinessCategory({ ok: 1, isWritablePrimary: false, setName: 'sentinel-name' }), 'no_writable_primary');
   assert.equal(readinessCategory({ ok: 1, isWritablePrimary: true, setName: 'fixture' }), undefined);
 });
+
+test('AWS answers, missing credentials and server codes get their own category', () => {
+  const answer = (name, httpStatusCode) => Object.assign(Error('sentinel 123456789012'), { name, $metadata: { httpStatusCode } });
+  for (const [error, category] of [
+    [Object.assign(Error('sentinel'), { name: 'CredentialsProviderError' }), 'aws_credentials_missing'],
+    [answer('AccessDeniedException', 403), 'aws_access_denied'],
+    [answer('SomethingNew', 403), 'aws_access_denied'],
+    [answer('UnrecognizedClientException', 403), 'aws_credentials_rejected'],
+    [answer('ExpiredTokenException', 403), 'aws_credentials_expired'],
+    [answer('TooManyRequestsException', 429), 'aws_throttled'],
+    [answer('AWS.SimpleQueueService.NonExistentQueue', 400), 'aws_resource_missing'],
+    [answer('QueueDoesNotExist', 400), 'aws_resource_missing'],
+    [answer('MailFromDomainNotVerifiedException', 400), 'mail_sender_unverified'],
+    [answer('SendingPausedException', 400), 'mail_sending_disabled'],
+    [answer('InternalFailure', 500), 'aws_service_unavailable'],
+    [answer('SomethingNew', 400), 'aws_request_refused'],
+    // Other libraries may use the same names.
+    [Object.assign(Error('sentinel'), { name: 'BadRequestException' }), 'unexpected_error'],
+    [Error('wrapped', { cause: answer('MessageRejected', 400) }), 'mail_rejected'],
+    [new DOMException('sentinel', 'TimeoutError'), 'timeout'],
+    [new MongoServerError({ code: 26, message: 'sentinel' }), 'database_schema_outdated'],
+    [new MongoServerError({ code: 10107, message: 'sentinel' }), 'no_writable_primary'],
+    [Object.assign(Error('x'), { code: 'SCHEMA_OUTDATED' }), 'database_schema_outdated'],
+  ]) assert.equal(errorCategory(error), category, error.name);
+});

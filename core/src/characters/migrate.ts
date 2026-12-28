@@ -14,6 +14,6 @@ async function migrate() {
 }
 
 void migrate().catch(error => {
-  logCommandFailure('core.character_lifecycle_index_migration_failed', error)
+  logCommandFailure('core.character_lifecycle_index_migration_failed', error, { component: 'core', command: 'character_migration' })
   process.exitCode = 1
 })

@@ -123,7 +123,9 @@ export async function openAccountRepository(
     close: () => connection.close(),
     async verifyRuntimeSchema() {
       const hello = await connection.db!.command({ hello: 1 })
-      if (!hello.setName || hello.isWritablePrimary !== true) throw Error('Writable account replica unavailable')
+      if (!hello.setName || hello.isWritablePrimary !== true) {
+        throw Object.assign(Error('Writable account replica unavailable'), { code: hello.setName ? 'NO_WRITABLE_PRIMARY' : 'NOT_REPLICA_SET' })
+      }
       for (const model of Object.values(models)) {
         const installed = await model.collection.listIndexes().toArray()
         for (const [key, expected] of model.schema.indexes()) {
@@ -131,7 +133,9 @@ export async function openAccountRepository(
           if (!actual || !isDeepStrictEqual(Object.entries(actual.key), Object.entries(key)) ||
               !!actual.unique !== !!expected.unique || !!actual.sparse !== !!expected.sparse ||
               actual.expireAfterSeconds !== expected.expireAfterSeconds || actual.partialFilterExpression) {
-            throw Error('Account schema requires explicit provisioning')
+            // Both names are fixed in the schemas above.
+            throw Object.assign(Error(`Account schema requires explicit provisioning of ${expected.name} in ${model.collection.collectionName}`),
+              { code: 'SCHEMA_OUTDATED' })
           }
         }
       }

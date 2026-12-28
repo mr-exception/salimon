@@ -247,7 +247,7 @@ category. They never contain addresses, message bodies, URLs or credentials.
 | `core.mail_event_retry` | The certificate, database or time limit failed. It will be retried. |
 | `core.mail_event_rejected` | The envelope is untrusted or malformed. Check raw delivery, topic and region first. |
 | `core.mail_event_ack_failed`, `core.mail_event_defer_failed` | The delete or retry-delay request failed. The message returns after its visibility timeout. |
-| `core.mail_queue_unavailable` | Polling failed. `AccessDenied` or `QueueDoesNotExist` indicates setup. |
+| `core.mail_queue_unavailable` | Polling failed. `aws_access_denied`, `aws_credentials_missing` or `aws_resource_missing` indicates setup. [All categories](README.md#phases-and-categories). |
 
 ## Owner staging qualification (#1202)
 

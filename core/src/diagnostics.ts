@@ -1,5 +1,4 @@
 import { X509Certificate } from 'node:crypto'
-import { MongoServerError } from 'mongodb'
 
 const codes = new Map<unknown, string>([
   ['EADDRINUSE', 'bind_address_in_use'],
@@ -29,12 +28,66 @@ const codes = new Map<unknown, string>([
   ['ERR_OSSL_PEM_BAD_BASE64_DECODE', 'tls_material_invalid'],
   ['ERR_OSSL_ASN1_WRONG_TAG', 'tls_material_invalid'],
   ['RECOVERY_BOUND', 'downtime_exceeds_recovery_bound'],
+  ['SCHEMA_OUTDATED', 'database_schema_outdated'],
+  ['NOT_REPLICA_SET', 'database_not_replica_set'],
+  ['NO_WRITABLE_PRIMARY', 'no_writable_primary'],
 ])
+
+/** Codes of the MongoDB server. */
+const serverCodes = new Map<unknown, string>([
+  [13, 'database_permission_denied'],
+  [18, 'database_authentication_failed'],
+  // A collection that no migration has made yet.
+  [26, 'database_schema_outdated'],
+  [50, 'timeout'],
+  [91, 'no_writable_primary'],
+  [189, 'no_writable_primary'],
+  [10107, 'no_writable_primary'],
+  [11600, 'no_writable_primary'],
+])
+
+/** Names of AWS errors, with the exception suffix and the namespace of the older protocol removed. */
+const awsNames = new Map<string, string>([
+  ['CredentialsProviderError', 'aws_credentials_missing'],
+  ['AccessDenied', 'aws_access_denied'],
+  ['NotAuthorized', 'aws_access_denied'],
+  ['UnrecognizedClient', 'aws_credentials_rejected'],
+  ['InvalidClientTokenId', 'aws_credentials_rejected'],
+  ['InvalidAccessKeyId', 'aws_credentials_rejected'],
+  ['SignatureDoesNotMatch', 'aws_credentials_rejected'],
+  ['InvalidSignature', 'aws_credentials_rejected'],
+  ['MissingAuthenticationToken', 'aws_credentials_rejected'],
+  ['ExpiredToken', 'aws_credentials_expired'],
+  ['RequestExpired', 'aws_credentials_expired'],
+  ['Throttling', 'aws_throttled'],
+  ['ThrottledClient', 'aws_throttled'],
+  ['TooManyRequests', 'aws_throttled'],
+  ['RequestThrottled', 'aws_throttled'],
+  ['LimitExceeded', 'aws_throttled'],
+  ['QueueDoesNotExist', 'aws_resource_missing'],
+  ['NonExistentQueue', 'aws_resource_missing'],
+  ['NotFound', 'aws_resource_missing'],
+  ['MailFromDomainNotVerified', 'mail_sender_unverified'],
+  ['AccountSuspended', 'mail_sending_disabled'],
+  ['SendingPaused', 'mail_sending_disabled'],
+  ['MessageRejected', 'mail_rejected'],
+  ['BadRequest', 'mail_rejected'],
+])
+
+/** AWS sets `$metadata` on every answer of a service. Without an answer only the credential chain is told apart. */
+function awsCategory(name: unknown, metadata: { httpStatusCode?: unknown } | undefined) {
+  const short = typeof name === 'string' ? name.replace(/^.*\./, '').replace(/Exception$/, '') : ''
+  const known = short === 'CredentialsProviderError' || metadata ? awsNames.get(short) : undefined
+  const status = metadata?.httpStatusCode
+  if (known || typeof status !== 'number') return known
+  return status === 403 ? 'aws_access_denied' : status === 429 ? 'aws_throttled' : status >= 500 ? 'aws_service_unavailable' : 'aws_request_refused'
+}
 
 type Detail = {
   code?: unknown
   name?: unknown
   cause?: unknown
+  $metadata?: { httpStatusCode?: unknown }
   path?: unknown
   reason?: { type?: unknown, servers?: Map<unknown, { type?: unknown, error?: unknown }> }
 }
@@ -48,20 +101,25 @@ export function errorCategory(error: unknown, caFile?: string): string {
     const value = pending[index]
     if (typeof value !== 'object' || value === null || seen.has(value)) continue
     seen.add(value)
-    const { code, name, cause, path, reason } = value as Detail
+    const { code, name, cause, path, reason, $metadata } = value as Detail
     if (caFile && path === caFile) {
       if (code === 'ENOENT' || code === 'ENOTDIR') return 'tls_ca_file_missing'
       if (code === 'EACCES' || code === 'EPERM' || code === 'EISDIR') return 'tls_ca_file_unreadable'
     }
     const category = codes.get(code)
     if (category) hints.add(category)
-    if (value instanceof MongoServerError) {
-      if (code === 18) hints.add('database_authentication_failed')
-      if (code === 13) hints.add('database_permission_denied')
+    // Mongoose brings its own copy of the driver, so its errors are of another class with the same name.
+    if (typeof name === 'string' && name.startsWith('Mongo')) {
+      const refused = serverCodes.get(code)
+      if (refused) hints.add(refused)
     }
+    const aws = awsCategory(name, $metadata)
+    if (aws) hints.add(aws)
     if (name === 'MongoServerSelectionError') fallback.add('server_selection_failed')
     if (name === 'MongoNetworkError') fallback.add('network_error')
-    if (name === 'MongoNetworkTimeoutError' || name === 'MongoOperationTimeoutError') fallback.add('timeout')
+    if (name === 'MongoNetworkTimeoutError' || name === 'MongoOperationTimeoutError' ||
+        // The deadline of a request, as `fetch` and the AWS client name it.
+        name === 'TimeoutError' || name === 'AbortError') fallback.add('timeout')
     if (cause) pending.push(cause)
     if (reason?.servers instanceof Map) {
       let count = 0

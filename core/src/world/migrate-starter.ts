@@ -15,6 +15,6 @@ async function migrate() {
 }
 
 void migrate().catch(error => {
-  logCommandFailure('core.starter_world_migration_failed', error)
+  logCommandFailure('core.starter_world_migration_failed', error, { component: 'core', command: 'world_migration' })
   process.exitCode = 1
 })

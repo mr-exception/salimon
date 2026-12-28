@@ -98,7 +98,7 @@ test('production entry point fails closed without revealing malformed credential
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
   assert.deepEqual(untimed(result.stderr), {
-    level: 'error', event: 'core.invalid_configuration', phase: 'configuration', variable: 'MONGODB_URI',
+    level: 'error', event: 'core.invalid_configuration', component: 'core', phase: 'configuration', category: 'configuration_invalid', variable: 'MONGODB_URI',
   });
 });
 
@@ -187,7 +187,7 @@ test('compiled production startup reports a bind error safely', { timeout: 10000
   });
   assert.equal(result.status, 1);
   const { error, ...record } = untimed(result.stderr);
-  assert.deepEqual(record, { level: 'error', event: 'core.startup_failed', phase: 'listen', category: 'bind_address_in_use' });
+  assert.deepEqual(record, { level: 'error', event: 'core.startup_failed', component: 'core', phase: 'listen', category: 'bind_address_in_use' });
   assert.equal(error.code, 'EADDRINUSE');
   assert.doesNotMatch(result.stderr, /sentinel/);
 });

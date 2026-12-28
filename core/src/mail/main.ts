@@ -7,55 +7,43 @@ import { openAccountRepository } from '../accounts/repository'
 import { loadConfig } from '../config'
 import { log, logCommandFailure, logCrashes } from '../log'
 import { verificationMail } from '../registration/verification-mail'
+import { loadMailConfig, type MailCommand } from './config'
 import { createOutbox } from './outbox'
 import { mailpitProvider, MockMailProvider, sesProvider } from './provider'
-import { createMailNotificationHandler, isMailTopic } from './sns'
-import { consumeMailQueue, isMailQueueUrl } from './sqs'
-import { defaultMailRegion, resolveMailRegion } from './region'
+import { createMailNotificationHandler } from './sns'
+import { consumeMailQueue } from './sqs'
+
+const commands: readonly MailCommand[] = ['worker', 'sns', 'sqs']
+const command = commands.find(name => name === process.argv[2])
+/** What the command is doing, for the record of its failure. */
+let phase = 'command'
 
 async function run() {
+  if (!command) throw new Error('Unknown mail command')
+  phase = 'configuration'
   const config = loadConfig(process.env)
-  const command = process.argv[2]
-  const mode = process.env.MAIL_PROVIDER ?? (config.mode === 'production' ? '' : 'mock')
-  const encodedKey = process.env.MAIL_PAYLOAD_KEY ?? ''
-  const encodedSuppressionKey = process.env.MAIL_SUPPRESSION_KEY ?? ''
-  const isKey = (value: string) => /^[a-zA-Z0-9+/]{43}=$/.test(value)
-  if ((command !== 'worker' && command !== 'sns' && command !== 'sqs') ||
-      (!isKey(encodedKey) || !isKey(encodedSuppressionKey)) ||
-      !['mock', 'mailpit', 'ses'].includes(mode) || (config.mode === 'production' && mode !== 'ses')) {
-    throw new Error('Invalid mail configuration')
-  }
-  const topic = process.env.SES_SNS_TOPIC_ARN ?? ''
-  const configurationSet = process.env.SES_CONFIGURATION_SET ?? ''
-  const region = mode === 'ses' ? resolveMailRegion(process.env.AWS_REGION) : defaultMailRegion
-  if (mode === 'ses' && (!isMailTopic(topic, region) || !/^[A-Za-z0-9_-]{1,64}$/.test(configurationSet))) {
-    throw new Error('Invalid SES configuration')
-  }
-  if (command !== 'worker' && mode !== 'ses') throw new Error('SNS requires SES configuration')
-  const queueUrl = process.env.SES_SQS_QUEUE_URL ?? ''
-  if (command === 'sqs' && !isMailQueueUrl(queueUrl, region)) throw new Error('Invalid SQS configuration')
-  const encodedAbuseKey = process.env.AUTH_ABUSE_KEY ?? ''
-  if (command === 'worker' && (!isKey(encodedAbuseKey) ||
-      [encodedKey, encodedSuppressionKey].includes(encodedAbuseKey))) throw new Error('Invalid worker key')
-  const port = Number(process.env.MAILPIT_PORT ?? '1025')
-  if (mode === 'mailpit' && (!Number.isInteger(port) || port < 1 || port > 65535)) throw new Error('Invalid Mailpit port')
+  const mail = loadMailConfig(command, process.env, config)
+  log('info', 'core.mail_command_starting', { component: 'mail', command, provider: mail.mode })
 
   const stop = new AbortController()
   if (command === 'worker' || command === 'sqs') {
     process.once('SIGTERM', () => stop.abort())
     process.once('SIGINT', () => stop.abort())
   }
+  phase = 'database_connection'
   const repository = await openAccountRepository(config)
   try {
+    phase = 'database_schema'
     await repository.verifyRuntimeSchema()
-    const ingressKey = Buffer.from(encodedKey, 'base64')
-    const outbox = createOutbox(repository.models, ingressKey, Buffer.from(encodedSuppressionKey, 'base64'))
+    const outbox = createOutbox(repository.models, mail.payloadKey, mail.suppressionKey)
     if (command === 'sqs') {
-      const handle = createMailNotificationHandler(topic, outbox.suppress, undefined, region)
-      await consumeMailQueue({ queueUrl, region, handle, signal: stop.signal })
+      phase = 'queue'
+      const handle = createMailNotificationHandler(mail.topic, outbox.suppress, undefined, mail.region)
+      await consumeMailQueue({ queueUrl: mail.queueUrl, region: mail.region, handle, signal: stop.signal })
       return
     }
     if (command === 'sns') {
+      phase = 'input'
       const chunks: Buffer[] = []
       let size = 0
       for await (const input of process.stdin) {
@@ -64,33 +52,39 @@ async function run() {
         if (size > 256 * 1024) throw new Error('Invalid SNS message size')
         chunks.push(chunk)
       }
-      await createMailNotificationHandler(topic, outbox.suppress, undefined, region)(Buffer.concat(chunks).toString())
+      phase = 'notification'
+      await createMailNotificationHandler(mail.topic, outbox.suppress, undefined, mail.region)(Buffer.concat(chunks).toString())
       return
     }
-    const provider = mode === 'ses' ? sesProvider(configurationSet, undefined, region) :
-      mode === 'mailpit' ? mailpitProvider(port) : new MockMailProvider()
+    phase = 'provider_setup'
+    const provider = mail.mode === 'ses' ? sesProvider(mail.configurationSet, undefined, mail.region)
+      : mail.mode === 'mailpit' ? mailpitProvider(mail.mailpitPort) : new MockMailProvider()
     const verification = verificationMail(repository, outbox, config.apiPublicUrl)
-    const options = { outbox, ingressKey, screenPassword: pwnedPasswordsRange() }
-    const abuseKey = Buffer.from(encodedAbuseKey, 'base64')
-    const passwords = accountPasswords(repository, abuseKey, config.apiPublicUrl, options)
-    const lifecycle = accountLifecycle(repository, abuseKey, config.apiPublicUrl, options)
-    log('info', 'core.mail_worker_started', { provider: mode })
+    const options = { outbox, ingressKey: mail.payloadKey, screenPassword: pwnedPasswordsRange() }
+    const passwords = accountPasswords(repository, mail.abuseKey, config.apiPublicUrl, options)
+    const lifecycle = accountLifecycle(repository, mail.abuseKey, config.apiPublicUrl, options)
+    log('info', 'core.mail_worker_started', { provider: mail.mode })
     let nextMaintenance = 0
     while (!stop.signal.aborted) {
       if (Date.now() >= nextMaintenance) {
+        phase = 'reminders'
         for (let count = 0; count < 20 && !stop.signal.aborted; count++) {
           if (!await verification.queueDueReminder()) break
         }
+        phase = 'purge'
         if (!stop.signal.aborted) await purgeDueAccounts(repository)
         nextMaintenance = Date.now() + 60_000
       }
       if (stop.signal.aborted) break
+      phase = 'password_resets'
       const reset = await passwords.processNextReset()
       if (stop.signal.aborted) break
+      phase = 'account_recovery'
       const reactivation = await lifecycle.processNextRecovery()
       if (stop.signal.aborted) break
-      const mail = await outbox.deliverNext(provider)
-      if (!reset && !reactivation && !mail) {
+      phase = 'delivery'
+      const sent = await outbox.deliverNext(provider)
+      if (!reset && !reactivation && !sent) {
         await delay(1000, undefined, { signal: stop.signal }).catch(error => {
           if (error.name !== 'AbortError') throw error
         })
@@ -102,8 +96,8 @@ async function run() {
   }
 }
 
-logCrashes()
+logCrashes({ component: 'mail', command })
 void run().catch(error => {
-  logCommandFailure('core.mail_command_failed', error)
+  logCommandFailure('core.mail_command_failed', error, { component: 'mail', command: command ?? 'unknown', phase })
   process.exitCode = 1
 })

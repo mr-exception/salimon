@@ -15,6 +15,7 @@ import { pwnedPasswordsRange } from './auth/password'
 import { turnstileSiteverify, turnstileValidator } from './auth/turnstile'
 import { openAccountRepository } from './accounts/repository'
 import { googleProvider } from './oidc/provider'
+import { embeddedMail, loadEmbeddedMailConfig, type EmbeddedMail } from './mail/embedded'
 import { createOutbox } from './mail/outbox'
 import { ACCOUNT_SESSIONS, RECOVERY_SINK, SESSION_ORIGINS, SessionController } from './sessions/controller'
 import { accountSessions, type SessionOptions } from './sessions/service'
@@ -135,6 +136,7 @@ export async function createApp(
 export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEnv, simulation?: CoreSimulation,
   gameplay?: GameplayTransport) {
   const auth = loadAuthRuntimeConfig(env, config)
+  const mailConfig = loadEmbeddedMailConfig(env, config)
   if (gameplay && (!auth || !simulation)) throw Error('Gameplay transport requires authentication and live simulation')
   if (!auth) return assembleApp(config, undefined, undefined, undefined, undefined, undefined, undefined, undefined, simulation)
   const repository = await openAccountRepository(config)
@@ -161,7 +163,7 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
     const trustProxy = (address: string, hop: number) => hop === 0 &&
       trusted.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
     return await assembleApp(config, registration, sessions, oidc, lifecycle, { outbox }, lifecycle,
-      { close: repository.close, trustProxy }, simulation, gameplay)
+      { close: repository.close, trustProxy, mail: embeddedMail(mailConfig, { repository, outbox, apiOrigin: config.apiPublicUrl }) }, simulation, gameplay)
   } catch (error) {
     await repository.close().catch(() => undefined)
     throw error
@@ -169,11 +171,12 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
 }
 
 const RUNTIME_AUTH = Symbol('Core runtime auth lifecycle')
+const EMBEDDED_MAIL = Symbol('Core embedded mail')
 
 async function assembleApp(
   config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions,
   passwords?: PasswordOptions, emailChange?: EmailChangeOptions, lifecycle?: LifecycleOptions,
-  runtime?: { close: () => Promise<void>; trustProxy: (address: string, hop: number) => boolean },
+  runtime?: { close: () => Promise<void>; trustProxy: (address: string, hop: number) => boolean; mail: EmbeddedMail },
   simulation?: CoreSimulation, gameplay?: GameplayTransport,
 ) {
   if (lifecycle && !sessions) throw new Error('Account lifecycle composition requires local account sessions')
@@ -202,6 +205,10 @@ async function assembleApp(
     beforeApplicationShutdown: () => gameplayGateway?.close(),
   } })
   if (runtime) module.providers!.push({ provide: RUNTIME_AUTH, useValue: { onApplicationShutdown: runtime.close } })
+  // This phase of the shutdown ends before the one that closes the accounts.
+  module.providers!.push({ provide: EMBEDDED_MAIL, useValue: {
+    start: () => runtime?.mail.start(), beforeApplicationShutdown: () => runtime?.mail.close(),
+  } })
   if (registration) {
     module.controllers!.push(RegistrationController)
     module.providers!.push({
@@ -297,6 +304,11 @@ async function assembleApp(
     }
   }
   return app
+}
+
+/** Start the mail roles that this Core runs itself. Call it after Core listens, so that a Core that cannot start sends nothing. */
+export function startEmbeddedMail(app: NestExpressApplication): void {
+  app.get<Pick<EmbeddedMail, 'start'>>(EMBEDDED_MAIL).start()
 }
 
 export function probeDatabaseAtStartup(app: NestExpressApplication): void {

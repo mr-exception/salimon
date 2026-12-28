@@ -144,6 +144,23 @@ The work is in `runMailWorker` (`src/mail/worker.ts`) and `consumeMailQueue` (`s
 - The worker does one thing at a time and rejects on the first failure outside the delivery itself. The queue consumer handles its own
   failures and waits longer after each. Neither loses work: it stays in the database or in the queue.
 
+### Mail inside Core (#1384)
+
+Core can run both roles itself, so that they need no process, database pool or container of their own. Each has its own switch, which is
+`true` or `false` and `false` by default:
+
+| Variable | Role | Also needs |
+| --- | --- | --- |
+| `MAIL_WORKER_EMBEDDED` | The work of `node dist/mail/main.js worker` | `AUTH_ENABLED=true`, `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARN` |
+| `MAIL_EVENTS_EMBEDDED` | The work of `node dist/mail/main.js sqs` | The same, and `SES_SQS_QUEUE_URL` |
+
+- A role that is on and lacks something stops Core at its start with `core.invalid_configuration` and the name of the variable.
+- They start after Core listens, share its account repository, database pool and outbox, and have their own SES and SQS client. Both use
+  the AWS credentials in Core's environment. Core opens no other port for them.
+- `core.mail_role_started`, `core.mail_role_stopped` and `core.mail_role_failed` name the `role`, `worker` or `sqs`.
+- On SIGTERM they finish the running step before Core closes the accounts.
+- Run each role in one place. The commands `worker` and `sqs` refuse to start with an environment that gives their role to Core.
+
 ## Automatic bounce and complaint intake (#1237)
 
 The `mail-events` Compose service runs `node dist/mail/main.js sqs`

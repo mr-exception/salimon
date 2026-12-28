@@ -51,7 +51,7 @@ async function consume(receives, options = {}) {
     queueUrl, region, client, signal: stop.signal, handle: options.handle, handlerTimeout: options.handlerTimeout,
     report: entry => reports.push(entry), sleep: async milliseconds => { sleeps.push(milliseconds) },
   })
-  assert.equal(destroyed, 1)
+  assert.equal(destroyed, 0, 'an injected client belongs to its caller')
   const named = name => calls.filter(call => call.name === name).map(call => call.input)
   return { calls, reports, sleeps, deleted: named('DeleteMessage'), deferred: named('ChangeMessageVisibility'),
     received: named('ReceiveMessage'), events: reports.map(entry => entry.event) }
@@ -66,7 +66,7 @@ test('queue URL must be the canonical Standard queue in the selected region', as
     queueUrl.replace('123456789012', '123'), 'https://queue.amazonaws.com/123456789012/fixture']) {
     assert.equal(isMailQueueUrl(invalid, region), false, invalid)
   }
-  const client = { send: () => assert.fail('must not poll'), destroy() {} }
+  const client = { send: () => assert.fail('must not poll'), destroy: () => assert.fail('must not close') }
   await assert.rejects(consumeMailQueue({ queueUrl, region: 'eu-central-1', client, handle: async () => {},
     signal: new AbortController().signal }), /Invalid mail queue/)
 })

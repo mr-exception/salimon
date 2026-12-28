@@ -26,7 +26,8 @@ type Options = {
   region: MailRegion
   handle: (body: string) => Promise<void>
   signal: AbortSignal
-  client?: Pick<SQSClient, 'send' | 'destroy'>
+  /** Belongs to the caller. Without one the consumer opens its own and closes it at the end. */
+  client?: Pick<SQSClient, 'send'>
   report?: (entry: Diagnostic) => void
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<unknown>
   handlerTimeout?: number
@@ -54,7 +55,8 @@ export async function consumeMailQueue(options: Options) {
   const { queueUrl, handle, signal } = options
   const region = resolveMailRegion(options.region)
   if (!isMailQueueUrl(queueUrl, region)) throw new Error('Invalid mail queue')
-  const client = options.client ?? new SQSClient({ region, maxAttempts: 1 })
+  const own = options.client ? undefined : new SQSClient({ region, maxAttempts: 1 })
+  const client = options.client ?? own!
   const report = options.report ?? (({ level, event, ...fields }) => log(level, event, fields))
   const sleep = options.sleep ?? ((milliseconds, stop) => delay(milliseconds, undefined, { signal: stop }))
   const handlerTimeout = options.handlerTimeout ?? mailQueueLimits.handlerTimeout
@@ -130,7 +132,7 @@ export async function consumeMailQueue(options: Options) {
       }
     }
   } finally {
-    client.destroy()
+    own?.destroy()
     report({ level: 'info', event: 'core.mail_events_stopped' })
   }
 }

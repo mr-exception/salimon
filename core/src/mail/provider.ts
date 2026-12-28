@@ -14,6 +14,8 @@ export interface Message {
 
 export interface MailProvider {
   send(message: Message, signal: AbortSignal): Promise<string>
+  /** Closes the connections that the provider opened itself. Whoever opened the provider calls this. */
+  close?(): void
 }
 
 export class PermanentMailFailure extends Error {
@@ -44,8 +46,10 @@ export function sesProvider(configurationSet: string,
   region: MailRegion = defaultMailRegion,
 ): MailProvider {
   const validatedRegion = resolveMailRegion(region)
-  const transport = client ?? new SESv2Client({ region: validatedRegion, maxAttempts: 1 })
+  const own = client ? undefined : new SESv2Client({ region: validatedRegion, maxAttempts: 1 })
+  const transport = client ?? own!
   return {
+    close: () => own?.destroy(),
     async send(message, signal) {
       try {
         const result = await transport.send(new SendEmailCommand({

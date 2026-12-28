@@ -112,6 +112,7 @@ async function fakeAws(t, region) {
       headers: { ...options.headers, host: options.hostname ?? options.host } }, callback)
     const load = globalThis.fetch
     globalThis.fetch = (url, options) => {
+      if (new URL(url).hostname === '127.0.0.1') return load(url, options)
       if (String(url) !== ${JSON.stringify(certificateUrl)}) throw Error('Unexpected certificate request')
       return load('http://127.0.0.1:${port}/certificate', options)
     }
@@ -119,7 +120,7 @@ async function fakeAws(t, region) {
   const env = { AWS_REGION: region, SES_CONFIGURATION_SET: 'fixture', SES_SNS_TOPIC_ARN: topic,
     SES_SQS_QUEUE_URL: `https://sqs.${region}.amazonaws.com/${account}/fixture-queue`,
     AWS_ACCESS_KEY_ID: 'fixture-access', AWS_SECRET_ACCESS_KEY: 'fixture-secret-value' }
-  return { env, preload, queue, requests, sent, faults, publish, bounce,
+  return { env, directory, preload, queue, requests, sent, faults, publish, bounce,
     /** What no log may contain. */
     secrets: ['example.test', 'fixture-secret-value', 'fixture-access', account, 'SigningCertURL'] }
 }

@@ -69,7 +69,23 @@ export function openScanner(key: Uint8Array, secondsAt: (epoch: SimulationTick['
   const contactId = (shipId: string, subject: string) =>
     'contact:' + createHmac('sha256', key).update(JSON.stringify(['scanner-contact', shipId, subject])).digest('hex').slice(0, 32)
 
+  /** What the latest pulse of one ship found, nearest first. */
+  function found({ scans, sightings }: Pick<OnlineState, 'scans' | 'sightings'>, shipId: string) {
+    const pulsedAt = scans[shipId]?.pulsedAt
+    const seen = pulsedAt === undefined ? undefined : sightings[pulsedAt]
+    const from = seen?.find(other => other.shipId === shipId)?.positionM
+    if (pulsedAt === undefined || !seen || !from) return undefined
+    return { pulsedAt, sightings: seen.map(other => ({ other, distanceM: away(other.positionM, from) }))
+      .filter(({ other, distanceM }) => other.shipId !== shipId && distanceM <= SCANNER.shipRangeM)
+      .sort((a, b) => a.distanceM - b.distanceM).slice(0, maxContacts)
+      .map(({ other, distanceM }) => ({ ...other, id: contactId(shipId, other.shipId),
+        unknown: distanceM > SCANNER.detailRangeM && (other.as === 'ship' || !other.velocityMps) })) }
+  }
+
   return {
+    /** Everything that one ship's scanner shows, by the name of its contact. */
+    shown: (state: Pick<OnlineState, 'scans' | 'sightings'>, shipId: string) => found(state, shipId)?.sightings ?? [],
+
     /** The ship, station or wreck in orbit behind a contact of one scanner. */
     subjectOf: (world: Pick<OnlineState, 'ships' | 'wrecks'>, shipId: string, contact: string) =>
       [station.id, ...Object.keys(hullsOf(world))].find(subject => subject !== shipId && contactId(shipId, subject) === contact),
@@ -100,18 +116,10 @@ export function openScanner(key: Uint8Array, secondsAt: (epoch: SimulationTick['
 
     /** Ships, wrecks and the station as the latest pulse of one ship found them. The ID of a contact stays the same between pulses,
      * and differs from the ID of the ship and from what other scanners call it. */
-    contacts({ scans, sightings }: OnlineState, shipId: string): { readonly pulsedAt: string; readonly contacts: readonly Contact[] } | undefined {
-      const pulsedAt = scans[shipId]?.pulsedAt
-      const seen = pulsedAt === undefined ? undefined : sightings[pulsedAt]
-      const from = seen?.find(other => other.shipId === shipId)?.positionM
-      if (pulsedAt === undefined || !seen || !from) return undefined
-      const contacts = seen.map(other => ({ other, distanceM: away(other.positionM, from) }))
-        .filter(({ other, distanceM }) => other.shipId !== shipId && distanceM <= SCANNER.shipRangeM)
-        .sort((a, b) => a.distanceM - b.distanceM).slice(0, maxContacts)
-        .map(({ other: { shipId: subject, as, positionM, velocityMps }, distanceM }): Contact => ({ positionM,
-          id: contactId(shipId, subject),
-          contact: distanceM > SCANNER.detailRangeM && (as === 'ship' || !velocityMps) ? { as: 'unknown' } : { as, ...(velocityMps && { velocity: velocityMps }) } }))
-      return { pulsedAt, contacts }
+    contacts(state: OnlineState, shipId: string): { readonly pulsedAt: string; readonly contacts: readonly Contact[] } | undefined {
+      const pulse = found(state, shipId)
+      return pulse && { pulsedAt: pulse.pulsedAt, contacts: pulse.sightings.map(({ id, as, positionM, velocityMps, unknown }): Contact => ({ id, positionM,
+        contact: unknown ? { as: 'unknown' } : { as, ...(velocityMps && { velocity: velocityMps }) } })) }
     },
   }
 }

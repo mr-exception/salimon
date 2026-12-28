@@ -747,19 +747,28 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
 
   /** Forecast or start a free program. What the ship still has must pay for it and for the way back to the default orbit. */
   async function flyFree(avatar: Avatar, intent: FreeFlightIntent, { session, tick, effect }: Commit): Promise<{ result: Result; change?: WorldChange }> {
-    const { shipId, ship, live } = pilotedShip(avatar, effect), { program } = intent
-    if (!isFreeProgram(program)) throw Error('This program is not possible')
-    const run = await requireLive(avatar, session)
-    const ready = await flights.free(ship, program, (await loadedShip(effect, shipId, session)).goodsKg)
+    const { shipId, ship, live } = pilotedShip(avatar, effect)
+    if (!isFreeProgram(intent.program)) throw Error('This program is not possible')
+    const run = await requireLive(avatar, session), shown = scanner.shown(effect.sensed!, shipId)
+    const { goodsKg } = await loadedShip(effect, shipId, session)
     const refuse = (reason: FreeRefusal) => {
-      if (intent.kind === 'start-free') throw Error('This program cannot start now: ' + reason)
-      return { result: { kind: 'free-refused', reason } as const }
+      const why = typeof reason === 'string' ? { reason } : { reason: 'in-the-way', contactId: shown.find(({ shipId: subject }) => subject === reason.inTheWay)!.id }
+      if (intent.kind === 'start-free') throw Error('This program cannot start now: ' + why.reason)
+      return { result: { kind: 'free-refused', ...why } as const }
     }
-    if (typeof ready === 'string') return refuse(ready)
-    const { seconds, thrustQ, reserveQ, returnQ, ended } = ready.forecast
+    let { program } = intent
+    if ('frame' in program && program.frame.kind === 'target') {
+      // Players know others only as contacts of their scanner.
+      const { targetId } = program.frame, target = shown.find(({ id, unknown }) => id === targetId && !unknown)
+      if (!target) return refuse('no-target')
+      program = { ...program, frame: { kind: 'target', targetId: target.shipId } }
+    }
+    const ready = await flights.free(ship, program, goodsKg, hullsOf(effect.world), shown.map(({ shipId: subject }) => subject))
+    if (typeof ready === 'string' || 'inTheWay' in ready) return refuse(ready)
+    const { seconds, thrustQ, reserveQ, returnQ, ended, path, lap } = ready.forecast
     if (Math.min(live.machines.power.freeQ, energyLeft(live.machines.modules, 'thruster')) < reserveQ + returnQ) return refuse('no-way-back')
     const quoted = { program: program.kind, seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60), returnJ: Math.ceil(returnQ / 60), ended }
-    if (intent.kind === 'forecast-free') return { result: { kind: 'free-forecast', ...quoted } }
+    if (intent.kind === 'forecast-free') return { result: { kind: 'free-forecast', ...quoted, tick: ready.flight.tick, path, lap } }
     const revision = Number(intent.shipRevision)
     const reserved = reserveQ ? await machinery.setAside(carrier(run), live, reserveQ, revision, tick, session)
       : await machinery.giveBack(carrier(run), live, revision, false, tick, session)

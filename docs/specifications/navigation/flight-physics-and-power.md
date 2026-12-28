@@ -229,9 +229,9 @@ for the full table. The mass of units on a hull does not change its flight, beca
 
 ### Free flight (approved 2026-12-28)
 
-The owner approved these values for [#1374](https://github.com/mr-exception/salimon/issues/1374). The live server flies turns, burns and
-coasts with them ([#1375](https://github.com/mr-exception/salimon/issues/1375)), but players cannot ask for them yet
-([#1376](https://github.com/mr-exception/salimon/issues/1376) to [#1378](https://github.com/mr-exception/salimon/issues/1378)). Everything that is not listed here keeps its approved value: mass, thrust, turn rate,
+The owner approved these values for [#1374](https://github.com/mr-exception/salimon/issues/1374). The live server flies with them ([#1375](https://github.com/mr-exception/salimon/issues/1375),
+[#1376](https://github.com/mr-exception/salimon/issues/1376)), but players cannot ask for it yet
+([#1377](https://github.com/mr-exception/salimon/issues/1377), [#1378](https://github.com/mr-exception/salimon/issues/1378)). Everything that is not listed here keeps its approved value: mass, thrust, turn rate,
 emergency reserve, default orbit, landing limits, wear and side thrusters.
 
 | Value | Approved |
@@ -250,6 +250,10 @@ emergency reserve, default orbit, landing limits, wear and side thrusters.
   like a round orbit at the ship's height. `target` points towards another ship or station, up and to the side, and moves with it. The plane of `orbit` stays the one in which the program started.
 - **Braking** aims at zero in one of these frames. Beside another ship this matches its velocity. In `orbit` it makes the orbit round. Standing still above the planet would be a fall, so it is refused.
 - **Capture** flies half an ellipse from the present place to the height of the default orbit and makes it round there. The existing landing starts from it.
+- **Beyond the limits.** The star can slowly pull an orbit a little out of the limits. From there only a capture starts, and it pushes only where that brings the orbit closer to the limits again.
+- **Targets** are contacts that the ship's own scanner shows with their kind and motion. A target has to coast. When it starts a program of its own, comes down or is gone, the program ends and the ship keeps its motion.
+- **Distance.** The check takes every ship, wreck and station on the scanner as coasting, during the program and for one lap after it. A turn or a coast changes no path, so it is always allowed.
+  A ship that starts closer than 500 m to something may not come closer to it, give or take 1 m, until it is 500 m away.
 - **Interruption.** Without energy, on cancelling, or at the limits, thrust stops and the ship keeps its motion, which is always a safe orbit. Nothing resumes by itself. A turn that nobody paid to stop goes on until the next program stops it.
 - **Mass** counts at the start of each program, as in the approved flights.
 - **Checks at the start.** Each queued program is forecast again when it is due, with the mass, energy, target and traffic of that moment. A refusal or an interruption holds the rest of the queue until its owner continues or clears it.

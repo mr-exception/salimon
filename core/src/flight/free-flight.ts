@@ -2,6 +2,7 @@ import { add, cross, dot, length, normal, rotateVector, scale, sub, type Vec3 } 
 import { angleBetween, inOrbit, orbitPlane, orbitRange, SCOUT_FLIGHT, SCOUT_TURN_RAD_PER_S, type FlightWorld, type FundThrust } from './scout-flight.ts'
 import { isRound, SCOUT_MEETING, type MeetingFlight, type Neighbour } from './meeting.ts'
 import { spinOn, steer, type Turning } from './spin.ts'
+import { coaster, watchTraffic, type Bystander } from './traffic.ts'
 
 /** Values for #1374 that the owner approved on 2026-12-28. */
 export const FREE_FLIGHT = {
@@ -59,13 +60,21 @@ const burnS = 0.25
 const nearM = 1_000, climbS = 50, climbMps = 20, trimMps = 2, trimMps2 = 0.1
 /** The longest coast and turn, or the longest way back: half a lap at the upper limit and some corrections. */
 const longestForecastS = 100_000
+/** The lap after a program is looked at in steps of this. */
+const lapStepS = 30
+/** The most places in the path of a forecast. */
+const mostPlaces = 64
+/** Ships that wait beside each other tremble by less than this. */
+const standingM = 1
 /** The most that one step of a forecast may change the velocity. */
 const stepMps = 1
 
-export function withinLimits(motion: FreeFlight['motion'], world: FlightWorld, plan: FreeFlight['plan']) {
+/** How far the free orbit reaches beyond the limits. */
+function beyondM(motion: FreeFlight['motion'], world: FlightWorld, plan: FreeFlight['plan']) {
   const range = orbitRange(motion, world, plan)
-  return range !== null && range.lowestM >= FREE_FLIGHT.lowestM && range.highestM <= FREE_FLIGHT.highestM
+  return range ? Math.max(0, FREE_FLIGHT.lowestM - range.lowestM, range.highestM - FREE_FLIGHT.highestM) : Infinity
 }
+export const withinLimits = (motion: FreeFlight['motion'], world: FlightWorld, plan: FreeFlight['plan']) => beyondM(motion, world, plan) === 0
 
 /** The axes of a frame at a ship, and the velocity of something at rest in it. Null without its target. */
 export function frameAt(frame: Frame, { motion }: Pick<FreeFlight, 'motion'>, target: Neighbour['motion'] | undefined, world: FlightWorld, plane = orbitPlane(motion)) {
@@ -193,9 +202,11 @@ export function stepFree(flight: FreeFlight, target: Neighbour['motion'] | undef
   let step = kernel.step(motion, seconds, watts ? { direction: push!, powerW: watts, fundedJ: watts * seconds } : undefined)
   if (step.kind === 'rejected') throw Error('Ship flight left the ordinary flight envelope')
   let stopping = reached ? program!.stopping ?? 'done' as const : undefined
-  if (watts && !withinLimits(step.state, world, plan)) {
+  const beyond = watts && beyondM(step.state, world, plan), before = beyond && beyondM(motion, world, plan)
+  // Other bodies slowly bend an orbit. From beyond the limits thrust may still lead back, from the places in the orbit where it can.
+  if (beyond && beyond >= before) {
     watts = 0
-    stopping = 'limits'
+    if (!before || program!.kind !== 'capture') stopping = 'limits'
     step = kernel.step(motion, seconds)
     if (step.kind === 'rejected') throw Error('Ship flight left the ordinary flight envelope')
   }
@@ -235,8 +246,15 @@ export type FreeRefusal =
   | 'outside-limits'
   /** The program would leave those heights, lose its target or not get there in time. */
   | 'unreachable'
+  /** The scanner does not show its target, or the target flies on a program of its own. */
+  | 'no-target'
   /** The energy or the thrusters do not last for the program and the way back to the default orbit. */
   | 'no-way-back'
+  /** It would come too close to something. */
+  | { readonly inTheWay: string }
+
+/** Places at some seconds after the start of a forecast. */
+export type Path = readonly (readonly [seconds: number, positionM: Vec3])[]
 
 export interface FreeForecast {
   readonly seconds: number
@@ -249,38 +267,92 @@ export interface FreeForecast {
   readonly ended: 'done' | 'limits'
   /** The ship when the program ended. */
   readonly flight: FreeFlight
+  /** The way that the program flies, and the lap after it. */
+  readonly path: Path
+  readonly lap: Path
+}
+
+export interface FreeSurroundings {
+  /** What the program's frame names. */
+  readonly target?: Bystander
+  /** Everything that the ship knows of and should not come close to. */
+  readonly others?: readonly Bystander[]
+}
+
+/** A path with a bounded number of places, evenly spread. */
+function tracePath(startS: number) {
+  let places: [number, Vec3][] = [], every = 1, count = 0
+  return {
+    add({ epochS, positionM }: Pick<FreeFlight['motion'], 'epochS' | 'positionM'>, last = false) {
+      if (!last && count++ % every) return
+      places.push([epochS - startS, positionM])
+      if (places.length <= mostPlaces || last) return
+      places = places.filter((_, i) => i % 2 === 0)
+      every *= 2
+    },
+    get path(): Path { return places },
+  }
 }
 
 /** Fly a program ahead of time on the model of the live flight, and the way back to the default orbit from its end. */
-export async function forecastFree(start: FreeFlight, world: FlightWorld, pause: () => Promise<unknown>): Promise<FreeForecast | FreeRefusal> {
-  async function through(from: FreeFlight) {
-    let flight = from, ticks = 0, thrustQ = 0
+export async function forecastFree(start: FreeFlight, world: FlightWorld, pause: () => Promise<unknown>, { target, others = [] }: FreeSurroundings = {}): Promise<FreeForecast | FreeRefusal> {
+  // Turning and coasting change no path, so they are fine beside anything.
+  const quiet = start.program?.kind === 'orient' || start.program?.kind === 'coast'
+  const passes = watchTraffic(start.motion, quiet ? [] : others, FREE_FLIGHT.clearanceM, standingM)
+  const startS = start.motion.epochS, way = tracePath(startS)
+  let inTheWay: string | undefined
+  async function through(from: FreeFlight, first = false) {
+    let flight = from, ticks = 0, thrustQ = 0, looked = 0
+    if (first) way.add(from.motion)
     for (let steps = 1; ; steps++) {
-      const step = freeStepTicks(flight), next = stepFree(flight, undefined, world, step, quanta => { thrustQ += quanta; return true })
+      const step = freeStepTicks(flight), next = stepFree(flight, first ? target?.at(startS + ticks / 60) : undefined, world, step, quanta => { thrustQ += quanta; return true })
       ticks += step
       flight = next.flight
       if (next.kind === 'contact' || ticks > longestForecastS * 60) return null
+      if (first && (ticks - looked >= 60 || next.ended)) {
+        looked = ticks
+        way.add(flight.motion, Boolean(next.ended))
+        inTheWay ??= passes(flight.motion)
+        if (inTheWay !== undefined) return null
+      }
       if (next.ended) return { ended: next.ended, flight, ticks, thrustQ }
       if (steps % 250 === 0) await pause()
     }
   }
-  const flown = await through(start)
+  const flown = await through(start, true)
+  if (inTheWay !== undefined) return { inTheWay }
   if (!flown || flown.ended !== 'done' && !(flown.ended === 'limits' && start.program?.kind === 'burn')) return 'unreachable'
   const { flight, ticks, thrustQ, ended } = flown
   const back = isRound(flight.motion, world, flight.plan) ? { ended: 'done', thrustQ: 0 } : await through({ ...flight, program: { kind: 'capture', stage: 'transfer' } })
   if (back?.ended !== 'done') return 'no-way-back'
+  const range = orbitRange(flight.motion, world, flight.plan)!, endS = flight.motion.epochS
+  const lapS = 2 * Math.PI * Math.sqrt((flight.plan.siteM + (range.lowestM + range.highestM) / 2) ** 3 / world.muM3PerS2)
+  const after = coaster('', flight.motion, world), lap = tracePath(startS)
+  lap.add(flight.motion)
+  for (let steps = 1; steps <= Math.ceil(lapS / lapStepS); steps++) {
+    const epochS = endS + Math.min(lapS, steps * lapStepS), motion = { ...after.at(epochS), epochS }
+    lap.add(motion, epochS === endS + lapS)
+    inTheWay = passes(motion)
+    if (inTheWay !== undefined) return { inTheWay }
+    if (steps % 50 === 0) await pause()
+  }
   const budget = (quanta: number) => Math.ceil(quanta * SCOUT_FLIGHT.budget)
-  return { seconds: ticks / 60, thrustQ, reserveQ: budget(thrustQ), returnQ: budget(back.thrustQ), ended: ended as 'done' | 'limits', flight }
+  return { seconds: ticks / 60, thrustQ, reserveQ: budget(thrustQ), returnQ: budget(back.thrustQ), ended: ended as 'done' | 'limits', flight, path: way.path, lap: lap.path }
 }
 
+/** Twice the fastest speed inside the limits. Nothing there is faster relative to a ship. */
+const fastestMps = 10_000
 const finite = (vector: unknown): vector is Vec3 => Array.isArray(vector) && vector.length === 3 && vector.every(Number.isFinite)
 /** Whether a request names a program that a player may start, with values inside the approved bounds. */
 export function isFreeProgram(program: FreeProgram): boolean {
   const lasts = (ticks: number, mostS: number) => Number.isSafeInteger(ticks) && ticks > 0 && ticks <= mostS * 60
+  const known = (frame: Frame) => ['planet', 'orbit'].includes(frame.kind) || frame.kind === 'target' && typeof frame.targetId === 'string'
   switch (program.kind) {
-    case 'orient': return ['planet', 'orbit'].includes(program.frame.kind) && finite(program.direction) && Math.abs(length(program.direction) - 1) < 1e-6
+    case 'orient': return known(program.frame) && finite(program.direction) && Math.abs(length(program.direction) - 1) < 1e-6
     case 'burn': return ['ahead', 'reverse'].includes(program.mode) && Number.isInteger(program.percent) && program.percent >= 1 && program.percent <= 100 && lasts(program.ticksLeft, FREE_FLIGHT.longestBurnS)
     case 'coast': return lasts(program.ticksLeft, FREE_FLIGHT.longestCoastS)
+    case 'velocity': return known(program.frame) && finite(program.velocityMps) && length(program.velocityMps) <= fastestMps
+    case 'capture': return program.stage === 'transfer'
     default: return false
   }
 }

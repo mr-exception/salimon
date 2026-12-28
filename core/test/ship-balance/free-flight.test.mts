@@ -3,8 +3,9 @@ import test from 'node:test'
 import { allocatePowerTick, reserveFlight, type PowerLedger } from '../../src/power/powerLedger.ts'
 import { orbitRange, SCOUT_FLIGHT, SCOUT_TURN_RAD_PER_S, type FlightWorld } from '../../src/flight/scout-flight.ts'
 import { SCOUT_MEETING } from '../../src/flight/meeting.ts'
-import { dot, length, normal, sub } from '../../src/world/vector.ts'
-import { FREE_FLIGHT, stepFree, withinLimits, type FreeProgram } from '../../src/flight/free-flight.ts'
+import { coaster } from '../../src/flight/traffic.ts'
+import { add, cross, dot, length, normal, scale, sub } from '../../src/world/vector.ts'
+import { FREE_FLIGHT, forecastFree, isFreeProgram, stepFree, withinLimits, type FreeProgram } from '../../src/flight/free-flight.ts'
 import { captureProgram, drift, flyFree, otherShip, outing, plans, scoutInOrbit } from './free-flight.mts'
 import { openStarterSource, openStarterWorld } from './worlds.mts'
 
@@ -117,4 +118,60 @@ test('no program comes near the speed of light, and an orbit at the limits stays
   const nearM = starter.radiusM + FREE_FLIGHT.lowestM, farM = starter.radiusM + FREE_FLIGHT.highestM
   const fastest = Math.sqrt(2 * starter.mu * farM / (nearM * (nearM + farM)))
   assert(fastest < 5_000)
+})
+
+const pause = async () => {}, flies = (forecast: Awaited<ReturnType<typeof forecastFree>>) => typeof forecast === 'object' && 'path' in forecast
+const near = (id: string, motion: Pick<typeof scout.motion, 'positionM' | 'velocityMps'>) => coaster(id, { ...motion, epochS: scout.motion.epochS }, world)
+
+test('a forecast shows the way of the live flight and the lap after it', async () => {
+  const other = otherShip(scout, world), target = { kind: 'target', targetId: 'other' } as const
+  for (const program of [{ kind: 'velocity', frame: orbit, velocityMps: [300, 0, 0] }, { kind: 'velocity', frame: target, velocityMps: [20, 0, 5] }, { kind: 'coast', ticksLeft: 60 * 3600 }] as const satisfies readonly FreeProgram[]) {
+    const around = near('other', other), forecast = await forecastFree({ ...scout, program }, world, pause, { target: around })
+    assert(typeof forecast === 'object' && 'path' in forecast)
+    const flown = flyFree(world, scout, program, other, { live: true })
+    assert(Math.abs(forecast.seconds - flown.seconds) < 2 && Math.abs(forecast.thrustQ / 60 - flown.energyJ) < 0.01 * flown.energyJ + 1e5)
+    const [end, positionM] = forecast.path.at(-1)!, lap = forecast.lap.at(-1)!
+    assert(Math.abs(end - forecast.seconds) < 0.01 && length(sub(positionM, flown.flight.motion.positionM)) < 200)
+    assert(forecast.path.length <= 65 && forecast.lap.length <= 65)
+    // After one lap it is back where the program ended, apart from what the star does.
+    assert(length(sub(lap[1], positionM)) < 20_000)
+  }
+})
+
+test('a flight that comes within 500 m of something is refused, now or a lap later', async () => {
+  const { positionM: p, velocityMps: v } = scout.motion, up = normal(p), ahead = normal(v), fly = (program: FreeProgram, placeM: readonly [number, number], gainMps = 0) =>
+    forecastFree({ ...scout, program }, world, pause, { others: [near('other', { positionM: add(p, add(scale(ahead, placeM[0]), scale(up, placeM[1]))), velocityMps: add(v, scale(ahead, gainMps)) })] })
+  const faster: FreeProgram = { kind: 'velocity', frame: orbit, velocityMps: [50, 0, 0] }, turned = { ...scout, program: faster }
+  assert.deepEqual(await fly(faster, [2_000, 0]), { inTheWay: 'other' })
+  assert(flies(await fly(faster, [2_000, 5_000])))
+  assert(flies(await fly(faster, [-2_000, 0])))
+  // It meets the way again only after a lap: the other one stays where this ship started.
+  const flown = await forecastFree(turned, world, pause) as Extract<Awaited<ReturnType<typeof forecastFree>>, { path: unknown }>, lapS = flown.lap.at(-1)![0]
+  const back = { id: 'late', at: (epochS: number) => ({ positionM: epochS < scout.motion.epochS + lapS - 600 ? scale(p, 2) : flown.lap.at(-1)![1], velocityMps: [0, 0, 0] as const }) }
+  assert.deepEqual(await forecastFree(turned, world, pause, { others: [back] }), { inTheWay: 'late' })
+  // From closer it may turn, wait and move away, but not come closer.
+  assert(flies(await fly({ kind: 'orient', frame: orbit, direction: [-1, 0, 0] }, [50, 0])))
+  assert(flies(await fly(faster, [-50, 0])))
+  assert.deepEqual(await fly(faster, [50, 0]), { inTheWay: 'other' })
+})
+
+test('a ship that the star pulled out of the limits can only fly back into them', () => {
+  const { muM3PerS2: mu } = world, { siteM } = scout.plan, up = normal(scout.motion.positionM), ahead = cross(normal(cross(scout.motion.positionM, scout.motion.velocityMps)), up)
+  for (const [lowestM, highestM] of [[45_000, 60_000], [49_500, 5_000_000], [60_000, 5_030_000]] as const) for (const angle of [0, 1.5, Math.PI, 4.5]) {
+    const axisM = siteM + (lowestM + highestM) / 2, eccentricity = (highestM - lowestM) / 2 / axisM, momentum = Math.sqrt(mu * axisM * (1 - eccentricity ** 2))
+    const r = momentum ** 2 / mu / (1 + eccentricity * Math.cos(angle))
+    const start = { ...scout, motion: { ...scout.motion, positionM: scale(up, r), velocityMps: add(scale(up, mu / momentum * eccentricity * Math.sin(angle)), scale(ahead, momentum / r)) } }
+    assert(!withinLimits(start.motion, world, start.plan))
+    const back = flyFree(world, start, captureProgram)
+    assert.equal(back.ended, 'done')
+    assert(withinLimits(back.flight.motion, world, start.plan) && back.energyJ < 0.2e9)
+  }
+})
+
+test('only programs inside the approved bounds are possible', () => {
+  const still: FreeProgram = { kind: 'velocity', frame: { kind: 'target', targetId: 'other' }, velocityMps: [0, 0, 0] }
+  assert(isFreeProgram(still) && isFreeProgram(captureProgram))
+  for (const program of [{ ...still, velocityMps: [0, NaN, 0] }, { ...still, velocityMps: [0, 1e300, 0] }, { ...still, velocityMps: [0, 0] }, { ...still, frame: { kind: 'star' } }, { ...captureProgram, stage: 'round' }, { kind: 'warp' }]) {
+    assert(!isFreeProgram(program as unknown as FreeProgram))
+  }
 })

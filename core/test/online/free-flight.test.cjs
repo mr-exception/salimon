@@ -38,7 +38,7 @@ test('only the seated owner of a closed ship in orbit starts a free program, onc
 
   const charge = () => pilot.client.last().self.ship.chargeJ, before = charge(), old = revision(pilot)
   for (const program of [{ ...burn, percent: 0 }, { ...burn, percent: 101 }, { ...burn, ticksLeft: 3601 * 60 }, { ...burn, mode: 'left' }, { kind: 'coast', ticksLeft: 1.5 },
-    { ...face, direction: [2, 0, 0] }, { ...face, direction: [Infinity, 0, 0] }, { ...face, frame: { kind: 'target', targetId: other.shipId } }, { kind: 'capture', stage: 'transfer' }]) {
+    { ...face, direction: [2, 0, 0] }, { ...face, direction: [Infinity, 0, 0] }, { ...face, frame: { kind: 'star' } }, { kind: 'capture', stage: 'round' }]) {
     assert.equal((await send(pilot, { kind: 'forecast-free', program })).status, 'rejected', JSON.stringify(program))
   }
   assert.equal((await send(pilot, begin(pilot, face, '0'))).status, 'rejected')
@@ -47,6 +47,17 @@ test('only the seated owner of a closed ship in orbit starts a free program, onc
   assert.equal((await send(pilot, begin(pilot, face))).status, 'rejected')
   assert.equal((await act(pilot.client, 'sit', chair)).status, 'accepted')
   assert.deepEqual([status(pilot), revision(pilot)], ['orbit', old])
+
+  // Only what the own scanner shows can be a target, by the name that it has there.
+  const towards = targetId => ({ ...face, frame: { kind: 'target', targetId } }), forecast = async program => (await send(pilot, { kind: 'forecast-free', program })).result
+  const contact = as => pilot.client.last().entities.find(entry => entry.contact?.as === as)
+  await pilot.client.see(() => contact('station') && contact('ship'))
+  for (const id of [other.shipId, pilot.shipId, 'station', contact('ship').id]) assert.deepEqual(await forecast(towards(id)), { kind: 'free-refused', reason: 'no-target' })
+  assert.equal((await send(pilot, begin(pilot, towards(other.shipId)))).status, 'rejected')
+  const seen = await forecast(towards(contact('station').id))
+  assert.deepEqual([seen.kind, seen.program], ['free-forecast', 'orient'])
+  assert.ok(seen.path.length > 1 && seen.path.length <= 65 && seen.lap.length > 20 && seen.lap.length <= 65)
+  assert.ok(!JSON.stringify(seen).includes(other.shipId))
 
   const { result: quote } = await send(pilot, { kind: 'forecast-free', program: burn })
   assert.deepEqual([quote.kind, quote.ended, quote.seconds], ['free-forecast', 'done', 20])
@@ -76,5 +87,18 @@ test('only the seated owner of a closed ship in orbit starts a free program, onc
   const stopped = await cancel(pilot)
   assert.equal(stopped.result?.kind, 'flight-cancelled')
   assert.equal((await cancel(pilot)).status, 'rejected')
+
+  // From here it returns to the default orbit, also through a restart, and lands.
+  assert.equal((await start(pilot, 'landing')).status, 'rejected')
+  const home = await send(pilot, begin(pilot, { kind: 'capture', stage: 'transfer' }))
+  assert.equal(home.result?.kind, 'free-started')
+  await restart(home.result.seconds / 2)
+  assert.equal(status(pilot), 'drifting')
+  await restart(home.result.seconds / 2 + 10)
+  assert.equal(status(pilot), 'orbit')
+  const landing = await start(pilot, 'landing')
+  assert.equal(landing.status, 'accepted')
+  await restart(landing.result.seconds + 5)
+  assert.equal(status(pilot), undefined)
   assert.equal(ready(), true)
 })

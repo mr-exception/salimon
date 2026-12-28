@@ -261,6 +261,8 @@ export interface LifecycleEffect {
   readonly loot: OnlineState['loot']
   /** What a trade request is decided from. */
   readonly trading?: Pick<OnlineState, 'trades' | 'tradeEnds' | 'cargo'>
+  /** What scanners found, for a free program that has to know what is around. */
+  readonly sensed?: Pick<OnlineState, 'scans' | 'sightings'>
 }
 
 export interface World {
@@ -456,7 +458,8 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   next = { ...next, thrust: {} }
   return { state: next,
     effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships, wrecks, ...(state.stationM && { stationM: state.stationM }) }, machines: state.machines, loot: state.loot,
-      ...(request.kind === 'intent' && isTradeIntent(request.intent) && { trading: { trades: state.trades, tradeEnds: state.tradeEnds, cargo: state.cargo } }) } }] : [] }
+      ...(request.kind === 'intent' && isTradeIntent(request.intent) && { trading: { trades: state.trades, tradeEnds: state.tradeEnds, cargo: state.cargo } }),
+      ...(request.kind === 'intent' && (request.intent.kind === 'forecast-free' || request.intent.kind === 'start-free') && { sensed: { scans: state.scans, sightings: state.sightings } }) } }] : [] }
 }
 
 /** The published Scout fixtures share this ship-local interaction reach. */

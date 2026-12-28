@@ -33,6 +33,11 @@ jobs:
           test -s /tmp/salimon-bundle.js
           curl --fail --silent --show-error http://127.0.0.1:8080/unknown/client/route -o /tmp/salimon-fallback.html
           cmp /tmp/salimon-index.html /tmp/salimon-fallback.html
+          for policy in terms privacy; do
+            curl --fail --silent --show-error "http://127.0.0.1:8080/$policy" -o "/tmp/salimon-$policy.html"
+            grep -q 'data-policy-version' "/tmp/salimon-$policy.html"
+            ! grep -q '<script' "/tmp/salimon-$policy.html"
+          done
           code="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/assets/missing.js)"
           test "$code" = "404"
       - name: Display service logs if a check fails

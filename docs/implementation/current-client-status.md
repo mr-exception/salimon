@@ -13,7 +13,7 @@ For the current cross-project capability and integration summary, start with [de
 **Shipped client (#1219):** every address opens the online game, which requires a sign-in and a Core
 [set in the build](../architecture/backend/backend-b1-configuration.md#client-build-for-online-play). The start screen
 (`MenuScreen.tsx`) also has Settings, Credits and the About page. The [sign-in screens](../architecture/backend/client-migration-contract.md#sign-in-screens-1402)
-are in `client/src/authPreview`. The build fails if the local game gets into it. The local
+are in `client/src/authPreview`, and the draft policies at `/terms` and `/privacy` in `client/policies`. The build fails if the local game gets into it. The local
 game that the rest of this page calls the default, normal or production route is a development and test build with its
 own entry in [`tests/offline`](../../client/tests/offline/main.tsx).
 

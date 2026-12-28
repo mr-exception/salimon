@@ -45,7 +45,7 @@ async function main() {
       AUTH_JWT_PUBLIC_KEYS: JSON.stringify([['fixture-key', keys.publicKey]]), MAIL_PROVIDER: 'ses',
       GOOGLE_CLIENT_ID: 'fixture-app', GOOGLE_CLIENT_SECRET: 'fixture-secret',
       GOOGLE_REDIRECT_URI: origin + '/api/v1/auth/google/callback', TURNSTILE_SECRET_KEY: 'fixture-turnstile',
-      TERMS_VERSION: 'fixture-terms', PRIVACY_POLICY_VERSION: 'fixture-privacy' }
+      TERMS_VERSION: 'private-1', PRIVACY_POLICY_VERSION: 'private-1' }
     for (const name of ['AUTH_ABUSE_KEY', 'AUTH_CSRF_KEY', 'AUTH_OIDC_FLOW_KEY', 'MAIL_PAYLOAD_KEY', 'MAIL_SUPPRESSION_KEY']) {
       env[name] = randomBytes(32).toString('base64')
     }
@@ -105,7 +105,9 @@ async function main() {
         return
       }
       try {
-        const file = /^\/(assets|branding)\//.test(path) ? resolve(root, '.' + path) : join(root, 'index.html')
+        // The same rules as `docker/nginx.conf`.
+        const policy = /^\/(terms|privacy)\/?$/.exec(path)
+        const file = /^\/(assets|branding)\//.test(path) ? resolve(root, '.' + path) : join(root, policy ? policy[1] + '.html' : 'index.html')
         if (!file.startsWith(root + '/')) { res.writeHead(404); res.end(); return }
         res.setHeader('content-type', mime[extname(file)] ?? 'application/octet-stream')
         res.end(await readFile(file))
@@ -169,6 +171,45 @@ async function main() {
       }
       await page.setViewportSize({ width: 390, height: 760 })
     }
+    /** Follow both links of the open form. Each policy opens in its own tab and shows the version that Core will record. */
+    async function readPolicies() {
+      for (const [link, path, title, version] of [['terms', '/terms', 'Terms of Service', env.TERMS_VERSION],
+        ['privacy policy', '/privacy', 'Privacy Policy', env.PRIVACY_POLICY_VERSION]]) {
+        const opened = context.waitForEvent('page')
+        await page.getByRole('link', { name: link, exact: true }).click()
+        const policy = await opened
+        await policy.waitForLoadState()
+        assert.equal(policy.url(), origin + path)
+        await expect(policy.getByRole('heading', { level: 1 })).toHaveText(title)
+        await expect(policy.locator('[data-policy-version]')).toHaveText(version)
+        await policy.close()
+      }
+    }
+    async function expectConsent(usernameKey) {
+      const account = await mongo.db(database).collection('accounts').findOne({ usernameKey })
+      assert.deepEqual([account?.termsVersion, account?.privacyVersion], [env.TERMS_VERSION, env.PRIVACY_POLICY_VERSION])
+    }
+    // Anybody can read a policy directly. The page neither runs the game nor asks Core for anything.
+    for (const [path, title, other] of [['/terms', 'Terms of Service', 'Privacy Policy'], ['/privacy/', 'Privacy Policy', 'Terms of Service']]) {
+      const asked = []
+      const record = sent => asked.push(sent.url())
+      page.on('request', record)
+      for (const open of [() => page.goto(origin + path), () => page.reload()]) {
+        await open()
+        await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
+      }
+      page.off('request', record)
+      assert.ok(asked.every(url => !url.includes('/api/') && !url.endsWith('.js')), asked.join(' '))
+      await expect(page.locator('form, #root')).toHaveCount(0)
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('link', { name: 'Salimon', exact: true })).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(page.getByRole('link', { name: other }).first()).toBeFocused()
+      await capture('policy' + path.replaceAll('/', '-').replace(/-$/, ''))
+    }
+    await page.getByRole('link', { name: 'Back to sign in' }).first().click()
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+    assert.equal((await context.cookies(origin)).length, 0)
     await page.goto(origin + '/account-preview')
     await page.getByLabel('Username or email').waitFor()
     await page.keyboard.press('Tab')
@@ -235,6 +276,7 @@ async function main() {
     await page.getByRole('button', { name: 'Create account', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Create account' })).toBeFocused()
     await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
+    await readPolicies()
     await page.getByLabel('Username', { exact: true }).fill('BrowserPilot')
     await page.getByLabel('Email', { exact: true }).fill('browser@example.invalid')
     await page.getByLabel('Password', { exact: true }).fill(password)
@@ -243,7 +285,7 @@ async function main() {
     await page.getByRole('button', { name: 'Create account', exact: true }).click()
     await expect(page.getByText('If registration can be completed, check your email for further instructions.')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
-    assert.equal(await mongo.db(database).collection('accounts').countDocuments({ usernameKey: 'browserpilot' }), 1)
+    await expectConsent('browserpilot')
 
     let verificationLink
     const mailRepository = await openAccountRepository({ mongodbUri: uri, mongodbDatabase: database })
@@ -323,6 +365,7 @@ async function main() {
       await page.reload()
       await expect(completion).toBeVisible()
       await expect(page.getByLabel(/password|email/i)).toHaveCount(0)
+      await readPolicies()
       await page.getByLabel('Username', { exact: true }).fill('fixturepilot')
       await page.getByRole('button', { name: 'Create account' }).click()
       assert.equal(await identities(subject), 0) // Consent is missing, so the browser holds the form back.
@@ -337,6 +380,7 @@ async function main() {
       assert.equal(requests, visits)
       assert.equal(page.url(), origin + home)
       assert.equal(await identities(subject), 1)
+      await expectConsent(player.toLowerCase())
       await page.reload()
       await expect(page.getByRole('heading', { name: player })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Enter the world' })).toHaveCount(name === 'game' ? 1 : 0)
@@ -511,7 +555,7 @@ async function main() {
     await exited
     await page.reload()
     await expect(page.getByText('The account service is unavailable.')).toBeVisible()
-    console.log('Compiled Core browser pass: keyboard and narrow layout, challenged login with cancellation and widget retry, password registration and email verification, Google registration and sign-in in the same tab from the game and the preview, cancellation, reload, forged hints, provider failure and an automatic check, a matching address, double submission, browser history, unavailable accounts, an outage on return, expiry, a foreign browser, the older JSON client, no private data in addresses, storage and logs, linking and unlinking, login, cookie rotation, expired grace, sessions, revocation, recovery and outage')
+    console.log('Compiled Core browser pass: both policy pages alone and from each registration form, the recorded consent, keyboard and narrow layout, challenged login with cancellation and widget retry, password registration and email verification, Google registration and sign-in in the same tab from the game and the preview, cancellation, reload, forged hints, provider failure and an automatic check, a matching address, double submission, browser history, unavailable accounts, an outage on return, expiry, a foreign browser, the older JSON client, no private data in addresses, storage and logs, linking and unlinking, login, cookie rotation, expired grace, sessions, revocation, recovery and outage')
   } finally {
     await browser?.close()
     if (proxy?.listening) await new Promise(resolve => proxy.close(resolve))

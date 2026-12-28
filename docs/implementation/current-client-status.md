@@ -198,6 +198,11 @@ never commands the Scout. The flight programs stand beside it.
   within sight is shown as it is now, with its heading. Far ones are unknown objects without a speed. Where labels would cover each
   other, the picture keeps one of them and the list keeps all. The star, the planet and the station stand
   where Core's own time puts them. Every snapshot carries it, so a wrong clock of the computer changes nothing.
+- **Navigation chart:** a switch goes from the live scanner to the [chart](../architecture/backend/backend-architecture.md#navigation-chart)
+  and back. The chart lists only the planets and stars that Core sends, draws them where they were measured and says how old that is. A body that was never measured is listed and
+  not drawn. The pilot can search, select and focus, look at saved routes, and save a new one. A route is drawn as a line and flies nothing. The flight programs
+  stay beside it, and a landing site can only be picked in the live view. [`chart.ts`](../../client/src/online/chart.ts) reads the chart only while it is open. Without a connection it stays as
+  last seen and says so.
 - **Landing site:** while the pilot chooses another place, the camera shows the planet, and a mark stands on the chosen place.
 - **Paths:** the coasting path (blue) follows from the reported position and velocity under the planet's gravity. In free flight it shows
   where the Scout would go without more thrust. It is hidden during takeoff, landing, meeting and docking. The planned path (pink) is the way that Core

@@ -1,9 +1,10 @@
 import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
 import { INSPECTION_RANGE_M } from '../../../core/src/exploration/field-marks.ts'
 import { LANDMARK_LABELS, openSurfaceField, type FieldMark, type RegionVisit } from '../../../core/src/exploration/surface-field.ts'
-import type { GameplayReceipt, GameplayResult, NotebookPage, NotebookSection, OwnMarker } from '../../../core/src/gameplay-network/protocol.ts'
+import type { GameplayReceipt, GameplayResult, NotebookSection, OwnMarker } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Vec3 } from '../math.ts'
 import { minus } from '../../../core/src/movement/step.ts'
+import { readPages } from './pages.ts'
 import type { PanelServer, QuickIntent } from './panelServer.ts'
 import type { OnlineView } from './world.ts'
 import { report } from '../clientLog.ts'
@@ -50,6 +51,9 @@ export function regionName(regionId: string) {
   const [axis, sign, down, right] = regionId.split(':').slice(-4), side = sides.indexOf(`${axis}:${sign}`)
   return `Region ${right} / ${down}` + (side < 0 ? '' : ` on side ${side + 2}`)
 }
+
+/** What the server takes as text. Half a character can remain where a paste was cut off. */
+export const typed = (text: string) => text.replace(/[\u0000-\u001f]|\p{Surrogate}/gu, '')
 
 export interface NotebookState {
   readonly marks: readonly FieldMark[]
@@ -142,21 +146,14 @@ export class Notebook {
   }
 
   async #read(section: NotebookSection) {
-    const characterId = this.#characterId, entries: unknown[] = []
-    let revision: string | undefined
-    for (;;) {
-      const { status, result } = await this.#server.ask({ kind: 'read-notebook', section, from: entries.length })
-      if (status !== 'accepted' || result?.kind !== 'notebook' || characterId !== this.#characterId) return false
-      const page = result as unknown as NotebookPage
-      // The section changed between two pages. The next snapshot starts over.
-      if (revision !== undefined && page.revision !== revision) return true
-      revision = page.revision
-      entries.push(...page.entries)
-      if (entries.length >= page.total || !page.entries.length) break
-    }
+    const characterId = this.#characterId
+    const pages = await readPages('notebook', from => this.#server.ask({ kind: 'read-notebook', section, from }), () => characterId === this.#characterId)
+    if (!pages) return false
+    if (pages === 'changed') return true
+    const { revision, entries } = pages
     this.#revisions = { ...this.#revisions, [section]: revision }
     this.#show({ [section]: entries, read: sections.every(name => this.#revisions[name] !== undefined) })
-    return BigInt(revision!) >= BigInt(this.#server.self?.notebook?.[section] ?? 0)
+    return BigInt(revision) >= BigInt(this.#server.self?.notebook?.[section] ?? 0)
   }
 
   async #lead(markerId: string | undefined) {

@@ -536,6 +536,90 @@ test('the pilot sees what the scanner found, and what it cannot tell from far aw
   await expect(view.getByRole('button', { name: 'Your Scout' })).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('the navigation chart shows only what was measured, saves routes and moves nothing', async ({ page }, info) => {
+  await open(page, 'cockpit')
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  const view = dialog.getByRole('region', { name: 'In view' }), camera = dialog.getByRole('region', { name: 'World camera' })
+  const planet = 'salimon-fiction:awakening.s000007.p00', star = 'salimon-fiction:awakening.s000007.star'
+  const seen = (positionM: number[], firstTick: string | null, lastTick: string) => ({ source: 'own-scanner', catalogRevision: 'starter-zone-s000007-v4', frameId: 'planet:starter-s000007', positionM, firstTick, lastTick })
+  /** The next report of Core at a tick, with what the chart holds since then. */
+  const tell = (tick: number, bodies?: object[], powered = true) => page.evaluate(([tick, bodies, powered]) => {
+    const { server } = window
+    server.clock = { ...server.clock, tick }
+    server.scout = { ...server.scout, scanner: { ...server.scout.scanner!, powered, contacts: [{ id: 'contact:a01', as: 'ship', positionM: [40, 2_741_085, 0], ageS: 4 }] } }
+    if (bodies) server.chart = { ...server.chart, bodies: { revision: String(tick), entries: bodies as never } }
+    server.publish()
+  }, [tick, bodies, powered] as const)
+  await tell(300)
+  await button('Take the pilot chair').click()
+  await expect(button('Landed Scout A01')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.server.asked.filter(({ kind }) => kind === 'read-chart').length)).toBe(0)
+  await button('Navigation chart').click()
+  await expect(view).toContainText('Your chart is empty.')
+  await expect(button('Landed Scout A01')).toHaveCount(0)
+  await expect(button('Save route')).toBeDisabled()
+
+  // One body is known from before places were kept. It has no place, so it cannot be drawn or used.
+  await tell(600, [{ id: star, observed: null }, { id: planet, observed: seen([0, 0, 0], '600', '600') }])
+  const known = view.getByRole('list', { name: 'Known planets and stars' })
+  await expect(known.getByRole('listitem')).toHaveText([/^StarYour scanner knew this before places were kept\..*Known, place not measured$/, 'PlanetMeasured by the latest pulse, less than a minute ago'])
+  await expect(known.getByRole('button', { name: 'Star' })).toBeDisabled()
+  await expect(view.getByRole('combobox', { name: 'To', exact: true }).getByRole('option')).toHaveText(['Choose a place', 'Planet'])
+  const far = [seen([-6e10, 1e9, 2e10], '900', '900'), seen([0, 0, 0], '600', '900')]
+  await tell(900, [{ id: star, observed: far[0] }, { id: planet, observed: far[1] }])
+  await known.getByRole('button', { name: 'Star' }).click()
+  await expect(known.getByRole('button', { name: 'Star' })).toHaveAttribute('aria-pressed', 'true')
+  await button('Focus selection').click()
+  await expect(camera).toHaveAttribute('data-world-focus', 'star')
+  // A day later without power, both are old. Their places stay where they were.
+  await tell(900 + 86_400 * 60, undefined, false)
+  await expect(known).toContainText('Old measurement, 1 d ago')
+  await expect(view).toContainText('The scanner waits for power.')
+
+  await view.getByRole('combobox', { name: 'To', exact: true }).selectOption({ label: 'Star' })
+  await view.getByRole('combobox', { name: 'From', exact: true }).selectOption({ label: 'Star' })
+  await expect(button('Save route')).toBeDisabled()
+  await view.getByRole('combobox', { name: 'From', exact: true }).selectOption({ label: 'Planet' })
+  await view.getByLabel('Name (optional)').fill('Homeward')
+  await view.getByLabel('Short note (optional)').fill('Check the old fuel cache')
+  await button('Back to your Scout').click()
+  await button('Save route').click()
+  await expect(feedback(page)).toHaveText('Route saved. Your Scout does not fly it.')
+  await expect(button('Homeward')).toHaveAttribute('aria-pressed', 'true')
+  await expect(camera).toHaveAttribute('data-trajectories', 'route:1')
+  await expect(view).toContainText('Check the old fuel cache')
+  await button('Show the whole route').click()
+  await expect(dialog.getByRole('button', { name: 'Select Star in view' })).toBeVisible()
+  expect((await requests(page)).map(({ kind }) => kind)).toEqual(['interact', 'record-route'])
+  await page.screenshot({ path: info.outputPath('chart-1280x800.png') })
+  expect(await dialog.locator('.online-cockpit__side').evaluate(side => side.scrollWidth - side.clientWidth)).toBeLessThanOrEqual(0)
+  await page.setViewportSize({ width: 420, height: 800 })
+  await view.getByRole('list', { name: 'Saved routes' }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('chart-420x800.png') })
+  expect(await dialog.locator('.online-cockpit__side').evaluate(side => side.scrollWidth - side.clientWidth)).toBeLessThanOrEqual(0)
+
+  await view.getByLabel('Search the chart').fill('fuel')
+  await expect(view.getByRole('list', { name: 'Saved routes' }).getByRole('listitem')).toHaveCount(1)
+  await expect(known.getByRole('listitem')).toHaveCount(0)
+  await view.getByLabel('Search the chart').fill('Earth')
+  await expect(view).toContainText('Nothing on the chart matches this search.')
+  await view.getByLabel('Search the chart').fill('')
+  // Another window saved a route first.
+  await page.evaluate(() => { const { chart } = window.server; window.server.chart = { ...chart, routes: { ...chart.routes, revision: '5' } } })
+  await button('Save route').click()
+  await expect(feedback(page)).toHaveText(/The route was not saved/)
+
+  // Without a connection the chart stays as last seen, and it is read again afterwards.
+  await page.evaluate(() => window.server.disconnect())
+  await expect(view).toContainText('This is the chart as last seen.')
+  await expect(button('Homeward')).toBeVisible()
+  await expect(button('Save route')).toHaveAttribute('aria-disabled', 'true')
+  await page.evaluate(() => window.server.reconnect())
+  await button('Live scanner').click()
+  await expect(camera).toHaveAttribute('data-trajectories', '')
+  await expect(button('Landed Scout A01')).toBeVisible()
+})
+
 test('many reports at once cost one picture, so that a slow device keeps up', async ({ page }) => {
   await open(page, 'cockpit')
   const dialog = page.getByRole('dialog', { name: 'Scout cockpit' })

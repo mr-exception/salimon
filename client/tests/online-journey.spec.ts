@@ -450,6 +450,20 @@ test('AC-1 AC-2 a pilot lands on another site and walks there', async ({ browser
   // The scanner finds the planet, the star and the other Scout. From far away nobody can tell what stands there.
   const inView = cockpit.getByRole('region', { name: 'In view' })
   for (const name of ['Planet', 'Star', /^Landed Scout/]) await expect(inView.getByRole('button', { name }).first()).toBeVisible()
+  // The chart holds what was measured, and nothing of other Scouts. A saved route moves nothing.
+  await inView.getByRole('button', { name: 'Navigation chart' }).click()
+  const known = inView.getByRole('list', { name: 'Known planets and stars' })
+  await expect(known.getByRole('button')).toHaveText(['Planet', 'Star'])
+  await expect(known).toContainText('Measured by the latest pulse')
+  await expect(inView.getByRole('button', { name: /^Landed Scout/ })).toHaveCount(0)
+  await inView.getByRole('combobox', { name: 'To', exact: true }).selectOption({ label: 'Star' })
+  await inView.getByLabel('Name (optional)').fill('Toward the light')
+  await inView.getByRole('button', { name: 'Save route' }).click()
+  await expect(answer).toHaveText('Route saved. Your Scout does not fly it.')
+  await expect(inView.getByRole('button', { name: 'Toward the light' })).toHaveAttribute('aria-pressed', 'true')
+  expect(ownScout(player).flight).toBeUndefined()
+  await page.screenshot({ path: info.outputPath('chart-1280x800.png') })
+  await inView.getByRole('button', { name: 'Live scanner' }).click()
   await cockpit.getByRole('button', { name: 'Plan takeoff' }).click()
   await cockpit.getByRole('button', { name: 'Start takeoff' }).click()
   await expect(answer).toHaveText(/The takeoff has started/)
@@ -457,6 +471,10 @@ test('AC-1 AC-2 a pilot lands on another site and walks there', async ({ browser
   await expect.poll(() => ownScout(player).flight?.status).toBe('orbit')
   await page.keyboard.press('e')
   await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+  // The route is still there after a restart of Core.
+  await inView.getByRole('button', { name: 'Navigation chart' }).click()
+  await expect(inView.getByRole('list', { name: 'Saved routes' })).toContainText('Toward the lightYour Scout to Star')
+  await inView.getByRole('button', { name: 'Live scanner' }).click()
 
   // 220 m from the starting area is too close. The refusal costs nothing.
   await cockpit.getByRole('button', { name: 'Another place' }).click()

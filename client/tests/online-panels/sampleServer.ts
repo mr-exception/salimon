@@ -9,7 +9,8 @@ import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { addCountItem, removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
 import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage, gameplayVersion,
-  NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type FreeFlightEnd, type FreeFlightHold, type FreeFlightProgram, type TradeSideView, type MeetingRefusal, type ShipView, type StabilizerProgram, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+  NOTEBOOK_PAGE, type CargoView, type ChartBody, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type FreeFlightEnd, type FreeFlightHold, type FreeFlightProgram, type TradeSideView, type MeetingRefusal, type ShipView, type StabilizerProgram, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+import type { ObservedRoute } from '../../../core/src/exploration/chart.ts'
 import { describeMark, recordMark } from '../../../core/src/exploration/field-marks.ts'
 import { LANDMARK_LABELS, type FieldMark, type RegionVisit } from '../../../core/src/exploration/surface-field.ts'
 import { MARKER_KIT_ID } from '../../../core/src/crafting/scoutFabricator.ts'
@@ -76,6 +77,9 @@ export class SampleServer implements PanelServer, NotebookServer {
   visits: { revision: number; entries: readonly RegionVisit[] } = { revision: 1, entries: [{ regionId: 'site:surface:v1:planet:1:1:0:0', position: [31, 2_741_085, 18] }] }
   markers: { revision: number; entries: readonly OwnMarker[] } = { revision: 0, entries: [] }
   followed: string | null = null
+  /** What the scanner measured, and the saved routes. */
+  chart: { bodies: { revision: string; entries: readonly ChartBody[] }; routes: { revision: string; entries: readonly ObservedRoute[] } } =
+    { bodies: { revision: '0', entries: [] }, routes: { revision: '0', entries: [] } }
   readonly asked: QuickIntent[] = []
   /** What Core would answer to the next requests about pods and logging out. */
   told: Record<string, unknown>[] = []
@@ -159,6 +163,11 @@ export class SampleServer implements PanelServer, NotebookServer {
       setTimeout(() => this.publish())
       return { status: 'accepted' }
     }
+    if (intent.kind === 'read-chart') {
+      if (!this.self?.scanner) return { status: 'rejected' }
+      const { section, from } = intent, { revision, entries } = this.chart[section]
+      return { status: 'accepted', result: { kind: 'chart', section, revision, from, total: entries.length, entries: entries.slice(from, from + NOTEBOOK_PAGE) } }
+    }
     const { section, from } = intent, { revision, entries } = this[section]
     return { status: 'accepted', result: { kind: 'notebook', section, revision: String(revision), from, total: entries.length, entries: entries.slice(from, from + NOTEBOOK_PAGE) } }
   }
@@ -201,6 +210,10 @@ export class SampleServer implements PanelServer, NotebookServer {
       ...(this.partners.length && { partners: this.partners.map(({ id }) => id) }), ...this.trading,
       ...(this.inReach && { storage: opened.map(({ id, items = {}, equipment, capacityGrams, capacitySlots = 0 }) =>
         ({ id, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) })) }) }
+    if (this.scout.owned && this.scout.posture === 'seated' && this.scout.scanner) {
+      const { bodies, powered } = this.scout.scanner
+      Object.assign(self, { scanner: { bodies, powered, chart: { bodies: this.chart.bodies.revision, routes: this.chart.routes.revision } } })
+    }
     const message = decodeGameplayMessage(encodeGameplayMessage({ version: gameplayVersion, kind: 'snapshot', tick: String(this.clock.tick), epochS: this.clock.epochS, catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
     this.#notify()
@@ -390,6 +403,15 @@ export class SampleServer implements PanelServer, NotebookServer {
       const mark = { ...describeMark(placeIdOf(this.ground.positionM), landmark, intent.name, intent.note), position: this.ground.positionM }
       this.marks = { revision: this.marks.revision + 1, entries: recordMark(this.marks.entries, mark) }
       return { status: 'accepted', result: { kind: 'marked', mark, revision: String(this.marks.revision) } }
+    }
+    if (intent.kind === 'record-route') {
+      const { bodies: { entries: known }, routes: { revision, entries } } = this.chart, { name, note, frameId, originId, destinationId } = intent
+      const point = (id: string) => { const seen = known.find(body => body.id === id)?.observed; return seen && { bodyId: id, positionM: seen.positionM, observedAtTick: seen.lastTick } }
+      const destination = point(destinationId), origin = originId === null ? { positionM: this.scout.positionM, observedAtTick: String(this.clock.tick) } : point(originId)
+      if (!origin || !destination || intent.routesRevision !== revision) return { status: 'rejected' }
+      const route: ObservedRoute = { id: `route:${entries.length + 1}`, name: name || 'Route', note, frameId, catalogRevision: 'sample', recordedAtTick: String(this.clock.tick), origin, destination }
+      this.chart = { ...this.chart, routes: { revision: String(Number(revision) + 1), entries: [...entries, route] } }
+      return { status: 'accepted', result: { kind: 'route-recorded', route, revision: this.chart.routes.revision } }
     }
     if (intent.kind !== 'rename-marker') return undefined
     const { entries, revision } = this.markers

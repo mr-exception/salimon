@@ -16,6 +16,12 @@ type Context = { accountId: string; sessionId: string }
 type Mode = 'login' | 'link'
 import type { RecoverySink } from '../account-lifecycle/service'
 
+/** The client screens that a sign-in can return to, by the mark that its state carries. */
+const returnMarks = { game: 'g', 'account-preview': 'p' } as const
+export type ReturnEntry = keyof typeof returnMarks
+export const isReturnEntry = (value: unknown): value is ReturnEntry =>
+  typeof value === 'string' && Object.hasOwn(returnMarks, value)
+
 export interface OidcOptions {
   repository: Repository
   provider: OidcProvider
@@ -28,7 +34,13 @@ export interface OidcOptions {
 }
 const minute = 60_000
 const opaque = /^[A-Za-z0-9_-]{43}$/
+const statePattern = /^[A-Za-z0-9_-]{43}(?:\.([gp]))?$/
 const active = { status: 'active' as const }
+/** Where a state asks to return, or undefined for a client that reads JSON. An unknown state proves nothing else. */
+export function returnEntry(state: string): ReturnEntry | undefined {
+  const mark = statePattern.exec(state)?.[1]
+  return (Object.keys(returnMarks) as ReturnEntry[]).find(entry => returnMarks[entry] === mark)
+}
 const duplicate = (error: unknown) => (error as { code?: number })?.code === 11000
 
 export function localOidc(
@@ -74,8 +86,8 @@ export function localOidc(
     }, { $inc: { identityRevision: 1 } }, { session })
     return current.matchedCount === 1
   }
-  async function saveFlow(browser: string, kind: string, expiresAt: Date, data: object = {}) {
-    const secret = randomToken()
+  async function saveFlow(browser: string, kind: string, expiresAt: Date, data: object = {}, mark = '') {
+    const secret = randomToken() + mark
     const browserHash = hashToken(browser)
     await oidcFlows.replaceOne({ _id: slot(kind, browserHash) }, {
       ...data, providerBinding, secretHash: hashToken(secret), browserHash, kind, expiresAt,
@@ -84,14 +96,16 @@ export function localOidc(
   }
 
   return {
-    async begin(mode: Mode, value: string, challenge: string, ip: string, context?: Context) {
+    async begin(mode: Mode, value: string, challenge: string, ip: string, context?: Context,
+      returnTo?: { origin: string; entry: ReturnEntry }) {
       if (!(await limiter.take('oidc', 'ip', ip)).allowed) return null
       const challenged = !(await limiter.take('oidcChallenge', 'ip', ip)).allowed
       if (challenged && !await captcha(challenge, 'oidc', ip)) return null
       if (mode === 'link' && (!context || !await recent(context, clock.now()))) return null
       const browser = opaque.test(value) ? value : randomToken()
       const state = await saveFlow(browser, mode, new Date(+clock.now() + 10 * minute),
-        { ...context, ...(mode === 'login' && challenged && { challengedLogin: true }) })
+        { ...context, ...(mode === 'login' && challenged && { challengedLogin: true }), returnOrigin: returnTo?.origin },
+        returnTo && '.' + returnMarks[returnTo.entry])
       const url = new URL(endpoint)
       url.search = new URLSearchParams({
         client_id: provider.clientId, redirect_uri: callback, scope: 'openid email profile', response_type: 'code',
@@ -101,8 +115,34 @@ export function localOidc(
       return { url: url.href, browser }
     },
 
+    /** The client origin that a browser's own sign-in started from. An expired one still says it. */
+    async returnOrigin(state: string, browser: string) {
+      if (!returnEntry(state) || !opaque.test(browser)) return undefined
+      const flow = await oidcFlows.findOne({
+        providerBinding, secretHash: hashToken(state), browserHash: hashToken(browser), kind: 'login',
+      }).select('returnOrigin').lean()
+      return flow?.returnOrigin ?? undefined
+    },
+
+    /** End a sign-in that the provider refused or the player canceled, so that its state cannot be used later. */
+    async abandon(state: string, browser: string) {
+      if (!statePattern.test(state) || !opaque.test(browser)) return
+      await oidcFlows.deleteOne({
+        providerBinding, secretHash: hashToken(state), browserHash: hashToken(browser), kind: 'login',
+      })
+    },
+
+    /** Whether this browser can still complete a registration. Reading it uses nothing up. */
+    async pendingRegistration(ticket: string, browser: string) {
+      if (!opaque.test(ticket) || !opaque.test(browser)) return false
+      return !!await oidcFlows.exists({
+        providerBinding, secretHash: hashToken(ticket), browserHash: hashToken(browser), kind: 'complete-registration',
+        expiresAt: { $gt: clock.now() },
+      })
+    },
+
     async callback(state: string, code: string, browser: string, ip: string) {
-      if (!opaque.test(state) || !opaque.test(browser) || !code || code.length > 2048 ||
+      if (!statePattern.test(state) || !opaque.test(browser) || !code || code.length > 2048 ||
           !(await limiter.take('oidc', 'ip', ip)).allowed) return null
       const flow = await oidcFlows.findOneAndDelete({
         providerBinding, secretHash: hashToken(state), browserHash: hashToken(browser), kind: { $in: ['login', 'link'] },

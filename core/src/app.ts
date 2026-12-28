@@ -36,6 +36,7 @@ import { attachGameplayGateway, type GameplayTransport } from './gameplay-networ
 import type { CoreSimulation } from './simulation/runtime'
 
 const DATABASE = Symbol('Core database')
+const EMBEDDED_MAIL = Symbol('Core embedded mail')
 const SIMULATION = Symbol('Core simulation')
 const prefix = 'api/v1'
 
@@ -97,6 +98,7 @@ class Database implements OnApplicationShutdown {
 class HealthController {
   private readonly logUnready = occasionalLog()
   constructor(@Inject(DATABASE) private readonly database: Database,
+    @Inject(EMBEDDED_MAIL) private readonly mail: Pick<EmbeddedMail, 'states'>,
     @Optional() @Inject(SIMULATION) private readonly simulation?: CoreSimulation) {}
 
   @Get('live')
@@ -116,7 +118,9 @@ class HealthController {
       this.logUnready('simulation', 'warn', 'core.simulation_not_ready', { regions: this.simulation.metrics?.() })
       throw new ReadinessUnavailable({ status: 'not_ready', database: 'ready', simulation: 'unavailable' })
     }
-    return { status: 'ready', database: 'ready' }
+    // Players can go on without mail, and a restart would not bring it back. So this only informs.
+    const mail = this.mail.states()
+    return { status: 'ready', database: 'ready', ...(Object.keys(mail).length && { mail }) }
   }
 }
 
@@ -171,7 +175,6 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
 }
 
 const RUNTIME_AUTH = Symbol('Core runtime auth lifecycle')
-const EMBEDDED_MAIL = Symbol('Core embedded mail')
 
 async function assembleApp(
   config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions,
@@ -207,7 +210,7 @@ async function assembleApp(
   if (runtime) module.providers!.push({ provide: RUNTIME_AUTH, useValue: { onApplicationShutdown: runtime.close } })
   // This phase of the shutdown ends before the one that closes the accounts.
   module.providers!.push({ provide: EMBEDDED_MAIL, useValue: {
-    start: () => runtime?.mail.start(), beforeApplicationShutdown: () => runtime?.mail.close(),
+    start: () => runtime?.mail.start(), states: () => runtime?.mail.states() ?? {}, beforeApplicationShutdown: () => runtime?.mail.close(),
   } })
   if (registration) {
     module.controllers!.push(RegistrationController)

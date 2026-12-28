@@ -157,9 +157,24 @@ Core can run both roles itself, so that they need no process, database pool or c
 - A role that is on and lacks something stops Core at its start with `core.invalid_configuration` and the name of the variable.
 - They start after Core listens, share its account repository, database pool and outbox, and have their own SES and SQS client. Both use
   the AWS credentials in Core's environment. Core opens no other port for them.
-- `core.mail_role_started`, `core.mail_role_stopped` and `core.mail_role_failed` name the `role`, `worker` or `sqs`.
-- On SIGTERM they finish the running step before Core closes the accounts.
+- On SIGTERM they start nothing new and end their waits and long polls at once. Core gives the running step up to 40 seconds before it closes
+  the accounts. A step that takes longer is left with `core.mail_role_abandoned`, and its mail or message is taken up again after the start.
 - Run each role in one place. The commands `worker` and `sqs` refuse to start with an environment that gives their role to Core.
+
+**Faults (#1385).** A fault of SES, SQS or one role never stops Core, the game or the other role. `GET /api/v1/health/ready` answers as without
+the roles, still with 200, and adds what each is doing, such as `"mail": { "worker": "running", "sqs": "degraded" }`:
+
+| State | Meaning | Log |
+| --- | --- | --- |
+| `starting` | Nothing went through yet | `core.mail_role_started` |
+| `running` | The last round of work went through | `core.mail_role_running`, or `core.mail_role_recovered` after a fault |
+| `degraded` | SES did not take the last mail, SQS or the certificate download failed, or the role itself failed | `core.mail_role_degraded`, `core.mail_role_failed` |
+| `stopped` | Core is ending | `core.mail_role_stopped` |
+
+These records name the `role`, `worker` or `sqs`, and a fault its [category](README.md#phases-and-categories). `core.mail_role_failed` means that
+the role itself ended, mostly because of the database. It starts again after 1 second, then after twice as long each time, up to a minute. A category
+of credentials, rights or a missing resource needs the owner, because trying again cannot help. The role still tries, so it recovers without a
+restart once the cause is gone. The worker stays `degraded` until SES takes a mail. The retries of each mail and each message stay as they are.
 
 ## Automatic bounce and complaint intake (#1237)
 

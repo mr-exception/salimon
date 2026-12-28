@@ -28,6 +28,8 @@ type Options = {
   signal: AbortSignal
   /** Belongs to the caller. Without one the consumer opens its own and closes it at the end. */
   client?: Pick<SQSClient, 'send'>
+  /** Hears after every poll whether it and all its messages went well, or what failed last. */
+  onHealth?: (failure: unknown) => void
   report?: (entry: Diagnostic) => void
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<unknown>
   handlerTimeout?: number
@@ -70,6 +72,7 @@ export async function consumeMailQueue(options: Options) {
     try { await Promise.race([handle(body), deadline]) } finally { settled.abort() }
   }
 
+  let failure: unknown
   /** Returns false when a dependency failed, so that intake slows down. */
   async function relay(message: Message) {
     const { MessageId: messageId = 'unknown', ReceiptHandle: receipt, Body: body = '' } = message
@@ -91,10 +94,11 @@ export async function consumeMailQueue(options: Options) {
         await client.send(new ChangeMessageVisibilityCommand({
           QueueUrl: queueUrl, ReceiptHandle: receipt, VisibilityTimeout: seconds,
         }), request())
-      } catch (failure) {
+      } catch (deferral) {
         // The visibility timeout from the receive still applies.
-        report({ level: 'warn', event: 'core.mail_event_defer_failed', ...context, category: category(failure), error: describeError(failure) })
+        report({ level: 'warn', event: 'core.mail_event_defer_failed', ...context, category: category(deferral), error: describeError(deferral) })
       }
+      if (unavailable) failure = error
       return !unavailable
     }
     try {
@@ -102,6 +106,7 @@ export async function consumeMailQueue(options: Options) {
     } catch (error) {
       // Redelivery repeats an idempotent suppression and another acknowledgement.
       report({ level: 'warn', event: 'core.mail_event_ack_failed', ...context, category: category(error), error: describeError(error) })
+      failure = error
       return false
     }
     report({ level: 'info', event: 'core.mail_event_processed', ...context })
@@ -122,8 +127,11 @@ export async function consumeMailQueue(options: Options) {
       } catch (error) {
         if (signal.aborted) break
         report({ level: 'warn', event: 'core.mail_queue_unavailable', category: category(error), error: describeError(error) })
+        failure = error
         healthy = false
       }
+      if (healthy) failure = undefined
+      options.onHealth?.(failure)
       failures = healthy ? 0 : Math.min(failures + 1, 10)
       if (failures) {
         await sleep(backoff(failures), signal).catch(error => {

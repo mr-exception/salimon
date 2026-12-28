@@ -37,6 +37,8 @@ async function fakeAws(t, region) {
     holdSend: null,
     /** The error names that the services answer instead of working. */
     ses: null, sqs: null,
+    /** How long an empty queue waits. */
+    waitMs: 50,
   }
   function publish(event, change = {}) {
     const value = {
@@ -78,7 +80,7 @@ async function fakeAws(t, region) {
     response.setHeader('content-type', 'application/x-amz-json-1.0')
     if (action === 'AmazonSQS.ReceiveMessage') {
       const ready = [...queue].filter(([, message]) => message.visible).slice(0, input.MaxNumberOfMessages)
-      if (!ready.length) await delay(50)
+      if (!ready.length) await delay(faults.waitMs, undefined, { ref: false })
       return response.end(JSON.stringify({ Messages: ready.map(([id, message]) => {
         message.visible = false
         return { MessageId: id, ReceiptHandle: id, Body: message.body,

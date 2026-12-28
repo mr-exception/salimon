@@ -1,5 +1,5 @@
-// Run against a client built with VITE_B1_PREVIEW_API_ORIGIN=https://127.0.0.1:27401
-// and compiled Core. Requires openssl and the disposable replica used by Core API tests.
+// Run against a client built with VITE_B1_PREVIEW_API_ORIGIN and VITE_ONLINE_API_ORIGIN
+// set to https://127.0.0.1:27401, and compiled Core. Requires openssl and the disposable replica used by Core API tests.
 const assert = require('node:assert/strict')
 const { execFileSync, spawn } = require('node:child_process')
 const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
@@ -17,7 +17,7 @@ const { openAccountRepository } = require('../../core/dist/accounts/repository')
 const { MongoClient } = require('../../core/node_modules/mongodb')
 
 const origin = 'https://127.0.0.1:27401'
-const mime = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html' }
+const mime = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' }
 
 async function openPort() {
   const server = createServer()
@@ -59,8 +59,8 @@ async function main() {
       const jwtKey=${JSON.stringify(keys.privateKey)}
       const mockJwk={...createPublicKey(jwtKey).export({format:'jwk'}),kid:'fixture-google',use:'sig',alg:'RS256'}
       globalThis.fetch = async (url, options) => {
-        if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify' && /^fixture-captcha-(seed|browser|oidc|login)$/.test(options.body.get('response'))) {
-          return Response.json({success:true,hostname:'127.0.0.1',action:options.body.get('response').endsWith('-login')?'login':options.body.get('response').endsWith('-oidc')?'oidc':'register',challenge_ts:new Date().toISOString()})
+        if (url === 'https://challenges.cloudflare.com/turnstile/v0/siteverify' && /^fixture-captcha-(seed|browser|oidc-\\d+|login)$/.test(options.body.get('response'))) {
+          return Response.json({success:true,hostname:'127.0.0.1',action:options.body.get('response').endsWith('-login')?'login':options.body.get('response').includes('-oidc-')?'oidc':'register',challenge_ts:new Date().toISOString()})
         }
         if (url === 'https://www.googleapis.com/oauth2/v3/certs') return Response.json({keys:[mockJwk]})
         if (url === 'https://oauth2.googleapis.com/token') {
@@ -68,7 +68,7 @@ async function main() {
           const verifier=options.body.get('code_verifier')
           if (options.body.get('code') !== 'fixture-google-code' || options.body.get('redirect_uri') !== ${JSON.stringify(env.GOOGLE_REDIRECT_URI)} ||
               createHash('sha256').update(verifier).digest('base64url') !== flow.challenge) return new Response(null,{status:400})
-          return Response.json({id_token:jwt.sign({nonce:flow.nonce,email:'federated@gmail.com',email_verified:true},jwtKey,
+          return Response.json({id_token:jwt.sign({nonce:flow.nonce,email:flow.email,email_verified:true},jwtKey,
             {algorithm:'RS256',keyid:'fixture-google',issuer:'https://accounts.google.com',audience:'fixture-app',subject:flow.subject,expiresIn:60})})
         }
         if (new URL(url).origin === 'https://api.pwnedpasswords.com') return new Response('A'.repeat(35) + ':0')
@@ -104,7 +104,7 @@ async function main() {
         return
       }
       try {
-        const file = path.startsWith('/assets/') ? resolve(root, '.' + path) : join(root, 'index.html')
+        const file = /^\/(assets|branding)\//.test(path) ? resolve(root, '.' + path) : join(root, 'index.html')
         if (!file.startsWith(root + '/')) { res.writeHead(404); res.end(); return }
         res.setHeader('content-type', mime[extname(file)] ?? 'application/octet-stream')
         res.end(await readFile(file))
@@ -122,7 +122,7 @@ async function main() {
     assert.equal(seed.status(), 202)
     await context.route('https://challenges.cloudflare.com/turnstile/**', route => route.fulfill({
       contentType: 'application/javascript',
-      body: `let loginRenders=0;
+      body: `let loginRenders=0, googleRenders=Date.now();
         window.turnstile={
           render(el,opt){
             if(opt.action==='login'){
@@ -132,7 +132,7 @@ async function main() {
               button.textContent='Fixture verification';
               button.onclick=()=>loginRenders===2?opt['error-callback']():opt.callback('fixture-captcha-login');
               el.replaceChildren(button);
-            } else opt.callback('fixture-captcha-'+(opt.action==='register'?'browser':'oidc'));
+            } else opt.callback('fixture-captcha-'+(opt.action==='register'?'browser':'oidc-'+googleRenders++));
             return opt.action;
           },
           remove(id){if(id==='login') document.querySelectorAll('button').forEach(b=>{if(b.textContent==='Fixture verification')b.remove()})},
@@ -152,7 +152,18 @@ async function main() {
       }).toBe(false)
     }
     await waitForAccountBackoff()
+    context.setDefaultTimeout(10_000)
     const page = await context.newPage()
+    /** Originals at a phone and a desktop size, when asked for. */
+    async function capture(name) {
+      if (!process.env.CAPTURE_DIR) return
+      for (const [label, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]]) {
+        await page.setViewportSize(viewport)
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width)
+        await page.screenshot({ path: join(process.env.CAPTURE_DIR, `${name}-${label}.png`) })
+      }
+      await page.setViewportSize({ width: 390, height: 760 })
+    }
     await page.goto(origin + '/account-preview')
     await page.getByLabel('Username or email').waitFor()
     await page.keyboard.press('Tab')
@@ -188,6 +199,8 @@ async function main() {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'FixturePilot' })).toBeVisible()
     await expect(page.getByText('Your account is eligible for gameplay.')).toBeVisible()
+    const manage = () => page.getByText('Manage account', { exact: true }).click()
+    await manage()
     await page.getByRole('button', { name: 'View sessions' }).click()
     await expect(page.getByRole('button', { name: 'Revoke current session' })).toBeVisible()
     const sessionCookies = await context.cookies(origin)
@@ -203,21 +216,28 @@ async function main() {
       { $set: { verificationDeadline: new Date(Date.now() - 1000) } })
     await page.getByRole('button', { name: 'Check session' }).click()
     await expect(page.getByText('Gameplay access is unavailable for this account.')).toBeVisible()
+    await manage()
     await page.getByRole('button', { name: 'View sessions' }).click()
     if (process.env.PREVIEW_CAPTURE_PATH) await page.screenshot({ path: process.env.PREVIEW_CAPTURE_PATH })
     await page.getByRole('button', { name: 'Revoke current session' }).click()
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
-    await page.getByRole('combobox').selectOption({ label: 'Request password reset' })
+    await page.getByRole('button', { name: 'Forgot password?' }).click()
+    await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeFocused()
     await page.getByLabel('Email', { exact: true }).fill('fixture@example.invalid')
     await page.getByRole('button', { name: 'Request password reset' }).click()
     await expect(page.getByText('If the request can be completed, further instructions will be sent.')).toBeVisible()
+    await page.getByRole('button', { name: 'Back to sign in' }).click()
     await page.getByRole('button', { name: 'Create account', exact: true }).click()
-    await page.getByLabel('New username').fill('BrowserPilot')
-    await page.getByLabel('New account email').fill('browser@example.invalid')
-    await page.getByLabel('New account password').fill(password)
+    await expect(page.getByRole('heading', { name: 'Create account' })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
+    await page.getByLabel('Username', { exact: true }).fill('BrowserPilot')
+    await page.getByLabel('Email', { exact: true }).fill('browser@example.invalid')
+    await page.getByLabel('Password', { exact: true }).fill(password)
     await page.getByRole('checkbox').check()
-    await page.getByRole('button', { name: 'Register account' }).click()
+    await capture('create-account')
+    await page.getByRole('button', { name: 'Create account', exact: true }).click()
     await expect(page.getByText('If registration can be completed, check your email for further instructions.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
     assert.equal(await mongo.db(database).collection('accounts').countDocuments({ usernameKey: 'browserpilot' }), 1)
 
     let verificationLink
@@ -243,54 +263,128 @@ async function main() {
       .findOne({ usernameKey: 'browserpilot' })).emailVerifiedAt).toBe(true)
     await verify.close()
 
-    let failure = 'state'
-    let subject = 'fixture-subject'
+    // The provider answers at once. Each step says what it answers with.
+    let answer = {}
+    let requests = 0
     await context.route('https://accounts.google.com/o/oauth2/v2/auth?**', async route => {
+      requests++
       const input = new URL(route.request().url())
       assert.equal(input.searchParams.get('redirect_uri'), env.GOOGLE_REDIRECT_URI)
-      await writeFile(providerFlow, JSON.stringify({ subject, nonce: input.searchParams.get('nonce'), challenge: input.searchParams.get('code_challenge') }))
+      await writeFile(providerFlow, JSON.stringify({ subject: answer.subject, email: answer.email,
+        nonce: input.searchParams.get('nonce'), challenge: input.searchParams.get('code_challenge') }))
       const callback = new URL(env.GOOGLE_REDIRECT_URI)
-      callback.searchParams.set('state', failure === 'state' ? 'x'.repeat(43) : input.searchParams.get('state'))
-      callback.searchParams.set('code', failure === 'exchange' ? 'fixture-denied' : 'fixture-google-code')
+      callback.searchParams.set('state', answer.state ?? input.searchParams.get('state'))
+      if (answer.error) callback.searchParams.set('error', answer.error)
+      else callback.searchParams.set('code', answer.code ?? 'fixture-google-code')
       await route.fulfill({ status: 302, headers: { location: callback.href } })
     })
-    const openGoogle = async expected => {
-      await page.getByRole('button', { name: 'Start Google authorization' }).click()
-      const popup = context.waitForEvent('page')
-      await page.getByRole('link', { name: 'Open Google in a new tab' }).click()
-      const tab = await popup
-      await tab.waitForURL(url => url.pathname === '/api/v1/auth/google/callback')
-      await expect(tab.locator('body')).toContainText(expected)
-      await tab.close()
+    const google = page.getByRole('button', { name: 'Continue with Google' })
+    const identities = subject => mongo.db(database).collection('auth_identities').countDocuments({ subject })
+    // Google sign-ins of this run come from one address, which has an hourly limit.
+    const forgetLimits = () => mongo.db(database).collection('rate_limits').deleteMany({})
+
+    async function googleJourney({ home, back, name, player }) {
+      const [subject, email] = ['fixture-' + name, name + '@gmail.com']
+      /** Answer the next visit to Google, click the button and wait for the page that the browser comes back to. */
+      const go = async next => {
+        answer = { subject, email, ...next }
+        const landed = page.waitForEvent('domcontentloaded', { predicate: () => new URL(page.url()).pathname !== '/api/v1/auth/google/callback' })
+        await google.click()
+        await landed
+      }
+      const canceledText = page.getByText('Google sign-in was canceled.')
+      const failedText = page.getByText('Google sign-in could not be completed.')
+      const completion = page.getByRole('heading', { name: 'Finish your account' })
+      await forgetLimits()
+      await page.goto(origin + home)
+      await expect(google).toBeVisible()
+      await capture(name + '-sign-in')
+
+      await go({ error: 'access_denied' })
+      await expect(canceledText).toBeVisible()
+      assert.equal(page.url(), origin + home)
+      if (name === 'game') await capture('google-canceled')
+      await go({ state: 'x'.repeat(43) + (name === 'game' ? '.g' : '.p') })
+      await expect(canceledText).toHaveCount(0)
+      await expect(failedText).toBeVisible()
+      await go({ code: 'fixture-denied' })
+      await expect(failedText).toBeVisible()
+      assert.equal(await identities(subject), 0)
+
+      // A new player lands on the form, and a reload keeps it.
+      await go()
+      await expect(completion).toBeVisible()
+      assert.equal(page.url(), origin + back)
+      await page.reload()
+      await expect(completion).toBeVisible()
+      await expect(page.getByLabel(/password|email/i)).toHaveCount(0)
+      await page.getByLabel('Username', { exact: true }).fill('fixturepilot')
+      await page.getByRole('button', { name: 'Create account' }).click()
+      assert.equal(await identities(subject), 0) // Consent is missing, so the browser holds the form back.
+      await page.getByRole('checkbox').check()
+      await page.getByRole('button', { name: 'Create account' }).click()
+      await expect(page.getByText('Unable to create this account. Try another username.')).toBeVisible()
+      await capture(name + '-finish-account')
+      const visits = requests
+      await page.getByLabel('Username', { exact: true }).fill(player)
+      await page.getByRole('button', { name: 'Create account' }).click()
+      await expect(page.getByRole('heading', { name: player })).toBeVisible()
+      assert.equal(requests, visits)
+      assert.equal(page.url(), origin + home)
+      assert.equal(await identities(subject), 1)
+      await page.reload()
+      await expect(page.getByRole('heading', { name: player })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Enter the world' })).toHaveCount(name === 'game' ? 1 : 0)
+      await capture(name + '-account')
+
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await go()
+      await expect(page.getByRole('heading', { name: player })).toBeVisible()
+      assert.equal(page.url(), origin + home)
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeFocused()
+
+      // A hint alone proves nothing.
+      for (const [hint, text] of [['signed-in', 'could not be completed'], ['registration', 'has expired']]) {
+        await page.goto(`${origin}${back}?google=${hint}`)
+        await expect(page.getByText(text)).toBeVisible()
+        assert.equal(page.url(), origin + home)
+      }
+      await page.goto(origin + back)
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+      await expect(page.locator('.ui-status--error')).toHaveCount(0)
+      assert.equal(context.pages().length, 1)
     }
-    await page.getByRole('button', { name: 'Continue with Google', exact: true }).click()
-    await openGoogle('400')
-    assert.equal(await mongo.db(database).collection('auth_identities').countDocuments({ subject: 'fixture-subject' }), 0)
-    await page.getByRole('button', { name: 'Start again', exact: true }).click()
-    failure = 'exchange'
-    await openGoogle('400')
-    await page.getByRole('button', { name: 'Start again', exact: true }).click()
-    failure = ''
-    await openGoogle('registration')
-    await page.getByRole('button', { name: 'Finish Google registration' }).click()
-    await page.getByLabel('New username').fill('GooglePilot')
-    await page.getByRole('checkbox').check()
-    await page.getByRole('button', { name: 'Create Google account' }).click()
-    await expect(page.getByText('Account created. Continue with Google to sign in.')).toBeVisible()
-    await page.getByRole('button', { name: 'Continue with Google', exact: true }).click()
-    await openGoogle('signed-in')
-    await page.getByRole('button', { name: 'Check Google sign-in' }).click()
+    await googleJourney({ home: '/', back: '/auth/google/return', name: 'game', player: 'GamePilot' })
+    await googleJourney({ home: '/account-preview', back: '/account-preview/google/return', name: 'preview', player: 'GooglePilot' })
+
+    // After several attempts Core wants a check. The page asks for it and goes on by itself.
+    answer = { error: 'access_denied' }
+    for (let i = 0; i < 6; i++) {
+      await google.click()
+      await expect(page.getByText('Google sign-in was canceled.')).toBeVisible()
+      await page.reload()
+    }
+    answer = { subject: 'fixture-preview', email: 'preview@gmail.com' }
+    await google.click()
     await expect(page.getByRole('heading', { name: 'GooglePilot' })).toBeVisible()
-    assert.equal(await mongo.db(database).collection('auth_identities').countDocuments({ subject: 'fixture-subject' }), 1)
-    if (process.env.PREVIEW_CAPTURE_PATH) await page.screenshot({ path: process.env.PREVIEW_CAPTURE_PATH })
+    await forgetLimits()
     await page.getByRole('button', { name: 'Sign out', exact: true }).click()
     await page.getByLabel('Username or email').fill('FixturePilot')
     await page.getByLabel('Password', { exact: true }).fill(password)
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'FixturePilot' })).toBeVisible()
-    subject = 'fixture-linked-subject'
+    const subject = 'fixture-linked-subject'
+    answer = { subject, email: 'linked@gmail.com' }
+    await manage()
     await page.getByRole('button', { name: 'Link Google', exact: true }).click()
-    await openGoogle('link')
+    await page.getByRole('button', { name: 'Start Google authorization' }).click()
+    const popup = context.waitForEvent('page')
+    await page.getByRole('link', { name: 'Open Google in a new tab' }).click()
+    const tab = await popup
+    await tab.waitForURL(url => url.pathname === '/api/v1/auth/google/callback')
+    await expect(tab.locator('body')).toContainText('link')
+    await tab.close()
     await page.getByRole('button', { name: 'Confirm Google link' }).click()
     await expect(page.getByText('Google linked.', { exact: true })).toBeVisible()
     const owner = await mongo.db(database).collection('accounts').findOne({ usernameKey: 'fixturepilot' })
@@ -303,7 +397,7 @@ async function main() {
     await exited
     await page.reload()
     await expect(page.getByText('The account service is unavailable.')).toBeVisible()
-    console.log('Compiled Core browser pass: keyboard and narrow layout, challenged login with cancellation and widget retry, password registration and email verification, Google registration, sign-in, linking and unlinking, invalid callback and provider failure, login, cookie rotation, expired grace, sessions, revocation, recovery and outage')
+    console.log('Compiled Core browser pass: keyboard and narrow layout, challenged login with cancellation and widget retry, password registration and email verification, Google registration and sign-in in the same tab from the game and the preview, cancellation, reload, forged hints, provider failure and an automatic check, linking and unlinking, login, cookie rotation, expired grace, sessions, revocation, recovery and outage')
   } finally {
     await browser?.close()
     if (proxy?.listening) await new Promise(resolve => proxy.close(resolve))

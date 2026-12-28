@@ -23,7 +23,20 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 | Items, gear, energy, machines, health, death | Showing them. A change counts once its receipt says `accepted` |
 | What a player may see | Drawing it. Nothing else may be inferred or loaded from local saves |
 
-The approved next account-screen change is the [same-tab Google continuation and conventional sign-in form](backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28). It is not yet delivered. Core remains the only authority for provider identity, registration completion, sessions and gameplay admission.
+### Sign-in screens (#1402)
+
+The game and the account preview share the screens of the [approved sign-in](backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28).
+Core stays the only authority for identity, registration, sessions and admission.
+
+- The first screen has the username or email, the password, **Sign in**, **Forgot password?**, **Create account** and
+  one **Continue with Google**. Other requests by mail are under **Other account help**.
+- **Continue with Google** opens Google in the same tab. If Core refuses the first request, the page shows the
+  Turnstile check and goes on by itself once it passes.
+- On return the client removes the hint from the address and asks Core, first for the session and then for an open
+  registration. A known player sees the account. A new one chooses a username, accepts the policies and is signed in.
+  A reload keeps that form until the registration expires. The hint only chooses the words of a message.
+- Nobody enters the world without **Enter the world**. Nothing about the account is stored in the browser.
+- Linking Google is under **Manage account** and still opens its own tab.
 
 ## Messages
 

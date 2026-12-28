@@ -27,7 +27,7 @@ function SignedIn({ origin }: { origin: string }) {
     return result.account.gameplayAccess ? 'eligible' as const : 'ineligible' as const
   }, [transport])
   return playing ? <OnlineWorld origin={origin} session={session} onAccount={() => setPlaying(false)} />
-    : <StartScreen><AccountPanel origin={origin} title={onlineText.title} onPlay={() => setPlaying(true)} /></StartScreen>
+    : <StartScreen><AccountPanel origin={origin} entry="game" title={onlineText.title} onPlay={() => setPlaying(true)} /></StartScreen>
 }
 
 function StartScreen({ children }: { children: ReactNode }) {

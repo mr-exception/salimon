@@ -79,9 +79,9 @@ used or expired ticket with the same 400. GET `google/pending` tells whether
 another try can work. If the answer to a successful request gets lost, continuing
 with Google signs in to the new account.
 
-### Browser OAuth UX redesign (approved, not yet delivered)
+### Browser OAuth UX redesign
 
-The [approved same-tab browser continuation](../docs/architecture/backend/backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28) also defines the client screens, which are not delivered. Update this implementation record and its focused OIDC/API/browser verification matrix when delivered; do not treat the target as live behavior yet.
+The [approved same-tab browser continuation](../docs/architecture/backend/backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28) also defines the [client screens](../docs/architecture/backend/client-migration-contract.md#sign-in-screens-1402). They are delivered (#1402) and run against compiled Core and a synthetic provider in `client/scripts/private-preview-smoke.cjs`. Nobody has tried them with the real Google yet; that is part of the [owner qualification](#owner-staging-qualification-1202).
 
 ## Internal runtime activation
 

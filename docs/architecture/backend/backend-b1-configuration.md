@@ -138,11 +138,14 @@ gameplay eligibility from Core.
 
 To expose registration, provide the public `VITE_B1_TURNSTILE_SITE_KEY`,
 `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION`, `VITE_B1_TERMS_URL`, and
-`VITE_B1_PRIVACY_URL`. The versions must match Core. For the current delivered client, Google opens in a
-separate tab and the user manually checks the outcome. The approved replacement
-is the [same-tab browser sign-in and Google continuation](backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28),
-shared with the normal online sign-in; it is not yet delivered. Keep the existing
-Google callback URL, exact trusted HTTPS origins and same-site session cookies.
+`VITE_B1_PRIVACY_URL`. The versions must match Core. The preview and the game
+share their [sign-in screens](client-migration-contract.md#sign-in-screens-1402).
+Google opens in the same tab and returns to `/auth/google/return` in the game or
+`/account-preview/google/return` in the preview. The client's host must answer
+both with the client's page, as [`docker/nginx.conf`](../../../docker/nginx.conf)
+does. Deploy a Core with [the same-tab return](../../../core/B1-validation.md#same-tab-google-return-1400)
+before this client. Keep the existing Google callback URL, exact trusted HTTPS
+origins and same-site session cookies.
 Provider keys and all signing, mail and session secrets stay on Core.
 
 For Coolify builds using [`docker/Dockerfile.client`](../../../docker/Dockerfile.client),
@@ -153,12 +156,12 @@ Docker build also needs [Core's origin](#client-build-for-online-play).
 
 The isolated browser check builds Core and the preview, then runs
 `node client/scripts/private-preview-smoke.cjs` against the standard disposable
-Core Mongo replica. Set the preview API origin and policy links to
+Core Mongo replica. Set the preview API origin, `VITE_ONLINE_API_ORIGIN` and policy links to
 `https://127.0.0.1:27401` (with paths for the policy links), policy versions to
 `fixture-terms` and `fixture-privacy`, and the public site key to `fixture-site`.
 The script generates local TLS and signing material and replaces only provider
-responses. `PLAYWRIGHT_CHROMIUM_EXECUTABLE` and `PREVIEW_CAPTURE_PATH` are
-optional. No staged or public provider is used.
+responses. `PLAYWRIGHT_CHROMIUM_EXECUTABLE`, `PREVIEW_CAPTURE_PATH` and
+`CAPTURE_DIR`, a folder for pictures of every screen, are optional. No staged or public provider is used.
 
 ## Client build for online play
 

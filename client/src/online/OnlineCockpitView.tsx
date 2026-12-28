@@ -4,9 +4,10 @@ import { normal, type Vec3 } from '../math.ts'
 import { artworkText, cockpitText } from '../ui/interfaceText.ts'
 import { Button, Dialog } from '../ui/primitives.tsx'
 import { focusView, initialView, moveView, reconcileView, telemetry, visibleObject, visibleObjects, type VisibleWorld } from '../worldView/model.ts'
-import type { SiteSelection } from '../worldView/navigation.ts'
+import type { SiteSelection, Trajectory } from '../worldView/navigation.ts'
 import type { WorldViewport } from '../worldView/WorldViewport.tsx'
 import { coastingPath, coasts, cockpitWorld, planetPath, PLANET_ID, SHIP_ID, siteMark } from './cockpitWorld.ts'
+import type { PanelState } from './shipRequests.ts'
 import { duration } from './time.ts'
 import type { AboardScout } from './world.ts'
 import './onlineCockpit.css'
@@ -34,8 +35,10 @@ function sunnySide({ contacts }: VisibleWorld) {
 }
 
 /** The world around the Scout, seen from its pilot chair. The camera never moves the Scout. */
-export function OnlineCockpitView({ title, eyebrow, scout, status, programs, picking, feedback, actions, onExit }: {
-  title: string; eyebrow: string; scout: AboardScout
+export function OnlineCockpitView({ title, eyebrow, scout, clock, status, programs, picking, planned, feedback, actions, onExit }: {
+  title: string; eyebrow: string; scout: AboardScout; clock: NonNullable<PanelState['clock']>
+  /** The way that Core foresees for the program that is being planned, while that is up to date. */
+  planned: readonly Trajectory[] | undefined
   /** Present while the pilot chooses a place on the planet. */
   picking: { readonly direction: Vec3 | undefined; choose(direction: Vec3): void } | undefined
   status: ReactNode; programs: ReactNode; feedback: ReactNode; actions: ReactNode
@@ -43,10 +46,10 @@ export function OnlineCockpitView({ title, eyebrow, scout, status, programs, pic
 }) {
   const [{ Viewport, failed }, setPart] = useState<{ Viewport?: Viewport; failed?: boolean }>({})
   const [attempt, setAttempt] = useState(0)
-  // The sky moves on with every report about the Scout.
-  const world = useMemo(() => cockpitWorld(scout, Date.now()), [scout])
+  // The sky moves on with every report about the Scout, by Core's clock.
+  const world = useMemo(() => cockpitWorld(scout, clock.epochS), [scout, clock])
   const [camera, setCamera] = useState(() => ({ ...initialView(world), ...sunnySide(world) }))
-  const [paths, setPaths] = useState({ ship: true, planet: false })
+  const [paths, setPaths] = useState({ ship: true, planet: false, plan: true })
   const [entered, setEntered] = useState(false)
   useLayoutEffect(() => setEntered(true), [])
   useEffect(() => {
@@ -63,7 +66,7 @@ export function OnlineCockpitView({ title, eyebrow, scout, status, programs, pic
   useEffect(() => { if (choosing) setCamera(current => focusView(world, reconcileView(world, current), PLANET_ID)) }, [choosing])
   const { flight, scanner } = scout, contact = scanner?.contacts.find(({ id }) => id === selected.id), mapped = !!visibleObject(world, PLANET_ID)
   const coasting = coasts(flight)
-  const trails = useMemo(() => [...paths.ship && coasts(flight) ? [coastingPath(flight)] : [], ...paths.planet && mapped ? [planetPath(world)] : []], [paths, flight, world, mapped])
+  const trails = useMemo(() => [...paths.ship && coasts(flight) ? [coastingPath(flight)] : [], ...paths.planet && mapped ? [planetPath(world)] : [], ...paths.plan && planned ? planned : []], [paths, flight, world, mapped, planned])
   const { distanceKm, relativeSpeedMps } = telemetry(world, selected)
   const select = (id: string) => setCamera(current => ({ ...reconcileView(world, current), selectedId: id }))
   const focus = (id: string) => setCamera(current => focusView(world, reconcileView(world, current), id))
@@ -102,9 +105,11 @@ export function OnlineCockpitView({ title, eyebrow, scout, status, programs, pic
       <div className="online-cockpit__tools">
         <Button variant="secondary" onClick={() => focus(selected.id)}>Focus selection</Button>
         <Button variant="secondary" active={paths.ship && coasting} disabledReason={coasting ? undefined : cockpitText.noShipPath}
-          onClick={() => setPaths(({ ship, planet }) => ({ ship: !ship, planet }))}><span className="trail-swatch" aria-hidden="true" />Coasting path</Button>
-        <Button variant="secondary" active={paths.planet && mapped} disabledReason={mapped ? undefined : cockpitText.noPlanet} onClick={() => setPaths(({ ship, planet }) => ({ ship, planet: !planet }))}>
+          onClick={() => setPaths(paths => ({ ...paths, ship: !paths.ship }))}><span className="trail-swatch" aria-hidden="true" />Coasting path</Button>
+        <Button variant="secondary" active={paths.planet && mapped} disabledReason={mapped ? undefined : cockpitText.noPlanet} onClick={() => setPaths(paths => ({ ...paths, planet: !paths.planet }))}>
           <span className="trail-swatch trail-swatch--body" aria-hidden="true" />Planet's orbit</Button>
+        <Button variant="secondary" active={paths.plan && !!planned} disabledReason={planned ? undefined : cockpitText.noPlannedPath} onClick={() => setPaths(paths => ({ ...paths, plan: !paths.plan }))}>
+          <span className="trail-swatch trail-swatch--plan" aria-hidden="true" />Planned path</Button>
       </div>
       <p className="online-cockpit__help" id="camera-input">{choosing && cockpitText.pick + ' '}{cockpitText.camera}</p>
     </section>

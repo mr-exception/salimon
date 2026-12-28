@@ -3,7 +3,7 @@ import type { GameplayIntent, GameplayReceipt, GameplayResult, VisibleSnapshot }
 
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import type { Ground } from './notebook.ts'
-import type { AboardScout } from './world.ts'
+import type { AboardScout, OnlineView } from './world.ts'
 
 export type OwnState = NonNullable<VisibleSnapshot['self']>
 
@@ -36,6 +36,8 @@ export interface PanelServer {
   readonly live: boolean
   /** The character's own part of the latest snapshot. It stays as last seen while the connection is down. */
   readonly self: OwnState | undefined
+  /** Core's time in that snapshot. The clock of the computer can be wrong. */
+  readonly clock: Pick<OnlineView, 'tick' | 'epochS'> | undefined
   /** The Scout around the character. It stays as last seen, too. */
   readonly scout: AboardScout | undefined
   /** The ground that the character stands on, outdoors only. */

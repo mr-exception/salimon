@@ -230,8 +230,8 @@ for the full table. The mass of units on a hull does not change its flight, beca
 ### Free flight (approved 2026-12-28)
 
 The owner approved these values for [#1374](https://github.com/mr-exception/salimon/issues/1374). The live server flies with them and takes them from its players ([#1375](https://github.com/mr-exception/salimon/issues/1375),
-[#1376](https://github.com/mr-exception/salimon/issues/1376), [#1377](https://github.com/mr-exception/salimon/issues/1377)). The cockpit does not offer them yet
-([#1378](https://github.com/mr-exception/salimon/issues/1378)). Everything that is not listed here keeps its approved value: mass, thrust, turn rate,
+[#1376](https://github.com/mr-exception/salimon/issues/1376), [#1377](https://github.com/mr-exception/salimon/issues/1377)), who use them in the
+[cockpit](../../implementation/current-client-status.md#online-cockpit-view) ([#1378](https://github.com/mr-exception/salimon/issues/1378)). Everything that is not listed here keeps its approved value: mass, thrust, turn rate,
 emergency reserve, default orbit, landing limits, wear and side thrusters.
 
 | Value | Approved |

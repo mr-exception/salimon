@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { outOf } from '../../core/src/movement/step.ts'
 import { onlineGuide } from '../src/online/guide.ts'
-import { spotOf, station } from '../src/online/world.ts'
+import { homePlanet, spotOf, station } from '../src/online/world.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
 import { agrees, canonical, carried, clickGround, distance, free, freshWorld, gather, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
@@ -611,6 +611,155 @@ test('AC-2 a pilot meets another Scout in orbit, docks with it and walks across'
   for (let waited = 0; ownScout(host).flight?.status !== 'holding' && waited < 600; waited += 60) await time(host, { advanceS: 60 })
   await expect.poll(() => ownScout(host).flight?.status).toBe('holding')
   await expect(page.locator('[data-scout]')).toHaveCount(1)
+})
+
+test('AC-1 AC-2 a pilot flies freely, lets the queue fly on alone, and lands, while another player only watches', async ({ browser }, info) => {
+  // Each step beside the drawn globe can take several seconds without a graphics card.
+  test.setTimeout(300_000)
+  const [watcher, pilot] = await Promise.all([join(browser, 'Watcher', { width: 900, height: 700 }), join(browser, 'Pilot', { width: 1280, height: 800 })])
+  const { page } = pilot, cockpit = dialog(pilot, 'Scout cockpit'), answer = cockpit.getByLabel('Server feedback'), button = (name: string) => cockpit.getByRole('button', { name, exact: true })
+  const free = cockpit.getByRole('region', { name: 'Free flight' }), plan = cockpit.getByRole('region', { name: 'Planned program' }), queue = cockpit.getByRole('region', { name: 'Flight queue' })
+  const camera = cockpit.getByRole('region', { name: 'World camera' }), flight = () => ownScout(pilot).flight!, autopilot = (player = pilot) => self(player).ship!.autopilot
+  const sits = async (player: Player) => {
+    await player.page.getByRole('button', { name: 'Open Scout cockpit' }).click()
+    await dialog(player, 'Scout cockpit').getByRole('button', { name: 'Take the pilot chair' }).click()
+  }
+  const begin = async () => {
+    await button('Plan the program').click()
+    await expect(answer).toHaveText('The program is planned. Nothing has started yet.')
+    await button('Start it now').click()
+    await expect(answer).toHaveText('The program has started.')
+  }
+  const enqueue = async () => {
+    await button('Plan the program').click()
+    await expect(answer).toHaveText('The program is planned. Nothing has started yet.')
+    await button('Put it in the queue').click()
+    await expect(answer).toHaveText('The program waits in the queue.')
+  }
+  await Promise.all([takeControls(watcher), takeControls(pilot)])
+  await takeOff(watcher)
+  await time(watcher, { advanceS: 120 })
+  await takeOff(pilot)
+  await outage(pilot, 900)
+  await expect.poll(() => flight().status).toBe('orbit')
+
+  await test.step('turn and see the way that Core foresees', async () => {
+    await sits(pilot)
+    await button('Fly freely').click()
+    await expect(free).toContainText(/Velocity nowAhead −?[\d.]+ m\/s/)
+    await free.getByRole('button', { name: 'Ahead', exact: true }).click()
+    await begin()
+    await time(pilot, { advanceS: 60 })
+    await expect(queue).toContainText('Done · Turn the bow: Ahead')
+    await button('Burn').click()
+    await button('Plan the program').click()
+    await expect(plan).toContainText('Burn ahead at 10 % for 20 s')
+    await expect(camera).toHaveAttribute('data-trajectories', 'scout,plan,after')
+    // The foreseen way begins where the Scout is, and its lap ends far above the ground.
+    const { path, lap, startTick } = pilot.results.filter(({ kind }) => kind === 'free-forecast').at(-1) as unknown as { path: number[][]; lap: number[][]; startTick: string }
+    const awayS = Math.abs(pilot.view().tick - Number(startTick)) / 60
+    expect(Math.hypot(...path[0]!.slice(1).map((value, axis) => value - flight().positionM[axis]!))).toBeLessThan(flight().speedMps * (awayS + 1))
+    for (const [, x, y, z] of [...path, ...lap]) expect(Math.hypot(x!, y!, z!)).toBeGreaterThan(homePlanet.radiusM + 50_000)
+    await page.screenshot({ path: info.outputPath('free-plan-1280x800.png') })
+    await button('Start it now').click()
+    await expect(answer).toHaveText('The program has started.')
+  })
+
+  const speed = () => Math.hypot(...watcher.view().contacts.find(({ as, velocity }) => as === 'ship' && velocity)?.velocity ?? [0])
+  await test.step('the queue flies on while the page is closed, and the other player sees the motion', async () => {
+    const before = flight().speedMps
+    await button('Coast').click()
+    await free.getByLabel('Minutes').fill('0.5')
+    await button('After the queue').click()
+    await enqueue()
+    await button('Return to orbit').click()
+    await enqueue()
+    await expect(queue.getByRole('list', { name: 'Queued programs' }).getByRole('listitem')).toHaveCount(2)
+    await page.goto('about:blank')
+    await sits(watcher)
+    await time(watcher, { advanceS: 30 })
+    await expect.poll(speed).toBeGreaterThan(before + 10)
+    await expect(dialog(watcher, 'Scout cockpit').getByRole('region', { name: 'In view' }).getByRole('button', { name: /^Flying Scout/ })).toBeVisible()
+    // More than a minute away, the pilot falls asleep in the pod. The Scout flies on.
+    await time(watcher, { advanceS: 45 })
+    // The other player has only the own Scout to fly.
+    expect([autopilot(watcher), ownScout(watcher).flight!.status]).toEqual([undefined, 'orbit'])
+    await dialog(watcher, 'Scout cockpit').getByRole('button', { name: 'Leave the pilot chair' }).click()
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Enter the world' }).click()
+    await live(pilot)
+    await expect.poll(() => autopilot()!.outcomes.map(({ program, why }) => program.kind + ' ' + why)).toEqual(['orient done', 'burn done', 'coast done'])
+    expect(flight().status).toBe('capture')
+    await expect(page.locator('.flight-status')).toContainText('Returning to the default orbit')
+    await expect(page.locator('.top-down-scene')).toHaveAttribute('data-render-ready', 'true')
+    expect(pilot.view().characters.get(ownId(pilot))!.posture).toBe('in-pod')
+    for (const [x, y] of [[0, 1], [.9, -3.6]] as const) await stepTo(pilot, outOf(ownScout(pilot), [x, y]))
+  })
+
+  await test.step('it returns to the default orbit through an outage', async () => {
+    await sits(pilot)
+    await expect(queue).toContainText('Now: Return to the default orbit')
+    await page.screenshot({ path: info.outputPath('free-capture-1280x800.png') })
+    await outage(pilot, 6000)
+    await expect.poll(() => flight().status).toBe('orbit')
+    expect(autopilot()!.outcomes.at(-1)).toMatchObject({ program: { kind: 'capture' }, why: 'done' })
+    expect(Math.abs(flight().altitudeM - 100_000)).toBeLessThan(2000)
+  })
+
+  await test.step('a target that flies off holds the queue', async () => {
+    await sits(pilot)
+    await button('Fly freely').click()
+    await button('Turn').click()
+    await button('Ship or station').click()
+    await free.getByRole('group', { name: 'Target' }).getByRole('button', { name: /^Flying Scout/ }).click()
+    await button('At a time').click()
+    await free.getByLabel('Minutes from now').fill('2')
+    await button('Plan the program').click()
+    await button('Put it in the queue').click()
+    await expect(queue).toContainText(/Turn the bow: Towards it, seen from Flying Scout \w+ · not before/)
+    await sits(watcher)
+    const theirs = dialog(watcher, 'Scout cockpit')
+    await theirs.getByRole('button', { name: 'Plan landing' }).click()
+    await theirs.getByRole('button', { name: 'Start landing' }).click()
+    await expect(theirs.getByLabel('Server feedback')).toHaveText(/The landing has started/)
+    await watcher.page.context().close()
+    await time(pilot, { advanceS: 125 })
+    await expect(queue).toContainText('The queue waits for you. The scanner does not show this target now, or the target flies on a program of its own.')
+    await queue.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: info.outputPath('free-held-1280x800.png') })
+    await queue.getByRole('button', { name: /^Remove/ }).click()
+    await expect(queue).toContainText('Nothing is queued.')
+  })
+
+  await test.step('the pilot stops a program, and learns that the energy would not last', async () => {
+    await button('Coast').click()
+    await button('Now').click()
+    await begin()
+    await button('Stop the flight program').click()
+    await expect(answer).toHaveText('The program was stopped. The Scout keeps its motion.')
+    await expect(queue).toContainText('Stopped by you · Coast for')
+    const charge = async (freeJ: number) => {
+      await server(pilot, false)
+      expect((await page.request.post('/server/core', { data: { charge: { shipId: self(pilot).ship!.id, freeJ } } })).ok()).toBe(true)
+      await server(pilot, true)
+      await live(pilot)
+      await expect.poll(() => pilot.view().characters.get(ownId(pilot))!.posture).toBe('standing')
+      await sits(pilot)
+    }
+    await charge(1e6)
+    await button('Fly freely').click()
+    await button('Burn').click()
+    await button('Plan the program').click()
+    await expect(answer).toHaveText(/The energy or the thrusters do not last for this program and the way back/)
+    await expect(plan).toHaveCount(0)
+    await charge(3e10)
+  })
+
+  await button('Land').click()
+  await button('Plan landing').click()
+  await button('Start landing').click()
+  await expect(answer).toHaveText(/The landing has started/)
+  await touchDown(pilot)
 })
 
 test('AC-1 a pilot finds the wreck in orbit, docks with it, takes what lies there and leaves', async ({ browser }, info) => {

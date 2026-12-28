@@ -122,7 +122,7 @@ opens the online versions. The local panels and saves exist only in the developm
 | [Gear Crafting Bench](../../client/src/online/OnlineBenchPanel.tsx) | `start-job`, `repair-suit`, `claim-output`, `upgrade-tool` |
 | [Equipment](../../client/src/online/OnlineEquipmentPanel.tsx) | `place-gear`, `switch-suit`, `drop-items`, `drop-gear` |
 | [Dropped belongings](../../client/src/online/OnlineLootPanel.tsx) | `take-loot`, `take-loot-gear` |
-| [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `interact` for the pilot chair, consent and stabilizer programs, `send-stabilizer`, `take-stabilizer`, and `repair-module` and `upgrade-module` for the thrusters |
+| [Scout cockpit](../../client/src/online/OnlineCockpitPanel.tsx) | `forecast-flight`, `start-flight`, `cancel-flight`, `forecast-free`, `start-free`, `queue-free`, `drop-queued`, `resume-queue`, `interact` for the pilot chair, consent and stabilizer programs, `send-stabilizer`, `take-stabilizer`, and `repair-module` and `upgrade-module` for the thrusters |
 | [Stasis pod](../../client/src/online/OnlinePodPanel.tsx) | `interact` to enter, `confirm-claim` and `cancel-claim` for someone else's pod, `unassign-pod`, `confirm-unassign` and `cancel-unassign`, `prepare-logout`, `confirm-logout`, `cancel-logout`, `submit-transfer`, `confirm-transfer-death`, and `repair-module` and `upgrade-module` for the pod |
 | [Stasis transfer](../../client/src/online/OnlineTransferPanel.tsx) | `issue-transfer-code`, `revoke-transfer-code`, `review-transfer`, `commit-transfer` |
 | [Trade](../../client/src/online/OnlineTradePanel.tsx) | `invite-trade`, `accept-trade`, `offer-trade`, `confirm-trade`, `cancel-trade` |
@@ -153,8 +153,16 @@ and the buildup. It warns while something takes health, while exposure builds up
 and says when one is used up. A death outside names its cause.
 
 The cockpit asks Core for a plan before each flight program and shows its duration, energy, wear and touchdown
-speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Manual flight and
-jumps have no server rules yet, so the page does not offer them.
+speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Steering by hand and
+jumps have no server rules, so the page does not offer them.
+
+In orbit the pilot can also [fly freely](../../client/src/online/FreeFlight.tsx): turn the bow, burn Ahead or Reverse at 1 to 100 %, coast, reach a velocity, brake or match a
+target, and return to the default orbit, within the [approved values](../specifications/navigation/flight-physics-and-power.md#free-flight-approved-2026-12-28).
+Directions and speeds are entered along named axes, seen from the orbit, the planet or a ship, wreck or station that the scanner shows. The form shows the present velocity
+and bow along the same axes. Core forecasts each program first, and only then the pilot can start it now, after the queue or at a time.
+A forecast is dropped when the form, the queue or the flight changes, when its target leaves the scanner, or a minute after its start has passed.
+The flight queue shows the running program, the next ones, why the queue waits and how the last programs ended, as Core reports them. Times follow Core's clock.
+An interrupted program can be prepared again for what was left of it, and starts only after a new forecast. The HUD says when the queue waits for its owner.
 
 Before a landing the pilot chooses the site that the Scout left, its home site or another place. A click on the globe, the S key
 or typed coordinates name a place. The starting area lies at 0, 0, and the poles are the cold places of the planet. The panel shows
@@ -184,11 +192,13 @@ never commands the Scout. The flight programs stand beside it.
   [scanner](../architecture/backend/backend-architecture.md#live-scanner) found. The planet and the star appear after their first pulse and move as published.
   Ships and wrecks stay where the latest pulse found them, with the time since then. A flying Scout
   within sight is shown as it is now, with its heading. Far ones are unknown objects without a speed. Where labels would cover each
-  other, the picture keeps one of them and the list keeps all. Core sends no world
-  time, so the star's place comes from the browser's clock. An hour of error would turn it by a tenth of a degree.
+  other, the picture keeps one of them and the list keeps all. The star, the planet and the station stand
+  where Core's own time puts them. Every snapshot carries it, so a wrong clock of the computer changes nothing.
 - **Landing site:** while the pilot chooses another place, the camera shows the planet, and a mark stands on the chosen place.
-- **Paths:** the coasting path follows from the reported position and velocity under the planet's gravity. It is hidden
-  while a program runs, because thrust would prove it wrong. The planet's orbit is the published one.
+- **Paths:** the coasting path (blue) follows from the reported position and velocity under the planet's gravity. In free flight it shows
+  where the Scout would go without more thrust. It is hidden during takeoff, landing, meeting and docking. The planned path (pink) is the way that Core
+  foresees for the free program on the form, and its dashed part is the lap after it. The page draws the places that Core sent and computes none.
+  Both go as soon as the forecast is out of date. The planet's orbit is the published one.
 - **The way in and out:** one action leaves the view and the chair. Without energy the view closes, the pilot stays seated,
   and only the player can open it again. A lost connection frees the chair in Core, so the view closes on return.
   The cockpit still opens its panel first, because that is where the thrusters are repaired and upgraded.

@@ -49,7 +49,8 @@ export interface PublishedForecast {
 
 export interface Trajectory {
   readonly id: string
-  readonly kind: 'ship' | 'body'
+  /** `plan` is what a program would fly, and `after` the way on from its end. */
+  readonly kind: 'ship' | 'body' | 'plan' | 'after'
   readonly positionsM: readonly Vec3[]
 }
 

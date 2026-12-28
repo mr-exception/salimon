@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import motionSource from '../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
 import { openVesperMotionSource } from '../../core/src/world/vesper-motion-source.ts'
 import { add, cross, dot, length, scale, sub, type Vec3 } from './math.ts'
 import { coastedM, coastingPath, coasts, cockpitWorld, planetPath, PLANET_ID, SHIP_ID, STAR_ID, STATION_ID } from './online/cockpitWorld.ts'
@@ -12,6 +13,8 @@ const { radiusM, muM3PerS2 } = homePlanet
 const [planetBody, starBody] = ['salimon-fiction:awakening.s000007.p00', 'salimon-fiction:awakening.s000007.star'] as const
 const scanner = { bodies: [planetBody, starBody], powered: true, contacts: [] }
 const nowMs = Date.UTC(2027, 1, 3, 4, 5, 6)
+/** Core sends this with its snapshots. */
+const epochS = nowMs / 1000 - motionSource.reference_unix_seconds
 const near = (a: Vec3, b: Vec3, withinM: number) => assert.ok(length(sub(a, b)) <= withinM, `${a} is not ${b}`)
 const flight = (positionM: Vec3, velocityMps: Vec3, status: OnlineFlight['status'] = 'orbit', heading: Vec3 = [0, 1, 0]): OnlineFlight =>
   ({ status, positionM, velocityMps, heading, altitudeM: length(positionM) - radiusM, speedMps: length(velocityMps) })
@@ -21,7 +24,7 @@ test('the planet, its ridges and its star stand where Core has them', async () =
     readFileSync(new URL(`../../core/src/world/publications/${name}.json`, import.meta.url), 'utf8')) as [string, string]
   const digest = (text: string) => createHash('sha256').update(text.trimEnd()).digest('hex')
   const core = await openVesperMotionSource(world, motion, { worldDigest: digest(world), motionDigest: digest(motion) })
-  const shown = cockpitWorld({ positionM: [4, radiusM, -7], scanner }, nowMs)
+  const shown = cockpitWorld({ positionM: [4, radiusM, -7], scanner }, epochS)
   const seconds = nowMs / 1000 + 69.184
   const sample = core.sample({ day: Math.floor(seconds / 86_400), nanos: Math.round(seconds % 86_400 * 1e9), scale: 'tt' })
   const planet = visibleObject(shown, PLANET_ID)!, star = visibleObject(shown, STAR_ID)!
@@ -38,15 +41,15 @@ test('the planet, its ridges and its star stand where Core has them', async () =
 })
 
 test('a Scout is shown at its site, or where Core flies it', () => {
-  const parked = cockpitWorld({ positionM: [4, radiusM, -7], scanner }, nowMs)
+  const parked = cockpitWorld({ positionM: [4, radiusM, -7], scanner }, epochS)
   assert.deepEqual(parked.ship.positionM, [4, radiusM, -7])
   near(parked.ship.attitude!.ahead, [0, 0, -1], 1e-12)
   // Anywhere else its roof points away from the planet and its bow along the axes of that ground.
-  const far = cockpitWorld({ positionM: scale([.6, 0, .8], radiusM) }, nowMs).ship.attitude!
+  const far = cockpitWorld({ positionM: scale([.6, 0, .8], radiusM) }, epochS).ship.attitude!
   assert.ok(dot(far.up, [.6, 0, .8]) > .999999 && Math.abs(dot(far.ahead, far.up)) < 1e-12)
   assert.equal(telemetry(parked, visibleObject(parked, PLANET_ID)!).relativeSpeedMps, 0)
   for (const heading of [[0, 1, 0], [1, 0, 0], [0, 0, 1], [0, -1, 0]] as const) {
-    const state = flight([0, radiusM + 5000, 0], [30, 0, 0], 'takeoff', heading), { ship } = cockpitWorld({ positionM: state.positionM, flight: state }, nowMs)
+    const state = flight([0, radiusM + 5000, 0], [30, 0, 0], 'takeoff', heading), { ship } = cockpitWorld({ positionM: state.positionM, flight: state }, epochS)
     assert.deepEqual([ship.positionM, ship.velocityMps, ship.attitude!.ahead], [state.positionM, state.velocityMps, heading])
     assert.ok(Math.abs(length(ship.attitude!.up) - 1) < 1e-12 && Math.abs(dot(ship.attitude!.up, heading)) < 1e-12)
   }
@@ -92,10 +95,10 @@ test('no path is promised while a program or the ground holds the Scout', () => 
 
 test('the cockpit shows nothing that the scanner has not found, and does not name unknown objects', () => {
   const at: Vec3 = [0, radiusM, 0], contact = (id: string, rest: object) => ({ id: 'contact:' + id, positionM: [30, radiusM, 0] as Vec3, ageS: 5, as: 'ship' as const, ...rest })
-  assert.deepEqual(cockpitWorld({ positionM: at }, nowMs).contacts, [])
-  assert.deepEqual(cockpitWorld({ positionM: at, scanner: { ...scanner, bodies: [starBody] } }, nowMs).contacts.map(({ id }) => id), [STAR_ID])
+  assert.deepEqual(cockpitWorld({ positionM: at }, epochS).contacts, [])
+  assert.deepEqual(cockpitWorld({ positionM: at, scanner: { ...scanner, bodies: [starBody] } }, epochS).contacts.map(({ id }) => id), [STAR_ID])
   const { contacts } = cockpitWorld({ positionM: at, scanner: { ...scanner, contacts: [contact('0a1b', {}), contact('0a1c', { velocity: [0, 0, 9] }),
-    contact('0a1d', { as: 'wreck' }), contact('0a1e', { as: 'unknown' }), contact('0a1f', { as: 'wreck', velocity: [0, 0, 9] })] } }, nowMs)
+    contact('0a1d', { as: 'wreck' }), contact('0a1e', { as: 'unknown' }), contact('0a1f', { as: 'wreck', velocity: [0, 0, 9] })] } }, epochS)
   assert.deepEqual(contacts.slice(2).map(({ label }) => label), ['Landed Scout A1B', 'Flying Scout A1C', 'Wreck A1D', 'Unknown object A1E', 'Wreck in orbit A1F'])
   assert.deepEqual(contacts.slice(2).map(({ attitude, velocityMps: [, , z] }) => [!!attitude, z]), [[true, 0], [false, 9], [true, 0], [false, 0], [false, 9]])
 })
@@ -107,25 +110,25 @@ test('a ship close enough to see is shown once, as it is now, while others stay 
   const contact = (id: string, angle: number) => ({ id: 'contact:' + id, as: 'ship' as const, positionM: at(angle - turned), velocity: along(angle - turned), ageS: 4 })
   const place = at(50 / distanceM), scout = { positionM: at(0), flight: flight(at(0), along(0)), scanner: { ...scanner, contacts: [contact('0a1b', 50 / distanceM), contact('0a1c', .1)] },
     beside: [{ id: 'other', space: 'other', at: [0, 0] as const, positionM: place, closed: true, flight: flight(place, along(0)) }] }
-  const [other, ...contacts] = cockpitWorld(scout, nowMs).contacts.slice(2)
+  const [other, ...contacts] = cockpitWorld(scout, epochS).contacts.slice(2)
   assert.deepEqual([other!.label, other!.positionM, other!.attitude?.ahead], ['Scout beside you', place, [0, 1, 0]])
   assert.deepEqual(contacts.map(({ label, positionM }) => [label, positionM]), [['Flying Scout A1C', at(.1 - turned)]])
   near(coastedM(contact('0a1c', .1)), at(.1), 1)
 
   // Two docked Scouts are drawn aft to aft, whichever way the flight heads.
   const [beside] = scout.beside, apart = add(at(0), [0, 0, 11.3])
-  const pair = cockpitWorld({ ...scout, flight: { ...scout.flight, status: 'docked', dockedTo: 'other' }, beside: [{ ...beside, positionM: apart }] }, nowMs)
+  const pair = cockpitWorld({ ...scout, flight: { ...scout.flight, status: 'docked', dockedTo: 'other' }, beside: [{ ...beside, positionM: apart }] }, epochS)
   assert.deepEqual([pair.ship, pair.contacts[2]!].map(({ label, attitude }) => [label, attitude!.ahead.map(Math.round), attitude!.up]),
     [['Your Scout', [0, 0, -1], [0, 1, 0]], ['Docked Scout', [0, 0, 1], [0, 1, 0]]])
   // An abandoned Scout looks and is called different.
-  const named = (dockedTo?: string) => cockpitWorld({ ...scout, flight: { ...scout.flight, ...(dockedTo && { dockedTo }) }, beside: [{ ...beside, wreck: true }] }, nowMs).contacts[2]!
+  const named = (dockedTo?: string) => cockpitWorld({ ...scout, flight: { ...scout.flight, ...(dockedTo && { dockedTo }) }, beside: [{ ...beside, wreck: true }] }, epochS).contacts[2]!
   assert.deepEqual([named(), named('other')].map(({ label, wreck }) => [label, wreck]), [['Wreck beside you', true], ['Docked wreck', true]])
 })
 
 test('the station is drawn on its published way, and right behind a Scout that is docked with it', () => {
-  const epochS = cockpitWorld({ positionM: [0, radiusM, 0] }, nowMs).epochS, now = station.poseAt(epochS), before = station.poseAt(epochS - 4)
+  const now = station.poseAt(epochS), before = station.poseAt(epochS - 4)
   const found = { id: 'contact:0a1b', as: 'station' as const, positionM: before.positionM, velocity: before.velocityMps, ageS: 4 }
-  const [seen] = cockpitWorld({ positionM: [0, radiusM, 0], scanner: { ...scanner, bodies: [], contacts: [found] } }, nowMs).contacts
+  const [seen] = cockpitWorld({ positionM: [0, radiusM, 0], scanner: { ...scanner, bodies: [], contacts: [found] } }, epochS).contacts
   assert.deepEqual([seen!.label, seen!.station, seen!.attitude!.up], ['Station', true, now.heading])
   near(seen!.positionM, now.positionM, .2)
 
@@ -133,7 +136,7 @@ test('the station is drawn on its published way, and right behind a Scout that i
   for (const { id } of station.ports) {
     const side = station.sideOf(now, id), at = add(before.positionM, scale(side, 11.95))
     const docked = { ...flight(at, before.velocityMps, 'docked', now.heading), port: id }
-    const { ship, contacts } = cockpitWorld({ positionM: at, flight: docked, scanner: { ...scanner, bodies: [], contacts: [found] } }, nowMs)
+    const { ship, contacts } = cockpitWorld({ positionM: at, flight: docked, scanner: { ...scanner, bodies: [], contacts: [found] } }, epochS)
     assert.deepEqual(contacts.map(({ id }) => id), [STATION_ID])
     near(contacts[0]!.positionM, before.positionM, 1e-6)
     near(ship.attitude!.ahead, side, 1e-6)

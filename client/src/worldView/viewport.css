@@ -17,3 +17,4 @@
   border:1px solid currentColor; border-radius:50%; background:#09141cdd }
 .trail-swatch { display:inline-block; width:13px; height:2px; margin-right:8px; background:#78e9fa; vertical-align:middle }
 .trail-swatch--body { background:#e8bc7e }
+.trail-swatch--plan { background:#ff8ad1 }

@@ -17,6 +17,10 @@ export const FREE_FLIGHT = {
   longestBurnS: 3_600, longestCoastS: 86_400,
   /** Turning and reaching a velocity take far less than this. A program that needs longer cannot get there. */
   longestReachS: 600,
+  /** Twice the fastest speed inside the limits. Nothing there is faster relative to a ship. */
+  fastestMps: 10_000,
+  /** The queue of programs that start by themselves. */
+  mostQueued: 8, longestAheadS: 7 * 86_400,
 } as const
 
 /** The axes in which a program states a direction or velocity, and what its velocities are relative to.
@@ -77,7 +81,7 @@ function beyondM(motion: FreeFlight['motion'], world: FlightWorld, plan: FreeFli
 export const withinLimits = (motion: FreeFlight['motion'], world: FlightWorld, plan: FreeFlight['plan']) => beyondM(motion, world, plan) === 0
 
 /** The axes of a frame at a ship, and the velocity of something at rest in it. Null without its target. */
-export function frameAt(frame: Frame, { motion }: Pick<FreeFlight, 'motion'>, target: Neighbour['motion'] | undefined, world: FlightWorld, plane = orbitPlane(motion)) {
+export function frameAt(frame: Frame, { motion }: { readonly motion: Pick<FreeFlight['motion'], 'positionM' | 'velocityMps'> }, target: Neighbour['motion'] | undefined, world: Pick<FlightWorld, 'muM3PerS2'>, plane = orbitPlane(motion)) {
   const { positionM, velocityMps } = motion
   if (frame.kind === 'planet') return { axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] as readonly Vec3[], velocityMps: [0, 0, 0] as Vec3 }
   const up = normal(positionM)
@@ -355,8 +359,6 @@ export async function forecastFree(start: FreeFlight, world: FlightWorld, pause:
   return { seconds: ticks / 60, thrustQ, reserveQ: budget(thrustQ), returnQ: budget(back.thrustQ), ended: ended as 'done' | 'limits', flight, path: way.path, lap: lap.path }
 }
 
-/** Twice the fastest speed inside the limits. Nothing there is faster relative to a ship. */
-const fastestMps = 10_000
 const finite = (vector: unknown): vector is Vec3 => Array.isArray(vector) && vector.length === 3 && vector.every(Number.isFinite)
 /** Whether a request names a program that a player may start, with values inside the approved bounds. */
 export function isFreeProgram(program: FreeProgram): boolean {
@@ -366,7 +368,7 @@ export function isFreeProgram(program: FreeProgram): boolean {
     case 'orient': return known(program.frame) && finite(program.direction) && Math.abs(length(program.direction) - 1) < 1e-6
     case 'burn': return ['ahead', 'reverse'].includes(program.mode) && Number.isInteger(program.percent) && program.percent >= 1 && program.percent <= 100 && lasts(program.ticksLeft, FREE_FLIGHT.longestBurnS)
     case 'coast': return lasts(program.ticksLeft, FREE_FLIGHT.longestCoastS)
-    case 'velocity': return known(program.frame) && finite(program.velocityMps) && length(program.velocityMps) <= fastestMps
+    case 'velocity': return known(program.frame) && finite(program.velocityMps) && length(program.velocityMps) <= FREE_FLIGHT.fastestMps
     case 'capture': return program.stage === 'transfer'
     default: return false
   }

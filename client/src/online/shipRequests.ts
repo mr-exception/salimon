@@ -1,4 +1,5 @@
-import { isPhysicalAction, type GameplayResult, type MeetingRefusal, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+import { isPhysicalAction, type FreeFlightHold, type GameplayResult, type MeetingRefusal, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
+import { emptyQueue, refusalText } from './freeFlight.ts'
 import { siteRefusals } from './landingSite.ts'
 import { clockTime } from './time.ts'
 import type { AboardScout } from './world.ts'
@@ -16,6 +17,7 @@ export interface RequestProgress {
 
 export interface PanelState extends RequestProgress {
   readonly self: OwnState | undefined
+  readonly clock: PanelServer['clock']
   readonly scout: PanelServer['scout']
   readonly ground: PanelServer['ground']
   readonly partners: PanelServer['partners']
@@ -66,6 +68,11 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'forecast-flight': 'No safe flight was found from here. Nothing has started.',
   'start-flight': 'The flight did not start. Plan it again to see what it needs.',
   'cancel-flight': 'This flight cannot stop safely now. It goes on.',
+  'forecast-free': 'Nothing was planned. The Scout has to be closed and in orbit, and the start must still lie ahead.',
+  'start-free': 'The program did not start. Plan it again to see why.',
+  'queue-free': 'The program was not queued. Plan it again to see why.',
+  'drop-queued': 'The queue did not change. This program may have started already.',
+  'resume-queue': 'The queue did not change. Nothing holds it now.',
   'allow-docking': 'Nothing changed. Only the owner in the pilot chair decides about docking.',
   'refuse-docking': 'Nothing changed. Only the owner in the pilot chair decides about docking.',
   'allow-stabilizers': 'Nothing changed. Only the owner in the pilot chair decides about stabilizers.',
@@ -90,7 +97,8 @@ const meetingRefusals: Readonly<Record<MeetingRefusal, string>> = {
 }
 
 /** Some answers to transfer requests and flight plans are accepted and still say no. */
-function declined({ kind, retryAt, reason }: GameplayResult, intent: PlayerIntent) {
+function declined({ kind, retryAt, reason, contactId }: GameplayResult, intent: PlayerIntent, scout: AboardScout | undefined) {
+  if (kind === 'free-refused') return refusalText({ reason, contactId } as FreeFlightHold, scout?.scanner?.contacts ?? [])
   if (kind === 'site-refused') return siteRefusals[reason as SiteRefusal] ?? refusals['forecast-flight']
   if (kind === 'meeting-refused') return meetingRefusals[reason as MeetingRefusal] ?? refusals['forecast-flight']
   if (kind === 'rate-limited') return `Too many wrong codes. Try again after ${clockTime(String(retryAt))}.`
@@ -105,6 +113,9 @@ const idle: RequestProgress = { phase: 'idle', message: '' }
 /** Whether a snapshot already holds a committed revision. What is out of reach is not waited for. */
 const shows = (seen: { readonly revision: string } | undefined, committed: unknown) =>
   !seen || typeof committed !== 'string' || BigInt(seen.revision) >= BigInt(committed)
+
+/** A ship without a queue is at its first revision. */
+const queueOf = ({ ship }: OwnState) => ship && (ship.autopilot ?? emptyQueue)
 
 /** A new mark has its own revision. A new or renamed marker shows with the load or by itself. */
 const noted = ({ notebook }: OwnState, { kind, revision }: GameplayResult) =>
@@ -194,7 +205,7 @@ export class ShipRequests {
   }
 
   #accept(asked: Pending, result: GameplayResult | undefined) {
-    const refusal = declined(result ?? {}, asked.intent)
+    const refusal = declined(result ?? {}, asked.intent, this.#server.scout)
     if (refusal) { this.#finish({ phase: 'refused', message: refusal }); return }
     this.#pending = { ...asked, answer: result ?? {} }
     this.#observe()
@@ -204,10 +215,12 @@ export class ShipRequests {
   #refusal(intent: PlayerIntent) {
     const { cargo, ship, storage, loot } = this.#server.self ?? {}
     const store = 'containerId' in intent ? storage?.find(({ id }) => id === intent.containerId) : undefined
+    const queue = this.#server.self && queueOf(this.#server.self)
     const changed = 'carriedRevision' in intent && cargo && cargo.revision !== intent.carriedRevision ||
       'shipRevision' in intent && ship && ship.revision !== intent.shipRevision ||
       'lootRevision' in intent && loot?.find(({ id }) => id === intent.lootId)?.revision !== intent.lootRevision ||
       'storedRevision' in intent && store && store.revision !== intent.storedRevision
+    if ('queueRevision' in intent && queue && queue.revision !== intent.queueRevision) return 'Refused, because the flight queue changed first. Look at it and try again.'
     return changed ? 'Refused, because the contents changed first. Nothing else happened. Check them and try again.'
       : refusals[intent.kind === 'interact' ? intent.action : intent.kind] ??
         'The server refused this. Nothing changed. Check that you stand close enough and try again.'
@@ -230,7 +243,7 @@ export class ShipRequests {
       }
       const { answer } = pending
       // A restart ends every trade, so a new connection may never show it.
-      if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision) && noted(self, answer) && (resumed || traded(self, answer)) && arrived(this.#server.scout, answer)) {
+      if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision) && shows(queueOf(self), answer.queueRevision) && noted(self, answer) && (resumed || traded(self, answer)) && arrived(this.#server.scout, answer)) {
         this.#finish({ phase: 'done', message: outcomes[String(answer.kind)] ?? pending.done, answer, intent: pending.intent })
         return
       }
@@ -251,9 +264,9 @@ export class ShipRequests {
   }
 
   #read(): PanelState {
-    const { self, scout, ground, partners, binding, live } = this.#server
+    const { self, clock, scout, ground, partners, binding, live } = this.#server
     const closed = closedReason(this.#server, this.#progress.phase)
-    return { ...this.#progress, self, scout, ground, partners, binding, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
+    return { ...this.#progress, self, clock, scout, ground, partners, binding, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
   }
 
   #publish() {

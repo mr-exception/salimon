@@ -87,6 +87,14 @@ async function drop(shipId) {
   }) })
 }
 
+/** While Core is down, leave a Scout with this much free energy. */
+async function charge({ shipId, freeJ }) {
+  const { db } = await env
+  await rewriteCheckpoint({ db, collection: name => db.collection(name) }, { edit: editEntries('scheduler', entries => {
+    entries.find(entry => entry.shipId === shipId).machines.power.freeQ = freeJ * 60
+  }) })
+}
+
 /** While Core is down, stop the turn of the wreck in orbit, as stabilizers do. */
 async function steadyWreck() {
   const { db } = await env
@@ -98,10 +106,11 @@ async function steadyWreck() {
   }) })
 }
 
-/** Stop or start Core, open a `fresh` world, let a ship fall, steady the wreck, or move the clock: `advanceS` while Core runs, `skipS` while it is down. */
-async function setServer({ online, advanceS, skipS, dropShip, steadyWreck: steady, fresh }) {
+/** Stop or start Core, open a `fresh` world, let a ship fall, set its energy, steady the wreck, or move the clock: `advanceS` while Core runs, `skipS` while it is down. */
+async function setServer({ online, advanceS, skipS, dropShip, charge: energy, steadyWreck: steady, fresh }) {
   if (fresh) return freshWorld()
   if (dropShip) return drop(dropShip)
+  if (energy) return charge(energy)
   if (steady) return steadyWreck()
   if (skipS) skip(skipS)
   if (advanceS) return void await (await running).advance(advanceS)

@@ -728,6 +728,165 @@ test('a pilot flies to the station, docks with the port that is kept for the Sco
   await expect(dialog.getByRole('region', { name: 'Planned undocking' })).toBeVisible()
 })
 
+/** In the default orbit, with the time of Core and the flying contacts that the scanner found. */
+const intoOrbit = (page: Page, contacts: object[] = []) => page.evaluate(contacts => {
+  const { server } = window, positionM = [0, 2_841_085, 0] as const, speedMps = 3400
+  server.clock = { tick: 60_000, epochS: 1000 }
+  server.scout = { ...server.scout, closed: true, posture: 'seated', positionM, scanner: { ...server.scout.scanner!, contacts: contacts as never },
+    flight: { status: 'orbit', altitudeM: 100_000, speedMps, positionM, velocityMps: [speedMps, 0, 0], heading: [1, 0, 0] } }
+  server.publish()
+}, contacts)
+const flyingShip = { id: 'contact:b01', as: 'ship', positionM: [5000, 2_841_085, 0], velocity: [3410, 0, 0], ageS: 0 }
+
+test('a pilot plans, starts, queues, stops and repeats free programs, and sees only what Core expects', async ({ page }, info) => {
+  // The clock of this computer is a day ahead. Core's own time counts.
+  await page.addInitScript(() => { const { now } = Date; Date.now = () => now() + 86_400_000 })
+  await open(page, 'cockpit')
+  await intoOrbit(page, [flyingShip])
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string | RegExp) => dialog.getByRole('button', { name, exact: true })
+  const free = dialog.getByRole('region', { name: 'Free flight' }), plan = dialog.getByRole('region', { name: 'Planned program' }), queue = dialog.getByRole('region', { name: 'Flight queue' })
+  const camera = dialog.getByRole('region', { name: 'World camera' }), trails = (names: string) => expect(camera).toHaveAttribute('data-trajectories', names)
+  await button('Fly freely').click()
+  await trails('scout')
+  await button('Up').click()
+  await button('Plan the program').click()
+  await expect(feedback(page)).toHaveText('The program is planned. Nothing has started yet.')
+  await expect(plan).toContainText('Turn the bow: Up, seen from a round orbit here')
+  await expect(plan).toContainText('Height on the way100 km to 242.1 km')
+  // What Core foresees is drawn next to the coasting path, and can be hidden. Looking around keeps it.
+  await trails('scout,plan,after')
+  await page.screenshot({ path: info.outputPath('free-plan-1280x800.png') })
+  await button('Zoom in').click()
+  await button('Planned path').click()
+  await trails('scout')
+  await button('Planned path').click()
+  // Any change of the form drops the forecast, and so does time.
+  await button('Planet').first().click()
+  await expect(plan).toHaveCount(0)
+  await trails('scout')
+  await button('Plan the program').click()
+  await expect(plan).toBeVisible()
+  const pass = (seconds: number) => page.evaluate(seconds => {
+    const { server } = window, { tick, epochS } = server.clock
+    server.clock = { tick: tick + seconds * 60, epochS: epochS + seconds }
+    server.publish()
+  }, seconds)
+  await pass(61)
+  await expect(free).toContainText('The forecast is out of date, because its start has passed. Plan it again.')
+  await expect(plan).toHaveCount(0)
+  await trails('scout')
+
+  // A program that needs a target follows what the scanner shows.
+  await button('Brake or match').click()
+  await button('Ship or station').click()
+  await expect(free).toContainText('Choose a ship, a wreck or the station first.')
+  await free.getByRole('button', { name: /^Flying Scout B01/ }).click()
+  await expect(free).toContainText('Towards it −10 m/s')
+  await button('Plan the program').click()
+  await expect(plan).toContainText('Match the velocity of Flying Scout B01')
+  await page.evaluate(() => {
+    const { server } = window
+    server.scout = { ...server.scout, scanner: { ...server.scout.scanner!, contacts: [] } }
+    server.publish()
+  })
+  await expect(free).toContainText('the scanner does not show the target any more')
+  await page.evaluate(() => { window.server.freeRefusal = { reason: 'no-way-back' } })
+  await button('Return to orbit').click()
+  await button('Plan the program').click()
+  await expect(feedback(page)).toHaveText(/do not last for this program and the way back/)
+  await expect(plan).toHaveCount(0)
+  await page.evaluate(() => { window.server.freeRefusal = undefined })
+
+  // A burn starts only when the server says so.
+  await button('Burn').click()
+  await free.getByLabel('Thrust %').fill('0')
+  await expect(free).toContainText('Choose a thrust from 1 to 100 %')
+  await free.getByLabel('Thrust %').fill('25')
+  await button('Plan the program').click()
+  await page.evaluate(() => { window.server.network = 'lose' })
+  await button('Start it now').click()
+  await expect(feedback(page)).toHaveText(/Connection lost/)
+  await expect(queue).toHaveCount(0)
+  await page.evaluate(() => window.server.reconnect())
+  await expect(feedback(page)).toHaveText('The program has started.')
+  await expect(queue).toContainText('Now: Burn ahead at 25 % for 20 s')
+  await expect(dialog.locator('.flight-status')).toContainText('Burning')
+  await expect(free).toContainText('A program is running.')
+  await trails('scout')
+
+  // More programs wait in their order. The times follow Core's clock.
+  await button('Coast').click()
+  await button('After the queue').click()
+  await button('Plan the program').click()
+  await button('Put it in the queue').click()
+  await expect(feedback(page)).toHaveText('The program waits in the queue.')
+  await button('Return to orbit').click()
+  await button('At a time').click()
+  await free.getByLabel('Minutes from now').fill('30')
+  await button('Plan the program').click()
+  await button('Put it in the queue').click()
+  await expect(queue.getByRole('listitem')).toHaveCount(2)
+  const [due, start] = await page.evaluate(() => {
+    const [, { startTick }] = window.server.autopilot!.queue as unknown as [object, { startTick: string }]
+    return [startTick, window.server.clock.tick]
+  })
+  expect(Number(due) - start).toBe(30 * 3600)
+  await expect(queue).toContainText(/Return to the default orbit · not before \d\d:\d\d:\d\d( [AP]M)?, in 30 min/)
+  await queue.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('free-queue-1280x800.png') })
+
+  // Stopping one holds the rest until the pilot lets it go on.
+  await button('Stop the flight program').click()
+  await expect(feedback(page)).toHaveText('The program was stopped. The Scout keeps its motion.')
+  await expect(queue).toContainText('The queue waits for you.')
+  await expect(queue).toContainText('Stopped by you · Burn ahead at 25 % for 20 s was left')
+  await button('Remove: Coast for 10 min').click()
+  await expect(queue.getByRole('list', { name: 'Queued programs' }).getByRole('listitem')).toHaveCount(1)
+  await button('Let the queue go on').click()
+  await expect(feedback(page)).toHaveText('The queue goes on.')
+  await expect(queue).not.toContainText('The queue waits for you.')
+  await queue.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('free-stopped-1280x800.png') })
+  // Nothing resumes by itself. The pilot can prepare the rest again, and plans it like any other program.
+  const asked = (await requests(page)).length
+  await button('Prepare again: Burn ahead at 25 % for 20 s').click()
+  await expect(free.getByLabel('Thrust %')).toHaveValue('25')
+  expect(await requests(page)).toHaveLength(asked)
+  // The fixed programs wait until the queue is empty.
+  await page.evaluate(() => { const { server } = window; server.scout = { ...server.scout, flight: { ...server.scout.flight!, status: 'orbit' } }; server.publish() })
+  await button('Land').click()
+  await expect(dialog).toContainText('Empty the flight queue first.')
+  await button('Fly freely').click()
+  // Someone else changed the queue first.
+  await page.evaluate(() => { const { server } = window; server.autopilot = { ...server.autopilot!, revision: '99' } })
+  await button('Remove: Return to the default orbit').click()
+  await expect(feedback(page)).toHaveText(/The queue did not change/)
+  await button('Remove: Return to the default orbit').click()
+  await expect(queue).toContainText('Nothing is queued.')
+})
+
+test('free flight fits a narrow window and works without the picture', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null })
+  await open(page, 'cockpit')
+  await intoOrbit(page, [flyingShip])
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true })
+  await expect(dialog).toContainText('3D rendering is unavailable.')
+  await button('Fly freely').click()
+  await button('Reach a velocity').click()
+  await dialog.getByRole('group', { name: 'Velocity in m/s' }).getByLabel('Up').fill('5')
+  await button('Plan the program').click()
+  // The same forecast is told in words.
+  const plan = dialog.getByRole('region', { name: 'Planned program' })
+  await expect(plan).toContainText('Reach Up 5 m/s, relative to a round orbit here')
+  await expect(plan).toContainText('Height during the lap after it242.1 km')
+  await button('Start it now').scrollIntoViewIfNeeded()
+  expect(await dialog.locator('.online-cockpit__side').evaluate(side => side.scrollWidth - side.clientWidth)).toBeLessThanOrEqual(0)
+  await page.screenshot({ path: info.outputPath('free-narrow-390x844.png') })
+  await button('Start it now').click()
+  await expect(dialog.getByRole('region', { name: 'Flight queue' })).toContainText('Now: Reach Up 5 m/s')
+})
+
 test('the flight controls work without the picture', async ({ page }) => {
   // The renderer cannot load at first, and this browser has no WebGL.
   let missing = true

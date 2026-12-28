@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FlightProgramKind, FlightStatus, LandingSite } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Vec3 } from '../math.ts'
 import { formatDistance, formatEnergy, formatSpeed } from '../metricFormat.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { cockpitText } from '../ui/interfaceText.ts'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
+import { currentPlan, FlightQueue, FreePrograms, type FreeAim } from './FreeFlight.tsx'
+import { freshDraft, plannedPaths, startsNow, type FreeDraft } from './freeFlight.ts'
 import { LandingSites } from './LandingSites.tsx'
 import { choiceAt, coordinatesOf, directionAt, noChoice, siteOf, type SiteChoice } from './landingSite.ts'
 import { meetable, MeetingTargets } from './MeetingTargets.tsx'
@@ -42,8 +44,8 @@ const programmed = (flight: OnlineFlight | undefined) => !!flight && !['orbit', 
 const stopped: Readonly<Partial<Record<FlightStatus, string>>> = { meeting: 'The Scout returns to a round orbit.', docking: 'The Scout backs off to its waiting place.' }
 
 /** Only what Core reports about a ship that is away from its site. */
-export function OnlineFlightStatus({ scout, flight }: { scout: AboardScout; flight: OnlineFlight }) {
-  return <p className="flight-status">{situationOf(flight, besideScout(scout)?.wreck)} · Altitude {formatDistance(flight.altitudeM)} · Speed {formatSpeed(flight.speedMps)}{flight.spin && ` · Turning ${degreesPerS(flight.spin)}° each second`}</p>
+export function OnlineFlightStatus({ scout, flight, held }: { scout: AboardScout; flight: OnlineFlight; held?: boolean }) {
+  return <p className="flight-status">{situationOf(flight, besideScout(scout)?.wreck)} · Altitude {formatDistance(flight.altitudeM)} · Speed {formatSpeed(flight.speedMps)}{flight.spin && ` · Turning ${degreesPerS(flight.spin)}° each second`}{held && ' · The flight queue waits for you'}</p>
 }
 
 type Forecast = Readonly<Record<'seconds' | 'energyJ' | 'reserveJ' | 'thrusterWear' | 'freeJ', number>> & {
@@ -51,18 +53,19 @@ type Forecast = Readonly<Record<'seconds' | 'energyJ' | 'reserveJ' | 'thrusterWe
 }
 const forecastOf = (answer: PanelState['answer']) => answer?.kind === 'flight-forecast' ? answer as unknown as Forecast : undefined
 
-/** From orbit the pilot lands, or meets another ship or the station. */
-type Goal = 'landing' | 'meeting'
+/** From orbit the pilot lands, meets another ship or the station, or flies freely. */
+type Goal = 'landing' | 'meeting' | 'free'
 /** Which program can start from here. */
 function nextProgram(flight: OnlineFlight | undefined, goal: Goal): FlightProgramKind | undefined {
   if (!flight) return 'takeoff'
-  return flight.status === 'orbit' ? flight.spin ? 'steadying' : goal : flight.status === 'holding' ? 'docking' : flight.status === 'docked' ? 'undocking' : undefined
+  return flight.status === 'orbit' ? flight.spin ? 'steadying' : goal === 'free' ? undefined : goal : flight.status === 'holding' ? 'docking' : flight.status === 'docked' ? 'undocking' : undefined
 }
-const goals = [['landing', 'Land'], ['meeting', 'Meet a ship or the station']] as const
+const goals = [['landing', 'Land'], ['meeting', 'Meet a ship or the station'], ['free', 'Fly freely']] as const
+const freely: readonly FlightStatus[] = ['orient', 'burn', 'coast', 'velocity', 'capture']
 
 export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
-  const { self, scout, blocked, closed, live, phase } = state, ship = self?.ship
+  const { self, clock, scout, blocked, closed, live, phase } = state, ship = self?.ship
   const seated = scout?.posture === 'seated', powered = !!ship && ship.chargeJ > 0
   // Sitting down opens the view, and so does using the cockpit again. Returning power alone does not.
   const [looking, setLooking] = useState(seated && powered)
@@ -77,6 +80,11 @@ export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProp
   const choose = (next: SiteChoice) => { requests.clear(); setChoice(next) }
   const [goal, setGoal] = useState<Goal>('landing')
   const [targetId, setTarget] = useState<string>()
+  const [draft, setDraft] = useState(freshDraft), [plannedFor, setPlannedFor] = useState<string>()
+  // A forecast belongs to exactly what the form says.
+  const free: FreeAim = { draft, setDraft(next) { requests.clear(); setDraft(next) }, plannedFor, setPlannedFor }
+  const { plan } = currentPlan(state, plannedFor), forecast = plan?.forecast
+  const planned = useMemo(() => forecast && plannedPaths(forecast), [forecast])
   const aim = { goal, targetId, setGoal(next: Goal) { requests.clear(); setGoal(next) }, setTarget(next: string) { requests.clear(); setTarget(next) } }
   const [leaving, setLeaving] = useState(false)
   useEffect(() => {
@@ -93,7 +101,7 @@ export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProp
   // The view is large. It starts to load while the pilot is still on the way.
   useEffect(() => { if (powered && scout?.owned) loadViewport().catch((error: unknown) => report('warn', '3D view did not load', {}, error)) }, [powered, scout?.owned])
 
-  if (!self || !ship || !scout) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
+  if (!self || !ship || !scout || !clock) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
   const { flight } = scout, { thruster } = ship.modules
   const status = <>
     {flight ? <OnlineFlightStatus scout={scout} flight={flight} /> : <p>Landed · Entry door {scout.closed ? 'closed' : 'open'}</p>}
@@ -106,13 +114,13 @@ export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProp
     <Button variant="secondary" unavailable={!!closed} onClick={() => requests.send({ kind: 'interact', action: docking ? 'refuse-docking' : 'allow-docking', targetId: ship.id + ':cockpit' },
       docking ? 'Nobody may dock now.' : 'Another Scout that waits beside yours may dock now.')}>{docking ? 'Refuse docking' : 'Allow docking'}</Button>
   </div>
-  const programs = seated && <><Programs state={state} flight={flight} requests={requests} choice={choice} onChoice={choose} aim={aim} />{consent}<StabilizerControls ship={ship} wreck={!!beside?.wreck} turning={spinBeside && degreesPerS(spinBeside)} requests={requests} state={state} /></>
+  const programs = seated && <><Programs state={state} flight={flight} requests={requests} choice={choice} onChoice={choose} aim={aim} free={free} />{consent}<StabilizerControls ship={ship} wreck={!!beside?.wreck} turning={spinBeside && degreesPerS(spinBeside)} requests={requests} state={state} /></>
   const place = choice.kind === 'place' ? coordinatesOf(choice) : undefined
   const picking = choice.kind === 'place' && nextProgram(flight, goal) === 'landing'
     ? { direction: place && directionAt(place), choose: (direction: Vec3) => choose(choiceAt(direction)) } : undefined
   const parts = { feedback: <PanelFeedback state={state} />, actions: <RetryAction requests={requests} state={state} /> }
   return <div className="expedition-ui online-panel equipment-panel">{viewing
-    ? <OnlineCockpitView title={title} eyebrow={eyebrow} scout={scout} status={status} programs={programs} picking={picking} {...parts} onExit={() => setLeaving(true)} />
+    ? <OnlineCockpitView title={title} eyebrow={eyebrow} scout={scout} clock={clock} status={status} programs={programs} picking={picking} planned={planned} {...parts} onExit={() => setLeaving(true)} />
     : <EquipmentDialog open title={title} eyebrow={eyebrow} onDismiss={onClose} {...parts}>
       <section aria-label="Flight">
         {status}
@@ -131,20 +139,27 @@ export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProp
   </div>
 }
 
-function Programs({ state: { self, scout, blocked, answer }, flight, requests, choice, onChoice, aim: { goal, targetId, setGoal, setTarget } }: {
+function Programs({ state, flight, requests, choice, onChoice, aim: { goal, targetId, setGoal, setTarget }, free }: {
   state: PanelState; flight: OnlineFlight | undefined; choice: SiteChoice; onChoice: (choice: SiteChoice) => void
+  free: FreeAim
   aim: { readonly goal: Goal; readonly targetId: string | undefined; setGoal(goal: Goal): void; setTarget(id: string): void }
 } & Pick<OnlinePanelProps, 'requests'>) {
-  const { revision: shipRevision, modules: { thruster } } = self!.ship!
-  const program = nextProgram(flight, goal), beside = besideScout(scout!), wreck = !!beside?.wreck
+  const { self, scout, blocked, answer } = state, { revision: shipRevision, modules: { thruster } } = self!.ship!
+  const program = nextProgram(flight, goal), flies = !!flight && freely.includes(flight.status), beside = besideScout(scout!), wreck = !!beside?.wreck
   const running = programmed(flight) && <div className="flight-program">
     <p>The flight goes on by itself, also while you are away or disconnected.{flight!.status === 'holding' && flight!.port === undefined && (wreck ? ' It ends when the wreck is gone.' : ' It ends when the other Scout leaves.')}</p>
     {!['settling', 'undocking'].includes(flight!.status) && <Button variant="danger" unavailable={!!blocked} onClick={() => requests.send({ kind: 'cancel-flight', shipRevision },
-      stopped[flight!.status] ?? 'The flight program was stopped.')}>Stop the flight program</Button>}</div>
-  if (!program) return running || <p>No flight program can start from here.</p>
+      stopped[flight!.status] ?? (flies ? 'The program was stopped. The Scout keeps its motion.' : undefined) ?? 'The flight program was stopped.')}>Stop the flight program</Button>}</div>
+  const queue = <FlightQueue state={state} requests={requests} onAgain={(draft: FreeDraft) => { setGoal('free'); free.setDraft(draft) }} />
+  // A Scout that drifts can only fly freely. A round default orbit leaves the choice.
+  const choices = flight?.status === 'orbit' && !flight.spin && <div role="group" aria-label="Next flight" className="module-service-row">{goals.map(([kind, label]) =>
+    <Button key={kind} variant="secondary" active={goal === kind} onClick={() => setGoal(kind)}>{label}</Button>)}</div>
+  if (flies || !program && startsNow(flight)) return <>{running}{queue}<div className="flight-program">{choices}<FreePrograms state={state} requests={requests} aim={free} /></div></>
+  if (!program) return <>{running || <p>No flight program can start from here.</p>}{queue}</>
   const name = programNames[program]
   const other = flight?.dockedTo === undefined || wreck ? undefined : beside
-  const denial = !scout!.closed ? 'Close the entry door first.' : other && !other.closed ? 'Close the entry door of the other Scout too.' : thruster.upgrading ? 'The thrusters are being upgraded.'
+  const denial = !scout!.closed ? 'Close the entry door first.'
+    : self!.ship!.autopilot?.queue.length && !['undocking', 'steadying'].includes(program) ? 'Empty the flight queue first. Its programs would start on the way.' : other && !other.closed ? 'Close the entry door of the other Scout too.' : thruster.upgrading ? 'The thrusters are being upgraded.'
     : thruster.status === 'broken' ? 'The thrusters are worn out. Repair them first.' : undefined
   const landing = program === 'landing', site = landing ? siteOf(choice) : undefined, meeting = program === 'meeting'
   const target = meeting ? meetable(scout!).find(({ id }) => id === targetId)?.id : undefined
@@ -152,14 +167,13 @@ function Programs({ state: { self, scout, blocked, answer }, flight, requests, c
   const nowhere = landing && choice.kind === 'place' && !site ? 'Choose a place on the planet, or type its coordinates.'
     : meeting && !target ? 'Choose where to go first.' : undefined
   const forecast = forecastOf(answer), current = forecast?.program === program && !nowhere && String(forecast.site) === String(site) && forecast.targetId === target ? forecast : undefined
-  return <>{running}<div className="flight-program">
+  return <>{running}{queue}<div className="flight-program">
     {program === 'steadying' && <p>The Scout turns and nothing slows it. Stop its turn before it can fly anywhere else.</p>}
     {program === 'docking' && flight!.port !== undefined && <p>This port is kept for your Scout. The station lets everybody dock. Then you can walk into its hall, and into every other Scout there with an open door.</p>}
     {program === 'undocking' && flight!.port !== undefined && <p>The Scout turns along with the station until it has backed away from the port. Before you undock, everyone has to be where they want to stay.</p>}
     {program === 'docking' && flight!.port === undefined && <p>{wreck ? 'From here the Scout can dock with the wreck, because nobody owns it. Then you can walk across and take what lies there.' : 'From here the Scout can dock with the other one, if its owner allows it. Then you can walk across.'}</p>}
     {program === 'undocking' && flight!.port === undefined && <p>{wreck ? 'The Scout and the wreck drift as one. With your door open, people walk across. The wreck has no door, so nobody may stand in its opening when you undock.' : 'Both Scouts drift as one. With both doors open, people walk across. Before you undock, everyone has to be in the Scout where they want to stay.'}</p>}
-    {(program === 'landing' || program === 'meeting') && <div role="group" aria-label="Next flight" className="module-service-row">{goals.map(([kind, label]) =>
-      <Button key={kind} variant="secondary" active={goal === kind} onClick={() => setGoal(kind)}>{label}</Button>)}</div>}
+    {choices}
     {landing && <LandingSites choice={choice} onChoice={onChoice} />}
     {meeting && <MeetingTargets scout={scout!} chosen={target} onChoice={setTarget} />}
     <Button variant={current ? 'secondary' : 'primary'} unavailable={!!blocked} disabledReason={denial ?? nowhere}

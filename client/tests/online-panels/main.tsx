@@ -8,6 +8,7 @@ import { OnlineFabricatorPanel } from '../../src/online/OnlineFabricatorPanel.ts
 import { OnlineVitals } from '../../src/online/OnlineHud.tsx'
 import { OnlineLockerPanel } from '../../src/online/OnlineLockerPanel.tsx'
 import { OnlineLootPanel } from '../../src/online/OnlineLootPanel.tsx'
+import { NavigationChart } from '../../src/online/chart.ts'
 import { Notebook } from '../../src/online/notebook.ts'
 import { OnlineNotebookPanel } from '../../src/online/OnlineNotebookPanel.tsx'
 import { OnlinePodPanel } from '../../src/online/OnlinePodPanel.tsx'
@@ -21,7 +22,7 @@ import '../../src/styles.css'
 const freshSuit = { id: 'gear:0:spare-suit', definitionId: 'suit:basic', remaining: '1000/1', location: { kind: 'inventory' } } as const
 const spare = [freshSuit, { id: 'gear:0:spare-module', definitionId: 'module:poison:t1', remaining: '1000/1', location: { kind: 'installed', suitId: freshSuit.id, slot: 0 } }] as const
 const server = new SampleServer({ items: { mineral: 3, biomass: 2 }, stored: { mineral: 9, biomass: 4 }, equipment: { version: 1, generation: 0, instances: [...spare] } })
-const requests = new ShipRequests(server), notebook = new Notebook(server)
+const requests = new ShipRequests(server), notebook = new Notebook(server), chart = new NavigationChart(server)
 declare global { interface Window { server: SampleServer; cues: string[] } }
 window.server = server
 window.cues = []
@@ -35,7 +36,7 @@ function Page() {
   const Panel = open && panels[open]
   return <main className="expedition-ui">
     {(Object.keys(panels) as Name[]).map(name => <button key={name} onClick={() => setOpen(name)}>Open {name}</button>)}
-    {Panel && <Panel requests={requests} notebook={notebook} onClose={() => setOpen(null)} onCue={cue => window.cues.push(cue)} />}
+    {Panel && <Panel requests={requests} notebook={notebook} chart={chart} onClose={() => setOpen(null)} onCue={cue => window.cues.push(cue)} />}
     {self?.climate && <div className="top-down-hud"><OnlineVitals self={self} darkCockpit={false} /></div>}
   </main>
 }

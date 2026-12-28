@@ -40,7 +40,7 @@ interface Pending {
 
 /** What a character can still do when it is exhausted. */
 const restfulKinds: ReadonlySet<PlayerIntent['kind']> = new Set(['eat', 'prepare-logout', 'confirm-logout', 'cancel-logout', 'confirm-claim', 'cancel-claim', 'unassign-pod', 'confirm-unassign', 'cancel-unassign', 'issue-transfer-code',
-  'revoke-transfer-code', 'submit-transfer', 'review-transfer', 'confirm-transfer-death', 'commit-transfer', 'cancel-trade', 'record-mark', 'rename-marker'])
+  'revoke-transfer-code', 'submit-transfer', 'review-transfer', 'confirm-transfer-death', 'commit-transfer', 'cancel-trade', 'record-mark', 'rename-marker', 'record-route'])
 const restful = (intent: PlayerIntent) => intent.kind === 'interact' ? !['sit', 'gather'].includes(intent.action) : restfulKinds.has(intent.kind)
 
 const stabilizersRest = 'The stabilizers did not start. The other owner has to allow it, and nobody else may be turning that Scout.'
@@ -83,6 +83,7 @@ const refusals: Readonly<Partial<Record<PlayerIntent['kind'] | Extract<PlayerInt
   'record-mark': 'Nothing was recorded. Stand outdoors, and within 12 m of a feature to inspect it.',
   'deploy-marker': 'Nothing was deployed and you keep the kit. You may have moved, or a marker already stands here.',
   'rename-marker': 'The marker keeps its name, because it changed meanwhile. Try again.',
+  'record-route': 'The route was not saved. It needs the pilot chair of your own Scout and two places that its scanner has measured.',
   'drop-items': 'Nothing was dropped. Stand up first, on the ground or on a deck.',
   'drop-gear': 'Nothing was dropped. Stand up first, on the ground or on a deck.',
   'place-gear': 'The server refused this. Nothing changed. Stand inside a Scout to change your gear.',
@@ -117,9 +118,11 @@ const shows = (seen: { readonly revision: string } | undefined, committed: unkno
 /** A ship without a queue is at its first revision. */
 const queueOf = ({ ship }: OwnState) => ship && (ship.autopilot ?? emptyQueue)
 
-/** A new mark has its own revision. A new or renamed marker shows with the load or by itself. */
-const noted = ({ notebook }: OwnState, { kind, revision }: GameplayResult) =>
-  kind !== 'marked' || !notebook || typeof revision !== 'string' || BigInt(notebook.marks) >= BigInt(revision)
+/** A new mark or route has its own revision. A new or renamed marker shows with the load or by itself. */
+const noted = ({ notebook, scanner }: OwnState, { kind, revision }: GameplayResult) => {
+  const shown = kind === 'marked' ? notebook?.marks : kind === 'route-recorded' ? scanner?.chart.routes : undefined
+  return shown === undefined || typeof revision !== 'string' || BigInt(shown) >= BigInt(revision)
+}
 
 /** A trade shows with the terms of the answer, or it is over. */
 const traded = ({ trade, tradeEnd }: OwnState, { kind, tradeId, tradeRevision }: GameplayResult) =>
@@ -220,6 +223,7 @@ export class ShipRequests {
       'shipRevision' in intent && ship && ship.revision !== intent.shipRevision ||
       'lootRevision' in intent && loot?.find(({ id }) => id === intent.lootId)?.revision !== intent.lootRevision ||
       'storedRevision' in intent && store && store.revision !== intent.storedRevision
+    if ('routesRevision' in intent && this.#server.self?.scanner && this.#server.self.scanner.chart.routes !== intent.routesRevision) return 'The route was not saved, because your saved routes changed first. Try again.'
     if ('queueRevision' in intent && queue && queue.revision !== intent.queueRevision) return 'Refused, because the flight queue changed first. Look at it and try again.'
     return changed ? 'Refused, because the contents changed first. Nothing else happened. Check them and try again.'
       : refusals[intent.kind === 'interact' ? intent.action : intent.kind] ??

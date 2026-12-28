@@ -9,6 +9,7 @@ import { Button, Dialog } from '../ui/primitives.tsx'
 import { menuText, onlineText } from '../ui/interfaceText.ts'
 import { ConnectionLost, OnlineConnection, type OnlineStatus, type SessionState } from './connection.ts'
 import { OnlineControls } from './OnlineControls.tsx'
+import { NavigationChart } from './chart.ts'
 import { Notebook } from './notebook.ts'
 import { OnlineScene } from './OnlineScene.tsx'
 import { OnlineSession, type OnlineFrame } from './session.ts'
@@ -33,7 +34,7 @@ function heading({ controls }: NavigationInput): Point2 {
 
 /** The shared world of one signed-in player. Nothing here can continue without Core. */
 export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
-  const [client, setClient] = useState<{ readonly online: OnlineSession; readonly requests: ShipRequests; readonly notebook: Notebook }>()
+  const [client, setClient] = useState<{ readonly online: OnlineSession; readonly requests: ShipRequests; readonly notebook: Notebook; readonly chart: NavigationChart }>()
   const online = client?.online
   const input = useRef(new NavigationInput()).current
   const [shown, setShown] = useState<Shown>({ nowMs: 0 })
@@ -57,7 +58,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
       setSettings(false)
     })
     connection.connect()
-    setClient({ online: next, requests: new ShipRequests(connection), notebook: new Notebook(connection) })
+    setClient({ online: next, requests: new ShipRequests(connection), notebook: new Notebook(connection), chart: new NavigationChart(connection) })
     return () => connection.close()
   }, [origin, session, input])
 
@@ -128,7 +129,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
             online.walkTo(spot)
           }} />}
       </section>
-      {client && frame && playing && <OnlineControls online={client.online} requests={client.requests} notebook={client.notebook} frame={frame} live={live} onCue={audio.playInterface}
+      {client && frame && playing && <OnlineControls online={client.online} requests={client.requests} notebook={client.notebook} chart={client.chart} frame={frame} live={live} onCue={audio.playInterface}
         quiet={settings || leaving} showTips={player.preferences.showContextualGuidance} showHints={player.preferences.showControlHints} onStop={stop} onSettings={() => { stop(); setSettings(true) }} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
       {!live && online && <Notice status={status} connection={online.connection} onAccount={onAccount} />}
     </main>

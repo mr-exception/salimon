@@ -18,6 +18,7 @@ function server() {
     subscribe(next: () => void) { listener = next; return () => {} },
     onAsk: () => {},
     async ask(intent: Parameters<NotebookServer['ask']>[0]) {
+      if (intent.kind === 'read-chart') throw Error('The notebook never reads the chart')
       asked.push(intent.kind === 'read-notebook' ? intent.section + ':' + intent.from : 'follow:' + intent.markerId)
       fake.onAsk()
       if (refuse) return { status: 'rejected' as const }

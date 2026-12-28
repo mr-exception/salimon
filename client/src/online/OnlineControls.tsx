@@ -24,6 +24,7 @@ import { OnlineTradePanel } from './OnlineTradePanel.tsx'
 import { OnlineTransferPanel } from './OnlineTransferPanel.tsx'
 import { Lifetime } from './Lifetime.tsx'
 import { onlineGuide } from './guide.ts'
+import type { NavigationChart } from './chart.ts'
 import type { Notebook } from './notebook.ts'
 import type { OnlineFrame, OnlineSession } from './session.ts'
 import type { ShipRequests } from './shipRequests.ts'
@@ -53,8 +54,8 @@ function describe(use: Use): readonly [name: string, action: string] {
 }
 
 /** Everything that the player does besides walking. */
-export function OnlineControls({ online, requests, notebook, frame, live, quiet, showTips, showHints, onCue, onStop, onSettings, onLeave }: {
-  online: OnlineSession; requests: ShipRequests; notebook: Notebook; frame: OnlineFrame; live: boolean; showHints: boolean
+export function OnlineControls({ online, requests, notebook, chart, frame, live, quiet, showTips, showHints, onCue, onStop, onSettings, onLeave }: {
+  online: OnlineSession; requests: ShipRequests; notebook: Notebook; chart: NavigationChart; frame: OnlineFrame; live: boolean; showHints: boolean
   /** Another dialog needs the player's attention. */
   quiet: boolean
   showTips: boolean
@@ -152,6 +153,6 @@ export function OnlineControls({ online, requests, notebook, frame, live, quiet,
       </div>
     </>}
     {help && <OnlineHelp progress={guide.progress} onReset={guide.reset} onClose={() => setHelp(false)} />}
-    {Panel && <Panel requests={requests} notebook={notebook} onClose={close} onCue={onCue} />}
+    {Panel && <Panel requests={requests} notebook={notebook} chart={chart} onClose={close} onCue={onCue} />}
   </>
 }

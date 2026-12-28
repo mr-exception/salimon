@@ -122,7 +122,7 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Manual flight and speed-gated landing | **No.** Replaced by flight programs and free flight. Nobody steers by hand | None | Not offered |
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |
 | Scanner and contacts | Yes, for the owner in the pilot seat | `scanner`, `landing` | `panels`, unit tests |
-| Navigation chart and saved routes | New online. Core keeps and serves them ([contract](backend-architecture.md#navigation-chart)). No screen shows them yet ([#1411](https://github.com/mr-exception/salimon/issues/1411)) | `chart`, `scanner`, `journal-custody` | Codec test |
+| Navigation chart and saved routes | New online. The cockpit switches between the live scanner and the chart ([contract](backend-architecture.md#navigation-chart)) | `chart`, `scanner`, `journal-custody` | `panels`, `journey`, unit tests |
 | Wrecks | Yes. Everyone can walk in and take what lies there | `flying`, `scanner`, `wrecks` | `journey`, unit tests and `world-view` |
 | Wreck in orbit | New online. Anyone may meet it, stop its turn, dock with it and take what lies there | Wreck, `orbital-wreck`, `scanner` | `journey`, `panels`, unit tests |
 | Lifetimes of loot and wrecks | Yes, by grade. Grade and time left show with the contents in reach, and inside a wreck | `scout-policy`, `loot`, `wrecks` | `panels`, `journey`, unit tests |

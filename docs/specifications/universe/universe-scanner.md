@@ -102,6 +102,8 @@ The chart of the online game keeps what the scanner of the player's own Scout me
 - Ships, wrecks and the station are no part of the chart. They keep their three hours.
 - The measurements belong to the Scout and end with it. The routes belong to the character. A Scout belongs to one character for life, so nobody inherits either.
 - The limits are 256 bodies for each Scout and 128 routes for each character, instead of the native 65,536 and 4,096.
+- The cockpit shows either the live scanner or the chart, never both at once. The chart says for each place whether the latest pulse measured it, how old
+  it is, or that it was never measured. A saved route is a line between the two old places.
 - There are no transmitted or inferred leads online, because nothing there sends any. Earth is not in the published system and is never named.
 
 The next planet is 3.0 to 4.3 × 10¹¹ m away, so it is always in range and ships there are not. The [study](../../../core/test/ship-balance/sites.mts)

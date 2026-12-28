@@ -141,7 +141,7 @@ export class OnlineConnection {
     })
   }
 
-  /** Ask something about the character's own notebook. */
+  /** Ask something about the character's own notebook or chart. */
   ask(intent: QuickIntent): Promise<Receipt> { return this.live ? this.transmit(intent) : Promise.reject(new ConnectionLost()) }
 
   /** Ask for an exit, or for its outcome after a lost connection. Rejects when that connection ends as well. */

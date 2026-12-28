@@ -23,6 +23,7 @@ import { removeCountItem } from '../crafting/resourceInventory'
 import { RATION_ID } from '../crafting/scoutFabricator'
 import { isFreeProgram, type FreeProgram } from '../flight/free-flight'
 import type { Machine, PodView } from '../gameplay-network/protocol'
+import { plotRoute } from '../exploration/chart'
 import { openFieldJournals } from '../exploration/journal-custody'
 import { openFieldMarkers } from '../exploration/marker-custody'
 import { openStarterField } from '../exploration/starter-field'
@@ -47,7 +48,7 @@ import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
 import { openGround } from '../world/ground'
 import { LANDING_SITE } from '../world/landing-pad'
 import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
-import type { Vec3 } from '../world/vector'
+import { scale, type Vec3 } from '../world/vector'
 import { openCrashes } from './crashes'
 import { hazardous, wornInventory } from './exposure'
 import { openFieldwork } from './fieldwork'
@@ -61,7 +62,7 @@ import { AUTOPILOT, autopilotOf, dueProgram, holdView, programFrom, type Hold, t
 import { openOrbitalWrecks } from './orbital-wrecks'
 import { applyChange, captureOnline, emptyWorld, hullsOf, inBerth, inWorld, podReachM, restoreOnline, stepMachines, stepOnline, type Avatar,
   lifecycleScope, type ExpiryRequest, type GatherRequest, type LandedShip, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OfferCheckRequest, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type QueuedStartRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
-import { openLiveWrecks, openScanner } from './scanner'
+import { openLiveWrecks, openScanner, shipM } from './scanner'
 import { besideShip, isStabilizerAction, linkedShips, openStabilizing, reachesMount } from './stabilizing'
 import { decide, keepTrades, settleTrade } from './trades'
 import { abilities, rested, stepVitals } from './vitals'
@@ -142,7 +143,12 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const presence = openPresence(db)
   const { clock = utcClock } = options
   const key = Buffer.from(options.transferKey)
-  const scanner = openScanner(key, flights.secondsAt, epochS => source.sampleTtOffsetS(epochS).bodies, station)
+  /** The frame of every position from the centre of the planet. The planet rests in it, and the star moves. */
+  const planetFrameId = 'planet:' + regionId
+  const scanner = openScanner(key, flights.secondsAt, epochS => {
+    const { bodies, originVelocityMps } = source.sampleTtOffsetS(epochS)
+    return bodies.map(body => ({ ...body, velocityMps: body.id === planetId ? [0, 0, 0] as const : scale(originVelocityMps, -1) }))
+  }, station, starterWorldPublication.revision)
   const runs = db.collection<Run>('characters')
   const presences = db.collection<Presence>('presence_records')
   const pods = db.collection<PodModule>('stasis_pods')
@@ -622,6 +628,15 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const mark = fieldwork.mark(avatar, name, note, landmarkId)
         const revision = await journals.keep(await requireLive(avatar, session), mark, session)
         return { result: { kind: 'marked', mark, revision: String(revision) }, change: { noted: { runId, revision, mark } } }
+      }
+      case 'record-route': {
+        const { routesRevision, kind: _, ...request } = intent
+        const ship = avatar.ownedShipId === undefined ? undefined : commit.effect.world.ships[avatar.ownedShipId]
+        if (!avatar.seated || !ship || avatar.frame.supportId !== ship.shipId) throw Error('Only the seated owner can plot a route')
+        const plotted = plotRoute(request, { scan: commit.effect.sensed!.scans[ship.shipId], shipM: shipM(ship), tick: context.tick.tick,
+          frameId: planetFrameId, catalogRevision: starterWorldPublication.revision })
+        const { revision, route } = await journals.route(await requireLive(avatar, session), Number(routesRevision), plotted, session)
+        return { result: { kind: 'route-recorded', route, revision: String(revision) }, change: { noted: { runId, revision, route } } }
       }
       case 'deploy-marker': {
         const { name, placeId, carriedRevision } = intent
@@ -1172,7 +1187,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     checkpoint: {
       initialState: emptyWorld,
       capture: captureOnline,
-      restore: restoreOnline,
+      restore: (chunks, { tick }) => restoreOnline(chunks, tick),
       clearTransient: state => ({ ...state, queue: [], walks: {}, tools: {}, cargo: {}, storage: {}, assigned: {}, journals: {}, trades: {}, tradeEnds: {}, thrust: {}, machineTick: undefined }),
       apply: (state, recovery) => applyChange(state, JSON.parse(recovery) as WorldChange),
       /** Every recovered avatar belongs to an earlier owner and stays withdrawn. Ships in flight fly on through
@@ -1264,5 +1279,5 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const lootInReach = (lying: readonly LiveLoot[], avatar: Avatar) => lying.filter(container => loot.reaches(avatar, container))
   /** The ship whose scanner a character reads: its own, from the pilot seat. */
   const scannerInUse = ({ ownedShipId, seated, frame }: Avatar) => seated && frame.supportId === ownedShipId ? ownedShipId : undefined
-  return { ...region, gathering, fieldwork, lifetimes, scanner, scannerInUse, lootInReach, podInReach, storageInReach, shipInUse, outside, nearby: walking.nearby, nearest: walking.nearest }
+  return { ...region, gathering, fieldwork, lifetimes, scanner, scannerInUse, lootInReach, podInReach, storageInReach, shipInUse, planetFrameId, outside, nearby: walking.nearby, nearest: walking.nearest }
 }

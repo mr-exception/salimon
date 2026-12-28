@@ -51,7 +51,7 @@ test('a ship in flight shows its height and speed, keeps its fixtures and has no
 
 test('scanner contacts keep the place and time of the pulse that found them, and a wreck lies on the ground', () => {
   const contact = { ...entity('contact:1', 'scanner-contact', [500_000, 40], { contact: { as: 'unknown' } }), revision: '300' }
-  const wreck = entity('wreck:1', 'object', [8, 40], { wreck: true }), scanner = { bodies: ['star'], powered: false }
+  const wreck = entity('wreck:1', 'object', [8, 40], { wreck: true }), scanner = { bodies: ['star'], powered: false, chart: { bodies: '0', routes: '0' } }
   const seen = view([scout(), aboard([.9, -3.6], 'seated'), contact, wreck], { ...ship, scanner })
   const [found] = aboardScout(seen, 'scout')!.scanner!.contacts
   assert.deepEqual([found!.as, found!.positionM[0], found!.ageS], ['unknown', 500_000, (seen.tick - 300) / 60])

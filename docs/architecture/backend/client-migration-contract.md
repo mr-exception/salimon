@@ -44,12 +44,12 @@ Core stays the only authority for identity, registration, sessions and admission
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v19`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v20`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
 3. `provision` creates a character once, and `enter` puts it into the world. A new connection always enters again.
-4. `move`, `walk-to`, `enter`, `read-notebook` and `follow-marker` belong to the connection. Every other request except `sync` carries an operation ID. Asking
+4. `move`, `walk-to`, `enter`, `read-notebook`, `read-chart` and `follow-marker` belong to the connection. Every other request except `sync` carries an operation ID. Asking
    again with the same ID and content, also from a new connection, returns the first outcome. Receipts are kept for seven
    days, and definitive refusals for 24 hours. Doors, standing up and the gathering tool also carry an ID, but only name the wanted state
    and keep no receipt.
@@ -122,6 +122,7 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Manual flight and speed-gated landing | **No.** Replaced by flight programs and free flight. Nobody steers by hand | None | Not offered |
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |
 | Scanner and contacts | Yes, for the owner in the pilot seat | `scanner`, `landing` | `panels`, unit tests |
+| Navigation chart and saved routes | New online. Core keeps and serves them ([contract](backend-architecture.md#navigation-chart)). No screen shows them yet ([#1411](https://github.com/mr-exception/salimon/issues/1411)) | `chart`, `scanner`, `journal-custody` | Codec test |
 | Wrecks | Yes. Everyone can walk in and take what lies there | `flying`, `scanner`, `wrecks` | `journey`, unit tests and `world-view` |
 | Wreck in orbit | New online. Anyone may meet it, stop its turn, dock with it and take what lies there | Wreck, `orbital-wreck`, `scanner` | `journey`, `panels`, unit tests |
 | Lifetimes of loot and wrecks | Yes, by grade. Grade and time left show with the contents in reach, and inside a wreck | `scout-policy`, `loot`, `wrecks` | `panels`, `journey`, unit tests |

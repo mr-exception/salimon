@@ -1264,5 +1264,5 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const lootInReach = (lying: readonly LiveLoot[], avatar: Avatar) => lying.filter(container => loot.reaches(avatar, container))
   /** The ship whose scanner a character reads: its own, from the pilot seat. */
   const scannerInUse = ({ ownedShipId, seated, frame }: Avatar) => seated && frame.supportId === ownedShipId ? ownedShipId : undefined
-  return { ...region, gathering, fieldwork, scanner, scannerInUse, lootInReach, podInReach, storageInReach, shipInUse, outside, nearby: walking.nearby, nearest: walking.nearest }
+  return { ...region, gathering, fieldwork, lifetimes, scanner, scannerInUse, lootInReach, podInReach, storageInReach, shipInUse, outside, nearby: walking.nearby, nearest: walking.nearest }
 }

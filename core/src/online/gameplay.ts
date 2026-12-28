@@ -7,7 +7,7 @@ import { STABILIZER_ID } from '../crafting/equipment'
 import { gearJobTicks } from '../crafting/gear-bench'
 import { resourceInventoryUsage } from '../crafting/resourceInventory'
 import { FABRICATOR_TICKS } from '../crafting/scoutFabricator'
-import { isPhysicalAction, type CargoView, type GameplayResult, type GearView, type LootView, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
+import { isPhysicalAction, type CargoView, type GameplayResult, type GearView, type LifetimeView, type LootView, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
 import { occasionalLog } from '../log'
 import { validatePowerLedger } from '../power/powerLedger'
 import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
@@ -59,8 +59,8 @@ function supportOf(id: string, regionId: string): { readonly shipId: string | nu
   return id === zone ? { shipId: null } : id.startsWith(zone + ':') ? { shipId: null, chart: id.slice(zone.length + 1) } : undefined
 }
 
-const lootView = ({ lootId, revision, contents: { items, equipment, grams } }: LiveLoot): LootView =>
-  ({ id: lootId, revision: String(revision), items, grams, ...(equipment.length && { gear: equipment as readonly GearView[] }) })
+const lootView = ({ lootId, revision, contents: { items, equipment, grams } }: LiveLoot, { grade, expiresAtTick }: LifetimeView): LootView =>
+  ({ id: lootId, grade, expiresAtTick, revision: String(revision), items, grams, ...(equipment.length && { gear: equipment as readonly GearView[] }) })
 
 const exposureView = ({ meters, harm = [] }: Exposure) =>
   ({ radiation: meters ? number(decode(meters.radiation)) : 0, poison: meters ? number(decode(meters.poison)) : 0, harm })
@@ -279,14 +279,14 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const marker = followed.get(connectionId)
       const storage = region.storageInReach(world, own)
       const ship = region.shipInUse(world, own)
-      const loot = region.lootInReach(lying, own)
+      const loot = region.lootInReach(lying, own), wreck = region.lifetimes.around(world, own)
       const assigned = world.assigned[own.runId], pod = region.podInReach(world, own)
       const tool = gathering.progress(world, own.runId), offer = offerOf(world, fence, own.runId)
       const trade = tradeView(world, own.runId), tradeEnd = world.tradeEnds[own.runId], others = partners(world, fence, own)
       return { snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
-          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world, region.scanner.contactId) }), ...(assigned && { podId: assigned.podId }), ...(pod && { pod }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(lootView) }),
+          storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world, region.scanner.contactId) }), ...(assigned && { podId: assigned.podId }), ...(pod && { pod }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(container => lootView(container, wreck ?? region.lifetimes.ofLoot(container))) }), ...(wreck && { wreck }),
         ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),
         ...(climate && { climate }), ...(own.exposure && (own.exposure.meters || own.exposure.harm) && { exposure: exposureView(own.exposure) }),
         ...(scanning !== undefined && { scanner: region.scanner.chart(world, scanning) }),

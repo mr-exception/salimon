@@ -561,6 +561,11 @@ the [D2.1 recovery service](../../../core/src/loot/physical-recovery.ts), all or
 players who want the same thing, one gets it. What does not fit is refused, and so is a module without the
 suit it is installed in. An empty container disappears. Exhausted characters cannot take anything.
 
+Each entry of `self.loot` also has its `grade` and `expiresAtTick`, and `self.wreck` has them for the wreck that the character is in. What lies in a
+wreck shares the values of the wreck. They come from the [lifetimes](../../../core/src/online/lifetimes.ts) that decide about removal, so players see what
+Core acts on. A null tick means that it never disappears, and a null grade that something in it has no known value. After the tick it still stays while
+anyone is within 100 m. A container out of reach, a wreck seen from outside and a scanner contact show neither.
+
 One snapshot shows at most the 64 nearest containers, and the contents of those in reach. That bounds the message and is no
 rule of the game.
 

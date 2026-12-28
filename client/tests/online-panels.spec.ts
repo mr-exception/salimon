@@ -260,7 +260,7 @@ test('dropped belongings can be taken as far as they fit, and never twice', asyn
   await expect(dialog).toContainText('out of reach')
   await page.evaluate(() => {
     const { server } = window
-    server.loot = [{ id: 'loot:1', revision: '0', items: { mineral: 5, biomass: 1 }, grams: 9500, gear: [
+    server.loot = [{ id: 'loot:1', revision: '0', grade: 'uncommon', expiresAtTick: String(server.clock.tick + 6 * 86_400 * 60), items: { mineral: 5, biomass: 1 }, grams: 9500, gear: [
       { id: 'gear:0:theirs', definitionId: 'suit:basic', remaining: '500/1', location: { kind: 'equipped' } },
       { id: 'gear:0:their-module', definitionId: 'module:poison:t1', remaining: '1000/1', location: { kind: 'installed', suitId: 'gear:0:theirs', slot: 0 } }] }]
     server.publish()
@@ -284,6 +284,38 @@ test('dropped belongings can be taken as far as they fit, and never twice', asyn
   })
   await expect(feedback(page)).toHaveText(/contents changed first/)
   expect(await page.evaluate(() => window.server.goods.inventory.items)).toEqual({ mineral: 5, biomass: 2 })
+})
+
+test('dropped belongings and a wreck say their grade and how long they stay, by the time of the server', async ({ page }, info) => {
+  await open(page, 'loot')
+  const dialog = page.getByRole('dialog', { name: 'Dropped belongings' }), pile = dialog.getByRole('region', { name: 'Container' })
+  const show = (change: { grade?: 'common' | 'rare' | 'exceptional' | null; seconds?: number | null; wreck?: boolean }) => page.evaluate(({ grade = 'common', seconds = null, wreck }) => {
+    const { server } = window, lifetime = { grade, expiresAtTick: seconds === null ? null : String(server.clock.tick + seconds * 60) }
+    server.loot = [{ id: 'loot:1', revision: '0', items: { mineral: 5 }, grams: 5000, ...lifetime }]
+    server.wreck = wreck ? { id: 'wreck-1', ...lifetime } : undefined
+    server.publish()
+  }, change)
+  await show({ grade: 'rare', seconds: 29 * 86_400 + 5 * 3600 })
+  await expect(pile).toContainText('Grade: Rare · 29 d 5 h left')
+  await expect(dialog).toContainText('Everything stays for as long as anyone is within 100 m.')
+  await page.screenshot({ path: info.outputPath('loot-lifetime-1280x800.png') })
+  // Time passes on the server only.
+  await page.evaluate(() => { const { server } = window; server.clock = { ...server.clock, tick: server.clock.tick + 6 * 3600 * 60 }; server.publish() })
+  await expect(pile).toContainText('28 d 23 h left')
+  // Taking the best things out lowers the grade, and the age still counts.
+  await show({ seconds: -5 })
+  await expect(pile).toContainText('Grade: Common · Time is up. It disappears once nobody is within 100 m')
+  await show({ grade: 'exceptional' })
+  await expect(pile).toContainText('Grade: Exceptional · Never disappears by itself')
+  await show({ grade: null })
+  await expect(pile).toContainText('Grade: No grade · Never disappears by itself')
+  await page.setViewportSize({ width: 420, height: 800 })
+  await show({ grade: 'rare', seconds: 90 * 60, wreck: true })
+  await expect(dialog.getByText('This wreck and everything in it · Grade: Rare · 1 h 30 min left')).toBeVisible()
+  await expect(pile).not.toContainText('Grade')
+  await page.screenshot({ path: info.outputPath('wreck-lifetime-420x800.png') })
+  await page.evaluate(() => window.server.disconnect())
+  await expect(dialog).toContainText('1 h 30 min left (as last seen)')
 })
 
 test('carried items and loose gear can be dropped, and then lie there for anyone', async ({ page }, info) => {

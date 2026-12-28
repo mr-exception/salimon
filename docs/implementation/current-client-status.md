@@ -136,6 +136,9 @@ answers of Core. Settings has the volumes, also on the start screen.
 [First-use tips and the help window](../specifications/experience/player-experience.md#online-guidance) have their own
 online topics and progress.
 
+Dropped belongings shows the grade and the time left of each container ([`lifetime.ts`](../../client/src/online/lifetime.ts)), or of the wreck that they lie in.
+Inside a wreck the nearby interaction shows the same.
+
 The Trade window opens next to another character that Core lets the player trade with, and from the menu while a trade or a request is open.
 Characters have no public name, so the window tells them apart by their direction on the screen. It shows both offers as Core has them, who
 confirmed them, and whose load would be too full. A present is named as one. Closing the window keeps the trade open.

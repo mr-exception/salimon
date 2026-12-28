@@ -85,15 +85,75 @@ Add these variables and deploy again.
 | `MAIL_PROVIDER`, `AWS_REGION` | `ses`, `us-east-1` |
 | `GAMEPLAY_TIME_SERVERS` | Optional. Your time servers, separated by spaces. The default is `pool.ntp.org` |
 
-Core needs about ten seconds to trust its clock. Then this must answer `{"status":"ready","database":"ready"}`:
+Core needs about ten seconds to trust its clock. Then the answer to this must start with `{"status":"ready","database":"ready"`:
 
 ```sh
 curl https://core.salimon.net/api/v1/health/ready
 ```
 
-**Mail.** Core only queues mail. Without the [mail worker](../../../core/B1-validation.md#operations-and-staging-handoff-1064) nobody receives a
-verification or password reset message. An account with an unverified address can play for seven days. Google accounts whose address Google vouches for
-need no verification. So testers can start with Google, and the worker can follow.
+### Mail
+
+Core queues mail, and two roles do the rest: the *worker* sends it and looks after password resets, account recovery, reminders and deleted accounts. The
+*events* role reads bounces and complaints and blocks those addresses. Without the worker nobody receives a verification or password reset message. Testers can
+start with Google meanwhile, because accounts whose address Google vouches for need no verification.
+
+For the private launch run both inside the Core application. They need no application, domain, port or start command of their own. The start command stays the
+image's own. Add these variables to Core and deploy again:
+
+| Variable | Value |
+| --- | --- |
+| `MAIL_WORKER_EMBEDDED`, `MAIL_EVENTS_EMBEDDED` | `true`. Each can also be on alone |
+| `SES_CONFIGURATION_SET`, `SES_SNS_TOPIC_ARN` | The names in the SES and SNS consoles |
+| `SES_SQS_QUEUE_URL` | The queue from the [AWS setup](../../../core/B1-validation.md#aws-setup). Only for the events role |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The keys of the identity below. Keep them only in Coolify and your password manager |
+
+`MAIL_PROVIDER`, `AWS_REGION`, the keys and the database stay as they are. In `compose.staging.yml` the last two are named `CORE_STAGING_MAIL_ACCESS_KEY_ID` and
+`CORE_STAGING_MAIL_SECRET_ACCESS_KEY`.
+
+**AWS identity.** Create one IAM user for this Core with only this policy. Replace the angle brackets. It can send from this one address and read this one queue:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": "ses:SendEmail",
+    "Resource": [
+      "arn:aws:ses:<region>:<account>:identity/salimon.net",
+      "arn:aws:ses:<region>:<account>:configuration-set/<SES_CONFIGURATION_SET>"
+    ],
+    "Condition": {"StringEquals": {"ses:FromAddress": "noreply@salimon.net"}}
+  }, {
+    "Effect": "Allow",
+    "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"],
+    "Resource": "arn:aws:sqs:<region>:<account>:salimon-ses-events-queue"
+  }]
+}
+```
+
+**What you give up for now.** One process holds the sign-in keys, the database login and the AWS keys, so a break-in into Core reaches all of them. Separate
+applications keep them apart. That is why the split stays available, and why the policy above must stay this small.
+
+**Move from separate mail applications.**
+
+1. Take a backup of the database. The move changes no data.
+2. Stop the separate mail worker and queue applications in Coolify and turn off their automatic deployment. Their logs must end with `core.mail_worker_stopped`
+   and `core.mail_events_stopped`.
+3. Compare `MAIL_PAYLOAD_KEY`, `MAIL_SUPPRESSION_KEY`, `AUTH_ABUSE_KEY`, `MONGODB_DATABASE`, `AWS_REGION` and the SES values with Core's. They must be the same, or
+   Core cannot open the mail that waits.
+4. Add the variables above to Core and deploy it. It waits for no other step, because mail and events stay in the database and in the queue meanwhile.
+5. Check it as below. Delete the old applications and their AWS keys only when mail has worked for a few days.
+
+If an old worker runs by mistake, no mail is lost: each one belongs to one worker at a time, and blocking an address twice changes nothing. But it uses memory for nothing.
+The commands `worker` and `sqs` refuse to start with the variables of a Core that has their role. An application with its own variables cannot know, so step 2 matters.
+
+**Check.** The readiness address now ends with `"mail":{"worker":"running","sqs":"running"}`. `starting` turns into `running` within about 20 seconds. `degraded` names a
+fault that never stops the game: [what each state means](../../../core/B1-validation.md#mail-inside-core-1384). Then request a password reset for your own account.
+
+**Back to separate applications.** Set both variables to `false` and deploy Core first. When its log shows `core.mail_role_stopped` for both roles, start the separate
+applications with the commands `node dist/mail/main.js worker` and `node dist/mail/main.js sqs`, from the same image and with the same keys. Give each its own AWS identity and
+database login again, as in the [mail runbook](../../../core/B1-validation.md#operations-and-staging-handoff-1064), and remove the AWS keys from Core. Do the same when mail
+needs its own server or its own limits later.
 
 ## 4. Deploy the client
 

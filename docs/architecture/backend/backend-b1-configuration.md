@@ -111,6 +111,12 @@ the running services. Restrict the SNS consumer to index metadata reads and
 suppression/outbox writes. Give SES permissions only to the mail worker.
 Provision shared mail and abuse keys where the runbook requires them.
 
+For the private launch the owner chose one Core application that also runs the
+mail worker and the queue consumer ([#1382](https://github.com/mr-exception/salimon/issues/1382)).
+Its one AWS identity may only send as the approved sender and use the one queue.
+The [hosting guide](private-launch-hosting.md#mail) has the policy, the move and
+the way back. The separate identities above stay the target for the split.
+
 ## Validation before real-user rollout
 
 - SES: verify DNS and regional sending approval; send controlled test emails; exercise retries, bounce and complaint handling; configure quota and billing alerts.

@@ -67,9 +67,10 @@ export AWS_REGION=us-east-1
   assert.equal(worker.environment.AWS_ACCESS_KEY_ID, "fixture")
   for (const service of [core, worker, sns]) assert.equal(service.environment.AWS_REGION, "us-east-1")
   assert.equal(migration.environment.AWS_REGION, undefined)
+  // In split mode Core gets no AWS credentials.
   for (const service of [core, sns, migration]) {
-    assert.equal(service.environment.AWS_ACCESS_KEY_ID, undefined)
-    assert.equal(service.environment.AWS_SECRET_ACCESS_KEY, undefined)
+    assert(!service.environment.AWS_ACCESS_KEY_ID)
+    assert(!service.environment.AWS_SECRET_ACCESS_KEY)
   }
   assert.equal(sns.stdin_open, true)
   assert.equal(sns.environment.AUTH_ABUSE_KEY, undefined)
@@ -99,9 +100,40 @@ export AWS_REGION=us-east-1
   for (const name of ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"]) {
     assert.equal(environment[name], "queue-fixture")
     assert.equal(worker.environment[name], "fixture")
-    assert.equal(core.environment[name], undefined)
+    assert.equal(core.environment[name], "")
   }
-  for (const service of [core, worker]) assert.equal(service.environment.SES_SQS_QUEUE_URL, undefined)
+  assert.equal(worker.environment.SES_SQS_QUEUE_URL, undefined)
+  const { loadEmbeddedMailConfig } = require("./dist/mail/embedded")
+  assert.deepEqual(loadEmbeddedMailConfig(core.environment, loadConfig(core.environment)), {})
+'
+# One application: Core runs both roles with its own identity, and the services for them refuse the same environment.
+single=(env AUTH_ENABLED=true MAIL_WORKER_EMBEDDED=true MAIL_EVENTS_EMBEDDED=true SES_CONFIGURATION_SET=fixture
+  MAIL_PAYLOAD_KEY="$(printf %032d 1 | base64)" MAIL_SUPPRESSION_KEY="$(printf %032d 2 | base64)" AUTH_ABUSE_KEY="$(printf %032d 3 | base64)"
+  CORE_STAGING_MAIL_ACCESS_KEY_ID=mail-fixture CORE_STAGING_MAIL_SECRET_ACCESS_KEY=mail-fixture CORE_STAGING_MAIL_SESSION_TOKEN=mail-fixture)
+"${single[@]}" "${compose[@]}" config --format json | node --input-type=commonjs -e '
+  const assert = require("node:assert/strict")
+  const { loadConfig } = require("./dist/config")
+  const { loadEmbeddedMailConfig } = require("./dist/mail/embedded")
+  const { services } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+  assert.deepEqual(Object.keys(services), ["core"])
+  const { core } = services
+  const { worker, sqs } = loadEmbeddedMailConfig(core.environment, loadConfig(core.environment))
+  assert.deepEqual([worker.mode, worker.region, worker.configurationSet], ["ses", "us-east-1", "fixture"])
+  assert.equal(sqs.queueUrl, process.env.SES_SQS_QUEUE_URL)
+  for (const name of ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"]) assert.equal(core.environment[name], "mail-fixture")
+  assert.equal(core.stop_grace_period, "1m0s")
+  assert.deepEqual([core.ports, core.expose, core.command ?? null], [undefined, ["3000"], null])
+'
+"${single[@]}" "${compose[@]}" --profile auth-mail --profile mail-events config --format json | node --input-type=commonjs -e '
+  const assert = require("node:assert/strict")
+  const { spawnSync } = require("node:child_process")
+  const { services } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+  for (const [name, variable] of [["mail-worker", "MAIL_WORKER_EMBEDDED"], ["mail-events", "MAIL_EVENTS_EMBEDDED"]]) {
+    const { command, environment } = services[name]
+    const { status, stderr } = spawnSync(command[0], command.slice(1), { env: { PATH: process.env.PATH, ...environment }, encoding: "utf8" })
+    assert.equal(status, 1)
+    assert.equal(JSON.parse(stderr).variable, variable)
+  }
 '
 env -u SES_SQS_QUEUE_URL "${compose[@]}" --profile mail-events config --format json | node --input-type=commonjs -e '
   const { isMailQueueUrl } = require("./dist/mail/sqs")

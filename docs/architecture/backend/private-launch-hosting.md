@@ -147,7 +147,7 @@ After a kill the log shows a few `core.startup_failed` lines, until the dead pro
 
 ## When it does not start
 
-Core names the reason in its log, never a secret. [Find the cause of a failure](../../../core/README.md#find-the-cause-of-a-failure) lists the records for a running game.
+Core names the reason in its log, never a secret. [Find the cause of a failure](../../../core/README.md#find-the-cause-of-a-failure) lists the records for a running game, and [phases and categories](../../../core/README.md#phases-and-categories) tells where to look when Core or the mail worker does not start.
 
 | Log or symptom | What to do |
 | --- | --- |

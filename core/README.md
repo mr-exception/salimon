@@ -456,12 +456,15 @@ the category changes or a successful probe logs recovery.
 
 Every record is one line of JSON, written by [`log.ts`](src/log.ts). `info` goes to
 stdout, `warn` and `error` go to stderr. A record has `time`, `level` and
-`event`, and an `error` whenever another failure caused it.
+`event`, and an `error` whenever another failure caused it. The end of a process
+or command also has its `component` (`core`, `hosting` or `mail`), the `phase` in
+which it failed and, for commands, the `command`.
 
 Example records:
 
 ```json
-{"time":"2026-12-28T10:00:00.000Z","level":"error","event":"core.startup_failed","phase":"listen","category":"bind_address_in_use","error":{"name":"Error","code":"EADDRINUSE"}}
+{"time":"2026-12-28T10:00:00.000Z","level":"error","event":"core.startup_failed","component":"core","phase":"listen","category":"bind_address_in_use","error":{"name":"Error","code":"EADDRINUSE"}}
+{"time":"2026-12-28T10:00:00.000Z","level":"error","event":"core.mail_command_failed","component":"mail","command":"worker","phase":"configuration","category":"configuration_invalid","variable":"SES_SNS_TOPIC_ARN","error":{"name":"ConfigError","message":"Invalid Core configuration","at":["src/mail/config.ts:44"]}}
 {"time":"2026-12-28T10:00:00.000Z","level":"warn","event":"core.database_readiness_failed","category":"tls_ca_file_missing","error":{"name":"Error","code":"ENOENT"}}
 {"time":"2026-12-28T10:00:00.000Z","level":"error","event":"core.request_failed","status":503,"method":"POST","route":"/api/v1/auth/register","requestId":"33b6aa89-c9ff-4484-9092-827d4dc4adb3","category":"dns_lookup_failed","error":{"name":"Error","message":"Password screening unavailable","at":["src/auth/password.ts:51"],"cause":{"name":"TypeError","cause":{"name":"Error","code":"ENOTFOUND"}}}}
 ```
@@ -495,6 +498,30 @@ fixed words and item names. Log through `log()` and pass the caught error.
 Use `occasionalLog()` for what a client can repeat at will. It counts what it
 leaves out in `repeated`.
 
+### Phases and categories
+
+Core starts in the phases `configuration`, `gameplay_setup`, `application_setup` and `listen`. A mail command goes through `command`,
+`configuration`, `database_connection` and `database_schema`. Then `sqs` is in `queue`, `sns` in `input` and `notification`, and the worker in
+`provider_setup` and its repeated work: `reminders`, `purge`, `password_resets`, `account_recovery` and `delivery`.
+
+| Category | Meaning | Look at |
+| --- | --- | --- |
+| `configuration_invalid` | `variable` is missing or malformed. Its value is never logged | The environment variables of this application in Coolify |
+| `dns_lookup_failed`, `connection_refused`, `connection_reset`, `timeout`, `network_unreachable`, `server_selection_failed` | Nothing usable answered | Host names, networks and firewalls. The phase or event tells whether it was MongoDB or a provider |
+| `database_authentication_failed`, `database_permission_denied` | MongoDB rejected the login, or its role lacks a right | User, password, `authSource` and roles of this application's `MONGODB_URI` |
+| `tls_…` | The certificate or the CA file | The mounted CA file and the names in the certificate |
+| `database_not_replica_set`, `no_writable_primary` | MongoDB answered, but cannot take transactions | The replica set |
+| `database_schema_outdated` | The indexes of this version are missing | Run the [migrations](../docs/architecture/backend/private-launch-hosting.md) with the operator's account |
+| `aws_credentials_missing`, `aws_credentials_rejected`, `aws_credentials_expired` | No, wrong or old AWS credentials | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` |
+| `aws_access_denied` | The identity is known but may not do this | Its IAM policy: SES sending or the SQS queue |
+| `aws_resource_missing` | The queue or configuration set does not exist in this region | `SES_SQS_QUEUE_URL`, `SES_CONFIGURATION_SET`, `AWS_REGION` |
+| `aws_throttled`, `aws_service_unavailable` | AWS asks to slow down or has a fault | Nothing. Core tries again |
+| `mail_sender_unverified`, `mail_sending_disabled`, `mail_rejected` | SES refuses the sender, the account or this mail | The SES console: identity, sandbox and account status |
+| `aws_request_refused`, `unexpected_error`, `multiple_failure_signals` | No safe summary | `error.name`, `error.code` and `error.at` of the same record |
+
+In Coolify, open **Logs** of the application and look for the last record with `"level":"error"`. An application that keeps restarting ends with
+`core.mail_command_failed`, `core.invalid_configuration`, `core.startup_failed` or `core.crashed` each time.
+
 ### Find the cause of a failure
 
 | Symptom | Records | What they tell |
@@ -507,6 +534,7 @@ leaves out in `repeated`.
 | An action does nothing | `core.request_denied`, `core.request_unavailable` | The rule that refused it, or the state of the world that could not take it |
 | Nobody can join | `core.gameplay_refused` | `cause`, such as `full`, `origin` or an untrusted proxy |
 | Sign-in or registration fails | `core.request_failed`, `core.request_refused`, `core.captcha_refused`, `core.captcha_check_failed` | The failed dependency. `codes` are the error codes of Turnstile |
+| The mail application restarts | `core.mail_command_failed` | The `phase` that failed, the `category` and, for the configuration, the `variable` |
 | Mail does not arrive | `core.mail_delivery_failed`, `core.mail_dropped`, `core.mail_unreadable` | The outcome for one `mailId`, which is also the `outbox_id` tag in SES |
 | The container restarts | `core.crashed`, `core.process_ended`, `core.simulation_restart` | The fatal error, the signal that ended Core, or why it was restarted |
 

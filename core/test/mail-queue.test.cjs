@@ -187,11 +187,11 @@ test('failed acknowledgement is safe to redeliver', async () => {
 })
 
 test('queue outage backs off up to the limit, recovers and resets', async () => {
-  const outage = Object.assign(new Error(`Denied for ${queueUrl}`), { name: 'AccessDenied' })
+  const outage = Object.assign(new Error(`Denied for ${queueUrl}`), { name: 'AccessDenied', $metadata: { httpStatusCode: 403 } })
   const result = await consume([...Array(8).fill(outage), [], outage, []], { handle: async () => {} })
   assert.deepEqual(result.sleeps, [1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 1000])
   const { error, ...report } = result.reports[1]
-  assert.deepEqual(report, { level: 'warn', event: 'core.mail_queue_unavailable', category: 'AccessDenied' })
+  assert.deepEqual(report, { level: 'warn', event: 'core.mail_queue_unavailable', category: 'aws_access_denied' })
   assert.equal(error.name, 'AccessDenied')
   assert.doesNotMatch(JSON.stringify(result.reports), /123456789012/)
 })

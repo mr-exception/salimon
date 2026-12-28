@@ -12,6 +12,6 @@ async function migrate() {
 }
 
 void migrate().catch(error => {
-  logCommandFailure('core.account_index_migration_failed', error)
+  logCommandFailure('core.account_index_migration_failed', error, { component: 'core', command: 'account_migration' })
   process.exitCode = 1
 })

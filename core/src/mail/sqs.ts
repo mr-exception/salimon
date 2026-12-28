@@ -41,7 +41,7 @@ export function isMailQueueUrl(value: string, region: MailRegion) {
 function category(error: unknown) {
   const known = errorCategory(error)
   if (known !== 'unexpected_error') return known
-  // AWS error names are fixed identifiers. Messages can contain account details and are never reported.
+  // Name an AWS error that has no category. Its names are fixed identifiers. Messages can contain account details and are never reported.
   const name = error instanceof Error ? error.name : ''
   return /^[A-Za-z]{1,64}$/.test(name) ? name : known
 }

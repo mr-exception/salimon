@@ -48,6 +48,33 @@ Owner-reported on 2026-12-22. **Configured** means the owner says the resource o
 | Ingress, policy and client preview | Current public origins known; remaining auth configuration deferred. | Determine literal immediate reverse proxy addresses (`AUTH_TRUSTED_PROXY_IPS`) and restrict ingress; set approved `TERMS_VERSION`, `PRIVACY_POLICY_VERSION`, minimum age, support/contact and policy URLs. Add remaining client build variables `VITE_B1_PREVIEW_API_ORIGIN`, `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION`, `VITE_B1_TERMS_URL`, `VITE_B1_PRIVACY_URL` for the private preview. |
 | Runtime and qualification | Existing Core remains health-only for this rollout; no auth activation/restart or mail-worker deployment reported. | Apply account migration explicitly, run independent mail worker and notification intake, enable auth only in private staging after preflight, rebuild preview, perform revision-bound live tests and record results. Public activation remains gated on [B1 validation](../../../core/B1-validation.md#owner-staging-qualification-1202) and launch policy. |
 
+### Deferred security hardening: MongoDB runtime identities (2026-12-28)
+
+During the owner-operated Coolify setup, a read-only connection-status check
+showed that Core uses the MongoDB server-wide `root` role. A separate
+database-scoped mail-worker identity was created, but the owner reported that
+the worker configuration temporarily reuses Core's existing database
+credentials. The owner deferred the credential separation as a security
+improvement. This is a temporary private-setup exception, not evidence that
+the deployment meets the least-privilege or public-launch qualification gates.
+
+Outstanding work before public rollout:
+
+- Provision and verify a non-administrative Core runtime identity scoped to the
+  production database and its required operations.
+- Switch the mail worker to its separate database-scoped identity; verify the
+  worker's index checks, delivery, recovery and account-maintenance operations.
+- Give the SNS/SQS consumer its own restricted identity for index metadata
+  reads and suppression/outbox writes. Keep migration-only index-management
+  credentials separate from all continuously running services.
+- Back up the database, switch the runtime URIs securely without changing the
+  database, TLS or replica-set contract, and verify readiness, mail processing,
+  gameplay persistence and denial of administrative operations. Rehearse
+  rollback before retiring or rotating the formerly shared credentials.
+- Record nonsecret verification results in [#1220](https://github.com/mr-exception/salimon/issues/1220)
+  and the [B1 qualification record](../../../core/B1-validation.md#owner-staging-qualification-1202).
+  Do not treat this deferral as a waiver of those requirements.
+
 ### AWS region contract
 
 The owner selected `us-east-1` instead of the earlier Frankfurt setup. `AWS_REGION`

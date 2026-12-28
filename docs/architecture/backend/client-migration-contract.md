@@ -23,6 +23,8 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 | Items, gear, energy, machines, health, death | Showing them. A change counts once its receipt says `accepted` |
 | What a player may see | Drawing it. Nothing else may be inferred or loaded from local saves |
 
+The approved next account-screen change is the [same-tab Google continuation and conventional sign-in form](backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28). It is not yet delivered. Core remains the only authority for provider identity, registration completion, sessions and gameplay admission.
+
 ## Messages
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page

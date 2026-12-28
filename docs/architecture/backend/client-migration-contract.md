@@ -27,6 +27,9 @@ Public online play stays off. Nothing here is evidence from a hosted server.
 
 The game and the account preview share the screens of the [approved sign-in](backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28).
 Core stays the only authority for identity, registration, sessions and admission.
+The [Deep Space menu design](../../specifications/experience/player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28)
+is the approved future presentation: after authentication, the lobby and account management
+are separate surfaces. The flow and security requirements below remain authoritative.
 
 - The first screen has the username or email, the password, **Sign in**, **Forgot password?**, **Create account** and
   one **Continue with Google**. Other requests by mail are under **Other account help**.

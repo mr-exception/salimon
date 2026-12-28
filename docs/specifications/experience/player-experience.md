@@ -9,7 +9,7 @@ status: mixed-contract
 > **Navigation target updated:** [orbital navigation and interactive 3D world view](../navigation/navigation-design.md) supersede earlier future ship-camera and flight-control assumptions. Retain all compatible design and art requirements.
 Approved phase 6, 2026-11-26. Future presentation targets; preserve [narrative](../narrative/narrative-and-lost-journey.md), [Archive](../narrative/archive-recovery-and-navigation.md), [endgame](../narrative/absenat-and-hall.md), [HUD](hud-ui-style-guide.md) and actual gameplay/save contracts.
  
-Minimal cinematic main menu with celestial background/static reduced-motion option; Continue, New journey, Settings, Credits; no spoilers, promotions or forced accounts. Playable awakening with short fade, unfamiliar environment, equipment, Scout shelter, physical investigation and fragmented records; actual approved start conditions govern. Optional short contextual first-use guidance for movement/right click, gathering, weight/storage, Core, crafting, hazards, cockpit, takeoff; dismiss without immediate repeat, completion tracked on actual action, preserve preferences, new mechanic guidance, searchable/reopenable help by category. No mandatory tutorial campaign.
+The shipped online menu follows the [Deep Space target](#deep-space-online-menu-owner-approved-target-2026-12-28); the local development/test menu retains Continue and New journey. No spoilers or promotions. Playable awakening with short fade, unfamiliar environment, equipment, Scout shelter, physical investigation and fragmented records; actual approved start conditions govern. Optional short contextual first-use guidance for movement/right click, gathering, weight/storage, Core, crafting, hazards, cockpit, takeoff; dismiss without immediate repeat, completion tracked on actual action, preserve preferences, new mechanic guidance, searchable/reopenable help by category. No mandatory tutorial campaign.
 Self-directed immediate needs, personal objectives and narrative leads; no compulsory quests, XP gates, daily missions or permanent quest arrows. Progress through equipment, knowledge and continuous expansion of same Scout; no packaged ship classes. Prepare future character/ship naming, suit cosmetics and personal decorations, not initial character creation/customization UI.
 Narrative through physical places, records, signals, Archive and rare sites; distinguish confirmed, incomplete, unverified and corrupted; no forced explanations. Searchable structured Archive (recovered facts) separate from expedition journal (player observations/visits); respect scanner knowledge. Discovery confirmation scaled to significance, optional notes, restrained music for major discoveries, no confetti or artificial rewards. During travel support existing onboard actions, truthful location, velocity, destination, estimated duration if calculable, energy and warnings; no new autopilot/time acceleration. Jump Drive quantum staging follows approved separate contract.
 Initial loading truthful progress/error/retry, no artificial delay; seamless ordinary movement/door/flight, short sensor transition. Pause menu Resume, Settings, Controls/help, Return to main; preserve current pause semantics, future multiplayer separate. Settings independent of journey: graphics, audio, controls, accessibility, general/tutorial/language. Persistent preferences, accessible scale, key/mouse settings subject to existing controls. Autosaves use existing persistence, temporary verified saving indicator, truthful failure and recovery, Continue, confirmation before destruction; no new slots/cloud checkpoints. Refresh restores valid save, single-writer tabs, compatible update, GPU recovery, missing asset fallback/essential error, unsupported browser explanation, corrupted save safe options; never silently reset/overwrite. 
@@ -37,7 +37,90 @@ not alter the pilot's position, inventory, clock or saved game.
 
 ## Main menu and pause
 
-The root page opens the main menu. Continue opens the existing expedition through
+### Deep Space online menu (owner-approved target, 2026-12-28)
+
+**Status:** approved presentation and navigation target; not a claim that the redesigned
+screens are implemented. The shipped game requires a Core session. The
+[authentication contract](../../architecture/backend/backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28)
+and [client migration contract](../../architecture/backend/client-migration-contract.md#sign-in-screens-1402)
+retain authority for identity, admission, registration and account lifecycle.
+The local Continue/New journey behavior below is a development/test fixture only.
+
+**Art direction.** Use the owner-selected Deep Space concept: dark navy and near-black
+surfaces, cinematic blue planetary light, restrained ice-blue/cyan actions, thin subtle
+borders, matte/translucent panels, readable modern sans-serif typography and generous
+negative space. Keep the existing Salimon wordmark and shared functional color meanings
+from the [HUD style guide](hud-ui-style-guide.md); avoid excessive neon, decorative
+grids, fake instrumentation, promotional copy, lore spoilers or visual noise.
+Illustrative starting swatches: background `#080E19`, panel `#15253B`,
+accent `#5CC8E8`, text `#E6EDF5`; contrast and semantic states take precedence.
+This is menu artwork, not a change to the illustrated world or physical Scout model.
+
+**Approved background assets.** These three original AI-generated static illustrations
+were previewed and approved by the owner on 2026-12-28. They are decorative concept art
+(not a gameplay screenshot or representation of a player's actual location/ship).
+The deployed WebP images live under `client/public/assets/menu/` and are served from
+`/assets/menu/`; no remote image requests, runtime AI generation or gameplay atlas.
+
+| Context | Approved artwork | Composition |
+| --- | --- | --- |
+| Anonymous authentication (sign-in, register, Google completion, recovery/help) | [authentication.webp](../../../client/public/assets/menu/authentication.webp) | Luminous blue planetary limb on right; dark left form area |
+| Authenticated main menu/lobby | [lobby.webp](../../../client/public/assets/menu/lobby.webp) | Small exploratory spacecraft in orbit, right-aligned; quiet left navigation |
+| Account management, settings and credits | [account-settings.webp](../../../client/public/assets/menu/account-settings.webp) | Subdued dark starfield suitable for dense readable forms |
+
+Use a CSS cover/crop with a deliberate focal position, dark fallback and a contrast
+scrim as needed. Do not stretch the image, animate the entire scene, or mount a
+3D renderer for the menu. Reduced-motion mode must remain static; any optional
+transitions must respect system and player preferences. Load only the relevant
+background; reuse the account/settings asset and avoid downloading all three on first
+paint. Missing artwork must not prevent use of any control.
+
+**Separate screen families.**
+
+- **Authentication:** cinematic welcome screen, compact independently framed form on
+  the darker side, readable labels, prominent Sign in and one Continue with Google,
+  Create account and recovery links. Separate registration and Google completion screens;
+  keep all required fields, consent, Turnstile, status, retries and navigation defined by
+  the auth contract. No account-management actions or game-admission controls while
+  anonymous. No extra sign-in step after a successful authoritative Google callback.
+- **Signed-in lobby:** dedicated welcome/main menu, not an account form. Prominent
+  **Enter the world** for Core-eligible accounts, Account, Settings, Credits, About and
+  Sign out. Show available account/character information only from authoritative existing
+  data; do not invent a character roster, customization, stats or a new character API.
+  When admission is unavailable, state the actual reason/status and relevant next action
+  without entering the world. Signing out or session expiry returns to authentication,
+  and returning from the world retains the correct session state.
+- **Account management:** separate navigable settings surface with Profile, Security and
+  Connected Accounts; clear back/return to lobby. Profile includes immutable username,
+  verification state/deadline and supported email change. Security includes supported
+  password setup/change, session list/revocation and sign out all sessions. Connected
+  Accounts exposes existing explicit Google link/unlink behavior and restrictions.
+  Isolate destructive account deletion behind clear consequence and explicit confirmation.
+  Never show fabricated email/password/provider details: render only fields the current
+  contract exposes. Do not introduce credential persistence, user enumeration, or new
+  backend endpoints just to populate the design.
+- **Game settings and credits:** dedicated organized presentation for the existing Graphics,
+  Audio, Controls, Accessibility and General controls (only actual supported settings);
+  credits and About remain reachable. Preserve current preference persistence, gameplay
+  pause/return behavior and the pre-auth availability of settings/credits/About.
+
+**Acceptance.** Use shared components/tokens and preserve semantics, keyboard traversal,
+visible focus, announcements, pending and error/empty states, password-manager compatible
+forms and safe destructive confirmations. At the supported desktop viewport sizes and
+interface scales, layouts must reflow without cropped controls or horizontal overflow;
+at smaller widths, prioritize an accessible form/scrollable settings over artwork (mobile
+gameplay remains deferred). Collect actual built-client captures for signed-out, manual and
+Google registration, authenticated lobby, each account section, settings, loading/errors,
+and reduced motion. Verify the isolated Core/synthetic-provider workflow, admission,
+recovery, account actions, session expiry, preference persistence and no local-game
+production regression. Live Google qualification remains owner-run. Use the existing
+[acceptance](../../engineering/acceptance-policy.md) and
+[verification](../../engineering/verification-workflow.md) policies; generated design art
+does not approve a screenshot baseline or establish implemented behavior.
+
+### Local development/test menu and pause
+
+The local development/test root page opens the main menu. Continue opens the existing expedition through
 the same browser save lock and decoder used by the expedition route. The
 opening status follows the actual storage operation. If another tab holds the
 save or the expedition cannot load, the menu shows the failure and offers a

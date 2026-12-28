@@ -14,6 +14,8 @@ status: mixed-contract
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
 **Status:** Approved presentation/style contract for the active React/browser client. The #826 shared foundation supplies scoped tokens, typed primitives and development fixtures; **#827 adopts compact 2D survival/inventory/context surfaces; other view migrations remain future work**. Existing production UI continues to operate until its own implementation issues are merged and verified. Screenshot generation does not approve a visual baseline.
 
+The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
+
 ## 1. Identity and authority
 
 **Equipment feels physical; information feels projected.** Salimon is a grounded, solitary science-fiction expedition. The environment, character, Scout and celestial phenomena remain the artwork; UI is a legible instrument supporting the player's understanding and actions, not a second spectacle.

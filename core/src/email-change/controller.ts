@@ -4,6 +4,7 @@ import {
   ServiceUnavailableException, UnauthorizedException,
 } from '@nestjs/common'
 import { genericAuthAccepted, genericAuthFailure } from '../auth/abuse'
+import { log } from '../log'
 import { ACCOUNT_SESSIONS, SESSION_ORIGINS, accessCookie, cookie, header, type Request } from '../sessions/controller'
 import type { accountSessions } from '../sessions/service'
 import type { accountEmailChanges } from './service'
@@ -64,8 +65,8 @@ export class EmailChangeController {
     if (!this.origins.includes(origin) && !(allowApi && origin === this.apiOrigin)) {
       throw new ForbiddenException(genericAuthFailure)
     }
-    const current = await this.sessions.context(cookie(req, accessCookie)).catch(() => {
-      throw new ServiceUnavailableException(genericAuthFailure)
+    const current = await this.sessions.context(cookie(req, accessCookie)).catch(cause => {
+      throw new ServiceUnavailableException(genericAuthFailure, { cause })
     })
     if (!current) throw new UnauthorizedException(genericAuthFailure)
     if (!this.sessions.validCsrf(current.sessionId, header(req, 'x-csrf-token'))) {
@@ -80,9 +81,7 @@ export class EmailChangeController {
   async request(@Body() body: unknown, @Req() req: Request) {
     const current = await this.current(req)
     const email = field(body, 'email', 254)
-    await this.changes.request(current, email, req.ip).catch(() => {
-      process.stderr.write(JSON.stringify({ level: 'warn', event: 'core.email_change_request_failed' }) + '\n')
-    })
+    await this.changes.request(current, email, req.ip).catch(error => log('warn', 'core.email_change_request_failed', {}, error))
     return { message: genericAuthAccepted }
   }
 
@@ -104,8 +103,8 @@ export class EmailChangeController {
   async confirm(@Body() body: unknown, @Req() req: Request) {
     const current = await this.current(req, true)
     const token = field(body, 'token', 43)
-    const confirmed = await this.changes.confirm(current, token, req.ip).catch(() => {
-      throw new ServiceUnavailableException(genericAuthFailure)
+    const confirmed = await this.changes.confirm(current, token, req.ip).catch(cause => {
+      throw new ServiceUnavailableException(genericAuthFailure, { cause })
     })
     if (!confirmed) throw new BadRequestException(genericAuthFailure)
   }

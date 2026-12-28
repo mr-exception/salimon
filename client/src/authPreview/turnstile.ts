@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { report } from '../clientLog.ts'
 
 interface TurnstileApi {
   render: (element: HTMLElement, options: { sitekey: string; action: string; callback: (token: string) => void;
-    'expired-callback': () => void; 'error-callback': () => void }) => string
+    'expired-callback': () => void; 'error-callback': (code?: string) => void }) => string
   remove: (id: string) => void
   reset: (id: string) => void
 }
@@ -39,9 +40,12 @@ export function useTurnstile(action?: 'register' | 'oidc' | 'login') {
       const id = api.render(mount, { sitekey, action,
         callback: value => { if (active) { setToken(value); setError(false) } },
         'expired-callback': () => { if (active) setToken('') },
-        'error-callback': () => { if (active) { setToken(''); setError(true) } } })
+        'error-callback': code => {
+          report('error', 'captcha failed', { code })
+          if (active) { setToken(''); setError(true) }
+        } })
       widget.current = { api, id }
-    }).catch(() => { if (active) setError(true) })
+    }).catch((error: unknown) => { report('error', 'captcha did not load', {}, error); if (active) setError(true) })
     return () => {
       active = false
       if (widget.current) widget.current.api.remove(widget.current.id)

@@ -1,11 +1,13 @@
 import type { ClientSession } from 'mongoose'
 import { utcClock, type Clock } from './lifecycle'
 import type { openAccountRepository } from './repository'
+import { occasionalLog } from '../log'
 import { protectedPayload } from '../mail/protected-payload'
 
 type Repository = Awaited<ReturnType<typeof openAccountRepository>>
 type Kind = 'reset' | 'reactivation'
 const capacity = 32
+const logFull = occasionalLog()
 const requestLifetime = { reset: 30 * 60_000, reactivation: 60 * 60_000 }
 
 export function recoveryIngress<T>(repository: Repository, key: Buffer, kind: Kind, clock: Clock = utcClock) {
@@ -30,6 +32,7 @@ export function recoveryIngress<T>(repository: Repository, key: Buffer, kind: Ki
           if ((error as { code?: number }).code !== 11000) throw error
         }
       }
+      logFull(kind, 'warn', 'core.recovery_queue_full', { kind, capacity })
       return false
     },
 

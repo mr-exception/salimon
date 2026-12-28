@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, Server } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
+import { log, occasionalLog } from '../log'
 import { accessCookie, cookie } from '../sessions/controller'
 import {
   decodeGameplayCommand, encodeGameplayMessage, gameplayPath, gameplaySubprotocol, gameplayVersion, unsupportedVersion,
@@ -59,6 +60,10 @@ type Options = GameplayTransport & {
   secure?(request: IncomingMessage): boolean
 }
 
+type Details = Readonly<Record<string, unknown>>
+/** Ends that are nobody's fault. */
+const expectedEnds = new Set(['Connection closed', 'Session replaced', 'Session unavailable', 'Core shutting down'])
+
 interface Peer {
   stop(code: number, reason: string, end?: ConnectionEnd): void
   refresh(): Promise<void>
@@ -94,16 +99,21 @@ export function attachGameplayGateway(server: Server, options: Options) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: limits.inboundBytes, perMessageDeflate: false })
   const peers = new Map<string, Peer>()
   const handshakes = new Set<Duplex>()
+  const logRefusal = occasionalLog()
   let closing = false
 
   const authorityReady = () => {
-    try { return options.authority.ready() } catch { return false }
+    try { return options.authority.ready() } catch (error) {
+      logRefusal('authority', 'error', 'core.gameplay_owner_failed', {}, error)
+      return false
+    }
   }
 
   function connect(socket: WebSocket, session: Session, token: string) {
     const abort = new AbortController()
     const { accountId, sessionId } = session
     const connectionId = randomUUID()
+    const connectedAt = performance.now()
     const current = () => !abort.signal.aborted && peers.get(accountId) === peer && socket.readyState === WebSocket.OPEN
     const connection = { accountId, sessionId, connectionId, signal: abort.signal, current }
     let previousSequence = 0n
@@ -115,24 +125,30 @@ export function attachGameplayGateway(server: Server, options: Options) {
     let lastSnapshotTick: bigint | undefined
     let catalogRevision: string | undefined
 
-    function detach(end: ConnectionEnd) {
+    /** Only the first reason ends a connection, and so it is the one in the log. */
+    function detach(end: ConnectionEnd, reason: string, details: Details = {}, error?: unknown) {
+      if (!abort.signal.aborted) {
+        const expected = expectedEnds.has(reason)
+        log(expected ? 'info' : end === 'outage' ? 'error' : 'warn', 'core.player_disconnected', { connectionId, reason,
+          ...details, connectedMs: Math.round(performance.now() - connectedAt), sequence: String(previousSequence) }, error)
+      }
       if (peers.get(accountId) === peer) peers.delete(accountId)
       abort.abort(end)
     }
 
-    function stop(code: number, reason: string, end: ConnectionEnd = 'lost') {
-      detach(end)
+    function stop(code: number, reason: string, end: ConnectionEnd = 'lost', details?: Details, error?: unknown) {
+      detach(end, reason, details, error)
       socket.close(code, reason)
     }
 
-    socket.on('close', () => detach('lost'))
-    socket.on('error', () => { detach('lost'); socket.terminate() })
+    socket.on('close', code => detach('lost', 'Connection closed', { code }))
+    socket.on('error', error => { detach('lost', 'Connection failed', {}, error); socket.terminate() })
 
     function send(message: GameplayMessage) {
       if (!current()) return false
       const encoded = encodeGameplayMessage(message)
       if (socket.bufferedAmount + Buffer.byteLength(encoded) > limits.outboundBytes) {
-        detach('lost')
+        detach('lost', 'Player reads too slowly', { bufferedBytes: socket.bufferedAmount, allowedBytes: limits.outboundBytes })
         socket.terminate()
         return false
       }
@@ -140,9 +156,9 @@ export function attachGameplayGateway(server: Server, options: Options) {
       return true
     }
 
-    function unavailable() {
+    function unavailable(details: Details, error?: unknown) {
       send({ version: gameplayVersion, kind: 'unavailable' })
-      stop(1013, 'Gameplay unavailable', 'outage')
+      stop(1013, 'Gameplay unavailable', 'outage', details, error)
     }
 
     async function bounded<T>(run: () => Promise<T>) {
@@ -157,7 +173,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
     function authorize() {
       if (!current()) return Promise.resolve(false)
       if (!authorityReady()) {
-        unavailable()
+        unavailable({ during: 'authorize', cause: 'owner_not_ready' })
         return Promise.resolve(false)
       }
       return check ??= bounded(() => options.authenticate(token)).then(result => {
@@ -167,11 +183,11 @@ export function attachGameplayGateway(server: Server, options: Options) {
           return false
         }
         if (!authorityReady()) {
-          unavailable()
+          unavailable({ during: 'authorize', cause: 'owner_not_ready' })
           return false
         }
         return true
-      }).catch(() => { if (current()) unavailable(); return false }).finally(() => { check = undefined })
+      }).catch(error => { if (current()) unavailable({ during: 'authorize' }, error); return false }).finally(() => { check = undefined })
     }
 
     function refresh() {
@@ -183,7 +199,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
         const tick = BigInt(visible.tick)
         if ((lastSnapshotTick !== undefined && tick < lastSnapshotTick) ||
             (catalogRevision !== undefined && visible.catalogRevision !== catalogRevision)) {
-          unavailable()
+          unavailable({ during: 'observe', cause: 'snapshot_out_of_order', tick: visible.tick, lastTick: String(lastSnapshotTick) })
           return
         }
         const entities = visible.entities.filter(entity =>
@@ -193,13 +209,14 @@ export function attachGameplayGateway(server: Server, options: Options) {
           lastSnapshotTick = tick
           catalogRevision = visible.catalogRevision
         }
-      })().catch(() => { if (current()) unavailable() }).finally(() => { snapshot = undefined })
+      })().catch(error => { if (current()) unavailable({ during: 'observe' }, error) }).finally(() => { snapshot = undefined })
     }
 
     const peer = { refresh, stop, refreshSession: async () => { await authorize() } }
     const replaced = peers.get(accountId)
     peers.set(accountId, peer)
     replaced?.stop(1008, 'Session replaced')
+    log('info', 'core.player_connected', { connectionId, connections: peers.size })
     send({ version: gameplayVersion, kind: 'connected', connectionId })
     void refresh()
 
@@ -208,7 +225,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
       const now = performance.now()
       arrivals = arrivals.filter(time => now - time < 1000)
       if (binary || queued >= limits.queuedCommands || arrivals.length >= limits.commandsPerSecond) {
-        stop(1008, 'Gameplay input limit')
+        stop(1008, 'Gameplay input limit', 'lost', { cause: binary ? 'binary' : queued >= limits.queuedCommands ? 'queue' : 'rate' })
         return
       }
       let command: GameplayCommand
@@ -217,8 +234,8 @@ export function attachGameplayGateway(server: Server, options: Options) {
         const next = BigInt(command.sequence)
         if (next !== previousSequence + 1n) throw Error('Nonconsecutive input')
         previousSequence = next
-      } catch {
-        stop(1008, 'Invalid gameplay input')
+      } catch (error) {
+        stop(1008, 'Invalid gameplay input', 'lost', {}, error)
         return
       }
       arrivals.push(now)
@@ -233,7 +250,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
           ...(command.operationId === undefined ? {} : { operationId: command.operationId }), ...(result && { result }) }) && status === 'accepted') {
           await refresh()
         }
-      }).catch(() => { if (current()) unavailable() }).finally(() => { queued-- })
+      }).catch(error => { if (current()) unavailable({ during: 'command', intent: command.intent.kind }, error) }).finally(() => { queued-- })
     })
   }
 
@@ -243,6 +260,8 @@ export function attachGameplayGateway(server: Server, options: Options) {
       return
     }
     if (options.secure?.(request) === false || typeof request.headers.origin !== 'string' || !origins.has(request.headers.origin)) {
+      const cause = options.secure?.(request) === false ? 'not_https_or_untrusted_proxy' : 'origin'
+      logRefusal(cause, 'warn', 'core.gameplay_refused', { status: 403, cause })
       rejectUpgrade(socket, 403)
       return
     }
@@ -252,6 +271,8 @@ export function attachGameplayGateway(server: Server, options: Options) {
       return
     }
     if (closing || !authorityReady() || sockets.clients.size + handshakes.size >= limits.connections) {
+      const cause = closing ? 'closing' : sockets.clients.size + handshakes.size >= limits.connections ? 'full' : 'owner_not_ready'
+      logRefusal(cause, 'warn', 'core.gameplay_refused', { status: 503, cause, connections: sockets.clients.size })
       rejectUpgrade(socket, 503)
       return
     }
@@ -273,12 +294,14 @@ export function attachGameplayGateway(server: Server, options: Options) {
         // It never becomes the account's connection, so it cannot replace a current page.
         if (requested === gameplaySubprotocol) connect(client, session, token)
         else {
+          logRefusal('version', 'warn', 'core.gameplay_refused', { cause: 'version', requested, served: gameplaySubprotocol })
           client.on('error', () => client.terminate())
           client.close(1008, unsupportedVersion)
         }
         socket.resume()
       })
-    } catch {
+    } catch (error) {
+      logRefusal('handshake', 'error', 'core.gameplay_refused', { status: 503, cause: 'handshake' }, error)
       rejectUpgrade(socket, 503)
     } finally {
       clearTimeout(timeout)

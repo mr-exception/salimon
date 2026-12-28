@@ -5,6 +5,7 @@ import { utcClock, type Clock } from '../accounts/lifecycle'
 import { openDisconnectGrace, type DisconnectPorts } from '../characters/disconnect-grace'
 import { openPodBinding } from '../characters/pod-binding'
 import { TEN_DAY_TICKS } from '../characters/pod-power'
+import { log } from '../log'
 import { openPresence, operationalPod, type GameplayContext, type Presence, type Run } from '../characters/presence'
 import type { Loot } from '../characters/loot-custody'
 import type { StarterAllocation } from '../characters/provisioning'
@@ -661,7 +662,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   /** Inventory rules refuse what does not fit, or does not exist, with a RangeError. */
   async function refusing<Taken>(take: () => Promise<Taken>) {
     try { return await take() } catch (error) {
-      throw error instanceof RangeError ? new OperationRejected(error.message) : error
+      throw error instanceof RangeError ? new OperationRejected(error.message, { cause: error }) : error
     }
   }
 
@@ -1006,8 +1007,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     } catch (error) {
       // Lifecycle rules refuse a player's request with a plain Error. Anything else, and any refusal of
       // the server's own presence events, suspends the owner instead of leaving the world undecided.
-      if (request.kind === 'intent' && error instanceof Error && error.constructor === Error) {
-        throw new OperationRejected(error.message)
+      if (request.kind === 'intent' && error instanceof Error && (error.constructor === Error || error instanceof OperationRejected)) {
+        log('info', 'core.request_denied', { connectionId: request.connectionId, intent: request.intent.kind, tick: tick.tick }, error)
+        throw error instanceof OperationRejected ? error : new OperationRejected(error.message)
       }
       throw error
     } finally { active = undefined }

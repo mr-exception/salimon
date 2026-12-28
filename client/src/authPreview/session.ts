@@ -1,3 +1,4 @@
+import { report } from '../clientLog.ts'
 import { previewApiOrigin } from './config.ts'
 
 export interface PreviewAccount {
@@ -47,8 +48,19 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
   const origin = previewApiOrigin(apiOrigin)
   if (!origin) throw new Error('Invalid private account preview API origin')
   const prefix = origin + '/api/v1/auth/'
-  const send = (route: 'me' | 'csrf' | 'refresh' | 'login' | 'logout' | 'google' | 'google/link' | 'sessions' | `sessions/${string}` | AccountAction['route'], options: RequestInit = {}) =>
-    request(prefix + route, { ...options, credentials: 'include', cache: 'no-store', redirect: 'error' })
+  const send = async (route: 'me' | 'csrf' | 'refresh' | 'login' | 'logout' | 'google' | 'google/link' | 'sessions' | `sessions/${string}` | AccountAction['route'], options: RequestInit = {}) => {
+    // The rest of the address of a session is its ID.
+    const details = { route: route.split('/')[0] === 'sessions' ? 'sessions' : route, method: options.method ?? 'GET' }
+    try {
+      const response = await request(prefix + route, { ...options, credentials: 'include', cache: 'no-store', redirect: 'error' })
+      // Core refuses with other codes on purpose, such as 401 before signing in.
+      if (response.status >= 500) report('error', 'account request failed', { ...details, status: response.status, requestId: response.headers.get('x-request-id') })
+      return response
+    } catch (error) {
+      report('error', 'account request got no answer', details, error)
+      throw error
+    }
+  }
 
   async function readAccount(response: Response): Promise<PreviewSession> {
     if (response.status === 401) return anonymous

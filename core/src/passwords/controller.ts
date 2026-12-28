@@ -74,7 +74,7 @@ export class PasswordController {
   private async run<T>(action: () => Promise<T>) {
     try { return await action() } catch (error) {
       if (error instanceof PasswordPolicyError) throw new BadRequestException(genericAuthFailure)
-      throw new ServiceUnavailableException(genericAuthFailure)
+      throw new ServiceUnavailableException(genericAuthFailure, { cause: error })
     }
   }
 

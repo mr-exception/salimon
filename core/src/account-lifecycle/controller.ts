@@ -64,7 +64,7 @@ export class AccountLifecycleController {
   private async run<T>(operation: () => Promise<T>) {
     try { return await operation() } catch (error) {
       if (error instanceof PasswordPolicyError) throw new BadRequestException(genericAuthFailure)
-      throw new ServiceUnavailableException(genericAuthFailure)
+      throw new ServiceUnavailableException(genericAuthFailure, { cause: error })
     }
   }
 

@@ -1,3 +1,5 @@
+import { report } from '../clientLog.ts'
+
 export const assetCategories = ['character', 'structure', 'prop', 'terrain', 'effect', 'icon'] as const
 const lifecycle = ['placeholder', 'draft', 'approved', 'production', 'deprecated'] as const
 type Category = typeof assetCategories[number]
@@ -138,6 +140,7 @@ export async function resolveAsset<T>(entry: AssetEntry, load: () => Promise<T>)
   try {
     return { kind: 'available', value: await load() }
   } catch (cause) {
+    report('error', 'asset not loaded', { id: entry.id, essential: entry.essential }, cause)
     return entry.essential ? { kind: 'retry', id: entry.id, cause } : { kind: 'placeholder', id: entry.id }
   }
 }

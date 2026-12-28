@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { promisify } from 'node:util'
+import { log } from '../log'
 import type { UtcClockSample } from './restart-clock'
 
 const run = promisify(execFile)
@@ -87,6 +88,7 @@ export async function openChronyClock(supplied: ChronyOptions) {
     throw Error('Invalid Chrony clock configuration')
   }
   let latest: UtcClockSample | undefined
+  let failing = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const stop = new AbortController()
 
@@ -99,7 +101,7 @@ export async function openChronyClock(supplied: ChronyOptions) {
         env: { LC_ALL: 'C' },
       }),
       readFile(options.leapSecondsPath, { encoding: 'utf8', signal: stop.signal }),
-    ]).catch(() => { throw Error('Chrony tracking or leap-second evidence unavailable') })
+    ]).catch(cause => { throw Error('Chrony tracking or leap-second evidence unavailable', { cause }) })
     const monotonicNs = process.hrtime.bigint()
     const unixNs = BigInt(Date.now()) * nsPerMs
     const elapsedNs = monotonicNs - before
@@ -114,7 +116,15 @@ export async function openChronyClock(supplied: ChronyOptions) {
   }
 
   async function poll() {
-    try { latest = await sample() } catch { latest = undefined } finally { schedule() }
+    try {
+      latest = await sample()
+      if (failing) log('info', 'core.clock_recovered')
+      failing = false
+    } catch (error) {
+      latest = undefined
+      if (!failing && !stop.signal.aborted) log('error', 'core.clock_failed', {}, error)
+      failing = true
+    } finally { schedule() }
   }
 
   function schedule() {

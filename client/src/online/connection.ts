@@ -2,6 +2,7 @@ import {
   decodeGameplayMessage, encodeGameplayCommand, gameplayPath, gameplaySubprotocol, gameplayVersion, unsupportedVersion,
   type GameplayIntent, type GameplayMessage,
 } from '../../../core/src/gameplay-network/protocol.ts'
+import { report } from '../clientLog.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { groundOf } from './notebook.ts'
 import type { PodBinding, QuickIntent } from './panelServer.ts'
@@ -40,6 +41,11 @@ export class ConnectionLost extends Error {
   constructor() { super('The connection ended before an answer arrived') }
 }
 
+/** A lost connection is reported where it is noticed. Anything else would be a fault of this page. */
+function ignoreLoss(error: unknown) {
+  if (!(error instanceof ConnectionLost)) report('error', 'request failed', {}, error)
+}
+
 const connectTimeoutMs = 10_000
 /** Core publishes many times a second, so silence means that the connection is gone. */
 const silenceMs = 5000
@@ -64,6 +70,8 @@ export class OnlineConnection {
   private returning = false
   private timer: ReturnType<typeof setTimeout> | undefined
   private sequence = 0
+  /** Core logs the same ID. */
+  private connectionId: string | undefined
   private held: Point2 = standing
   private routed = false
   private movedAtMs = -Infinity
@@ -128,7 +136,7 @@ export class OnlineConnection {
     return new Promise((resolve, reject) => {
       this.abandonExit()
       this.exiting = { intent: exit, operationId, resolve, reject }
-      this.settleExit().catch(() => {})
+      this.settleExit().catch(ignoreLoss)
     })
   }
 
@@ -212,31 +220,43 @@ export class OnlineConnection {
   private changed() { for (const listener of [...this.listeners]) listener() }
 
   private async openSocket(attempt: number) {
-    const session = await this.options.session().catch(() => 'unavailable' as const)
+    const session = await this.options.session().catch((error: unknown) => {
+      report('warn', 'session check failed', {}, error)
+      return 'unavailable' as const
+    })
     if (attempt !== this.attempt) return
     if (session === 'anonymous' || session === 'ineligible') { this.end(session); return }
-    if (session === 'unavailable') { this.lost(); return }
+    if (session === 'unavailable') { this.lost('session unavailable'); return }
     const url = this.options.origin.replace(/^http/, 'ws') + gameplayPath
     const { open = (url: string, protocol: string) => new WebSocket(url, protocol) } = this.options
     const socket = this.socket = open(url, gameplaySubprotocol)
-    this.expect(connectTimeoutMs)
+    this.expect(connectTimeoutMs, 'no answer to the connection')
     socket.onmessage = ({ data }) => {
-      this.expect(silenceMs)
+      this.expect(silenceMs, 'silence')
       let message: GameplayMessage
       let view: OnlineView | undefined
       try {
         message = decodeGameplayMessage(String(data))
         if (message.kind === 'snapshot') view = readSnapshot(message, this.view?.chart)
-      } catch { this.end('incompatible'); return }
-      if (message.kind === 'connected') this.resume(attempt).catch(() => {})
+      } catch (error) {
+        report('error', 'message not understood', { connectionId: this.connectionId, protocol: gameplaySubprotocol }, error)
+        this.end('incompatible')
+        return
+      }
+      if (message.kind === 'connected') {
+        this.connectionId = message.connectionId
+        report('info', 'connected', { connectionId: message.connectionId })
+        this.resume(attempt).catch(ignoreLoss)
+      }
       else if (message.kind === 'receipt') this.answered(message)
       else if (view) this.observed(view)
+      else if (message.kind === 'unavailable') report('warn', 'Core is unavailable', { connectionId: this.connectionId })
       // `unavailable` is followed by a close, which starts the next attempt.
     }
     socket.onclose = ({ code, reason }) => {
       if (code === 1008 && reason === 'Session replaced') this.end('replaced')
       else if (code === 1008 && reason === unsupportedVersion) this.end('incompatible')
-      else this.lost()
+      else this.lost('closed', { code, reason })
     }
   }
 
@@ -265,7 +285,7 @@ export class OnlineConnection {
       await new Promise(resolve => setTimeout(resolve, enterRetryMs))
       if (attempt !== this.attempt) return
     }
-    this.lost()
+    this.lost('entry refused')
   }
 
   /** The account has no living character. `outcome` tells how the last one died. */
@@ -293,7 +313,7 @@ export class OnlineConnection {
       // The character left the world without this player asking. Entering again tells why.
       this.release()
       this.become({ kind: 'connecting', returning: true })
-      this.enter(this.attempt).catch(() => {})
+      this.enter(this.attempt).catch(ignoreLoss)
     }
   }
 
@@ -316,21 +336,24 @@ export class OnlineConnection {
   }
 
   /** Movement is confirmed by snapshots, so its receipt only frees the queue. */
-  private forget(intent: GameplayIntent) { this.transmit(intent).catch(() => {}) }
+  private forget(intent: GameplayIntent) { this.transmit(intent).catch(ignoreLoss) }
 
-  private expect(withinMs: number) {
+  private expect(withinMs: number, otherwise: string) {
     clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.lost(), withinMs)
+    this.timer = setTimeout(() => this.lost(otherwise, { withinMs }), withinMs)
   }
 
-  private lost() {
+  private lost(cause: string, details = {}) {
+    const { connectionId } = this
     this.drop()
     const delayMs = retryDelaysMs[Math.min(this.failures++, retryDelaysMs.length - 1)]!
+    report('warn', 'connection lost', { cause, ...details, connectionId, failures: this.failures, retryMs: delayMs })
     this.timer = setTimeout(() => this.connect(), delayMs)
     this.become({ kind: 'offline', returning: this.returning, retryAtMs: Date.now() + delayMs })
   }
 
   private end(reason: Extract<OnlineStatus, { kind: 'ended' }>['reason']) {
+    report(reason === 'incompatible' ? 'error' : 'info', 'connection ended', { reason, connectionId: this.connectionId })
     this.drop()
     this.abandonExit()
     this.become({ kind: 'ended', reason })
@@ -346,6 +369,7 @@ export class OnlineConnection {
       socket.onmessage = socket.onclose = null
       socket.close()
     }
+    this.connectionId = undefined
     this.view = undefined
     this.sequence = 0
     this.release()

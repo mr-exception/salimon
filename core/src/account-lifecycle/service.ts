@@ -6,6 +6,7 @@ import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
 import { hashNewPassword, type PasswordRange } from '../auth/password'
 import { actionTokens, hashToken, randomToken } from '../auth/tokens'
+import { log } from '../log'
 import type { createOutbox } from '../mail/outbox'
 import { resetRequestQueue } from '../passwords/reset-queue'
 import { purgeDueAccounts } from './purge'
@@ -28,7 +29,7 @@ export function accountLifecycle(
   const actions = actionTokens(repository.models, clock)
   const rate = authAbuse(repository.models, abuseKey, clock)
   const recoverable = (now: Date) => ({ status: 'deleted' as const, deletionDeadline: { $gt: now } })
-  const logFailure = () => process.stderr.write('{"level":"warn","event":"core.reactivation_request_failed"}\n')
+  const logFailure = (error: unknown) => log('warn', 'core.reactivation_request_failed', {}, error)
   async function admitRecovery(hint: RecoveryHint): Promise<RecoveryTarget | undefined> {
     if (!(await rate.take('recovery', 'ip', hint.ip, [30, hour])).allowed) return
     if ('accountId' in hint) return { _id: hint.accountId }
@@ -79,7 +80,7 @@ export function accountLifecycle(
       if (ingress) return
       timer = setInterval(() => {
         purging ??= purgeDueAccounts(repository, clock)
-          .catch(() => process.stderr.write('{"level":"warn","event":"core.account_purge_failed"}\n'))
+          .catch(error => log('warn', 'core.account_purge_failed', {}, error))
           .finally(() => { purging = undefined })
       }, 60_000)
       timer.unref()

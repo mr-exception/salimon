@@ -2,12 +2,9 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { log, logCrashes } from './log'
 import { loadGameplayRuntimeConfig } from './online/runtime-config'
 import { openChronyClock } from './simulation/chrony-clock'
-
-const log = (level: 'info' | 'error', event: string) => {
-  (level === 'info' ? process.stdout : process.stderr).write(JSON.stringify({ level, event }) + '\n')
-}
 
 /** Core never resumes a stopped world by itself. Tell when only a new process can bring it back. */
 export function restartWatch(failures = 3) {
@@ -32,17 +29,22 @@ export function chronyConfig(servers: string, monitorPort: number) {
 
 /** Core refuses to start on a poor clock. A new daemon needs some measurements before its error is small enough. */
 async function qualified({ chrony, clock }: NonNullable<ReturnType<typeof loadGameplayRuntimeConfig>>['settings'], seconds: number) {
+  let failure: unknown, uncertaintyNs: bigint | undefined
   for (let attempt = 0; attempt < seconds; attempt++) {
-    const source = await openChronyClock(chrony).catch(() => null)
-    const uncertaintyNs = source?.readUtc().uncertaintyNs
+    const source = await openChronyClock(chrony).catch(error => { failure = error; return null })
+    uncertaintyNs = source?.readUtc().uncertaintyNs
     source?.close()
     if (uncertaintyNs !== undefined && uncertaintyNs <= BigInt(clock.maxUncertaintyMs) * 1_000_000n) return true
     await delay(1000)
   }
+  // Either the clock never answered, or its error stayed too large.
+  log('error', 'core.clock_unsynchronized', { seconds, maxUncertaintyMs: clock.maxUncertaintyMs,
+    ...(uncertaintyNs !== undefined && { uncertaintyMs: Number(uncertaintyNs / 1_000_000n) }) }, uncertaintyNs === undefined ? failure : undefined)
   return false
 }
 
 async function host() {
+  logCrashes()
   let gameplay: ReturnType<typeof loadGameplayRuntimeConfig> = null
   // Core itself reports an invalid configuration.
   try { gameplay = loadGameplayRuntimeConfig(process.env) } catch { /* see above */ }
@@ -63,24 +65,25 @@ async function host() {
     // A killed daemon leaves this file in the container, and the next one would refuse to start.
     rmSync('/tmp/chronyd.pid', { force: true })
     clock = spawn('chronyd', ['-x', '-U', '-u', 'node', '-d', '-L', '1', '-f', '/tmp/chrony.conf'], { stdio: ['ignore', 'ignore', 'inherit'] })
-    clock.on('error', () => log('error', 'core.clock_start_failed'))
-    clock.on('exit', () => {
+    clock.on('error', error => log('error', 'core.clock_start_failed', {}, error))
+    clock.on('exit', (code, signal) => {
       if (stopping) return
-      log('error', 'core.clock_stopped')
+      log('error', 'core.clock_stopped', { code, signal })
       if (!core) process.exit(1)
     })
     const synchronized = await qualified(gameplay.settings, 90)
     if (!synchronized) {
       stopping = true
-      log('error', 'core.clock_unsynchronized')
       clock.kill()
       process.exit(1)
     }
   }
 
   core = spawn(process.execPath, [join(__dirname, 'main.js')], { stdio: 'inherit' })
-  core.on('exit', code => {
+  core.on('exit', (code, signal) => {
     const requested = stopping
+    // A process that the system killed, such as for its memory, cannot say so itself.
+    if (!requested) log('error', 'core.process_ended', { code, signal })
     stopping = true
     clock?.kill()
     process.exit(code ?? (requested ? 0 : 1))
@@ -93,7 +96,7 @@ async function host() {
     const status = await fetch(url, { signal: AbortSignal.timeout(4000) })
       .then(response => response.json() as Promise<{ simulation?: unknown }>).catch(() => null)
     if (stopping || !needsRestart(status)) continue
-    log('error', 'core.simulation_restart')
+    log('error', 'core.simulation_restart', { reason: status ? 'simulation_unavailable' : 'no_answer' })
     core.kill('SIGTERM')
     await delay(60_000)
     core.kill('SIGKILL')

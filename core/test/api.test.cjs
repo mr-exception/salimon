@@ -18,6 +18,13 @@ async function availablePort() {
 
 // Child output can contain arbitrary errors. Use only the known startup
 // envelope and fixed values when reporting a failed launch.
+/** One log record without its time, which has to be there. */
+function untimed(line) {
+  const { time, ...record } = JSON.parse(line);
+  assert.ok(Math.abs(Date.parse(time) - Date.now()) < 60_000, 'A record needs its time');
+  return record;
+}
+
 function startupFailure(stderr) {
   const phases = ['configuration', 'application_setup', 'listen'];
   const categories = ['bind_address_in_use', 'bind_address_unavailable', 'permission_denied', 'unexpected_error'];
@@ -90,7 +97,7 @@ test('production entry point fails closed without revealing malformed credential
   });
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
-  assert.deepEqual(JSON.parse(result.stderr), {
+  assert.deepEqual(untimed(result.stderr), {
     level: 'error', event: 'core.invalid_configuration', phase: 'configuration', variable: 'MONGODB_URI',
   });
 });
@@ -120,7 +127,7 @@ test('unavailable MongoDB yields 503 readiness while liveness and prefixed route
   assert.equal(records[0].level, 'warn');
   assert.equal(records[0].event, 'core.database_readiness_failed');
   assert.ok(['connection_refused', 'server_selection_failed', 'timeout'].includes(records[0].category));
-  assert.deepEqual(Object.keys(JSON.parse(core.output())).sort(), ['event', 'level', 'port']);
+  assert.deepEqual(Object.keys(JSON.parse(core.output())).sort(), ['event', 'gameplay', 'level', 'port', 'time']);
 });
 
 test('real local replica set is ready, CORS is exact, and OpenAPI is opt-in', { timeout: 10000 }, async t => {
@@ -179,9 +186,10 @@ test('compiled production startup reports a bind error safely', { timeout: 10000
     encoding: 'utf8', timeout: 5000,
   });
   assert.equal(result.status, 1);
-  assert.deepEqual(JSON.parse(result.stderr), {
-    level: 'error', event: 'core.startup_failed', phase: 'listen', category: 'bind_address_in_use',
-  });
+  const { error, ...record } = untimed(result.stderr);
+  assert.deepEqual(record, { level: 'error', event: 'core.startup_failed', phase: 'listen', category: 'bind_address_in_use' });
+  assert.equal(error.code, 'EADDRINUSE');
+  assert.doesNotMatch(result.stderr, /sentinel/);
 });
 
 test('production logs a redacted missing CA diagnosis at startup without a readiness request', { timeout: 10000 }, async t => {
@@ -192,9 +200,9 @@ test('production logs a redacted missing CA diagnosis at startup without a readi
   assert.equal((await core.get('/api/v1/health/live')).status, 200);
   await core.waitForDiagnostic();
   const startupDiagnostic = JSON.parse(core.errors());
-  assert.deepEqual(startupDiagnostic, {
-    level: 'warn', event: 'core.database_readiness_failed', category: 'tls_ca_file_missing',
-  });
+  const { error, ...record } = untimed(core.errors());
+  assert.deepEqual(record, { level: 'warn', event: 'core.database_readiness_failed', category: 'tls_ca_file_missing' });
+  assert.equal(error.code, 'ENOENT');
   const ready = await core.get('/api/v1/health/ready?sentinel-query=1', { headers: { authorization: 'sentinel-header' } });
   assert.equal(ready.status, 503);
   assert.deepEqual(await ready.json(), { status: 'not_ready', database: 'unavailable' });
@@ -231,8 +239,12 @@ test('Nest preserves unexpected and expected HTTP responses while logging only s
   assert.equal(rejected.status, 400);
   assert.equal((await rejected.json()).message, 'fixture rejection');
   assert.equal(capture.mock.calls.length, 1);
-  const { requestId, ...record } = JSON.parse(capture.mock.calls[0].arguments[0]);
+  assert.doesNotMatch(capture.mock.calls[0].arguments[0], /sentinel|secret/);
+  const { requestId, error, ...record } = untimed(capture.mock.calls[0].arguments[0]);
   assert.match(requestId, /^[0-9a-f-]{36}$/);
+  assert.equal(broken.headers.get('x-request-id'), requestId);
+  assert.equal(rejected.headers.get('x-request-id'), null);
+  assert.equal(error.name, 'Error');
   assert.deepEqual(record, { level: 'error', event: 'core.request_failed', method: 'GET',
     route: '/fixture/broken/:id', status: 500, category: 'unexpected_error' });
 });

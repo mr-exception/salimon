@@ -17,7 +17,7 @@ export interface MailProvider {
 }
 
 export class PermanentMailFailure extends Error {
-  constructor() { super('Permanent mail failure') }
+  constructor(options?: ErrorOptions) { super('Permanent mail failure', options) }
 }
 
 export class MockMailProvider implements MailProvider {
@@ -62,7 +62,7 @@ export function sesProvider(configurationSet: string,
         return result.MessageId
       } catch (error) {
         if (error instanceof Error && ['MessageRejected', 'BadRequestException'].includes(error.name)) {
-          throw new PermanentMailFailure()
+          throw new PermanentMailFailure({ cause: error })
         }
         throw error
       }

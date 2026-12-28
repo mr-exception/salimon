@@ -14,6 +14,7 @@ import { OnlineScene } from './OnlineScene.tsx'
 import { OnlineSession, type OnlineFrame } from './session.ts'
 import { ShipRequests } from './shipRequests.ts'
 import { OnlineSound, silence } from './sound.ts'
+import { report } from '../clientLog.ts'
 import '../topDown.css'
 import './online.css'
 
@@ -167,7 +168,7 @@ function Notice({ status, connection, onAccount }: { status: OnlineStatus; conne
       <Button pending={creating} onClick={() => {
         setCreating(true)
         setRefused(false)
-        connection.begin().catch((error: unknown) => { if (!(error instanceof ConnectionLost)) setRefused(true) }).finally(() => setCreating(false))
+        connection.begin().catch((error: unknown) => { if (!(error instanceof ConnectionLost)) { report('warn', 'character not created', {}, error); setRefused(true) } }).finally(() => setCreating(false))
       }}>{onlineText.create}</Button>{account}</>)
     case 'ended': {
       const [title, message] = onlineText.ended[status.reason]

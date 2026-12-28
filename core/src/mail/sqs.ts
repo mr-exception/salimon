@@ -3,6 +3,7 @@ import {
   ChangeMessageVisibilityCommand, DeleteMessageCommand, ReceiveMessageCommand, SQSClient, type Message,
 } from '@aws-sdk/client-sqs'
 import { errorCategory } from '../diagnostics'
+import { describeError, log, type ErrorDescription, type Level } from '../log'
 import { resolveMailRegion, type MailRegion } from './region'
 import { MailNotificationUnavailable } from './sns'
 
@@ -19,7 +20,7 @@ export const mailQueueLimits = {
   maxBackoff: 60_000,
 } as const
 
-type Diagnostic = { level: 'info' | 'warn' | 'error'; event: string } & Record<string, string | number>
+type Diagnostic = { level: Level; event: string } & Record<string, string | number | ErrorDescription>
 type Options = {
   queueUrl: string
   region: MailRegion
@@ -54,7 +55,7 @@ export async function consumeMailQueue(options: Options) {
   const region = resolveMailRegion(options.region)
   if (!isMailQueueUrl(queueUrl, region)) throw new Error('Invalid mail queue')
   const client = options.client ?? new SQSClient({ region, maxAttempts: 1 })
-  const report = options.report ?? (entry => { process.stdout.write(JSON.stringify(entry) + '\n') })
+  const report = options.report ?? (({ level, event, ...fields }) => log(level, event, fields))
   const sleep = options.sleep ?? ((milliseconds, stop) => delay(milliseconds, undefined, { signal: stop }))
   const handlerTimeout = options.handlerTimeout ?? mailQueueLimits.handlerTimeout
   const request = () => ({ abortSignal: AbortSignal.timeout(mailQueueLimits.requestTimeout) })
@@ -79,7 +80,7 @@ export async function consumeMailQueue(options: Options) {
       report({
         level: unavailable ? 'warn' : 'error',
         event: unavailable ? 'core.mail_event_retry' : 'core.mail_event_rejected', ...context,
-        ...(unavailable && { category: category(error.cause ?? error) }),
+        ...(unavailable && { category: category(error.cause ?? error) }), error: describeError(error),
       })
       // Rejected envelopes also stay queued. The redrive policy moves them to the dead-letter queue.
       const seconds = Math.min(mailQueueLimits.visibilitySeconds * 2 ** Math.min(receiveCount - 1, 10),
@@ -90,7 +91,7 @@ export async function consumeMailQueue(options: Options) {
         }), request())
       } catch (failure) {
         // The visibility timeout from the receive still applies.
-        report({ level: 'warn', event: 'core.mail_event_defer_failed', ...context, category: category(failure) })
+        report({ level: 'warn', event: 'core.mail_event_defer_failed', ...context, category: category(failure), error: describeError(failure) })
       }
       return !unavailable
     }
@@ -98,7 +99,7 @@ export async function consumeMailQueue(options: Options) {
       await client.send(new DeleteMessageCommand({ QueueUrl: queueUrl, ReceiptHandle: receipt }), request())
     } catch (error) {
       // Redelivery repeats an idempotent suppression and another acknowledgement.
-      report({ level: 'warn', event: 'core.mail_event_ack_failed', ...context, category: category(error) })
+      report({ level: 'warn', event: 'core.mail_event_ack_failed', ...context, category: category(error), error: describeError(error) })
       return false
     }
     report({ level: 'info', event: 'core.mail_event_processed', ...context })
@@ -118,7 +119,7 @@ export async function consumeMailQueue(options: Options) {
         healthy = (await Promise.all(messages.map(relay))).every(Boolean)
       } catch (error) {
         if (signal.aborted) break
-        report({ level: 'warn', event: 'core.mail_queue_unavailable', category: category(error) })
+        report({ level: 'warn', event: 'core.mail_queue_unavailable', category: category(error), error: describeError(error) })
         healthy = false
       }
       failures = healthy ? 0 : Math.min(failures + 1, 10)

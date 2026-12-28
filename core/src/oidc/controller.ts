@@ -42,7 +42,7 @@ export class OidcController {
   }
 
   private async safe<T>(run: () => Promise<T>) {
-    try { return await run() } catch { throw new BadRequestException(genericAuthFailure) }
+    try { return await run() } catch (cause) { throw new BadRequestException(genericAuthFailure, { cause }) }
   }
 
   private async begin(mode: 'login' | 'link', body: unknown, req: Request, res: Response) {

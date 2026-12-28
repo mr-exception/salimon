@@ -8,6 +8,7 @@ import { gearJobTicks } from '../crafting/gear-bench'
 import { resourceInventoryUsage } from '../crafting/resourceInventory'
 import { FABRICATOR_TICKS } from '../crafting/scoutFabricator'
 import { isPhysicalAction, type CargoView, type GameplayResult, type GearView, type LootView, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
+import { occasionalLog } from '../log'
 import { validatePowerLedger } from '../power/powerLedger'
 import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
@@ -176,6 +177,12 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       inWorld(avatar, view!.fence) && avatar.accountId === accountId && avatar.connectionId === connectionId && !avatar.grace)
   }
 
+  const logUnavailable = occasionalLog(10_000)
+  function unavailable(connectionId: string, intent: string, error: unknown) {
+    logUnavailable(intent, 'warn', 'core.request_unavailable', { connectionId, intent, region: simulation.metrics()[region.id] }, error)
+    return 'unavailable' as const
+  }
+
   const authority: GameplayAuthority = {
     ready: () => simulation.ready() && view !== undefined,
 
@@ -190,7 +197,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         try {
           simulation.admit(region.id, { kind: 'move', connectionId, sequence,
             ...(intent.kind === 'move' ? { direction: point } : { destination: { ...support, point }, route: 'planning' }) }, ['walk:' + connectionId])
-        } catch { return 'unavailable' }
+        } catch (error) { return unavailable(connectionId, intent.kind, error) }
         return 'accepted'
       }
       if (intent.kind === 'sync') return 'rejected'
@@ -216,9 +223,9 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           // Entry belongs to one connection. Every other operation can be retried from a later one.
           operationId: createHash('sha256').update(JSON.stringify(intent.kind === 'enter'
             ? ['enter', connectionId, sequence] : ['client', operationId])).digest('hex') }, [lifecycleScope])
-      } catch {
+      } catch (error) {
         waiting.delete(token)
-        return 'unavailable'
+        return unavailable(connectionId, intent.kind, error)
       }
       attach(connection)
       const { status, result } = await reply

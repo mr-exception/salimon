@@ -26,7 +26,8 @@ import { OIDC, OidcController } from './oidc/controller'
 import { localOidc, type OidcOptions } from './oidc/service'
 
 import { databaseErrorCategory, readinessCategory } from './diagnostics'
-import { ReadinessUnavailable, RequestDiagnostics } from './request-diagnostics'
+import { log, occasionalLog } from './log'
+import { ReadinessUnavailable, RequestDiagnostics, requestIdHeader } from './request-diagnostics'
 
 import { ACCOUNT_LIFECYCLE, LIFECYCLE_API_ORIGIN, AccountLifecycleController } from './account-lifecycle/controller'
 import { accountLifecycle, type LifecycleOptions } from './account-lifecycle/service'
@@ -57,6 +58,7 @@ class Database implements OnApplicationShutdown {
 
   private async checkReadiness() {
     let category: string | undefined
+    let cause: unknown
     try {
       const reply = await this.client.db(this.config.mongodbDatabase).command(
         { hello: 1 }, { readPreference: 'primary', timeoutMS: 1000 },
@@ -65,20 +67,21 @@ class Database implements OnApplicationShutdown {
     } catch (error) {
       const { tlsCAFile, ca } = this.client.options
       category = databaseErrorCategory(error, tlsCAFile, ca)
+      cause = error
     }
     if (this.shuttingDown) return false
     const previous = this.failure
     if (!category) {
       if (previous) {
         this.failure = undefined
-        process.stdout.write(JSON.stringify({ level: 'info', event: 'core.database_readiness_recovered' }) + '\n')
+        log('info', 'core.database_readiness_recovered')
       }
       return true
     }
     const now = performance.now()
     if (previous?.category !== category || now - previous.loggedAt >= 60_000) {
       this.failure = { category, loggedAt: now }
-      process.stderr.write(JSON.stringify({ level: 'warn', event: 'core.database_readiness_failed', category }) + '\n')
+      log('warn', 'core.database_readiness_failed', { category }, cause)
     }
     return false
   }
@@ -91,6 +94,7 @@ class Database implements OnApplicationShutdown {
 
 @Controller('health')
 class HealthController {
+  private readonly logUnready = occasionalLog()
   constructor(@Inject(DATABASE) private readonly database: Database,
     @Optional() @Inject(SIMULATION) private readonly simulation?: CoreSimulation) {}
 
@@ -108,6 +112,7 @@ class HealthController {
       throw new ReadinessUnavailable({ status: 'not_ready', database: 'unavailable' })
     }
     if (this.simulation && !this.simulation.ready()) {
+      this.logUnready('simulation', 'warn', 'core.simulation_not_ready', { regions: this.simulation.metrics?.() })
       throw new ReadinessUnavailable({ status: 'not_ready', database: 'ready', simulation: 'unavailable' })
     }
     return { status: 'ready', database: 'ready' }
@@ -185,8 +190,13 @@ async function assembleApp(
   }
   if (simulation) module.providers!.push({ provide: SIMULATION, useValue: {
     ready: () => simulation.ready(),
+    metrics: () => simulation.metrics?.(),
     onApplicationBootstrap: () => simulation.start(),
-    beforeApplicationShutdown: () => simulation.close(),
+    // Nest ends the process after a failed hook and says nothing about it.
+    beforeApplicationShutdown: () => simulation.close().catch(error => {
+      log('error', 'core.simulation_close_failed', {}, error)
+      throw error
+    }),
   } })
   if (gameplay) module.providers!.push({ provide: Symbol('Gameplay transport'), useValue: {
     beforeApplicationShutdown: () => gameplayGateway?.close(),
@@ -242,7 +252,7 @@ async function assembleApp(
         localOidc(oidc, auth, config.apiPublicUrl, sessions.abuseKey, sessions.validateCaptcha, lifecycleService?.offerRecovery),
     })
   }
-  // Keep the default Nest logger disabled. The filter logs safe fields and delegates responses to Nest.
+  // Keep the default Nest logger disabled, because it prints messages as they are. The filter logs safe fields and delegates responses to Nest.
   const app = await NestFactory.create<NestExpressApplication>(module, { logger: false, abortOnError: false, bodyParser: false })
   app.useGlobalFilters(new RequestDiagnostics(app.getHttpAdapter()))
   app.getHttpAdapter().getInstance().disable('x-powered-by')
@@ -256,7 +266,7 @@ async function assembleApp(
   }
   if (registration || sessions) app.useBodyParser('json', { limit: '8kb' })
   app.setGlobalPrefix(prefix)
-  app.enableCors({ origin: config.corsOrigins, ...(sessions ? { credentials: true } : {}) })
+  app.enableCors({ origin: config.corsOrigins, exposedHeaders: [requestIdHeader], ...(sessions ? { credentials: true } : {}) })
   if (config.openApi) {
     const description = new DocumentBuilder().setTitle('Salimon Core').setVersion('1').build()
     SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, description), {
@@ -291,9 +301,5 @@ async function assembleApp(
 
 export function probeDatabaseAtStartup(app: NestExpressApplication): void {
   const database = app.get<Database>(DATABASE)
-  void database.ready().catch(() => {
-    process.stderr.write(JSON.stringify({
-      level: 'warn', event: 'core.database_readiness_failed', category: 'unexpected_error',
-    }) + '\n')
-  })
+  void database.ready().catch(error => log('warn', 'core.database_readiness_failed', {}, error))
 }

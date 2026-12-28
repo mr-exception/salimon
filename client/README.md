@@ -306,6 +306,12 @@ automatic launch. Manual steering, alignment and propulsion require flying mode;
 the cockpit has no restart-to-flight action. Scanner/camera and simulation ticks
 continue across cockpit exit and re-entry; ship and scanner snapshots persist. Warnings observe scanned contacts without steering.
 
+## Browser diagnostics
+
+The page reports failures to the browser console as `[salimon] <event>`, with the error behind them. It sends them nowhere.
+Report through [`clientLog.ts`](src/clientLog.ts), and never pass a token, a password or a mail address. `connectionId` and
+`requestId` lead to the matching records in [Core's log](../core/README.md#find-the-cause-of-a-failure).
+
 ## Verification and accessibility
 
 ```sh

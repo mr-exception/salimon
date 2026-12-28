@@ -174,7 +174,7 @@ export function localOidc(
 
     async register(ticket: string, browser: string, input: { username: string; termsVersion: string; privacyVersion: string }, ip: string) {
       if (!opaque.test(ticket) || !opaque.test(browser) || input.termsVersion !== termsVersion ||
-          input.privacyVersion !== privacyVersion || !(await limiter.take('registration', 'ip', ip)).allowed) return false
+          input.privacyVersion !== privacyVersion || !(await limiter.take('registration', 'ip', ip)).allowed) return null
       normalizeUsername(input.username)
       let address: string | undefined
       try {
@@ -183,11 +183,14 @@ export function localOidc(
             providerBinding, secretHash: hashToken(ticket), browserHash: hashToken(browser), kind: 'complete-registration',
             expiresAt: { $gt: clock.now() },
           }, { session }).lean()
-          if (!flow?.email || !flow.subject) return false
+          if (!flow?.email || !flow.subject) return null
           address = flow.email
           const account = await repository.insertAccount({ username: input.username, email: flow.email, termsVersion, privacyVersion }, session)
           if (!account) throw new Error('Account insert failed')
-          await identities.create([{ accountId: account._id, issuer: provider.issuer, subject: flow.subject, createdAt: clock.now() }], { session })
+          const [identity] = await identities.create([{
+            accountId: account._id, issuer: provider.issuer, subject: flow.subject, createdAt: clock.now(),
+          }], { session })
+          if (!identity) throw new Error('Identity insert failed')
           if (flow.emailVerified) {
             await accounts.updateOne({ _id: account._id }, { $set: { emailVerifiedAt: clock.now() } }, { session })
           } else {
@@ -196,10 +199,11 @@ export function localOidc(
             }, { session })
             await mail.queue(account._id, flow.email, session)
           }
-          return true
+          // The session belongs to the same transaction. If it cannot be opened, no account exists and the ticket still works.
+          return sessions.openRegistered(account._id, identity._id, session)
         })
       } catch (error) {
-        if (duplicate(error)) return false
+        if (duplicate(error)) return null
         throw error
       } finally {
         if (address) await offerRecovery?.({ identifier: address, ip })

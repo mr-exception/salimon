@@ -131,6 +131,19 @@ Follow the steps below to prepare the services for [owner qualification](#owner-
    behavior, proxy limits, legal/age/export/retention policies, and rollback.
    Keep public auth off until those gates and the B1 gaps below are resolved.
 
+### Mail modules (#1383)
+
+`src/mail/main.ts` holds the standalone commands `worker`, `sqs` and `sns`: configuration, signals, exit codes and what they open.
+The work is in `runMailWorker` (`src/mail/worker.ts`) and `consumeMailQueue` (`src/mail/sqs.ts`), which any process can run:
+
+- Importing them starts nothing. They install no process handlers and never end the process.
+- They use the repository, outbox, provider and SQS client that the caller gives them and never close these. Only a client that
+  `consumeMailQueue` opened itself, because it was given none, is closed at its end. `openMailProvider` hands its provider to the caller,
+  who calls `close`.
+- An aborted `signal` ends them once the running step or batch is finished. An idle wait or a long poll ends at once.
+- The worker does one thing at a time and rejects on the first failure outside the delivery itself. The queue consumer handles its own
+  failures and waits longer after each. Neither loses work: it stays in the database or in the queue.
+
 ## Automatic bounce and complaint intake (#1237)
 
 The `mail-events` Compose service runs `node dist/mail/main.js sqs`

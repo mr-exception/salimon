@@ -454,13 +454,21 @@ endpoint. An unavailable database leaves liveness at HTTP 200 and readiness
 at HTTP 503. Identical readiness failures log at most once per minute until
 the category changes or a successful probe logs recovery.
 
+Every record is one line of JSON, written by [`log.ts`](src/log.ts). `info` goes to
+stdout, `warn` and `error` go to stderr. A record has `time`, `level` and
+`event`, and an `error` whenever another failure caused it.
+
 Example records:
 
 ```json
-{"level":"error","event":"core.startup_failed","phase":"listen","category":"bind_address_in_use"}
-{"level":"warn","event":"core.database_readiness_failed","category":"tls_ca_file_missing"}
-{"level":"error","event":"core.request_failed","status":500,"method":"GET","route":"/api/v1/health/live","requestId":"33b6aa89-c9ff-4484-9092-827d4dc4adb3","category":"unexpected_error"}
+{"time":"2026-12-28T10:00:00.000Z","level":"error","event":"core.startup_failed","phase":"listen","category":"bind_address_in_use","error":{"name":"Error","code":"EADDRINUSE"}}
+{"time":"2026-12-28T10:00:00.000Z","level":"warn","event":"core.database_readiness_failed","category":"tls_ca_file_missing","error":{"name":"Error","code":"ENOENT"}}
+{"time":"2026-12-28T10:00:00.000Z","level":"error","event":"core.request_failed","status":503,"method":"POST","route":"/api/v1/auth/register","requestId":"33b6aa89-c9ff-4484-9092-827d4dc4adb3","category":"dns_lookup_failed","error":{"name":"Error","message":"Password screening unavailable","at":["src/auth/password.ts:51"],"cause":{"name":"TypeError","cause":{"name":"Error","code":"ENOTFOUND"}}}}
 ```
+
+Read `error` from the outside in: the innermost `cause` is what went wrong
+first. `at` lists positions in the TypeScript source, innermost first, and the
+library files between them. `category` sums up the whole chain in one word.
 
 For CA file categories, check the mount, file permissions and certificate
 contents inside the Core container. For certificate trust or hostname errors,
@@ -474,9 +482,33 @@ and did not expose a more specific cause. `multiple_failure_signals` means
 the driver reported more than one distinct failure category.
 
 Unexpected HTTP server failures include an internally generated log ID and
-the registered route template when available. Expected client failures and
-readiness responses do not create duplicate request error logs. Request
-payloads, credentials, connection details and exception text stay out of logs.
+the registered route template when available. The answer carries the same ID in
+`X-Request-Id`. A refusal with a hidden cause, such as a Google sign-in that
+fails at Google, is logged as `core.request_refused`. Expected client failures
+and readiness responses do not create duplicate request error logs.
+
+Request payloads, credentials, mail addresses, account IDs and connection
+details stay out of logs. So does the text of errors that a library or the
+system wrote, because it can hold any of these. Only their class, code and
+position are logged. Core's own error messages are logged, so write them from
+fixed words and item names. Log through `log()` and pass the caught error.
+Use `occasionalLog()` for what a client can repeat at will. It counts what it
+leaves out in `repeated`.
+
+### Find the cause of a failure
+
+| Symptom | Records | What they tell |
+| --- | --- | --- |
+| The world stopped | `core.region_failed`, `core.simulation_suspended` | `reason`: `domain` is a fault in a game rule, `storage` a failed write, `debt` ticks that came too late, `clock`, `ownership` or `checkpoint` the named safeguard. `gapMs` is how long the process stood still |
+| `simulation: unavailable` | `core.simulation_not_ready` | The state of every region, with its delay and its checkpoints |
+| World does not open | `core.checkpoint_rejected`, `core.clock_failed` | Why each retained checkpoint or the clock was refused |
+| Progress at risk | `core.checkpoint_failed` | How old the last checkpoint is. The world stops at `staleAfterMs` |
+| A player lost the connection | `core.player_disconnected` | `reason` and, for a fault of Core, what it was doing. The browser console shows the same `connectionId` |
+| An action does nothing | `core.request_denied`, `core.request_unavailable` | The rule that refused it, or the state of the world that could not take it |
+| Nobody can join | `core.gameplay_refused` | `cause`, such as `full`, `origin` or an untrusted proxy |
+| Sign-in or registration fails | `core.request_failed`, `core.request_refused`, `core.captcha_refused`, `core.captcha_check_failed` | The failed dependency. `codes` are the error codes of Turnstile |
+| Mail does not arrive | `core.mail_delivery_failed`, `core.mail_dropped`, `core.mail_unreadable` | The outcome for one `mailId`, which is also the `outbox_id` tag in SES |
+| The container restarts | `core.crashed`, `core.process_ended`, `core.simulation_restart` | The fatal error, the signal that ended Core, or why it was restarted |
 
 ## B1 integrated validation
 

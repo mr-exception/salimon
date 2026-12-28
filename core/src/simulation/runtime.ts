@@ -1,4 +1,5 @@
 import type { ClientSession, Db } from 'mongodb'
+import { log } from '../log'
 import type { LiveTick } from '../ship/ship-custody'
 import { openWorldCatalog, type WorldPublicationReference } from '../world/catalog'
 import { worldEpochAfterTicks } from '../world/epoch'
@@ -43,10 +44,13 @@ export interface CoreSimulation {
   ready(): boolean
   start(): void
   close(): Promise<void>
+  /** The state of each region for the log. */
+  metrics?(): object
 }
 
 const nanosecondsPerMs = 1_000_000n
 const tickFormat = /^(0|[1-9][0-9]{0,39})$/
+const milliseconds = (ns: bigint) => Number(ns / nanosecondsPerMs)
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0
 const validTick = (tick: string) => typeof tick === 'string' && tickFormat.test(tick)
 
@@ -157,6 +161,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
     if (clockRejected) throw Error('Simulation clock is suspended')
     try { assertClockHealthy?.() } catch (error) {
       clockRejected = true
+      log('error', 'core.clock_rejected', {}, error)
       throw error
     }
   }
@@ -234,30 +239,37 @@ async function openRuntime<State, Command, Effect, Receipt>(
     throw error
   }
 
-  function suspend(reason: 'clock' | 'ownership' | 'checkpoint') {
+  function suspend(reason: 'clock' | 'ownership' | 'checkpoint', details: Readonly<Record<string, unknown>>, error?: unknown) {
+    const first = !failed && !stopped
     failed = true
     if (timer) clearInterval(timer)
     for (const scheduler of schedulers.values()) scheduler.stop(reason)
+    if (first) log('error', 'core.simulation_suspended', { reason, fence, ...details, regions: metrics() }, error)
   }
 
   function advance() {
     if (failed || stopped) return
     const instant = now()
-    if (instant < last || instant - last > clockGap || !clockHealthy()) { suspend('clock'); return }
-    if (instant >= validUntil) { suspend('ownership'); return }
-    if (!fresh()) { suspend('checkpoint'); return }
+    if (instant < last || instant - last > clockGap) {
+      // The process was blocked or paused for this long.
+      suspend('clock', { cause: 'gap', gapMs: milliseconds(instant - last), allowedMs: limits.clockGapMs })
+      return
+    }
+    if (!clockHealthy()) { suspend('clock', { cause: 'rejected' }); return }
+    if (instant >= validUntil) { suspend('ownership', { cause: 'lease_expired', overdueMs: milliseconds(instant - validUntil) }); return }
+    if (!fresh()) { suspend('checkpoint', { cause: 'stale' }); return }
     last = instant
     if (instant >= renewAt && !renewal) {
       renewal = lease.renew(fence).then(renewed => {
-        if (!renewed || now() >= validUntil) { suspend('ownership'); return }
+        if (!renewed || now() >= validUntil) { suspend('ownership', { cause: renewed ? 'renewed_too_late' : 'lease_lost' }); return }
         // Start measuring the local validity window before sending the
         // renewal, so driver latency can only shorten it.
         validUntil = instant + leaseLength
         renewAt = instant + heartbeat
-      }).catch(() => suspend('ownership')).finally(() => { renewal = undefined })
+      }).catch(error => suspend('ownership', { cause: 'renewal_failed' }, error)).finally(() => { renewal = undefined })
     }
     const due = clockStart + ((instant - clockAnchor.monotonicNs) * 60n + fractionalTick) / 1_000_000_000n
-    try { source.sample(epochAt(due)) } catch { suspend('clock'); return }
+    try { source.sample(epochAt(due)) } catch (error) { suspend('clock', { cause: 'epoch' }, error); return }
     for (const scheduler of schedulers.values()) scheduler.pulse(due)
     for (const region of persistence.values()) region.pulse()
   }

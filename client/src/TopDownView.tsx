@@ -46,6 +46,7 @@ import { SCOUT_RESOURCE_CONTAINER_ID } from './scoutResourceContainer.ts'
 import { Button, Dialog, Progress } from './ui/primitives.tsx'
 import { FeedbackScope, StatusMessage } from './ui/Feedback.tsx'
 import { useDismissLayer } from './ui/interaction.ts'
+import { report } from './clientLog.ts'
 import './topDown.css'
 
 const noFieldMarks = [] as const
@@ -150,8 +151,8 @@ export function TopDownView({ gameplay = false, createResourceSession = openReso
         if (session.current.error) failStartup(session.current.error)
         else onStartup?.(null)
         await new Promise<void>(resolve => { unlock = resolve })
-      } catch { failStartup('Browser storage is unavailable. Gathering is paused.') }
-    })).catch(() => { if (!disposed) failStartup('Could not open saved expedition. Gathering is paused.') })
+      } catch (error) { report('error', 'saved expedition not opened', {}, error); failStartup('Browser storage is unavailable. Gathering is paused.') }
+    })).catch((error: unknown) => { report('error', 'saved expedition not locked', {}, error); if (!disposed) failStartup('Could not open saved expedition. Gathering is paused.') })
     return () => {
       disposed = true
       session.current?.cancel()

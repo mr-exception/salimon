@@ -15,6 +15,7 @@ import { StabilizerControls } from './StabilizerControls.tsx'
 import { duration } from './time.ts'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 import { besideScout, type AboardScout, type OnlineFlight } from './world.ts'
+import { report } from '../clientLog.ts'
 import '../equipmentUi.css'
 
 const title = 'Scout cockpit', eyebrow = 'Scout / Programmed flight'
@@ -89,7 +90,7 @@ export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProp
     onClose()
   }, [leaving, live, phase, closed, ship, requests, onClose])
   // The view is large. It starts to load while the pilot is still on the way.
-  useEffect(() => { if (powered && scout?.owned) loadViewport().catch(() => {}) }, [powered, scout?.owned])
+  useEffect(() => { if (powered && scout?.owned) loadViewport().catch((error: unknown) => report('warn', '3D view did not load', {}, error)) }, [powered, scout?.owned])
 
   if (!self || !ship || !scout) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
   const { flight } = scout, { thruster } = ship.modules

@@ -6,6 +6,8 @@ import type { Vec3 } from '../math.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import type { PanelServer, QuickIntent } from './panelServer.ts'
 import type { OnlineView } from './world.ts'
+import { report } from '../clientLog.ts'
+import { ConnectionLost } from './connection.ts'
 
 /** The ground under a character that stands outdoors, as Core last confirmed it. */
 export interface Ground {
@@ -129,7 +131,10 @@ export class Notebook {
   #settle(question: Promise<boolean>) {
     const characterId = this.#characterId
     this.#asking = true
-    question.catch(() => false).then(answered => {
+    question.catch((error: unknown) => {
+      if (!(error instanceof ConnectionLost)) report('error', 'notebook not read', {}, error)
+      return false
+    }).then(answered => {
       this.#asking = false
       this.#restingUntilMs = answered || characterId !== this.#characterId ? 0 : this.#nowMs() + retryMs
       if (answered) this.#observe()

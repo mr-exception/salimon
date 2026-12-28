@@ -1,4 +1,5 @@
 import { loadConfig } from '../config'
+import { logCommandFailure } from '../log'
 import { openAccountRepository } from './repository'
 
 async function migrate() {
@@ -10,7 +11,7 @@ async function migrate() {
   }
 }
 
-void migrate().catch(() => {
-  process.stderr.write('{"level":"error","event":"core.account_index_migration_failed"}\n')
+void migrate().catch(error => {
+  logCommandFailure('core.account_index_migration_failed', error)
   process.exitCode = 1
 })

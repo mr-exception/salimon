@@ -3,6 +3,7 @@ import { formatDistance } from '../metricFormat.ts'
 import { createScene, type Marker } from './scene.ts'
 import { moveView, visibleObject, type VisibleWorld, type ViewState } from './model.ts'
 import type { SiteSelection, Trajectory } from './navigation.ts'
+import { report } from '../clientLog.ts'
 import './viewport.css'
 
 export type Motion = Parameters<typeof moveView>[1]
@@ -34,7 +35,7 @@ export function WorldViewport({ world, view, select, focus, move, close, site, o
     const box = frame.current!
     const drawingSurface = canvas.current!
     box.focus()
-    try { scene.current = createScene(drawingSurface) } catch { setUnavailable(true) }
+    try { scene.current = createScene(drawingSurface) } catch (error) { report('error', '3D view unavailable', {}, error); setUnavailable(true) }
     if (facing) facing.current = id => scene.current?.facingSite(id)
     const resize = new ResizeObserver(() => draw.current())
     resize.observe(box)

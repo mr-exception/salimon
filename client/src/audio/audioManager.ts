@@ -1,4 +1,5 @@
 import { MUSIC_FADE_SECONDS } from './ambientMusic.ts'
+import { report } from '../clientLog.ts'
 
 export const DEFAULT_VOLUMES = {
   master: 100,
@@ -118,6 +119,7 @@ type Scope = { active: boolean; hidden: boolean; view: string }
 type Instance = { id: CueId; voice?: Voice; mix?: Mix }
 export class AudioManager<Buffer> {
   private scope: Scope = { active: false, hidden: false, view: '' }
+  private readonly failed = new Set<CueId>()
   private readonly instances = new Set<Instance>()
   private readonly nextVariant = new Map<CueId, number>()
   private readonly lastPlayed = new Map<CueId, number>()
@@ -156,8 +158,9 @@ export class AudioManager<Buffer> {
       this.unlocked = true
       this.backend.setHidden(this.scope.hidden)
       this.reconcileLoops(.12)
-    }).catch(() => {
+    }).catch((error: unknown) => {
       // Another trusted interaction can retry a failed browser unlock.
+      report('warn', 'sound not unlocked', {}, error)
     }).finally(() => { this.unlocking = undefined })
     await this.unlocking
   }
@@ -232,8 +235,11 @@ export class AudioManager<Buffer> {
       instance.voice = this.backend.start(buffer, cue.channel, instance.mix, cue.loop, () => this.instances.delete(instance), fadeSeconds)
       if (!cue.loop) this.lastPlayed.set(id, this.now())
       return true
-    } catch {
+    } catch (error) {
       this.instances.delete(instance)
+      // Loops try again and again.
+      if (!this.failed.has(id)) report('warn', 'sound not played', { id }, error)
+      this.failed.add(id)
       if (cue.loop) this.retryAfter.set(id as LoopId, this.now() + 1500)
       return false
     }

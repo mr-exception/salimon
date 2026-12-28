@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto'
 import type { ClientSession } from 'mongoose'
 import type { openAccountRepository } from '../accounts/repository'
 import { normalizeEmail, utcClock, type Clock } from '../accounts/lifecycle'
+import { log } from '../log'
 import { protectedPayload } from './protected-payload'
 import { PermanentMailFailure, type MailProvider } from './provider'
 import { accountLifecycleMail, accountSecurityMail, isAccountSecurityNotice, emailChangedMail, passwordUpdatedMail, renderMail, type ActionMailKind, type NoticeMailKind } from './templates'
@@ -77,13 +78,15 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
       }, { sort: { nextAttemptAt: 1, _id: 1 }, new: true }).lean()
       if (!job) return false
 
+      const mail = { mailId: job._id, kind: job.kind, attempt: job.attempts }
       const owned = { _id: job._id, status: 'pending', leaseId }
       const finish = (status: 'sent' | 'failed', outcome: string, providerMessageId?: string) =>
         models.outbox.updateOne(owned, { $set: { status, outcome, providerMessageId }, $unset: unsetPayload })
       let payload: Payload
       try {
         payload = payloads.open<Payload>(job._id, job.payload ?? '')
-      } catch {
+      } catch (error) {
+        log('error', 'core.mail_unreadable', mail, error)
         await finish('failed', 'unreadable')
         return true
       }
@@ -105,10 +108,12 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
           consumedAt: null, expiresAt: { $gt: clock.now() },
         }))
       if (!current || !job.payloadExpiresAt || job.payloadExpiresAt <= clock.now()) {
+        log('info', 'core.mail_dropped', { ...mail, reason: 'stale' })
         await finish('failed', 'stale')
         return true
       }
       if (await models.suppression.exists({ _id: job.recipientKey })) {
+        log('warn', 'core.mail_dropped', { ...mail, reason: 'suppressed' })
         await finish('failed', 'suppressed')
         return true
       }
@@ -124,18 +129,20 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
           id: job._id, to: payload.to, ...message,
         }, AbortSignal.timeout(sendTimeout))
       } catch (error) {
-        if (error instanceof PermanentMailFailure || job.attempts >= maxAttempts) {
-          await finish('failed', error instanceof PermanentMailFailure ? 'rejected' : 'exhausted')
-        } else {
-          const retryAt = new Date(+clock.now() + Math.min(30_000 * 2 ** (job.attempts - 1), 15 * 60_000))
-          if (retryAt >= job.payloadExpiresAt) await finish('failed', 'expired')
-          else await models.outbox.updateOne(owned, {
+        const retryAt = new Date(+clock.now() + Math.min(30_000 * 2 ** (job.attempts - 1), 15 * 60_000))
+        const lost = error instanceof PermanentMailFailure ? 'rejected' : job.attempts >= maxAttempts ? 'exhausted' :
+          retryAt >= job.payloadExpiresAt ? 'expired' : undefined
+        log(lost ? 'error' : 'warn', 'core.mail_delivery_failed', { ...mail, outcome: lost ?? 'retry' }, error)
+        if (lost) await finish('failed', lost)
+        else {
+          await models.outbox.updateOne(owned, {
             $set: { nextAttemptAt: retryAt, outcome: 'retry' }, $unset: { leaseId: 1, leaseUntil: 1 },
           })
         }
         return true
       }
       await finish('sent', 'accepted', messageId)
+      log('info', 'core.mail_sent', mail)
       return true
     },
   }

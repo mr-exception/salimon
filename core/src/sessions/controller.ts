@@ -49,7 +49,7 @@ export class SessionController {
   }
 
   private async run<T>(action: () => Promise<T>) {
-    try { return await action() } catch { throw new ServiceUnavailableException(genericAuthFailure) }
+    try { return await action() } catch (cause) { throw new ServiceUnavailableException(genericAuthFailure, { cause }) }
   }
 
   private async current(request: Request, mutation = false) {

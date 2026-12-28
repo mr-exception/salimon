@@ -1,5 +1,6 @@
 import { MongoClient } from 'mongodb'
 import { loadConfig } from '../config'
+import { logCommandFailure } from '../log'
 import { applyLifecycleIndexes } from './run-persistence'
 
 async function migrate() {
@@ -12,7 +13,7 @@ async function migrate() {
   }
 }
 
-void migrate().catch(() => {
-  process.stderr.write('{"level":"error","event":"core.character_lifecycle_index_migration_failed"}\n')
+void migrate().catch(error => {
+  logCommandFailure('core.character_lifecycle_index_migration_failed', error)
   process.exitCode = 1
 })

@@ -1,4 +1,5 @@
 import type { ClientSession, Db } from 'mongodb'
+import { log } from '../log'
 import type { WorldPublicationReference } from '../world/catalog'
 import {
   checkpointIntervalTicks, checkpointStaleAfterMs, physicalCheckpointStore, type PhysicalChunk,
@@ -145,6 +146,7 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
         return { ...reconciled, began, restoredTick: physical.tick, reconciliationMs: elapsedMs(began) }
       } catch (error) {
         if (reconstructed) throw error
+        log('warn', 'core.checkpoint_rejected', { regionId, tick: physical.tick, fence: physical.fence, activationTick: activation.tick }, error)
         rejected ??= error
       }
     }
@@ -157,6 +159,8 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
     async open<State, Command, Effect>(definition: CheckpointedRegion<State, Command, Effect>,
       activation: SimulationTick, context: (tick: bigint) => SimulationTick) {
       const recovered = await recover(definition, activation, context)
+      log('info', 'core.region_recovered', { regionId: activation.regionId, fence: activation.fence, tick: activation.tick,
+        restoredTick: recovered.restoredTick, reconciliationMs: Math.round(recovered.reconciliationMs) })
       let watermark = recovered.watermark
       let verified = recovered.began
       let attemptedTick = BigInt(activation.tick)
@@ -217,8 +221,12 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
           const current = snapshot(attemptedTick + checkpointIntervalTicks)
           if (!current) return
           attemptedTick = BigInt(current.tick.tick)
-          pending = checkpoint(current.tick, current.state).catch(() => { failedAttempts++ })
-            .finally(() => { pending = undefined })
+          pending = checkpoint(current.tick, current.state).catch(error => {
+            failedAttempts++
+            // The world stops when no checkpoint succeeds for a while.
+            log('warn', 'core.checkpoint_failed', { regionId: current.tick.regionId, tick: current.tick.tick, fence: current.tick.fence, failedAttempts,
+              ageMs: Math.round(elapsedMs(verified)), staleAfterMs: checkpointStaleAfterMs }, error)
+          }).finally(() => { pending = undefined })
         },
         async close(snapshot: () => { tick: SimulationTick; state: State } | null) {
           await pending

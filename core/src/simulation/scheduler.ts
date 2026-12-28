@@ -1,3 +1,4 @@
+import { log } from '../log'
 import type { worldEpochAfterTicks } from '../world/epoch'
 
 export type Epoch = ReturnType<typeof worldEpochAfterTicks>
@@ -94,10 +95,10 @@ export class RegionScheduler<State, Command, Effect, Receipt> {
   }
 
   pulse(due: bigint) {
-    if (due < this.due) { this.stop('clock'); return }
+    if (due < this.due) { this.fail('clock'); return }
     this.due = due
     if (this.reason || !this.live()) return
-    if (due - this.tick > BigInt(this.limits.tickDebt)) { this.stop('debt'); return }
+    if (due - this.tick > BigInt(this.limits.tickDebt)) { this.fail('debt'); return }
     try {
       this.reconcile()
       for (let steps = 0; steps < this.limits.catchUpSteps && this.tick < due && this.live(); steps++) {
@@ -117,7 +118,7 @@ export class RegionScheduler<State, Command, Effect, Receipt> {
           return
         }
         verifyEffectEntities(step.effects, pending)
-        if (!this.live()) { this.stop('ownership'); return }
+        if (!this.live()) { this.fail('ownership'); return }
         this.blocked = false
         this.tick++
         this.state = step.state
@@ -128,20 +129,29 @@ export class RegionScheduler<State, Command, Effect, Receipt> {
             entities: [...effect.entities],
             task: Promise.resolve().then(() => this.commit(context, contextEffect))
               .then(receipt => { operation.result = { receipt } })
-              .catch(() => this.stop('storage')),
+              .catch(error => this.fail('storage', error, { during: 'commit', causalTick: context.tick, entities: effect.entities })),
           }
           this.pending.push(operation)
         }
         if (!this.publishing && !this.pending.length && this.tick % BigInt(this.limits.snapshotEveryTicks) === 0n) {
           const snapshot = structuredClone(this.state)
           this.publishing = Promise.resolve().then(() => this.publish(context, snapshot))
-            .catch(() => this.stop('storage')).finally(() => { this.publishing = undefined })
+            .catch(error => this.fail('storage', error, { during: 'publish', causalTick: context.tick })).finally(() => { this.publishing = undefined })
         }
       }
-    } catch { this.stop('domain') }
+    } catch (error) { this.fail('domain', error) }
   }
 
   stop(reason: StopReason) { this.reason ??= reason }
+
+  /** Only a new process brings a stopped region back, so its first failure is the one to find in the log. Work that was
+   * already on its way can still fail for another reason. */
+  private fail(reason: StopReason, error?: unknown, details: Readonly<Record<string, unknown>> = {}) {
+    const { regionId, tick, fence } = this.context(this.tick)
+    log('error', 'core.region_failed', { regionId, reason, ...(this.reason && { stoppedBy: this.reason }), tick, fence,
+      lagTicks: (this.due - this.tick).toString(), queuedCommands: this.queue.length, pendingEffects: this.pending.length, ...details }, error)
+    this.stop(reason)
+  }
 
   settledSnapshot(earliestTick = 0n) {
     if ((this.reason && this.reason !== 'shutdown') || this.tick < earliestTick) return null
@@ -149,8 +159,8 @@ export class RegionScheduler<State, Command, Effect, Receipt> {
       this.reconcile()
       if (this.pending.length) return null
       return { tick: this.context(this.tick), state: structuredClone(this.state) }
-    } catch {
-      this.stop('domain')
+    } catch (error) {
+      this.fail('domain', error)
       return null
     }
   }

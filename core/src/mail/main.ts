@@ -5,6 +5,7 @@ import { pwnedPasswordsRange } from '../auth/password'
 import { accountPasswords } from '../passwords/service'
 import { openAccountRepository } from '../accounts/repository'
 import { loadConfig } from '../config'
+import { log, logCommandFailure, logCrashes } from '../log'
 import { verificationMail } from '../registration/verification-mail'
 import { createOutbox } from './outbox'
 import { mailpitProvider, MockMailProvider, sesProvider } from './provider'
@@ -73,6 +74,7 @@ async function run() {
     const abuseKey = Buffer.from(encodedAbuseKey, 'base64')
     const passwords = accountPasswords(repository, abuseKey, config.apiPublicUrl, options)
     const lifecycle = accountLifecycle(repository, abuseKey, config.apiPublicUrl, options)
+    log('info', 'core.mail_worker_started', { provider: mode })
     let nextMaintenance = 0
     while (!stop.signal.aborted) {
       if (Date.now() >= nextMaintenance) {
@@ -94,13 +96,14 @@ async function run() {
         })
       }
     }
-
+    log('info', 'core.mail_worker_stopped')
   } finally {
     await repository.close()
   }
 }
 
-void run().catch(() => {
-  process.stderr.write('{"level":"error","event":"core.mail_command_failed"}\n')
+logCrashes()
+void run().catch(error => {
+  logCommandFailure('core.mail_command_failed', error)
   process.exitCode = 1
 })

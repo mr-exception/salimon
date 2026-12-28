@@ -4,6 +4,7 @@ import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
 import { hashNewPassword, verifyPassword, type PasswordRange } from '../auth/password'
 import { actionTokens, hashToken } from '../auth/tokens'
+import { log } from '../log'
 import { normalizeMailRecipient, type createOutbox } from '../mail/outbox'
 
 import { recoveryIngress } from '../accounts/recovery-ingress'
@@ -17,8 +18,8 @@ const recentAuth = 10 * 60_000
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/
 const verifiedAccount = { status: 'active' as const, emailVerifiedAt: { $type: 'date' as const } }
 
-export function logResetRequestFailure() {
-  process.stderr.write(JSON.stringify({ level: 'warn', event: 'core.password_reset_request_failed' }) + '\n')
+export function logResetRequestFailure(error: unknown) {
+  log('warn', 'core.password_reset_request_failed', {}, error)
 }
 
 export function accountPasswords(

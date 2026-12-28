@@ -56,7 +56,7 @@ export class RegistrationController {
       if (error instanceof InvalidRegistration || error instanceof PasswordPolicyError) {
         throw new BadRequestException(genericAuthFailure)
       }
-      throw new ServiceUnavailableException(genericAuthFailure)
+      throw new ServiceUnavailableException(genericAuthFailure, { cause: error })
     }
   }
 

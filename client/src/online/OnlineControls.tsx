@@ -22,6 +22,7 @@ import { OnlinePodPanel } from './OnlinePodPanel.tsx'
 import { OnlineStoragePanel } from './OnlineStoragePanel.tsx'
 import { OnlineTradePanel } from './OnlineTradePanel.tsx'
 import { OnlineTransferPanel } from './OnlineTransferPanel.tsx'
+import { Lifetime } from './Lifetime.tsx'
 import { onlineGuide } from './guide.ts'
 import type { Notebook } from './notebook.ts'
 import type { OnlineFrame, OnlineSession } from './session.ts'
@@ -137,7 +138,7 @@ export function OnlineControls({ online, requests, notebook, frame, live, quiet,
       <div className="top-down-bottom">
         {tip && <FirstUseTip topic={onlineGuide.topics[tip]} onDismiss={() => guide.dismiss(tip)} />}
         <aside className="top-down-interaction" aria-label="Nearby interaction">
-          <div><p data-prompt="" hidden={!nearest}>{nearest && `${nearest[0]} · ${nearest[1]} [E]`}</p>
+          <div>{self?.wreck && <Lifetime of={self.wreck} name="Wreck" state={state} />}<p data-prompt="" hidden={!nearest}>{nearest && `${nearest[0]} · ${nearest[1]} [E]`}</p>
             <StatusMessage priority={state.phase === 'refused' || state.phase === 'unanswered' ? 'error' : 'status'}>{answer || situation}</StatusMessage></div>
           {uses.map(use => {
             const [name, action] = describe(use)

@@ -56,6 +56,7 @@ The owner approved these points and grades for [#1282](https://github.com/mr-exc
 - Taking something out lowers the grade. The age still counts from the start.
 - A wreck and everything in it share one grade and one lifetime, which counts from the crash, or from the moment when an [abandoned Scout](#abandoned-scout-in-orbit-approved-2026-12-26) comes into view.
 - Loot and wrecks wait to disappear while anyone is within 100 m.
+- Whoever can take things from loot or stands inside a wreck sees its grade and the time left. Nobody learns them from afar or by scanner.
 - A crowded world removes nothing early. No points lead to the exceptional grade. Only mission-critical items will have it, and none exist yet.
 
 The [policy](../../../core/src/loot/scout-policy.ts) has a version, and every record names the one that graded it. An item without a value never disappears.

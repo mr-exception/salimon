@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 18
-export const gameplaySubprotocol = 'salimon.gameplay.v18'
+export const gameplayVersion = 19
+export const gameplaySubprotocol = 'salimon.gameplay.v19'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -318,8 +318,19 @@ export interface StorageView extends CargoView {
   readonly id: string
 }
 
-/** Dropped things within reach. Anyone may take them. A worn suit keeps its place in the list, with its modules. */
-export interface LootView extends Pick<CargoView, 'revision' | 'items' | 'grams' | 'gear'> {
+const lootGrades = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'exceptional'] as const
+export type LootGrade = typeof lootGrades[number]
+/** How long Core keeps a container or a wreck, by its current contents and its original age. */
+export interface LifetimeView {
+  /** Null while something in it has no known value. */
+  readonly grade: LootGrade | null
+  /** Null while it never disappears. After this tick it still stays for as long as anyone is near it. */
+  readonly expiresAtTick: string | null
+}
+
+/** Dropped things within reach. Anyone may take them. A worn suit keeps its place in the list, with its modules.
+ * What lies in a wreck has the grade and lifetime of the whole wreck. */
+export interface LootView extends Pick<CargoView, 'revision' | 'items' | 'grams' | 'gear'>, LifetimeView {
   readonly id: string
 }
 
@@ -468,6 +479,8 @@ export interface VisibleSnapshot {
     readonly toolUpgrades?: readonly string[]
     readonly storage?: readonly StorageView[]
     readonly loot?: readonly LootView[]
+    /** The wreck that the character is in. */
+    readonly wreck?: LifetimeView & { readonly id: string }
     readonly ship?: ShipView
     /** The pod that the character is assigned to, anywhere. Absent without one. */
     readonly podId?: string
@@ -711,11 +724,17 @@ function validCargo(value: unknown, ...identity: string[]) {
 
 const validStorage = (value: unknown) => Array.isArray(value) && value.every(store => validCargo(store, 'id'))
 
+const validLifetime = ({ grade, expiresAtTick }: Fields) => (grade === null || lootGrades.includes(grade as LootGrade)) && (expiresAtTick === null || counter(expiresAtTick))
+function validWreck(value: unknown) {
+  const wreck = fields(value)
+  return wreck !== null && exact(wreck, ['id', 'grade', 'expiresAtTick']) && id(wreck.id) && validLifetime(wreck)
+}
+
 function validLoot(value: unknown) {
   const loot = fields(value)
   if (!loot) return false
   const geared = Object.hasOwn(loot, 'gear')
-  return exact(loot, ['id', 'revision', 'items', 'grams', ...(geared ? ['gear'] : [])]) && id(loot.id) && counter(loot.revision) && amount(loot.grams) &&
+  return exact(loot, ['id', 'revision', 'items', 'grams', 'grade', 'expiresAtTick', ...(geared ? ['gear'] : [])]) && validLifetime(loot) && id(loot.id) && counter(loot.revision) && amount(loot.grams) &&
     validItems(loot.items) && (!geared || Array.isArray(loot.gear) && loot.gear.every(validGear))
 }
 
@@ -927,7 +946,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance], ['transferRequest', validTransferRequest], ['podOffer', validPodOffer], ['partners', (value: unknown) => Array.isArray(value) && value.every(id)], ['trade', validTrade], ['tradeEnd', validTradeEnd]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['wreck', validWreck], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance], ['transferRequest', validTransferRequest], ['podOffer', validPodOffer], ['partners', (value: unknown) => Array.isArray(value) && value.every(id)], ['trade', validTrade], ['tradeEnd', validTradeEnd]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

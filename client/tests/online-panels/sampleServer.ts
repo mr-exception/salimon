@@ -8,7 +8,7 @@ import { nextToolUpgrade } from '../../../core/src/crafting/gear-recipes.ts'
 import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { addCountItem, removeCountItem, resourceInventoryUsage, startingResourceInventory, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_TICKS, freshFabricator } from '../../../core/src/crafting/scoutFabricator.ts'
-import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage,
+import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayCommand, encodeGameplayMessage, gameplayVersion,
   NOTEBOOK_PAGE, type CargoView, type GameplayMessage, type GearView, type LootView, type MachineView, type OwnMarker, type FreeFlightEnd, type FreeFlightHold, type FreeFlightProgram, type TradeSideView, type MeetingRefusal, type ShipView, type StabilizerProgram, type SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
 import { describeMark, recordMark } from '../../../core/src/exploration/field-marks.ts'
 import { LANDMARK_LABELS, type FieldMark, type RegionVisit } from '../../../core/src/exploration/surface-field.ts'
@@ -107,6 +107,8 @@ export class SampleServer implements PanelServer, NotebookServer {
   shipRevision = 7
   toolUpgrades: readonly string[] = []
   loot: readonly LootView[] = []
+  /** The wreck around the character. */
+  wreck: OwnState['wreck']
   goods: MachineGoods
   #held: (() => void)[] = []
   readonly #answers = new Map<string, Answer>()
@@ -133,7 +135,7 @@ export class SampleServer implements PanelServer, NotebookServer {
 
   async request(intent: PlayerIntent, operationId: string): Promise<Answer> {
     const sequence = String(this.requests.length + 1)
-    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 18, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
+    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 19, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
     this.requests.push({ intent: sent, operationId })
     const { network } = this
     if (network === 'busy') return { status: 'unavailable' }
@@ -143,7 +145,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     const answer = this.#answers.get(operationId) ?? this.#settle(sent, operationId)
     this.#answers.set(operationId, answer)
     if (network === 'lose') { this.disconnect(); throw Error('Connection lost') }
-    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 18, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
+    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 19, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
     // Core sends the receipt first and the new snapshot right after it.
     setTimeout(() => this.publish())
     return { status, ...(result && { result }) }
@@ -192,14 +194,14 @@ export class SampleServer implements PanelServer, NotebookServer {
     const { inventory, stores, machines } = this.goods
     const opened = Object.values(stores).filter(({ id }) => id !== lockerStoreId(shipId) || lockerBuilt(machines.locker))
     const self: OwnState = { characterId: this.characterId, lastProcessedInputSequence: '0', cargo: cargoView(inventory, this.carriedRevision),
-      ...(this.loot.length && { loot: this.loot }), ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ...this.surroundings,
+      ...(this.loot.length && { loot: this.loot }), ...(this.wreck && { wreck: this.wreck }), ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ...this.surroundings,
       notebook: { marks: String(this.marks.revision), visits: String(this.visits.revision), markers: String(this.markers.revision) },
       ...(this.followed && { guidance: { markerId: this.followed, distanceM: 0, direction: [0, 0] } }), ship: this.#ship(),
       ...(this.binding.podId && { podId: this.binding.podId }), ...(this.pod && { pod: this.pod }), ...this.offers,
       ...(this.partners.length && { partners: this.partners.map(({ id }) => id) }), ...this.trading,
       ...(this.inReach && { storage: opened.map(({ id, items = {}, equipment, capacityGrams, capacitySlots = 0 }) =>
         ({ id, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) })) }) }
-    const message = decodeGameplayMessage(encodeGameplayMessage({ version: 18, kind: 'snapshot', tick: String(this.clock.tick), epochS: this.clock.epochS, catalogRevision: 'sample', entities: [], self }))
+    const message = decodeGameplayMessage(encodeGameplayMessage({ version: gameplayVersion, kind: 'snapshot', tick: String(this.clock.tick), epochS: this.clock.epochS, catalogRevision: 'sample', entities: [], self }))
     this.self = message.kind === 'snapshot' ? message.self : undefined
     this.#notify()
   }
@@ -451,7 +453,7 @@ export class SampleServer implements PanelServer, NotebookServer {
         const { gear, inventory: load } = intent.kind === 'drop-gear' ? withdrawGear(inventory, intent.gearId)
           : { gear: [], inventory: removeCountItem(inventory, intent.itemId, intent.count, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG) }
         const [before, after] = [inventory, load].map(side => resourceInventoryUsage(side, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG).grams)
-        this.loot = [...this.loot, { id: 'loot:' + (this.loot.length + 1), revision: '0', items: intent.kind === 'drop-gear' ? {} : { [intent.itemId]: intent.count },
+        this.loot = [...this.loot, { id: 'loot:' + (this.loot.length + 1), revision: '0', grade: 'common', expiresAtTick: String(this.clock.tick + 86_400 * 60), items: intent.kind === 'drop-gear' ? {} : { [intent.itemId]: intent.count },
           grams: before! - after!, ...(gear.length && { gear: gear as readonly GearView[] }) }]
         return { ...goods, inventory: load }
       }

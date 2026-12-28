@@ -19,6 +19,9 @@
 .expedition-ui .module-upgrades li > span:first-child { flex: 1 1 14rem; }
 .expedition-ui .module-service-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-block: 8px; }
 .expedition-ui .module-service-row label { display: grid; gap: 4px; color: var(--ui-muted); }
+/* How long dropped things and wrecks stay. */
+.expedition-ui .lifetime { margin-block: 4px; }
+.expedition-ui .lifetime-note { margin-block: 4px; color: var(--ui-muted); font-size: var(--ui-small); }
 /* The server's answer stays in view while a long panel scrolls. */
 .online-panel .ui-dialog-feedback {
   position: sticky;

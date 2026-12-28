@@ -23,6 +23,12 @@ const record = (world, id) => world.db.collection('character_loot_outcomes').fin
 /** Put something down, against the load that this client currently sees. */
 const drop = ({ client }, what) => client.ask({ kind: 'gearId' in what ? 'drop-gear' : 'drop-items', ...what, carriedRevision: client.last().self.cargo.revision })
 const piles = client => (client.last().self.loot ?? []).map(({ items, grams }) => ({ items, grams }))
+/** What a container shows about its end, counted from its record. */
+async function lifetime(world, id, grade, days) {
+  const { tick: { tick } } = await record(world, id)
+  return { grade, expiresAtTick: String(BigInt(tick) + BigInt(days * 86_400 * 60)) }
+}
+const shown = (client, id) => { const { grade, expiresAtTick } = client.last().self.loot.find(pile => pile.id === id); return { grade, expiresAtTick } }
 async function enter(...people) {
   for (const { client } of people) await client.ask({ kind: 'enter' })
   for (const { client } of people) await client.see(({ self }) => self?.cargo)
@@ -44,7 +50,9 @@ test('what a character drops lies there for everyone, shows its contents only in
   assert.equal(others.length, 0)
   assert.deepEqual([entity.id, entity.kind, entity.revision, entity.position.offsets.map(Number)], [id, 'object', '0', frame.position])
   const { equipment } = carried.inventory
-  assert.deepEqual(finder.client.last().self.loot, [{ id, revision: '0', items: { mineral: 3, biomass: 2 }, gear: equipment.instances, grams: 7500 }])
+  assert.deepEqual(finder.client.last().self.loot, [{ id, revision: '0', items: { mineral: 3, biomass: 2 }, gear: equipment.instances, grams: 7500, ...await lifetime(world, id, 'uncommon', 7) }])
+  // From afar nobody learns what it is worth.
+  assert.deepEqual(Object.keys(entity).sort(), ['id', 'kind', 'loot', 'position', 'revision'])
 
   // Farther away it is still visible, but not what is in it.
   await finder.client.ask({ kind: 'move', x: 1, y: 0 })
@@ -281,6 +289,10 @@ test('loot disappears when its lifetime by grade is over, counted from the drop,
   const { recovery: { valuation }, tick: { tick: droppedAt } } = await record(world, plain)
   assert.deepEqual([valuation.grade, BigInt(valuation.expiresAtTick) - BigInt(droppedAt)], ['common', 86_400n * 60n])
 
+  await finder.client.see(({ self }) => self.loot.find(({ id }) => id === plain).revision !== target.revision)
+  const ends = { [plain]: await lifetime(world, plain, 'common', 1), [geared]: await lifetime(world, geared, 'uncommon', 7) }
+  for (const id of [plain, geared]) assert.deepEqual(shown(finder.client, id), ends[id])
+
   // A day later, someone who stands there still finds it. It goes once they are gone.
   const restart = async seconds => {
     assert.equal(await core.close(), undefined)
@@ -292,6 +304,9 @@ test('loot disappears when its lifetime by grade is over, counted from the drop,
   await restart(86_400 - 45)
   await world.elapse(core, 60)
   assert.deepEqual(lying(finder.client).map(({ id }) => id).sort(), [plain, geared].sort())
+  // Neither the restart nor the end of its time changed what it says, and the end lies behind now.
+  assert.deepEqual(shown(finder.client, plain), ends[plain])
+  await finder.client.see(({ self }) => self.loot && BigInt(finder.client.last().tick) > BigInt(ends[plain].expiresAtTick))
   await abandon(finder)
   await until(async () => (await record(world, plain)).recovery.status === 'expired')
   const { recovery } = await record(world, plain)

@@ -239,6 +239,7 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   await travel(finder, [spot[0] + (spot[0] > 0 ? -1 : 1), spot[1]])
   await finder.page.getByRole('button', { name: 'Search dropped belongings' }).click()
   const loot = dialog(finder, 'Dropped belongings'), answer = loot.getByLabel('Server feedback')
+  await expect(loot).toContainText(/Grade: Uncommon · 6 d 23 h left/)
   await loot.getByRole('button', { name: `Take ${dropped} Banded mineral` }).click()
   await expect(answer).toHaveText(`You took ${dropped} Banded mineral.`)
   await finder.page.screenshot({ path: info.outputPath('loot-900x600.png') })
@@ -258,6 +259,7 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   await equipment.getByRole('button', { name: 'Close Equipment' }).click()
   await finder.page.getByRole('button', { name: 'Search dropped belongings' }).click()
   await expect(loot).toContainText('Banded mineral × 1')
+  await expect(loot).toContainText(/Grade: Common · 23 h 5\d min left/)
   expect(carried(finder, 'mineral')).toBe(dropped - 1)
 
   // The loser comes back in its pod with nothing.
@@ -817,6 +819,7 @@ test('AC-1 a pilot finds the wreck in orbit, docks with it, takes what lies ther
   await expect(page.getByRole('button', { name: 'Close door', exact: true })).toBeVisible()
   await stepTo(pilot, aboard(abandoned)([.7, 4.25]))
   expect(pilot.view().characters.get(ownId(pilot))!.place.shipId).toBe(abandoned)
+  await expect(page.getByLabel('Nearby interaction')).toContainText(/Wreck · Grade: Rare · \d+ d/)
   await page.screenshot({ path: info.outputPath('inside-the-orbiting-wreck-1280x800.png') })
   await page.keyboard.press('e')
   const found = dialog(pilot, 'Dropped belongings')

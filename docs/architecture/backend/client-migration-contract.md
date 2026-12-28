@@ -44,7 +44,7 @@ Core stays the only authority for identity, registration, sessions and admission
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v18`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v19`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
@@ -124,7 +124,7 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Scanner and contacts | Yes, for the owner in the pilot seat | `scanner`, `landing` | `panels`, unit tests |
 | Wrecks | Yes. Everyone can walk in and take what lies there | `flying`, `scanner`, `wrecks` | `journey`, unit tests and `world-view` |
 | Wreck in orbit | New online. Anyone may meet it, stop its turn, dock with it and take what lies there | Wreck, `orbital-wreck`, `scanner` | `journey`, `panels`, unit tests |
-| Lifetimes of loot and wrecks | Yes, by grade | `scout-policy`, `loot`, `wrecks` | Nothing shows the time left |
+| Lifetimes of loot and wrecks | Yes, by grade. Grade and time left show with the contents in reach, and inside a wreck | `scout-policy`, `loot`, `wrecks` | `panels`, `journey`, unit tests |
 | Docking and walking across | New online, between two Scouts and with the other owner's consent | Ships, `flights`, `walking`, `docking` | `journey`, `panels` |
 | Docking with a station and walking through it | New online | Station, `flights`, `station`, `walking` | `panels`, `journey`, unit tests |
 | Stabilizers | New online, on another Scout in orbit with its owner's consent, and on the wreck there | Station, Wreck, `stabilizing`, `stabilizers` | `panels` |

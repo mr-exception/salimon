@@ -1,10 +1,9 @@
-// Run against a client built with VITE_B1_PREVIEW_API_ORIGIN and VITE_ONLINE_API_ORIGIN
-// set to https://127.0.0.1:27401, and compiled Core. Requires openssl and the disposable replica used by Core API tests.
+// `npm run test:browser:accounts` builds Core and the client with fixture settings and runs this. Requires openssl and the disposable replica used by Core API tests.
 const assert = require('node:assert/strict')
 const { execFileSync, spawn } = require('node:child_process')
 const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
 const { once } = require('node:events')
-const { mkdtemp, writeFile, readFile, rm } = require('node:fs/promises')
+const { mkdir, mkdtemp, writeFile, readFile, rm } = require('node:fs/promises')
 const { createServer: httpsServer } = require('node:https')
 const { request } = require('node:http')
 const { createServer } = require('node:net')
@@ -29,6 +28,7 @@ async function openPort() {
 }
 
 async function main() {
+  if (process.env.CAPTURE_DIR) await mkdir(process.env.CAPTURE_DIR, { recursive: true })
   const directory = await mkdtemp(join(tmpdir(), 'private-preview-'))
   const uri = localAuthMongoUri()
   const database = 'b1_preview_' + randomUUID().replaceAll('-', '')
@@ -78,7 +78,8 @@ async function main() {
     child = spawn(process.execPath, ['--require', preload, resolve(__dirname, '../../core/dist/main.js')], {
       env, stdio: ['ignore', 'pipe', 'pipe'],
     })
-    child.stderr.resume()
+    const coreLog = []
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => coreLog.push(String(chunk)))
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error('Compiled Core did not start')), 12000)
       child.once('exit', code => { clearTimeout(timer); reject(Error(`Compiled Core exited (${code})`)) })
@@ -154,6 +155,10 @@ async function main() {
     await waitForAccountBackoff()
     context.setDefaultTimeout(10_000)
     const page = await context.newPage()
+    // Everything that a player could share or that stays behind: addresses, console and storage.
+    const seen = []
+    page.on('framenavigated', frame => seen.push(frame.url()))
+    page.on('console', message => seen.push(message.text()))
     /** Originals at a phone and a desktop size, when asked for. */
     async function capture(name) {
       if (!process.env.CAPTURE_DIR) return
@@ -358,6 +363,104 @@ async function main() {
     await googleJourney({ home: '/', back: '/auth/google/return', name: 'game', player: 'GamePilot' })
     await googleJourney({ home: '/account-preview', back: '/account-preview/google/return', name: 'preview', player: 'GooglePilot' })
 
+    const accounts = filter => mongo.db(database).collection('accounts').countDocuments(filter)
+    const visit = async next => {
+      answer = next
+      const landed = page.waitForEvent('domcontentloaded', { predicate: () => new URL(page.url()).pathname !== '/api/v1/auth/google/callback' })
+      await google.click()
+      await landed
+    }
+    const submit = page.getByRole('button', { name: 'Create account' })
+    const finish = page.getByRole('heading', { name: 'Finish your account' })
+    const signInHeading = page.getByRole('heading', { name: 'Sign in' })
+    await forgetLimits()
+    await page.goto(origin + '/')
+
+    // A matching address neither opens nor links the account that has it.
+    const total = await accounts({})
+    await visit({ subject: 'fixture-collision', email: 'game@gmail.com' })
+    await page.getByLabel('Username', { exact: true }).fill('CollisionPilot')
+    await page.getByRole('checkbox').check()
+    await submit.click()
+    await expect(page.getByText('sign in to it and link Google there')).toBeVisible()
+    assert.equal(await accounts({}), total)
+    assert.equal(await identities('fixture-collision'), 0)
+
+    // The way back out of the form, by button and by the browser.
+    await page.getByRole('button', { name: 'Cancel and return to sign in' }).click()
+    await expect(signInHeading).toBeFocused()
+    assert.equal(page.url(), origin + '/')
+    await visit({ subject: 'fixture-twice', email: 'twice@gmail.com' })
+    await expect(finish).toBeVisible()
+    await page.goBack()
+    await expect(signInHeading).toBeVisible()
+    await expect(google).toBeEnabled()
+    await page.goForward()
+    await expect(finish).toBeVisible()
+
+    // Two clicks make one account, and its session is the only one.
+    await page.getByLabel('Username', { exact: true }).fill('TwicePilot')
+    await page.getByRole('checkbox').check()
+    await submit.dblclick()
+    await expect(page.getByRole('heading', { name: 'TwicePilot' })).toBeVisible()
+    const twice = await mongo.db(database).collection('accounts').findOne({ usernameKey: 'twicepilot' })
+    assert.equal(await identities('fixture-twice'), 1)
+    assert.equal(await mongo.db(database).collection('sessions').countDocuments({ accountId: twice._id }), 1)
+    const cookies = await context.cookies(origin)
+    assert.ok(cookies.every(cookie => cookie.httpOnly && cookie.secure && cookie.name.startsWith('__Host-')))
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await expect(signInHeading).toBeFocused()
+
+    // An account that cannot sign in gets the same words as any other failure.
+    for (const status of ['suspended', 'deleted']) {
+      await mongo.db(database).collection('accounts').updateOne({ _id: twice._id }, { $set: { status } })
+      await visit({ subject: 'fixture-twice', email: 'twice@gmail.com' })
+      await expect(page.getByText('Google sign-in could not be completed.')).toBeVisible()
+      await page.reload()
+    }
+    await forgetLimits()
+
+    // Core is away while the browser returns, and answers again later.
+    await page.route('**/api/v1/auth/google/pending', route => route.fulfill({ status: 503 }))
+    await visit({ subject: 'fixture-late', email: 'late@gmail.com' })
+    await expect(page.getByText('The account service is unavailable.')).toBeVisible()
+    await page.unroute('**/api/v1/auth/google/pending')
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(finish).toBeVisible()
+
+    // The time to choose a username runs out.
+    await mongo.db(database).collection('oidc_flows').updateMany({ kind: 'complete-registration' }, { $set: { expiresAt: new Date(Date.now() - 1000) } })
+    await page.getByLabel('Username', { exact: true }).fill('LatePilot')
+    await page.getByRole('checkbox').check()
+    await submit.click()
+    await expect(page.getByText('Your registration with Google has expired.')).toBeVisible()
+    assert.equal(await accounts({ usernameKey: 'latepilot' }), 0)
+
+    // Another browser that gets hold of the callback address ends up at the sign-in.
+    const started = await context.request.post(origin + '/api/v1/auth/google', { headers: { origin }, data: { returnTo: 'game' } })
+    const { searchParams } = new URL((await started.json()).authorizationUrl)
+    const callback = `${env.GOOGLE_REDIRECT_URI}?state=${searchParams.get('state')}&code=fixture-google-code`
+    const stranger = await browser.newContext({ ignoreHTTPSErrors: true })
+    const strange = await stranger.newPage()
+    await strange.goto(callback)
+    await expect(strange.getByText('Google sign-in could not be completed.')).toBeVisible()
+    assert.equal(strange.url(), origin + '/')
+    assert.equal((await stranger.cookies()).length, 0)
+    await stranger.close()
+
+    // A client from before the same-tab return still gets its JSON.
+    const older = await context.request.post(origin + '/api/v1/auth/google', { headers: { origin }, data: { captcha: '' } })
+    const old = new URL((await older.json()).authorizationUrl).searchParams
+    await writeFile(providerFlow, JSON.stringify({ subject: 'fixture-older', email: 'older@gmail.com', nonce: old.get('nonce'), challenge: old.get('code_challenge') }))
+    const reply = await context.request.get(`${env.GOOGLE_REDIRECT_URI}?state=${old.get('state')}&code=fixture-google-code`)
+    assert.deepEqual(await reply.json(), { outcome: 'registration' })
+    const completed = await context.request.post(origin + '/api/v1/auth/complete-registration', { headers: { origin },
+      data: { username: 'OlderPilot', termsVersion: env.TERMS_VERSION, privacyVersion: env.PRIVACY_POLICY_VERSION } })
+    assert.deepEqual([completed.status(), await completed.json()], [201, { outcome: 'registered' }])
+    await context.clearCookies()
+    await forgetLimits()
+    await page.goto(origin + '/account-preview')
+
     // After several attempts Core wants a check. The page asks for it and goes on by itself.
     answer = { error: 'access_denied' }
     for (let i = 0; i < 6; i++) {
@@ -392,12 +495,23 @@ async function main() {
     await page.getByRole('button', { name: 'Unlink Google', exact: true }).click()
     await expect(page.getByText('Google unlinked.', { exact: true })).toBeVisible()
     assert.equal(await mongo.db(database).collection('auth_identities').countDocuments({ subject }), 0)
+    // Accounts alone create no character, and nothing private is left where a player or an operator could read it.
+    assert.equal(await mongo.db(database).collection('characters').countDocuments(), 0)
+    const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]))
+    const secrets = [/fixture-google-code/, /[\w-]{43}/, /@gmail\.com/, /federated|fixture-(game|preview|twice|collision|late)/, /(Game|Google|Twice)Pilot/i]
+    const addresses = seen.filter(text => !text.startsWith(env.GOOGLE_REDIRECT_URI))
+    assert.ok(addresses.some(text => text.endsWith('?google=registration')))
+    for (const secret of secrets) {
+      for (const [place, text] of [['client', addresses.join('\n')], ['storage', stored], ['Core log', coreLog.join('')]]) {
+        assert.ok(!secret.test(text), `${place} holds ${secret}`)
+      }
+    }
     const exited = once(child, 'exit')
     child.kill()
     await exited
     await page.reload()
     await expect(page.getByText('The account service is unavailable.')).toBeVisible()
-    console.log('Compiled Core browser pass: keyboard and narrow layout, challenged login with cancellation and widget retry, password registration and email verification, Google registration and sign-in in the same tab from the game and the preview, cancellation, reload, forged hints, provider failure and an automatic check, linking and unlinking, login, cookie rotation, expired grace, sessions, revocation, recovery and outage')
+    console.log('Compiled Core browser pass: keyboard and narrow layout, challenged login with cancellation and widget retry, password registration and email verification, Google registration and sign-in in the same tab from the game and the preview, cancellation, reload, forged hints, provider failure and an automatic check, a matching address, double submission, browser history, unavailable accounts, an outage on return, expiry, a foreign browser, the older JSON client, no private data in addresses, storage and logs, linking and unlinking, login, cookie rotation, expired grace, sessions, revocation, recovery and outage')
   } finally {
     await browser?.close()
     if (proxy?.listening) await new Promise(resolve => proxy.close(resolve))

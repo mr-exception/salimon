@@ -81,7 +81,33 @@ with Google signs in to the new account.
 
 ### Browser OAuth UX redesign
 
-The [approved same-tab browser continuation](../docs/architecture/backend/backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28) also defines the [client screens](../docs/architecture/backend/client-migration-contract.md#sign-in-screens-1402). They are delivered (#1402) and run against compiled Core and a synthetic provider in `client/scripts/private-preview-smoke.cjs`. Nobody has tried them with the real Google yet; that is part of the [owner qualification](#owner-staging-qualification-1202).
+The [approved same-tab browser continuation](../docs/architecture/backend/backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28) also defines the [client screens](../docs/architecture/backend/client-migration-contract.md#sign-in-screens-1402). They are delivered (#1402) and run against compiled Core and a synthetic provider in `npm run test:browser:accounts` of the client. Nobody has tried them with the real Google yet; that is part of the [owner qualification](#owner-staging-qualification-1202).
+
+| Behavior | Checked by |
+| --- | --- |
+| Return, status, forged and expired states, origins, JSON mode, logs | `core/test/oidc-return.test.cjs` |
+| Registration with a session, conflicts, concurrency, failure and retry | `core/test/oidc-return.test.cjs` |
+| Linking, unlinking, deletion, provider binding | `core/test/oidc.test.cjs` |
+| Built game and preview: known and new player, cancel, reload, back, double submission, matching address, unavailable account, outage, expiry, foreign browser, automatic check, password registration, reset request, linking, private data in addresses, storage and logs | `npm run test:browser:accounts` |
+| Sign-in before the world, one session across tabs and addresses | `npm run test:browser:online` |
+| The real Google, Turnstile and mail | Owner, below |
+
+### Trying the sign-in with the real Google (owner)
+
+Do this at the private deployment, as part of [#1202](https://github.com/mr-exception/salimon/issues/1202)
+and [#1220](https://github.com/mr-exception/salimon/issues/1220). Deploy Core first, then the client. The callback
+address registered at Google stays the same. Record the two revisions, the time and each result, and no credentials.
+
+1. Open the client in a private window. Check that the first screen has the sign-in form and one Google button.
+2. Continue with a Google account that Salimon does not know. The same tab must return to **Finish your account**.
+   Reload once; the form must stay.
+3. Read both policy links, choose a username and accept. The account must open without another visit to Google.
+4. Sign out and continue with the same Google account. The account must open directly.
+5. Start again and cancel at Google. The sign-in form must say that it was canceled.
+6. Continue with a Google account whose address belongs to an existing password account. No account may open. Sign in
+   with the password instead and link Google under **Manage account**, then sign out and continue with Google.
+7. Press **Enter the world** and check that the game starts.
+8. Look at the address bar after each return. It may show no code, token, name or email address.
 
 ## Internal runtime activation
 

@@ -138,10 +138,12 @@ gameplay eligibility from Core.
 
 To expose registration, provide the public `VITE_B1_TURNSTILE_SITE_KEY`,
 `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION`, `VITE_B1_TERMS_URL`, and
-`VITE_B1_PRIVACY_URL`. The versions must match Core. Google opens in a
-separate tab, where the existing Core callback shows the result. Return to
-the preview to check sign-in or complete registration or linking. Provider
-keys and all signing, mail and session secrets stay on Core.
+`VITE_B1_PRIVACY_URL`. The versions must match Core. For the current delivered client, Google opens in a
+separate tab and the user manually checks the outcome. The approved replacement
+is the [same-tab browser sign-in and Google continuation](backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28),
+shared with the normal online sign-in; it is not yet delivered. Keep the existing
+Google callback URL, exact trusted HTTPS origins and same-site session cookies.
+Provider keys and all signing, mail and session secrets stay on Core.
 
 For Coolify builds using [`docker/Dockerfile.client`](../../../docker/Dockerfile.client),
 set all six `VITE_B1_*` preview variables above as client build-time variables.

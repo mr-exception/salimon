@@ -1,4 +1,4 @@
-import { createRuntimeApp, probeDatabaseAtStartup } from './app'
+import { createRuntimeApp, probeDatabaseAtStartup, startEmbeddedMail } from './app'
 import { ConfigError, loadConfig } from './config'
 
 import { log, logCrashes } from './log'
@@ -29,6 +29,7 @@ async function main() {
     }
     log('info', 'core.listening', { port: config.port, gameplay: !!gameplay })
     probeDatabaseAtStartup(app)
+    startEmbeddedMail(app)
   } catch (error) {
     if (error instanceof ConfigError) log('error', 'core.invalid_configuration', { component: 'core', phase, category: 'configuration_invalid', variable: error.variable })
     else log('error', 'core.startup_failed', { component: 'core', phase }, error)

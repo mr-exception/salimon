@@ -1,7 +1,8 @@
 import { openAccountRepository } from '../accounts/repository'
-import { loadConfig } from '../config'
+import { ConfigError, loadConfig } from '../config'
 import { log, logCommandFailure, logCrashes } from '../log'
 import { loadMailConfig, type MailCommand } from './config'
+import { embeddedMailVariables, mailRoleEmbedded } from './embedded'
 import { createOutbox } from './outbox'
 import { createMailNotificationHandler } from './sns'
 import { consumeMailQueue } from './sqs'
@@ -30,6 +31,8 @@ async function run() {
   if (!command) throw new Error('Unknown mail command')
   phase = 'configuration'
   const config = loadConfig(process.env)
+  // One environment for Core and this command would run the role twice.
+  if (command !== 'sns' && mailRoleEmbedded(command, process.env)) throw new ConfigError(embeddedMailVariables[command])
   const mail = loadMailConfig(command, process.env, config)
   log('info', 'core.mail_command_starting', { component: 'mail', command, provider: mail.mode })
 

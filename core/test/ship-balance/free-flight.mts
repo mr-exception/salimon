@@ -2,7 +2,7 @@ import type { MeetingFlight, Neighbour } from '../../src/flight/meeting.ts'
 import { orbitPlane, orbitRange, readyForLanding, SCOUT_FLIGHT, stepFlight, forecastFlight, type FlightWorld, type FundThrust } from '../../src/flight/scout-flight.ts'
 import { VesperSweepUncertainError } from '../../src/flight/vesper-flight-kernel.ts'
 import { cross, length, normal, scale, type Vec3 } from '../../src/world/vector.ts'
-import { freeStepTicks, stepFree, withinLimits, type FreeEnd, type FreeFlight, type FreeProgram } from './free-flight-program.mts'
+import { freeStepTicks, stepFree, withinLimits, type FreeEnd, type FreeFlight, type FreeProgram } from '../../src/flight/free-flight.ts'
 import { inOrbitFrom } from './meeting.mts'
 import type { Terrain } from './sites.mts'
 
@@ -14,8 +14,8 @@ const seconds = (value: number) => Math.round(value * 60)
 export const plans: readonly { readonly name: string; readonly programs: readonly FreeProgram[] }[] = [
   { name: 'Climb: face ahead, 10 % for 10 s', programs: [{ kind: 'orient', frame: orbit, direction: [1, 0, 0] }, { kind: 'burn', mode: 'ahead', percent: 10, ticksLeft: seconds(10) }] },
   { name: 'Sink: face ahead, Reverse 1 % for 50 s', programs: [{ kind: 'orient', frame: orbit, direction: [1, 0, 0] }, { kind: 'burn', mode: 'reverse', percent: 1, ticksLeft: seconds(50) }] },
-  { name: 'Full thrust until the limit', programs: [{ kind: 'orient', frame: orbit, direction: [1, 0, 0] }, { kind: 'burn', mode: 'ahead', percent: 100 }] },
-  { name: 'Full thrust down until the limit', programs: [{ kind: 'orient', frame: orbit, direction: [0, -1, 0] }, { kind: 'burn', mode: 'ahead', percent: 100 }] },
+  { name: 'Full thrust until the limit', programs: [{ kind: 'orient', frame: orbit, direction: [1, 0, 0] }, { kind: 'burn', mode: 'ahead', percent: 100, ticksLeft: seconds(3600) }] },
+  { name: 'Full thrust down until the limit', programs: [{ kind: 'orient', frame: orbit, direction: [0, -1, 0] }, { kind: 'burn', mode: 'ahead', percent: 100, ticksLeft: seconds(3600) }] },
   { name: '300 m/s faster than the round orbit', programs: [{ kind: 'velocity', frame: orbit, velocityMps: [300, 0, 0] }] },
   { name: '1 km/s to the side', programs: [{ kind: 'velocity', frame: orbit, velocityMps: [0, 0, 1000] }] },
   { name: 'Climb, coast an hour, brake to a round orbit', programs: [{ kind: 'velocity', frame: orbit, velocityMps: [300, 50, 0] }, { kind: 'coast', ticksLeft: seconds(3600) }, { kind: 'velocity', frame: orbit, velocityMps: [0, 0, 0] }] },

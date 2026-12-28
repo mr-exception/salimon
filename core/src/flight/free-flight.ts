@@ -1,7 +1,7 @@
-import { add, cross, dot, length, normal, rotateVector, scale, sub, type Vec3 } from '../../src/world/vector.ts'
-import { angleBetween, orbitPlane, orbitRange, SCOUT_FLIGHT, type FlightWorld, type FundThrust } from '../../src/flight/scout-flight.ts'
-import { isRound, SCOUT_MEETING, type MeetingFlight, type Neighbour } from '../../src/flight/meeting.ts'
-import { spinOn, steer, type Turning } from '../../src/flight/spin.ts'
+import { add, cross, dot, length, normal, rotateVector, scale, sub, type Vec3 } from '../world/vector.ts'
+import { angleBetween, inOrbit, orbitPlane, orbitRange, SCOUT_FLIGHT, SCOUT_TURN_RAD_PER_S, type FlightWorld, type FundThrust } from './scout-flight.ts'
+import { isRound, SCOUT_MEETING, type MeetingFlight, type Neighbour } from './meeting.ts'
+import { spinOn, steer, type Turning } from './spin.ts'
 
 /** Values for #1374 that the owner approved on 2026-12-28. */
 export const FREE_FLIGHT = {
@@ -29,8 +29,8 @@ interface Reach { readonly ticks?: number; readonly plane?: Vec3 }
 
 export type FreeProgram = (
   | Reach & { readonly kind: 'orient'; readonly frame: Frame; readonly direction: Vec3 }
-  /** Push along the hull. Without `ticksLeft` it goes on until it is stopped or reaches the limits. */
-  | { readonly kind: 'burn'; readonly mode: 'ahead' | 'reverse'; readonly percent: number; readonly ticksLeft?: number }
+  /** Push along the hull until the time is over or the ship reaches the limits. */
+  | { readonly kind: 'burn'; readonly mode: 'ahead' | 'reverse'; readonly percent: number; readonly ticksLeft: number }
   | { readonly kind: 'coast'; readonly ticksLeft: number }
   /** Zero is braking in the frame, and matching the velocity of a target. */
   | Reach & { readonly kind: 'velocity'; readonly frame: Frame; readonly velocityMps: Vec3 }
@@ -53,10 +53,12 @@ const { sideW } = SCOUT_MEETING
 const mostTurnW = sideW / 2
 /** Main thrust waits until the hull points this close to where it should push. */
 const alignedRad = 3 * Math.PI / 180
-/** The last part of a round orbit is flown like after a lost meeting. */
 /** A small rest is closed in this time, so that strong engines do not overshoot. */
 const burnS = 0.25
+/** The last part of a round orbit is flown like after a lost meeting. */
 const nearM = 1_000, climbS = 50, climbMps = 20, trimMps = 2, trimMps2 = 0.1
+/** The longest coast and turn, or the longest way back: half a lap at the upper limit and some corrections. */
+const longestForecastS = 100_000
 /** The most that one step of a forecast may change the velocity. */
 const stepMps = 1
 
@@ -108,7 +110,7 @@ export function stepFree(flight: FreeFlight, target: Neighbour['motion'] | undef
   const gain = (missing: Vec3, pullMps2: Vec3) => {
     const spent = (needed: Vec3) => {
       const direction = normal(needed), off = angleBetween(hull.heading, direction)
-      const turnS = (angle: number) => angle / SCOUT_TURN * 1.2
+      const turnS = (angle: number) => angle / SCOUT_TURN_RAD_PER_S * 1.2
       const ahead = { mode: 1, mostW: SCOUT_FLIGHT.aheadW, s: turnS(off) + length(needed) * massKg / SCOUT_FLIGHT.aheadW }
       const reverse = { mode: -1, mostW: SCOUT_FLIGHT.reverseW, s: turnS(Math.PI - off) + length(needed) * massKg / SCOUT_FLIGHT.reverseW }
       return reverse.s < ahead.s ? reverse : ahead
@@ -177,13 +179,15 @@ export function stepFree(flight: FreeFlight, target: Neighbour['motion'] | undef
   if (reached || program?.kind === 'coast') turnTo(undefined)
 
   let watts = push ? Math.min(Math.round(length(push)), SCOUT_FLIGHT.aheadW) : 0
+  /** A ship that a program leaves in the default orbit can land from there, like after a takeoff. */
+  const left = (motion: FreeFlight['motion']) => inOrbit(motion, world, plan) && { orbiting: true as const }
   const free = (why?: FreeEnd): FreeStep => {
     // Nothing slows a turn that nobody pays for.
     const { program: _, spin, orbiting, ...rest } = flight
     const turned = spin ? spinOn({ heading: flight.heading, aft: flight.aft, spin }, massKg, seconds) : {}
     const step = kernel.step(motion, seconds)
     if (step.kind === 'rejected') throw Error('Ship flight left the ordinary flight envelope')
-    return { kind: step.kind === 'contact' ? 'contact' : 'flying', flight: { ...rest, ...turned, motion: step.state, ...(orbiting && { orbiting }) }, ...(why && { ended: why }) }
+    return { kind: step.kind === 'contact' ? 'contact' : 'flying', flight: { ...rest, ...turned, motion: step.state, ...(orbiting ? { orbiting } : why && left(step.state)) }, ...(why && { ended: why }) }
   }
   if (!flight.program || ended) return free(ended)
   let step = kernel.step(motion, seconds, watts ? { direction: push!, powerW: watts, fundedJ: watts * seconds } : undefined)
@@ -196,21 +200,20 @@ export function stepFree(flight: FreeFlight, target: Neighbour['motion'] | undef
     if (step.kind === 'rejected') throw Error('Ship flight left the ordinary flight envelope')
   }
   if ((watts || turnW) && !fund((watts + turnW) * ticks)) return free('unfunded')
-  if (!program!.stopping && (program!.kind === 'burn' || program!.kind === 'coast') && program!.ticksLeft !== undefined) {
+  if (!program!.stopping && (program!.kind === 'burn' || program!.kind === 'coast')) {
     const ticksLeft = program!.ticksLeft - ticks
     program = { ...program!, ticksLeft } as FreeProgram
     if (ticksLeft <= 0) stopping ??= 'done'
   }
   const { program: _, spin: _spin, orbiting, ...rest } = flight
-  const round = program!.kind === 'capture' && stopping === 'done' || orbiting && !watts
-  const still = length(hull.spin) < 1e-9
-  const next: FreeFlight = { ...rest, heading: hull.heading, aft: hull.aft, ...(!still && { spin: hull.spin }), motion: step.state, ...(round && { orbiting: true }) }
+  const still = length(hull.spin) < 1e-9, finished = stopping && still
+  const next: FreeFlight = { ...rest, heading: hull.heading, aft: hull.aft, ...(!still && { spin: hull.spin }), motion: step.state,
+    ...(orbiting && !watts ? { orbiting } : finished && left(step.state)) }
   if (step.kind === 'contact') return { kind: 'contact', flight: next }
   // The hull stops turning before a program ends.
-  return stopping && still ? { kind: 'flying', flight: next, ended: stopping }
+  return finished ? { kind: 'flying', flight: next, ended: stopping! }
     : { kind: 'flying', flight: { ...next, program: stopping ? { ...program!, stopping } : program! } }
 }
-const SCOUT_TURN = 5 * Math.PI / 180
 
 /** The longest step that keeps a program on its way when nobody watches it live. */
 export function freeStepTicks({ program, motion: { massKg } }: FreeFlight, turning = true): number {
@@ -220,7 +223,64 @@ export function freeStepTicks({ program, motion: { massKg } }: FreeFlight, turni
   if (program.kind === 'capture' && program.stage === 'fall') return turning ? 15 : 30
   if (program.kind === 'burn') {
     const watts = (program.mode === 'ahead' ? SCOUT_FLIGHT.aheadW : SCOUT_FLIGHT.reverseW) * program.percent / 100
-    return Math.max(1, Math.min(15, program.ticksLeft ?? 15, Math.floor(stepMps * massKg / watts * 60)))
+    return Math.max(1, Math.min(15, program.ticksLeft, Math.floor(stepMps * massKg / watts * 60)))
   }
   return 1
+}
+
+export type FreeRefusal =
+  /** It is on the ground, docked, down, or already follows a program. */
+  | 'busy'
+  /** Its orbit is not between the heights that free flight allows. */
+  | 'outside-limits'
+  /** The program would leave those heights, lose its target or not get there in time. */
+  | 'unreachable'
+  /** The energy or the thrusters do not last for the program and the way back to the default orbit. */
+  | 'no-way-back'
+
+export interface FreeForecast {
+  readonly seconds: number
+  readonly thrustQ: number
+  /** What the program sets aside before it starts. */
+  readonly reserveQ: number
+  /** What must be left besides for the way back to the default orbit. */
+  readonly returnQ: number
+  /** A burn also ends where the ship would leave the limits. */
+  readonly ended: 'done' | 'limits'
+  /** The ship when the program ended. */
+  readonly flight: FreeFlight
+}
+
+/** Fly a program ahead of time on the model of the live flight, and the way back to the default orbit from its end. */
+export async function forecastFree(start: FreeFlight, world: FlightWorld, pause: () => Promise<unknown>): Promise<FreeForecast | FreeRefusal> {
+  async function through(from: FreeFlight) {
+    let flight = from, ticks = 0, thrustQ = 0
+    for (let steps = 1; ; steps++) {
+      const step = freeStepTicks(flight), next = stepFree(flight, undefined, world, step, quanta => { thrustQ += quanta; return true })
+      ticks += step
+      flight = next.flight
+      if (next.kind === 'contact' || ticks > longestForecastS * 60) return null
+      if (next.ended) return { ended: next.ended, flight, ticks, thrustQ }
+      if (steps % 250 === 0) await pause()
+    }
+  }
+  const flown = await through(start)
+  if (!flown || flown.ended !== 'done' && !(flown.ended === 'limits' && start.program?.kind === 'burn')) return 'unreachable'
+  const { flight, ticks, thrustQ, ended } = flown
+  const back = isRound(flight.motion, world, flight.plan) ? { ended: 'done', thrustQ: 0 } : await through({ ...flight, program: { kind: 'capture', stage: 'transfer' } })
+  if (back?.ended !== 'done') return 'no-way-back'
+  const budget = (quanta: number) => Math.ceil(quanta * SCOUT_FLIGHT.budget)
+  return { seconds: ticks / 60, thrustQ, reserveQ: budget(thrustQ), returnQ: budget(back.thrustQ), ended: ended as 'done' | 'limits', flight }
+}
+
+const finite = (vector: unknown): vector is Vec3 => Array.isArray(vector) && vector.length === 3 && vector.every(Number.isFinite)
+/** Whether a request names a program that a player may start, with values inside the approved bounds. */
+export function isFreeProgram(program: FreeProgram): boolean {
+  const lasts = (ticks: number, mostS: number) => Number.isSafeInteger(ticks) && ticks > 0 && ticks <= mostS * 60
+  switch (program.kind) {
+    case 'orient': return ['planet', 'orbit'].includes(program.frame.kind) && finite(program.direction) && Math.abs(length(program.direction) - 1) < 1e-6
+    case 'burn': return ['ahead', 'reverse'].includes(program.mode) && Number.isInteger(program.percent) && program.percent >= 1 && program.percent <= 100 && lasts(program.ticksLeft, FREE_FLIGHT.longestBurnS)
+    case 'coast': return lasts(program.ticksLeft, FREE_FLIGHT.longestCoastS)
+    default: return false
+  }
 }

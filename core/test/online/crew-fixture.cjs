@@ -36,8 +36,8 @@ async function walkTo(person, frameId, [x, y]) {
 }
 
 /** Pilots in the chairs of their own closed Scouts. */
-async function crew(t, names) {
-  const world = await online(t)
+async function crew(t, names, options) {
+  const world = await online(t, options)
   let core = await world.start()
   const people = await Promise.all(names.map(async name => newCharacter(core, await world.account(name))))
   for (const person of people) await prepare(world, person, { kind: 'ship-local', supportId: person.shipId, position: [.9, 0, -3.6] })

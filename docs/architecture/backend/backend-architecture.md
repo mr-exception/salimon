@@ -300,6 +300,13 @@ emergency reserve, and a flight whose forecast does not end safely.
 - `docking` starts from that waiting place, and `undocking` returns to it.
 - `steadying` stops the ship's own spin.
 
+Core can also fly [free programs](../../../core/src/flight/free-flight.ts) under the
+[approved values](../../specifications/navigation/flight-physics-and-power.md#free-flight-approved-2026-12-28): a turn to a direction, a burn
+with Ahead or Reverse, and a coast. They pass the same checks as a flight, use the same saved state, energy and wear, and run in the same tick. No client
+can ask for them before [#1377](https://github.com/mr-exception/salimon/issues/1377), and until then a ship in one shows as `orbit` or `drifting`.
+A program that ends for any reason leaves the ship its motion and records why it ended. The remaining energy goes back.
+`cancel-flight` ends one too.
+
 A landing without a `site` returns to the site that the ship left. `site` is `home`, the ship's own place in the starting
 zone, or the direction of any other place from the planet's centre. That ground has to meet the
 [approved limits](../../specifications/navigation/flight-physics-and-power.md#approved-landing-on-other-sites-2026-12-24)

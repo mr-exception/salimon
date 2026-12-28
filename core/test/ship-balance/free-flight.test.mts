@@ -4,7 +4,7 @@ import { allocatePowerTick, reserveFlight, type PowerLedger } from '../../src/po
 import { orbitRange, SCOUT_FLIGHT, SCOUT_TURN_RAD_PER_S, type FlightWorld } from '../../src/flight/scout-flight.ts'
 import { SCOUT_MEETING } from '../../src/flight/meeting.ts'
 import { dot, length, normal, sub } from '../../src/world/vector.ts'
-import { FREE_FLIGHT, stepFree, withinLimits, type FreeProgram } from './free-flight-program.mts'
+import { FREE_FLIGHT, stepFree, withinLimits, type FreeProgram } from '../../src/flight/free-flight.ts'
 import { captureProgram, drift, flyFree, otherShip, outing, plans, scoutInOrbit } from './free-flight.mts'
 import { openStarterSource, openStarterWorld } from './worlds.mts'
 
@@ -74,7 +74,7 @@ test('the shared ledger pays a program in whole quanta and never from the emerge
   const reserved = reserveFlight(ledger, 0, 'flight', 20e6 * 60)
   assert(reserved.kind === 'accepted')
   let power = reserved.state, spentQ = 0
-  let flight = { ...scout, program: { kind: 'burn', mode: 'ahead', percent: 10 } as FreeProgram } as Parameters<typeof stepFree>[0]
+  let flight = { ...scout, program: { kind: 'burn', mode: 'ahead', percent: 10, ticksLeft: 216_000 } as FreeProgram } as Parameters<typeof stepFree>[0]
   while (flight.program) {
     flight = stepFree(flight, undefined, world, 1, quanta => {
       const paid = allocatePowerTick(power, power.revision, [{ consumerId: 'flight', eligibility: 'flight', priority: 0, watts: quanta, shortage: 'pause' }], { maxWatts: 0, availableQ: 0 })

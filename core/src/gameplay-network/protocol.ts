@@ -545,7 +545,7 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
 ])
 
 const tradeKinds: ReadonlySet<string> = new Set(['invite-trade', 'accept-trade', 'cancel-trade', 'offer-trade', 'confirm-trade'] satisfies TradeIntent['kind'][])
-export const isTradeIntent = (intent: GameplayIntent): intent is TradeIntent => tradeKinds.has(intent.kind)
+export const isTradeIntent = (intent: { readonly kind: string }): intent is TradeIntent => tradeKinds.has(intent.kind)
 
 /** Parameters that a request can leave out. */
 const optional = new Set(['site', 'targetId'])

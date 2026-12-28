@@ -7,6 +7,7 @@ import type { FieldMark, RegionVisit } from '../exploration/surface-field'
 import type { LifecycleFrame } from '../characters/run-persistence'
 import { isTradeIntent, type GameplayIntent, type LifecycleIntent, type PhysicalAction } from '../gameplay-network/protocol'
 import type { Vec3 } from '../world/vector'
+import type { FreeEnd, FreeProgram } from '../flight/free-flight'
 import type { MeetingProgram } from '../flight/meeting'
 import type { FlightProgram, ShipFlight } from '../flight/scout-flight'
 import { SCOUT_LOCKER, SCOUT_POD_BERTH, type Point2 } from '../movement/scout-geometry'
@@ -69,7 +70,9 @@ export interface PodOffer {
 /** A ship away from its site, as it was at one tick. */
 export interface LiveFlight extends Omit<ShipFlight, 'program'> {
   readonly tick: string
-  readonly program?: FlightProgram | MeetingProgram
+  readonly program?: FlightProgram | MeetingProgram | FreeProgram
+  /** How the last free program ended, until another program starts. */
+  readonly ended?: { readonly kind: FreeProgram['kind']; readonly why: FreeEnd | 'cancelled' }
   /** Where its aft opening faces. Absent until a program beside another ship has turned it. */
   readonly aft?: Vec3
   /** The other site that it is landing on. That site is taken from the start of the landing. */
@@ -108,9 +111,14 @@ interface Admission {
   readonly connectionId: string
 }
 
+/** Free flight from the pilot chair. The protocol has no such intents before #1377, so no client can send one. */
+export type FreeFlightIntent =
+  | { readonly kind: 'forecast-free'; readonly program: FreeProgram }
+  | { readonly kind: 'start-free'; readonly program: FreeProgram; readonly shipRevision: string }
+
 export type LifecycleRequest =
   | Admission & { readonly kind: 'intent'; readonly token: string; readonly operationId: string;
-      readonly intent: LifecycleIntent | Extract<GameplayIntent, { kind: 'enter' | 'interact' }> }
+      readonly intent: LifecycleIntent | FreeFlightIntent | Extract<GameplayIntent, { kind: 'enter' | 'interact' }> }
   | { readonly kind: 'lost' | 'outage'; readonly connectionId: string }
 
 /** Held walking input. It lasts until the same connection replaces it or ends. */

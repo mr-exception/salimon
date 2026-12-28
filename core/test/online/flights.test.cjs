@@ -515,3 +515,85 @@ test('a ship that turns freely keeps turning through restarts until its thruster
   const broke = sent(turning, 'scout', flight, 600), unpaid = flights.recover(broke, at(tick + 3600)).ships.scout.flight
   assert.ok(unpaid.program === undefined && Math.hypot(...unpaid.spin) > .02)
 })
+
+const facing = { kind: 'orient', frame: { kind: 'orbit' }, direction: [1, 0, 0] }
+const burning = (mode, percent, seconds) => ({ kind: 'burn', mode, percent, ticksLeft: seconds * 60 })
+/** Start a free program with exactly what its forecast sets aside. */
+async function freed(state, program, goodsKg = 0) {
+  const ready = await flights.free(state.ships.scout, program, goodsKg)
+  assert.equal(typeof ready, 'object', String(ready))
+  const { flight, forecast: { reserveQ } } = ready
+  return { ...ready, state: { ...reserveQ ? sent(state, 'scout', flight, reserveQ) : programmed(state, 'scout', flight), thrust: {} } }
+}
+const live = (state, from, ticks) => run({ ...state, machineTick: String(from) }, from, from + ticks)
+
+test('a ship in orbit turns, burns and coasts on the live clock for exactly the energy that it uses', async () => {
+  const { tick, state } = pair()
+  let now = tick, world = { ...state, ships: { scout: state.ships.scout } }
+  for (const program of [facing, burning('ahead', 10, 10), burning('reverse', 5, 10), { kind: 'coast', ticksLeft: 600 }]) {
+    const { state: begun, forecast } = await freed(world, program, 5000), ticks = Math.round(forecast.seconds * 60)
+    assert.equal(begun.ships.scout.flight.motion.massKg, 105_000)
+    const flown = live(begun, now, ticks), { flight } = flown.ships.scout
+    assert.deepEqual([flight.program, flight.spin, flight.ended], [undefined, undefined, { kind: program.kind, why: 'done' }])
+    assert.deepEqual(flown.machines.scout.machines.power.reservations, [])
+    // Ship systems draw 5 kW from the free charge.
+    assert.equal(total(begun) - total(flown) - ticks * 5000, flown.thrust.scout?.quanta ?? 0)
+    assert.ok(Math.abs((flown.thrust.scout?.quanta ?? 0) - forecast.thrustQ) <= forecast.thrustQ * .01 + 60)
+    assert.ok(off(flight.motion.velocityMps, forecast.flight.motion.velocityMps) < .05 && off(flight.motion.positionM, forecast.flight.motion.positionM) < 5)
+    // A restart in the middle changes nothing, and catching up in long steps comes to the same place.
+    const half = Math.floor(ticks / 2), restored = restoreOnline(captureOnline(live(begun, now, half)))
+    assert.deepEqual(live(restored, now + half, ticks - half).ships, flown.ships)
+    const caught = flights.recover(begun, at(now + ticks + 60)).ships.scout.flight, onward = step(flown, now + ticks + 1)
+    assert.deepEqual(caught.ended, flight.ended)
+    assert.ok(off(caught.motion.velocityMps, live(flown, now + ticks, 60).ships.scout.flight.motion.velocityMps) < .05)
+    assert.equal(onward.ships.scout.flight.program, undefined)
+    now += ticks
+    world = flown
+  }
+  assert.equal(flightStatus(world.ships.scout.flight), 'drifting')
+})
+
+test('a free program stops at the limits, without energy and when called off, and the ship keeps its motion', async () => {
+  const { tick, state } = pair(), { flight } = state.ships.scout
+  const { state: turned, forecast } = await freed(state, facing), then = tick + Math.round(forecast.seconds * 60)
+  const ready = flights.recover(turned, at(then))
+  // Full thrust for an hour would leave the limits, so it ends there.
+  const { state: long, forecast: far } = await freed(ready, burning('ahead', 100, 3600))
+  assert.deepEqual([far.ended, far.seconds < 120], ['limits', true])
+  const stopped = flights.recover(long, at(then + 300 * 60)).ships.scout.flight
+  assert.deepEqual([stopped.ended, flightStatus(stopped)], [{ kind: 'burn', why: 'limits' }, 'drifting'])
+  // No landing starts from there, but other programs do.
+  assert.equal(flights.prepare({ ...ready.ships.scout, flight: stopped }, 'landing', 0, at(then)), null)
+  assert.equal(typeof await flights.free({ ...ready.ships.scout, flight: stopped }, facing, 0), 'object')
+
+  const burn = burning('ahead', 20, 30), { flight: starting } = await freed(ready, burn)
+  const before = live(sent(ready, 'scout', starting, 4e6 * 60 * 1.5), then, 600)
+  const broke = before.ships.scout.flight
+  assert.deepEqual([broke.ended, broke.program, before.machines.scout.machines.power.reservations], [{ kind: 'burn', why: 'unfunded' }, undefined, []])
+  assert.equal(before.thrust.scout.quanta, 4e6 * 90)
+  assert.ok(off(broke.motion.velocityMps, starting.motion.velocityMps) > 40)
+
+  const going = live((await freed(ready, burn)).state, then, 60).ships.scout.flight, called = flights.cancel(going)
+  assert.deepEqual([called.motion, called.program, called.ended], [going.motion, undefined, { kind: 'burn', why: 'cancelled' }])
+  // Called off while it turns, the hull turns on until another program stops it.
+  const swinging = live(turned, tick, 120).ships.scout.flight, loose = flights.cancel(swinging)
+  assert.ok(Math.hypot(...loose.spin) > .001 && loose.orbiting)
+  const { state: calm, forecast: rest } = await freed(programmed(state, 'scout', loose), { kind: 'coast', ticksLeft: 60 })
+  const quiet = flights.recover(calm, at(tick + 120 + Math.ceil(rest.seconds * 60) + 60)).ships.scout.flight
+  assert.deepEqual([quiet.spin, quiet.ended], [undefined, { kind: 'coast', why: 'done' }])
+  assert.equal(flight.ended, undefined)
+})
+
+test('a free program only starts from a free orbit inside the limits', async () => {
+  const { tick, state } = pair(), { scout } = state.ships, { flight } = scout
+  const refused = async (change, units) => flights.free({ ...scout, flight: change && { ...flight, ...change }, units }, facing, 0)
+  assert.equal(await refused(undefined), 'busy')
+  for (const change of [{ program: { kind: 'landing' } }, { down: { speedMps: 3 } }, { docked: 'other' }, { moored: { stationId: station.id, port: 'east' } }]) {
+    assert.equal(await refused(change), 'busy')
+  }
+  assert.equal(await refused({}, [{ id: 'unit' }]), 'busy')
+  const slower = share => ({ motion: { ...flight.motion, velocityMps: flight.motion.velocityMps.map(value => value * share) } })
+  assert.equal(await refused(slower(.95)), 'outside-limits')
+  assert.equal(await refused(slower(1.4)), 'outside-limits')
+  assert.equal(flights.prepare({ ...scout, flight: (await freed(state, facing)).flight }, 'landing', 0, at(tick)), null)
+})

@@ -10,7 +10,7 @@ type Extra = Partial<VisibleEntity>
 const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = onlineCatalog.groundFrame): VisibleEntity =>
   ({ id, kind, revision: '0', position: { frameId, cells: ['0', '0', '0'], offsets: [String(x), '2741085', String(y)] }, ...extra })
 const scout = (extra: Extra = {}) => entity('scout', 'ship', [-30, 0], { door: 'closed', ...extra })
-const view = (entities: readonly VisibleEntity[], self = {}) => readSnapshot({ tick: '1', catalogRevision: onlineCatalog.revision, entities,
+const view = (entities: readonly VisibleEntity[], self = {}) => readSnapshot({ tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision, entities,
   self: { characterId: 'me', lastProcessedInputSequence: '0', ...self } as NonNullable<VisibleSnapshot['self']> })
 const names = (seen: ReturnType<typeof view>) => {
   const { place, posture } = seen.characters.get('me')!

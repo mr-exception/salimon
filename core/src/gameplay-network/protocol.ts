@@ -6,8 +6,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 17
-export const gameplaySubprotocol = 'salimon.gameplay.v17'
+export const gameplayVersion = 18
+export const gameplaySubprotocol = 'salimon.gameplay.v18'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -73,7 +73,17 @@ export type LifecycleIntent =
    * The target of a meeting is a contact of the ship's scanner. */
   | { readonly kind: 'forecast-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite; readonly targetId?: string }
   | { readonly kind: 'start-flight'; readonly program: FlightProgramKind; readonly site?: LandingSite; readonly targetId?: string; readonly shipRevision: string }
+  /** Also ends a free program. The ship keeps its motion, and the queue waits. */
   | { readonly kind: 'cancel-flight'; readonly shipRevision: string }
+  /** What a free program would do now, `next` after everything queued, or from a tick on. Nothing changes. */
+  | { readonly kind: 'forecast-free'; readonly program: FreeFlightProgram; readonly when?: 'next' | string }
+  | { readonly kind: 'start-free'; readonly program: FreeFlightProgram; readonly shipRevision: string }
+  /** Let a free program start by itself, `next` after everything queued or not before a tick, even while its owner is away. */
+  | { readonly kind: 'queue-free'; readonly program: FreeFlightProgram; readonly start: 'next' | string; readonly queueRevision: string }
+  /** Take one waiting program out of the queue, or all of them. */
+  | { readonly kind: 'drop-queued'; readonly programId?: string; readonly queueRevision: string }
+  /** Let a held queue go on. */
+  | { readonly kind: 'resume-queue'; readonly queueRevision: string }
   /** From the pilot chair, send a stabilizer out of the ship's storage to a free place on the hull of the ship beside, whose owner allows it. */
   | { readonly kind: 'send-stabilizer'; readonly gearId: string; readonly mount: string; readonly shipRevision: string }
   /** From the pilot chair, take one's own stabilizer off the hull beside, or any off one's own hull, into the storage. */
@@ -101,6 +111,42 @@ const flightPrograms = ['takeoff', 'landing', 'meeting', 'docking', 'undocking',
  * ship in orbit, or to a free port of the station, and waits beside it. `docking` goes on from there to the port, and
  * `undocking` comes back to the waiting place. `steadying` stops the ship's own spin. */
 export type FlightProgramKind = typeof flightPrograms[number]
+
+/** The axes of a free program. `planet` is fixed to the planet. `orbit` points ahead, up and to the side, and moves like a round orbit.
+ * `target` points towards a contact of the ship's scanner, up and to the side, and moves with it. */
+export type FreeFlightFrame = { readonly kind: 'planet' | 'orbit' } | { readonly kind: 'target'; readonly targetId: string }
+/** One step of free flight. A running or interrupted burn or coast names the ticks that it had left. */
+export type FreeFlightProgram =
+  /** Turn the hull to a unit direction. */
+  | { readonly kind: 'orient'; readonly frame: FreeFlightFrame; readonly direction: Direction }
+  | { readonly kind: 'burn'; readonly mode: 'ahead' | 'reverse'; readonly percent: number; readonly ticks: number }
+  | { readonly kind: 'coast'; readonly ticks: number }
+  /** Reach a velocity in the frame. Zero brakes, or matches a target. */
+  | { readonly kind: 'velocity'; readonly frame: FreeFlightFrame; readonly velocityMps: Direction }
+  /** Return to the default orbit. */
+  | { readonly kind: 'capture' }
+const freeRefusals = ['busy', 'outside-limits', 'unreachable', 'no-target', 'no-way-back', 'queue-unreachable', 'in-the-way'] as const
+/** Why a free program cannot start: the ship is on the ground, docked or busy; its orbit is outside the limits; the program would leave
+ * them or not get there; the scanner does not show its target coasting; the energy or the thrusters do not last for it and the way
+ * back; nobody can tell where the queue before it ends; or it would come within 500 m of a contact. */
+export type FreeFlightRefusal = typeof freeRefusals[number]
+const interruptions = ['limits', 'unfunded', 'target-lost', 'not-reached', 'cancelled'] as const
+/** How a program ended: as planned, at the limits, without energy, without its target, too late, or by its owner. */
+export type FreeFlightEnd = 'done' | typeof interruptions[number]
+/** Why a queue waits for its owner. */
+export interface FreeFlightHold { readonly reason: Exclude<FreeFlightEnd, 'done'> | FreeFlightRefusal | 'door-open'; readonly contactId?: string }
+
+/** The free flight of a ship. Its programs run one after the other, also while their owner is away. */
+export interface AutopilotView {
+  readonly revision: string
+  readonly active?: { readonly id: string; readonly program: FreeFlightProgram; readonly startTick: string; readonly usedJ: number }
+  readonly queue: readonly { readonly id: string; readonly program: FreeFlightProgram; readonly startTick?: string }[]
+  readonly held?: FreeFlightHold
+  /** The last ones, oldest first. */
+  readonly outcomes: readonly { readonly id: string; readonly program: FreeFlightProgram; readonly why: FreeFlightEnd;
+    readonly startTick: string; readonly endTick: string; readonly usedJ: number }[]
+}
+
 /** The direction of a site from the planet's centre, or `home` for the ship's own place in the starting zone.
  * A landing without one returns to the site that the ship left. */
 export type LandingSite = 'home' | Direction
@@ -207,9 +253,10 @@ export interface GameplayCommand {
 
 type Triple = readonly [string, string, string]
 type Direction = readonly [number, number, number]
-const flightStatuses = ['takeoff', 'orbit', 'landing', 'meeting', 'holding', 'docking', 'docked', 'undocking', 'settling', 'steadying', 'drifting', 'down'] as const
+const flightStatuses = ['takeoff', 'orbit', 'landing', 'meeting', 'holding', 'docking', 'docked', 'undocking', 'settling', 'steadying', 'drifting', 'down',
+  'orient', 'burn', 'coast', 'velocity', 'capture'] as const
 /** A ship that is `holding` waits beside the ship or station it met. A `settling` ship lost the one it was meeting and returns to a round orbit.
- * A drifting ship only follows gravity. A ship that is down hit the ground away from its site. */
+ * A drifting ship only follows gravity. A ship in a free program shows its kind. A ship that is down hit the ground away from its site. */
 export type FlightStatus = typeof flightStatuses[number]
 
 /** What a pulse found. A ship, or a wreck on the ground, beyond the detail range is `unknown`. */
@@ -332,6 +379,8 @@ export interface ShipView {
   readonly fabricator: MachineView
   readonly bench: MachineView
   readonly modules: Readonly<Record<WearingModule, ModuleView>> & { readonly storage: UpgradeView }
+  /** Absent until the first free program. */
+  readonly autopilot?: AutopilotView
   /** Whether other ships may dock. */
   readonly docking: 'allowed' | 'refused'
   readonly stabilizers: {
@@ -403,6 +452,8 @@ export interface ExposureView {
 
 export interface VisibleSnapshot {
   readonly tick: string
+  /** The universe clock at this tick, in seconds from the reference epoch of the published motion. It goes on at the speed of real time. */
+  readonly epochS: number
   readonly catalogRevision: string
   readonly entities: readonly VisibleEntity[]
   /** Present while this connection controls a character in the world. */
@@ -490,6 +541,24 @@ function gearPlace(value: unknown) {
     ? exact(place, ['kind', 'suitId', 'slot']) && id(place.suitId) && (place.slot === 0 || place.slot === 1)
     : exact(place, ['kind']) && (place.kind === 'inventory' || place.kind === 'equipped'))
 }
+const vector = (value: unknown) => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
+function validFrame(value: unknown) {
+  const frame = fields(value)
+  return frame !== null && (frame.kind === 'target' ? exact(frame, ['kind', 'targetId']) && id(frame.targetId) : exact(frame, ['kind']) && (frame.kind === 'planet' || frame.kind === 'orbit'))
+}
+/** The shape only. Core owns the approved bounds of the values. */
+function validProgram(value: unknown) {
+  const program = fields(value)
+  switch (program?.kind) {
+    case 'orient': return exact(program, ['kind', 'frame', 'direction']) && validFrame(program.frame) && vector(program.direction)
+    case 'velocity': return exact(program, ['kind', 'frame', 'velocityMps']) && validFrame(program.frame) && vector(program.velocityMps)
+    case 'burn': return exact(program, ['kind', 'mode', 'percent', 'ticks']) && (program.mode === 'ahead' || program.mode === 'reverse') && amount(program.percent) && amount(program.ticks)
+    case 'coast': return exact(program, ['kind', 'ticks']) && amount(program.ticks)
+    case 'capture': return exact(program, ['kind'])
+    default: return false
+  }
+}
+const freeStart = (value: unknown) => value === 'next' || counter(value)
 const lootRevisions = { lootId: id, lootRevision: counter, carriedRevision: counter }
 const machineRevisions = { carriedRevision: counter, shipRevision: counter }
 const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => boolean>>>([
@@ -524,6 +593,11 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['forecast-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite, targetId: id }],
   ['start-flight', { program: value => flightPrograms.includes(value as FlightProgramKind), site: landingSite, targetId: id, shipRevision: counter }],
   ['cancel-flight', { shipRevision: counter }],
+  ['forecast-free', { program: validProgram, when: freeStart }],
+  ['start-free', { program: validProgram, shipRevision: counter }],
+  ['queue-free', { program: validProgram, start: freeStart, queueRevision: counter }],
+  ['drop-queued', { programId: id, queueRevision: counter }],
+  ['resume-queue', { queueRevision: counter }],
   ['send-stabilizer', { gearId: id, mount: id, shipRevision: counter }],
   ['take-stabilizer', { gearId: id, shipRevision: counter }],
   ['record-mark', { name: value => written(value, ''), note: value => written('', value), landmarkId: value => value === null || id(value) }],
@@ -548,7 +622,7 @@ const tradeKinds: ReadonlySet<string> = new Set(['invite-trade', 'accept-trade',
 export const isTradeIntent = (intent: { readonly kind: string }): intent is TradeIntent => tradeKinds.has(intent.kind)
 
 /** Parameters that a request can leave out. */
-const optional = new Set(['site', 'targetId'])
+const optional = new Set(['site', 'targetId', 'when', 'programId'])
 
 export const isLifecycleIntent = (intent: GameplayIntent): intent is LifecycleIntent => lifecycle.has(intent.kind)
 
@@ -697,10 +771,30 @@ function validStabilizers(value: unknown) {
       (beside.program === undefined || stabilizerPrograms.includes(beside.program as StabilizerProgram)))
 }
 
+function validHold(value: unknown) {
+  const hold = fields(value)
+  return hold !== null && [...interruptions, ...freeRefusals, 'door-open'].includes(hold.reason as string) &&
+    exact(hold, ['reason', ...(hold.reason === 'in-the-way' ? ['contactId'] : [])]) && (hold.reason !== 'in-the-way' || id(hold.contactId))
+}
+function validAutopilot(value: unknown) {
+  const autopilot = fields(value)
+  if (!autopilot) return false
+  const { active, queue, held, outcomes } = autopilot
+  const entry = (value: unknown, names: readonly string[]) => {
+    const entry = fields(value)
+    return entry !== null && exact(entry, ['id', 'program', ...names]) && id(entry.id) && validProgram(entry.program) &&
+      names.every(name => name === 'why' ? entry.why === 'done' || interruptions.includes(entry.why as typeof interruptions[number]) : name === 'usedJ' ? amount(entry.usedJ) : counter(entry[name]))
+  }
+  return exact(autopilot, ['revision', 'queue', 'outcomes', ...(active === undefined ? [] : ['active']), ...(held === undefined ? [] : ['held'])]) && counter(autopilot.revision) &&
+    (active === undefined || entry(active, ['startTick', 'usedJ'])) && (held === undefined || validHold(held)) &&
+    Array.isArray(queue) && queue.every(value => entry(value, fields(value)?.startTick === undefined ? [] : ['startTick'])) &&
+    Array.isArray(outcomes) && outcomes.every(value => entry(value, ['why', 'startTick', 'endTick', 'usedJ']))
+}
+
 function validShip(value: unknown) {
   const ship = fields(value)
-  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench', 'modules', 'docking', 'stabilizers', ...(Object.hasOwn(ship, 'locker') ? ['locker'] : [])]) && id(ship.id) && ['allowed', 'refused'].includes(ship.docking as string) && validStabilizers(ship.stabilizers) &&
-    (!Object.hasOwn(ship, 'locker') || validLocker(ship.locker)) && counter(ship.revision) &&
+  return ship !== null && exact(ship, ['id', 'revision', 'chargeJ', 'capacityJ', 'fuel', 'stock', 'fabricator', 'bench', 'modules', 'docking', 'stabilizers', ...['locker', 'autopilot'].filter(name => Object.hasOwn(ship, name))]) && id(ship.id) && ['allowed', 'refused'].includes(ship.docking as string) && validStabilizers(ship.stabilizers) &&
+    (!Object.hasOwn(ship, 'locker') || validLocker(ship.locker)) && (!Object.hasOwn(ship, 'autopilot') || validAutopilot(ship.autopilot)) && counter(ship.revision) &&
     amount(ship.chargeJ) && amount(ship.capacityJ) && validModules(ship.modules) &&
     validItems(ship.stock) && validMachine(ship.fabricator) && validMachine(ship.bench) && Array.isArray(ship.fuel) && ship.fuel.every(slot => {
       if (slot === null) return true
@@ -852,8 +946,8 @@ export function decodeGameplayMessage(text: string): GameplayMessage {
       }
       break
     case 'snapshot':
-      if (exact(value, [...envelope, 'tick', 'catalogRevision', 'entities', ...(Object.hasOwn(value, 'self') ? ['self'] : [])]) &&
-          (!Object.hasOwn(value, 'self') || validSelf(value.self)) && counter(value.tick) &&
+      if (exact(value, [...envelope, 'tick', 'epochS', 'catalogRevision', 'entities', ...(Object.hasOwn(value, 'self') ? ['self'] : [])]) &&
+          (!Object.hasOwn(value, 'self') || validSelf(value.self)) && counter(value.tick) && Number.isFinite(value.epochS) &&
           id(value.catalogRevision) && Array.isArray(value.entities) && value.entities.every(validEntity) &&
           new Set(value.entities.map(entity => entity.id)).size === value.entities.length) {
         return value as unknown as GameplayMessage

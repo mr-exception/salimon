@@ -19,7 +19,7 @@ const origin = 'https://client.example.test'
 const limits = { connections: 8, handshakeMs: 2000, revalidateMs: 100, ownerRequestMs: 1000, inboundBytes: 1024,
   queuedCommands: 4, commandsPerSecond: 8, outboundBytes: 8192 }
 const command = (sequence, intent = { kind: 'move', x: 1, y: 0 }) =>
-  JSON.stringify({ version: 17, kind: 'command', sequence, intent,
+  JSON.stringify({ version: 18, kind: 'command', sequence, intent,
     ...(intent.kind === 'interact' ? { operationId: 'interact-1' } : {}) })
 
 function entity(id, kind = 'ship') {
@@ -31,7 +31,7 @@ function entity(id, kind = 'ship') {
 function ownerFixture() {
   let ready = true
   let response = { snapshot: {
-    tick: '90071992547409931234', catalogRevision: 'world-v1',
+    tick: '90071992547409931234', epochS: 0, catalogRevision: 'world-v1',
     entities: [entity('visible'), entity('hidden'), entity('contact', 'scanner-contact'),
       entity('unknown-contact', 'scanner-contact')],
   }, interest: new Set(['visible', 'unknown-contact']), scanner: new Set(['contact', 'hidden']) }
@@ -215,7 +215,7 @@ test('queue, rate and outbound budgets close incompatible or slow consumers', as
   await until(() => consumer.messages.length === 2)
   consumer.ws.pause()
   const many = Array.from({ length: 950 }, (_, index) => entity('visible-' + index))
-  slow.setObservation({ snapshot: { tick: '90071992547409931235', catalogRevision: 'world-v1', entities: many },
+  slow.setObservation({ snapshot: { tick: '90071992547409931235', epochS: 0, catalogRevision: 'world-v1', entities: many },
     interest: new Set(many.map(value => value.id)), scanner: new Set() })
   try {
     for (let attempt = 0; attempt < 100; attempt++) {

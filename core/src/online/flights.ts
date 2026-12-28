@@ -1,5 +1,5 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
-import { forecastFree, freeStepTicks, stepFree, withinLimits, type FreeFlight, type FreeProgram, type FreeRefusal, type FreeStep } from '../flight/free-flight'
+import { flyAhead, forecastFree, freeStepTicks, stepFree, waitAhead, withinLimits, type FreeFlight, type FreeProgram, type FreeRefusal, type FreeStep } from '../flight/free-flight'
 import { atPort, centreOf, coasting, forecastMeeting, inPlace, isRound, join, meetingStepTicks, stepMeeting, usualAft, type Course, type MeetingFlight, type MeetingProgram } from '../flight/meeting'
 import { cancelFlight, forecastFlight, inOrbit, readyForLanding, readyForTakeoff, SCOUT_FLIGHT, stepFlight, ticksWithoutThrust, type FlightStep, type FlightWorld, type ShipFlight } from '../flight/scout-flight'
 import { spinOn, type Turning } from '../flight/spin'
@@ -15,6 +15,7 @@ import type { SimulationTick } from '../simulation/scheduler'
 import type { Station } from '../world/station'
 import { length, type Vec3 } from '../world/vector'
 import { siteFrame } from './walking'
+import { autopilotOf, finish } from './autopilot'
 import { hullsOf, withHulls, type LandedShip, type LiveFlight, type OnlineState } from './region-state'
 
 type Epoch = SimulationTick['epoch']
@@ -51,9 +52,9 @@ export function repay(machines: ShipMachines, { quanta, released }: OnlineState[
 /** A ship that hit the ground too fast. Its destruction is due and settles next. */
 export const crashed = ({ flight }: LandedShip) => flight?.down !== undefined && flight.down.speedMps > SCOUT_FLIGHT.safeContactMps
 
-/** What the snapshot says about a ship that is away from its site. Free programs have no status of their own before #1377. */
+/** What the snapshot says about a ship that is away from its site. */
 export const flightStatus = ({ program, orbiting, down, docked, moored }: LiveFlight) =>
-  down ? 'down' as const : docked !== undefined || moored ? 'docked' as const : program && !flies(program) ? meets(program) && program.kind === 'meeting' && program.stage === 'hold' ? 'holding' as const : program.kind
+  down ? 'down' as const : docked !== undefined || moored ? 'docked' as const : program ? meets(program) && program.kind === 'meeting' && program.stage === 'hold' ? 'holding' as const : program.kind
     : orbiting ? 'orbit' as const : 'drifting' as const
 
 const freeKinds: readonly string[] = ['orient', 'burn', 'coast', 'velocity', 'capture'] satisfies FreeProgram['kind'][]
@@ -79,6 +80,13 @@ const markOf = (program: LiveFlight['program']) => flies(program) && 'frame' in 
 const drifting = (ship: LandedShip | undefined) => ship?.flight && !ship.flight.down && (!ship.flight.program || ship.flight.program.kind === 'coast') ? ship.flight : undefined
 /** Whether a ship lets another one come to its port. Ports of ships only fit while neither of them turns. */
 const welcomes = ({ docking, flight }: LandedShip) => docking === 'allowed' && !flight?.spin
+
+interface FreeStart {
+  readonly ships?: Ships
+  readonly known?: readonly string[]
+  readonly id?: string
+  readonly when?: 'next' | string
+}
 
 /** Fly ships on the universe clock with the shared kernel and the energy set aside for them. */
 export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: string; readonly referenceEpoch: Epoch }, muM3PerS2: number, station: Station) {
@@ -148,11 +156,7 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
     let port: { readonly me: LiveFlight; readonly target: LiveFlight } | undefined
     while (flight && left > 0) {
       if (flight.program?.kind === 'docking' && other.closed) flight = { ...flight, program: { ...flight.program, kind: 'undocking' } }
-      if (flight.program && flight.ended) {
-        const { ended, ...going } = flight
-        flight = going
-      }
-      const now: LiveFlight = flight, { program } = now
+      const now: LiveFlight = flight, { program } = now, spentQ = quanta
       let ticks: number, step: Step
       if (meets(program)) {
         // Ships that this outcome or checkpoint left at different ticks wait for each other without thrust.
@@ -171,7 +175,6 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
           const coasted = stepFree({ ...free, program: undefined }, undefined, world, ticks, fund)
           return { ...coasted, flight: { ...coasted.flight, program } }
         })
-        if (step.ended) step = { ...step, flight: { ...step.flight, ended: { kind: program.kind, why: step.ended } } }
       } else {
         ticks = Math.min(left, ticksWithoutThrust(alone(now), world, ticksPerStep))
         step = advance(now, () => stepFlight(alone(now), world, ticks, fund))
@@ -183,6 +186,12 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       const motion = { ...step.flight.motion, epochS: secondsAt(epoch) - left / 60 }
       if (!step.flight.program && flight.program) released = true
       const reached = String(BigInt(tick) - BigInt(left))
+      if (now.run && flies(program)) {
+        const { run: _, ...going } = step.flight, run = { ...now.run, usedQ: now.run.usedQ + quanta - spentQ }
+        step = { ...step, flight: step.ended || step.kind === 'contact' ? going : { ...going, run } }
+        // What it still had to do, at the moment when it ended.
+        if (step.ended) landed = finish(landed, program, run, step.ended, reached)
+      }
       if (step.kind === 'landed') {
         released = true
         // The ship stands on the site that it was sent to.
@@ -263,7 +272,7 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
         [targetId]: { ...ships[targetId]!, flight: { ...there, tick: me.tick, orbiting: true as const, docked: shipId } } }
       ships = drift(docked, [targetId, shipId], at, ticksPerStep)
     }
-    return { ...withHulls(state, ships), machines, thrust, stationM: station.poseAt(secondsAt(at.epoch)).positionM }
+    return { ...withHulls(state, ships), machines, thrust, epochS: secondsAt(at.epoch), stationM: station.poseAt(secondsAt(at.epoch)).positionM }
   }
 
   return {
@@ -286,8 +295,8 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
     cancel(flight: LiveFlight): LiveFlight | null {
       if (flies(flight.program)) {
         // Wherever it stops, its orbit is safe. The hull goes on turning as it did.
-        const { program, ...free } = flight
-        return { ...free, ended: { kind: program.kind, why: 'cancelled' }, ...(inOrbit(free.motion, world, free.plan) && { orbiting: true as const }) }
+        const { program, run, ...free } = flight
+        return { ...free, ...(inOrbit(free.motion, world, free.plan) && { orbiting: true as const }) }
       }
       if (meets(flight.program)) {
         const { program, ...free } = flight
@@ -304,20 +313,51 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       const { site, ...rest } = { ...free, tick: flight.tick } as LiveFlight
       return { ...rest, ...(!free.orbiting && site && { site }) }
     },
-    /** The ship as it would start a free program, and what that takes, or why it cannot. `known` names what its scanner shows. */
-    async free({ flight, units }: LandedShip, program: FreeProgram, goodsKg: number, ships: Ships = {}, known: readonly string[] = []) {
-      if (!flight || flight.program || flight.down || isDocked(flight) || units?.length) return 'busy' as const satisfies FreeRefusal
-      const ready: LiveFlight = { ...flight, aft: flight.aft ?? usualAft(flight.heading), motion: { ...flight.motion, massKg: SCOUT_FLIGHT.dryMassKg + goodsKg }, program }
-      if (program.kind !== 'capture' && !withinLimits(ready.motion, world, ready.plan)) return 'outside-limits' as const satisfies FreeRefusal
+    /** The same ship after `cancel`. */
+    stopped: ({ flight: before, ...ship }: LandedShip, flight: LiveFlight): LandedShip =>
+      ({ ...before?.run && flies(before.program) ? finish(ship, before.program, before.run, 'cancelled', before.tick) : ship, flight }),
+    /** Whether free programs can wait for their start: in an orbit, alone and on no other flight. */
+    canQueue: ({ flight }: LandedShip) => !!flight && !flight.down && !isDocked(flight) && (!flight.program || flies(flight.program)),
+    /** The ship as it would start a free program, and what that takes, or why it cannot. `known` names what its scanner shows.
+     * With `when`, it starts after everything that the ship still has to fly, and not before that tick. */
+    async free({ flight, units, autopilot }: LandedShip, program: FreeProgram, goodsKg: number, { ships = {}, known = [], id = '', when }: FreeStart = {}) {
+      if (!flight || when === undefined && flight.program || flight.program && !flies(flight.program) || flight.down || isDocked(flight) || units?.length) return 'busy' as const satisfies FreeRefusal
+      const massKg = SCOUT_FLIGHT.dryMassKg + goodsKg
       const others = known.flatMap((id): Bystander[] => {
         const other = ships[id]?.flight
         // The way of a ship with a program of its own is not known. It counts as if it coasted.
         return id === station.id ? [{ id, at: epochS => station.poseAt(epochS) }] : other && !other.down ? [coaster(id, other.motion, world)] : []
       })
-      const mark = markOf(program), target = mark === undefined || mark !== station.id && !drifting(ships[mark]) ? undefined : others.find(({ id }) => id === mark)
-      if (mark !== undefined && !target) return 'no-target' as const satisfies FreeRefusal
-      const forecast = await forecastFree(freely(ready), world, pause, { target, others })
-      return typeof forecast === 'string' || 'inTheWay' in forecast ? forecast : { flight: ready, forecast }
+      const targetOf = (program: FreeProgram) => {
+        const mark = markOf(program)
+        return mark === undefined || mark !== station.id && !drifting(ships[mark]) ? undefined : others.find(({ id }) => id === mark)
+      }
+      const begun = (from: FreeFlight, program: FreeProgram): FreeFlight => ({ ...from, motion: { ...from.motion, massKg }, program })
+      let free = freely(flight), queuedQ = 0
+      if (when !== undefined) {
+        // Fly everything that comes first.
+        const { epochS } = flight.motion, until = async (startTick: string | undefined) => {
+          const waitS = Number(BigInt(startTick ?? flight.tick) - BigInt(flight.tick)) / 60 - (free.motion.epochS - epochS)
+          if (waitS > 0) free = await waitAhead(free, waitS, world, pause)
+        }
+        for (const { program, startTick } of [...flies(flight.program) ? [{ program: flight.program, startTick: undefined }] : [], ...autopilotOf({ autopilot }).entries]) {
+          await until(startTick)
+          const running = program === flight.program, flown = await flyAhead(running ? free : begun(free, program), world, pause, targetOf(program))
+          if (flown?.ended !== 'done') return 'queue-unreachable' as const satisfies FreeRefusal
+          free = flown.flight
+          // A running program has its own energy.
+          if (!running) queuedQ += flown.thrustQ
+        }
+        await until(when === 'next' ? undefined : when)
+      }
+      const ready = begun(free, program)
+      if (program.kind !== 'capture' && !withinLimits(ready.motion, world, ready.plan)) return 'outside-limits' as const satisfies FreeRefusal
+      const target = targetOf(program)
+      if (markOf(program) !== undefined && !target) return 'no-target' as const satisfies FreeRefusal
+      const forecast = await forecastFree(ready, world, pause, { target, others })
+      if (typeof forecast === 'string' || 'inTheWay' in forecast) return forecast
+      const tick = String(BigInt(flight.tick) + BigInt(Math.round((ready.motion.epochS - flight.motion.epochS) * 60)))
+      return { flight: { ...ready, tick, run: { id, asked: program, startTick: tick, usedQ: 0 } } satisfies LiveFlight, forecast, queuedQ }
     },
     /** The flight to another ship or to a free port of the station, or why nobody can meet it now. */
     meet({ flight, shipId }: LandedShip, targetId: string | undefined, ships: Ships): LiveFlight | MeetingRefusal {

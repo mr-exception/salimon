@@ -229,9 +229,9 @@ for the full table. The mass of units on a hull does not change its flight, beca
 
 ### Free flight (approved 2026-12-28)
 
-The owner approved these values for [#1374](https://github.com/mr-exception/salimon/issues/1374). The live server flies with them ([#1375](https://github.com/mr-exception/salimon/issues/1375),
-[#1376](https://github.com/mr-exception/salimon/issues/1376)), but players cannot ask for it yet
-([#1377](https://github.com/mr-exception/salimon/issues/1377), [#1378](https://github.com/mr-exception/salimon/issues/1378)). Everything that is not listed here keeps its approved value: mass, thrust, turn rate,
+The owner approved these values for [#1374](https://github.com/mr-exception/salimon/issues/1374). The live server flies with them and takes them from its players ([#1375](https://github.com/mr-exception/salimon/issues/1375),
+[#1376](https://github.com/mr-exception/salimon/issues/1376), [#1377](https://github.com/mr-exception/salimon/issues/1377)). The cockpit does not offer them yet
+([#1378](https://github.com/mr-exception/salimon/issues/1378)). Everything that is not listed here keeps its approved value: mass, thrust, turn rate,
 emergency reserve, default orbit, landing limits, wear and side thrusters.
 
 | Value | Approved |
@@ -257,6 +257,7 @@ emergency reserve, default orbit, landing limits, wear and side thrusters.
 - **Interruption.** Without energy, on cancelling, or at the limits, thrust stops and the ship keeps its motion, which is always a safe orbit. Nothing resumes by itself. A turn that nobody paid to stop goes on until the next program stops it.
 - **Mass** counts at the start of each program, as in the approved flights.
 - **Checks at the start.** Each queued program is forecast again when it is due, with the mass, energy, target and traffic of that moment. A refusal or an interruption holds the rest of the queue until its owner continues or clears it.
+  Reaching the limits is an interruption, too. A program that was refused stays first in the queue. While the server is down nothing starts, so a program that was due meanwhile starts late, with these checks, when the server is back.
 - **Deferred.** Leaving the limits, close passes of other ships, and hull contact between ships stay out, because their collisions and recovery are not qualified.
 
 The [study](../../../core/test/ship-balance/free-flight.mts) flies the [programs](../../../core/src/flight/free-flight.ts) around the live starting planet with 100 t and 160 t and with

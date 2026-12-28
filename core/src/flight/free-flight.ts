@@ -250,6 +250,8 @@ export type FreeRefusal =
   | 'no-target'
   /** The energy or the thrusters do not last for the program and the way back to the default orbit. */
   | 'no-way-back'
+  /** A program that has to fly before it would not end as planned. */
+  | 'queue-unreachable'
   /** It would come too close to something. */
   | { readonly inTheWay: string }
 
@@ -294,6 +296,32 @@ function tracePath(startS: number) {
   }
 }
 
+interface Flown { readonly ended: FreeEnd; readonly flight: FreeFlight; readonly ticks: number; readonly thrustQ: number }
+/** Fly a program ahead of time to its end on the model of the live flight. `watch` sees the ship about every second and can stop it. */
+export async function flyAhead(start: FreeFlight, world: FlightWorld, pause: () => Promise<unknown>, target?: Bystander,
+  watch?: (motion: FreeFlight['motion'], last: boolean) => boolean): Promise<Flown | null> {
+  let flight = start, ticks = 0, thrustQ = 0, looked = 0
+  for (let steps = 1; ; steps++) {
+    const step = freeStepTicks(flight), next = stepFree(flight, target?.at(start.motion.epochS + ticks / 60), world, step, quanta => { thrustQ += quanta; return true })
+    ticks += step
+    flight = next.flight
+    if (next.kind === 'contact' || ticks > longestForecastS * 60) return null
+    if (watch && (ticks - looked >= 60 || next.ended)) {
+      looked = ticks
+      if (!watch(flight.motion, Boolean(next.ended))) return null
+    }
+    if (next.ended) return { ended: next.ended, flight, ticks, thrustQ }
+    if (steps % 250 === 0) await pause()
+  }
+}
+
+/** The same ship after it only coasted for a while. */
+export async function waitAhead({ program: _, ...flight }: FreeFlight, seconds: number, world: FlightWorld, pause: () => Promise<unknown>): Promise<FreeFlight> {
+  const { motion, spin } = flight, orbit = coaster('', motion, world), endS = motion.epochS + seconds
+  for (let epochS = motion.epochS; epochS < endS; await pause()) orbit.at(epochS = Math.min(endS, epochS + 3600))
+  return { ...flight, ...(spin && spinOn({ heading: flight.heading, aft: flight.aft, spin }, motion.massKg, seconds)), motion: { ...motion, ...orbit.at(endS), epochS: endS } }
+}
+
 /** Fly a program ahead of time on the model of the live flight, and the way back to the default orbit from its end. */
 export async function forecastFree(start: FreeFlight, world: FlightWorld, pause: () => Promise<unknown>, { target, others = [] }: FreeSurroundings = {}): Promise<FreeForecast | FreeRefusal> {
   // Turning and coasting change no path, so they are fine beside anything.
@@ -301,29 +329,16 @@ export async function forecastFree(start: FreeFlight, world: FlightWorld, pause:
   const passes = watchTraffic(start.motion, quiet ? [] : others, FREE_FLIGHT.clearanceM, standingM)
   const startS = start.motion.epochS, way = tracePath(startS)
   let inTheWay: string | undefined
-  async function through(from: FreeFlight, first = false) {
-    let flight = from, ticks = 0, thrustQ = 0, looked = 0
-    if (first) way.add(from.motion)
-    for (let steps = 1; ; steps++) {
-      const step = freeStepTicks(flight), next = stepFree(flight, first ? target?.at(startS + ticks / 60) : undefined, world, step, quanta => { thrustQ += quanta; return true })
-      ticks += step
-      flight = next.flight
-      if (next.kind === 'contact' || ticks > longestForecastS * 60) return null
-      if (first && (ticks - looked >= 60 || next.ended)) {
-        looked = ticks
-        way.add(flight.motion, Boolean(next.ended))
-        inTheWay ??= passes(flight.motion)
-        if (inTheWay !== undefined) return null
-      }
-      if (next.ended) return { ended: next.ended, flight, ticks, thrustQ }
-      if (steps % 250 === 0) await pause()
-    }
-  }
-  const flown = await through(start, true)
+  way.add(start.motion)
+  const flown = await flyAhead(start, world, pause, target, (motion, last) => {
+    way.add(motion, last)
+    inTheWay = passes(motion)
+    return inTheWay === undefined
+  })
   if (inTheWay !== undefined) return { inTheWay }
   if (!flown || flown.ended !== 'done' && !(flown.ended === 'limits' && start.program?.kind === 'burn')) return 'unreachable'
   const { flight, ticks, thrustQ, ended } = flown
-  const back = isRound(flight.motion, world, flight.plan) ? { ended: 'done', thrustQ: 0 } : await through({ ...flight, program: { kind: 'capture', stage: 'transfer' } })
+  const back = isRound(flight.motion, world, flight.plan) ? { ended: 'done', thrustQ: 0 } : await flyAhead({ ...flight, program: { kind: 'capture', stage: 'transfer' } }, world, pause)
   if (back?.ended !== 'done') return 'no-way-back'
   const range = orbitRange(flight.motion, world, flight.plan)!, endS = flight.motion.epochS
   const lapS = 2 * Math.PI * Math.sqrt((flight.plan.siteM + (range.lowestM + range.highestM) / 2) ** 3 / world.muM3PerS2)

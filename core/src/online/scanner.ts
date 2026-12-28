@@ -83,6 +83,9 @@ export function openScanner(key: Uint8Array, secondsAt: (epoch: SimulationTick['
   }
 
   return {
+    /** What one ship's scanner calls a ship, wreck or station. */
+    contactId,
+
     /** Everything that one ship's scanner shows, by the name of its contact. */
     shown: (state: Pick<OnlineState, 'scans' | 'sightings'>, shipId: string) => found(state, shipId)?.sightings ?? [],
 

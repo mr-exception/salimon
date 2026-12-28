@@ -320,7 +320,8 @@ and cannot replace a region with an established operation sequence.
 
 The runtime records verified checkpoint age, write latency, failed attempts,
 blocked admissions, reconciliation duration and the restored tick with existing
-scheduler metrics. It targets 300 active ticks between writes, suspends all
+scheduler metrics. Core logs them once a minute in its [health summary](../../../core/README.md#health-summary).
+It targets 300 active ticks between writes, suspends all
 gameplay admission and stepping at 30 seconds from the last verified capture,
 and verifies a final checkpoint after draining a healthy owner. The checkpointed
 entry point advances privately to each committed outcome's causal tick before

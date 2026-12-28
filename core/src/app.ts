@@ -27,6 +27,7 @@ import { OIDC, OIDC_CLIENT_ORIGIN, OidcController } from './oidc/controller'
 import { localOidc, type OidcOptions } from './oidc/service'
 
 import { databaseErrorCategory, readinessCategory } from './diagnostics'
+import { healthLog } from './health-log'
 import { log, occasionalLog } from './log'
 import { ReadinessUnavailable, RequestDiagnostics, requestIdHeader } from './request-diagnostics'
 
@@ -38,6 +39,7 @@ import type { CoreSimulation } from './simulation/runtime'
 const DATABASE = Symbol('Core database')
 const EMBEDDED_MAIL = Symbol('Core embedded mail')
 const SIMULATION = Symbol('Core simulation')
+const HEALTH_LOG = Symbol('Core health log')
 const prefix = 'api/v1'
 
 class Database implements OnApplicationShutdown {
@@ -212,6 +214,10 @@ async function assembleApp(
   module.providers!.push({ provide: EMBEDDED_MAIL, useValue: {
     start: () => runtime?.mail.start(), states: () => runtime?.mail.states() ?? {}, beforeApplicationShutdown: () => runtime?.mail.close(),
   } })
+  module.providers!.push({ provide: HEALTH_LOG, inject: [DATABASE], useFactory: (database: Database) => {
+    const health = healthLog({ database: () => database.ready(), simulation, mail: () => runtime?.mail.states() ?? {} })
+    return { start: health.start, beforeApplicationShutdown: health.stop }
+  } })
   if (registration) {
     module.controllers!.push(RegistrationController)
     module.providers!.push({
@@ -312,6 +318,11 @@ async function assembleApp(
 /** Start the mail roles that this Core runs itself. Call it after Core listens, so that a Core that cannot start sends nothing. */
 export function startEmbeddedMail(app: NestExpressApplication): void {
   app.get<Pick<EmbeddedMail, 'start'>>(EMBEDDED_MAIL).start()
+}
+
+/** Log a summary of this Core at a fixed interval until it stops. */
+export function startHealthLog(app: NestExpressApplication, intervalSeconds: number): void {
+  app.get<Pick<ReturnType<typeof healthLog>, 'start'>>(HEALTH_LOG).start(intervalSeconds)
 }
 
 export function probeDatabaseAtStartup(app: NestExpressApplication): void {

@@ -10,6 +10,8 @@ export interface CoreConfig {
   readonly mongodbUri: string
   readonly mongodbDatabase: string
   readonly openApi: boolean
+  /** How often Core logs `core.health`. 0 turns it off. */
+  readonly healthLogSeconds: number
 }
 
 export class ConfigError extends Error {
@@ -64,5 +66,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): CoreConfig {
   if (docs !== 'true' && docs !== 'false' || docs === 'true' && (production || host !== '127.0.0.1')) {
     throw new ConfigError('OPENAPI_ENABLED')
   }
-  return { mode, host, port, apiPublicUrl, clientPublicUrl, corsOrigins, mongodbUri, mongodbDatabase, openApi: docs === 'true' }
+  const healthLogText = env.HEALTH_LOG_SECONDS || '60'
+  const healthLogSeconds = Number(healthLogText)
+  if (!/^\d{1,4}$/.test(healthLogText) || healthLogSeconds && (healthLogSeconds < 5 || healthLogSeconds > 3600)) throw new ConfigError('HEALTH_LOG_SECONDS')
+  return { mode, host, port, apiPublicUrl, clientPublicUrl, corsOrigins, mongodbUri, mongodbDatabase, openApi: docs === 'true', healthLogSeconds }
 }

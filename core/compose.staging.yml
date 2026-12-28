@@ -26,6 +26,7 @@ services:
       <<: [*staging-database, *staging-mail]
       HOST: 0.0.0.0
       PORT: "3000"
+      HEALTH_LOG_SECONDS: ${HEALTH_LOG_SECONDS:-60}
       AUTH_ENABLED: ${AUTH_ENABLED:-false}
       AUTH_TRUSTED_PROXY_IPS: ${AUTH_TRUSTED_PROXY_IPS:-}
       AUTH_JWT_KEY_ID: ${AUTH_JWT_KEY_ID:-}

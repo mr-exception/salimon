@@ -229,8 +229,9 @@ for the full table. The mass of units on a hull does not change its flight, beca
 
 ### Free flight (approved 2026-12-28)
 
-The owner approved these values for [#1374](https://github.com/mr-exception/salimon/issues/1374). The live game does not use them yet
-([#1375](https://github.com/mr-exception/salimon/issues/1375) to [#1378](https://github.com/mr-exception/salimon/issues/1378)). Everything that is not listed here keeps its approved value: mass, thrust, turn rate,
+The owner approved these values for [#1374](https://github.com/mr-exception/salimon/issues/1374). The live server flies turns, burns and
+coasts with them ([#1375](https://github.com/mr-exception/salimon/issues/1375)), but players cannot ask for them yet
+([#1376](https://github.com/mr-exception/salimon/issues/1376) to [#1378](https://github.com/mr-exception/salimon/issues/1378)). Everything that is not listed here keeps its approved value: mass, thrust, turn rate,
 emergency reserve, default orbit, landing limits, wear and side thrusters.
 
 | Value | Approved |
@@ -254,7 +255,7 @@ emergency reserve, default orbit, landing limits, wear and side thrusters.
 - **Checks at the start.** Each queued program is forecast again when it is due, with the mass, energy, target and traffic of that moment. A refusal or an interruption holds the rest of the queue until its owner continues or clears it.
 - **Deferred.** Leaving the limits, close passes of other ships, and hull contact between ships stay out, because their collisions and recovery are not qualified.
 
-The [study](../../../core/test/ship-balance/free-flight.mts) flies the [programs](../../../core/test/ship-balance/free-flight-program.mts) around the live starting planet with 100 t and 160 t and with
+The [study](../../../core/test/ship-balance/free-flight.mts) flies the [programs](../../../core/src/flight/free-flight.ts) around the live starting planet with 100 t and 160 t and with
 engines that deliver 90, 100 and 110 % of what was asked. After every step of all 60 outings the free orbit was inside the limits. From each end the ship came back to the default orbit in at most
 61 minutes with at most 0.13 GJ, and the live landing accepted it. The slowest way back inside the limits is half a lap, 1.8 hours. An orbit between the limits loses up to 5 km of its lowest height in 30 days, because the star pulls on it. With 10,000 km as
 the upper limit it would lose 16 km, and with 20,000 km it hits the ground. The fastest speed inside the limits is below 5 km/s, so the speed of light is never near. The study uses a point ship. Run

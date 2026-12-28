@@ -1,7 +1,7 @@
 // From core/: node --experimental-strip-types test/ship-balance/free-flight-report.mts
 // Every free program with empty and loaded Scouts and engines that deliver 90, 100 and 110 % of what the program asked for,
 // the way back to the default orbit after each, and how orbits at the limits drift.
-import { FREE_FLIGHT } from './free-flight-program.mts'
+import { FREE_FLIGHT } from '../../src/flight/free-flight.ts'
 import { drift, outing, plans, scoutInOrbit } from './free-flight.mts'
 import { openStarterSource, openStarterWorld } from './worlds.mts'
 

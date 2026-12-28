@@ -172,6 +172,7 @@ console.log(['C0000201', '192.0.2.1', 2, ((Date.now() + offsetMs) / 1000).toFixe
   return { port, start, skip }
 }
 
+/** `intercept` can replace a command on its way from the network to the region. */
 async function online(t, options = {}) {
   const env = await database(t)
   const { db, cleanups } = env
@@ -187,7 +188,8 @@ async function online(t, options = {}) {
     const monotonicNs = now()
     const liveTick = ((monotonicNs - began) * 60n / 1_000_000_000n).toString()
     const { simulation, transport: gameplay } = await openOnlineGameplay(db, { transferKey, limits: transport, visibility: options.visibility ?? visibility }, region =>
-      openCheckpointedSimulation(db, starterWorldPublication, { epoch, liveTick, monotonicNs }, limits, [region], now))
+      openCheckpointedSimulation(db, starterWorldPublication, { epoch, liveTick, monotonicNs }, limits, [region], now).then(runtime => options.intercept
+        ? { ...runtime, admit: (id, command, entities) => runtime.admit(id, options.intercept(command), entities) } : runtime))
     let closeError
     // Record a refused final checkpoint so that Core still releases its other connections.
     const owner = { ...simulation, close: () => simulation.close().catch(error => { closeError = error }) }

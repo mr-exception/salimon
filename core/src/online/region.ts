@@ -21,6 +21,7 @@ import { nextToolUpgrade } from '../crafting/gear-recipes'
 import { GATHERING_REACH_M } from '../crafting/resourceGathering'
 import { removeCountItem } from '../crafting/resourceInventory'
 import { RATION_ID } from '../crafting/scoutFabricator'
+import { isFreeProgram, type FreeRefusal } from '../flight/free-flight'
 import type { Machine, PodView } from '../gameplay-network/protocol'
 import { openFieldJournals } from '../exploration/journal-custody'
 import { openFieldMarkers } from '../exploration/marker-custody'
@@ -58,7 +59,7 @@ import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
 import { dueOffer } from './offers'
 import { openOrbitalWrecks } from './orbital-wrecks'
 import { applyChange, captureOnline, emptyWorld, hullsOf, inBerth, inWorld, podReachM, restoreOnline, stepMachines, stepOnline, type Avatar,
-  lifecycleScope, type ExpiryRequest, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OfferCheckRequest, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
+  lifecycleScope, type ExpiryRequest, type FreeFlightIntent, type GatherRequest, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OfferCheckRequest, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner } from './scanner'
 import { besideShip, isStabilizerAction, linkedShips, openStabilizing, reachesMount } from './stabilizing'
 import { decide, keepTrades, settleTrade } from './trades'
@@ -602,6 +603,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       case 'forecast-flight':
       case 'start-flight':
       case 'cancel-flight': return planFlight(avatar, intent, commit)
+      case 'forecast-free':
+      case 'start-free': return flyFree(avatar, intent, commit)
       case 'eat': {
         const { itemId, carriedRevision } = intent
         if (itemId !== RATION_ID) throw Error('Item is not food')
@@ -726,12 +729,47 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     frame.kind === 'ship-local' && frame.supportId === shipId ? grams + contents.grams : grams, 0)
 
   /** Only the seated owner of a closed, powered Scout can plan or start its flight. */
-  async function planFlight(avatar: Avatar, intent: FlightIntent, { session, tick, epoch, effect }: Commit): Promise<{ result: Result; change?: WorldChange }> {
+  function pilotedShip(avatar: Avatar, effect: LifecycleEffect) {
     const shipId = avatar.ownedShipId
     const ship = shipId === undefined ? undefined : effect.world.ships[shipId], live = shipId === undefined ? undefined : effect.machines[shipId]
-    if (!avatar.seated || !ship || !live || avatar.frame.supportId !== shipId) throw Error('Only the seated owner can fly a Scout')
+    if (!avatar.seated || !ship || !live || avatar.frame.supportId !== ship.shipId) throw Error('Only the seated owner can fly a Scout')
     requireAwake(avatar)
     if (ship.door !== 'closed') throw Error('Close the entry door first')
+    return { shipId: ship.shipId, ship, live }
+  }
+
+  /** A ship's record, and what is aboard. */
+  async function loadedShip(effect: LifecycleEffect, shipId: string, session: ClientSession) {
+    const committed = await ships.findOne({ _id: shipKey(regionId, shipId) }, { session })
+    if (!committed) throw Error('Ship is unavailable')
+    return { committed, goodsKg: (aboardGrams({ stores: committed.state.stores, machines: effect.machines[shipId]!.machines }) + deckGrams(effect, shipId)) / 1000 }
+  }
+
+  /** Forecast or start a free program. What the ship still has must pay for it and for the way back to the default orbit. */
+  async function flyFree(avatar: Avatar, intent: FreeFlightIntent, { session, tick, effect }: Commit): Promise<{ result: Result; change?: WorldChange }> {
+    const { shipId, ship, live } = pilotedShip(avatar, effect), { program } = intent
+    if (!isFreeProgram(program)) throw Error('This program is not possible')
+    const run = await requireLive(avatar, session)
+    const ready = await flights.free(ship, program, (await loadedShip(effect, shipId, session)).goodsKg)
+    const refuse = (reason: FreeRefusal) => {
+      if (intent.kind === 'start-free') throw Error('This program cannot start now: ' + reason)
+      return { result: { kind: 'free-refused', reason } as const }
+    }
+    if (typeof ready === 'string') return refuse(ready)
+    const { seconds, thrustQ, reserveQ, returnQ, ended } = ready.forecast
+    if (Math.min(live.machines.power.freeQ, energyLeft(live.machines.modules, 'thruster')) < reserveQ + returnQ) return refuse('no-way-back')
+    const quoted = { program: program.kind, seconds, energyJ: Math.ceil(thrustQ / 60), reserveJ: Math.ceil(reserveQ / 60), returnJ: Math.ceil(returnQ / 60), ended }
+    if (intent.kind === 'forecast-free') return { result: { kind: 'free-forecast', ...quoted } }
+    const revision = Number(intent.shipRevision)
+    const reserved = reserveQ ? await machinery.setAside(carrier(run), live, reserveQ, revision, tick, session)
+      : await machinery.giveBack(carrier(run), live, revision, false, tick, session)
+    return { result: { kind: 'free-started', ...quoted, shipRevision: String(reserved.revision) },
+      change: { ...flownWith(effect, shipId), ships: [{ ...ship, flight: ready.flight }], machines: [reserved.live], stored: reserved.stored } }
+  }
+
+  /** Forecast, start or cancel a flight between the ground, the default orbit, other ships and the station. Cancelling also ends a free program. */
+  async function planFlight(avatar: Avatar, intent: FlightIntent, { session, tick, epoch, effect }: Commit): Promise<{ result: Result; change?: WorldChange }> {
+    const { shipId, ship, live } = pilotedShip(avatar, effect)
     const run = await requireLive(avatar, session)
     if (intent.kind === 'cancel-flight') {
       const flight = ship.flight && flights.cancel(ship.flight)
@@ -743,8 +781,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const { program } = intent
     // The units would hold on to a hull that flies away, or be crushed at a port.
     if (ship.units?.length && !['undocking', 'steadying'].includes(program)) throw Error('Take the stabilizers off the hull first')
-    const committed = await ships.findOne({ _id: shipKey(regionId, shipId) }, { session })
-    if (!committed) throw Error('Ship is unavailable')
+    const { committed, goodsKg } = await loadedShip(effect, shipId, session)
     let site: Vec3 | undefined
     if (intent.site && program !== 'landing') throw Error('Only a landing has a site')
     if (intent.site) {
@@ -768,7 +805,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     const around = freed ? { ...hulls, [freed.shipId]: freed } : hulls
     if ((targetId === undefined) !== (program !== 'meeting')) throw Error('Exactly a meeting has a target')
     const flight = apart ?? (program === 'steadying' ? flights.steady(ship) : program === 'docking' ? flights.dock(ship, around) : program === 'meeting' ? flights.meet(ship, scanner.subjectOf(effect.world, ship.shipId, targetId!), around)
-      : flights.prepare(ship, program as FlightKind, (aboardGrams({ stores: committed.state.stores, machines: live.machines }) + deckGrams(effect, shipId)) / 1000, { ...tick, epoch }, site))
+      : flights.prepare(ship, program as FlightKind, goodsKg, { ...tick, epoch }, site))
     if (!flight) throw Error(program === 'takeoff' ? 'Ship is already away' : 'Landing starts from a verified orbit')
     if (typeof flight === 'string') {
       if (intent.kind === 'forecast-flight') return { result: { kind: 'meeting-refused', reason: flight, ...(targetId !== undefined && { targetId }) } }

@@ -134,7 +134,7 @@
 .expedition-ui .ui-rows { margin: var(--ui-space-2) 0; padding: 0; list-style: none; }
 .expedition-ui .ui-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2) var(--ui-space-3); padding-block: var(--ui-space-2); }
 .expedition-ui .ui-row + .ui-row { border-top: 1px solid var(--ui-surface); }
-.expedition-ui .ui-row-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--ui-muted); }
+.expedition-ui .ui-row-icon { flex: none; display: grid; place-items: center; width: var(--ui-row-icon, 28px); height: var(--ui-row-icon, 28px); color: var(--ui-muted); }
 .expedition-ui .ui-row-icon > :is(svg, img) { width: 100%; height: 100%; }
 .expedition-ui .ui-row-name { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
 .expedition-ui .ui-row-name small { display: block; color: var(--ui-muted); font-size: var(--ui-small); }
@@ -145,7 +145,9 @@
 
 /* The controls stand below the name, in line with it. */
 .expedition-ui .ui-row--stacked { align-items: start; }
-.expedition-ui .ui-row--stacked > .ui-row-actions { flex: 1 0 100%; box-sizing: border-box; padding-left: calc(28px + var(--ui-space-3)); }
+.expedition-ui .ui-row--stacked > .ui-row-actions { flex: 1 0 100%; box-sizing: border-box; padding-left: calc(var(--ui-row-icon, 28px) + var(--ui-space-3)); }
+/* A reading of the row takes a line of its own above the controls. */
+.expedition-ui .ui-row-actions > .ui-meter { flex: 1 0 100%; margin: 0; }
 
 .expedition-ui .ui-capacity > .ui-meter { margin-bottom: var(--ui-space-1); }
 .expedition-ui .ui-capacity > small { color: var(--ui-muted); font-size: var(--ui-small); }

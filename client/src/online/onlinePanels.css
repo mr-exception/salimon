@@ -72,3 +72,8 @@
 /* The way to a marker is as compact as the rest of the HUD. */
 .expedition-ui .exploration-hud .ui-context { font-size: var(--ui-small); line-height: 1.4; }
 .expedition-ui .exploration-hud .ui-button { min-height: 36px; padding: 6px var(--ui-space-3); font-size: inherit; }
+/* The art of a piece of gear needs more room than an outline icon. */
+.expedition-ui .gear-rows { --ui-row-icon: 44px; }
+.expedition-ui .ui-capacity + .ui-field { margin-top: var(--ui-space-3); }
+/* A long reason wraps below its button instead of taking the place of the next one. */
+.expedition-ui .gear-rows .ui-reason { width: 0; min-width: 24ch; }

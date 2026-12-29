@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { clearHint, googleReturn, leaveReturn, type GoogleEntry, type GoogleHint } from './googleReturn.ts'
 import { openPreviewSession, type PreviewSession } from './session.ts'
 
@@ -24,8 +24,6 @@ export function useAccount(origin: string, entry: GoogleEntry) {
   const [notice, setNotice] = useState<Notice>()
   const [checking, setChecking] = useState(false)
   const [returned] = useState(() => googleReturn(entry, location))
-  const heading = useRef<HTMLHeadingElement>(null)
-  const settled = useRef(false)
 
   /** The session decides first, then an unfinished registration. The hint only explains why there is neither. */
   const check = useCallback(async (after?: { hint?: GoogleHint }) => {
@@ -49,14 +47,6 @@ export function useAccount(origin: string, entry: GoogleEntry) {
     return () => { current = false }
   }, [check, show, returned, entry])
 
-  // Move the focus with the screen, but leave it alone on the first one.
-  const place = session?.kind === 'anonymous' ? screen : session?.kind
-  useEffect(() => {
-    if (!place) return
-    if (settled.current) heading.current?.focus()
-    settled.current = true
-  }, [place])
-
   function open(next: AuthenticationScreen, message?: Notice) {
     setNotice(message)
     setScreen(next)
@@ -68,7 +58,9 @@ export function useAccount(origin: string, entry: GoogleEntry) {
   }
 
   return {
-    transport, entry, session, screen, notice, checking, heading, open, signedOut,
+    transport, entry, session, screen, notice, checking, open, signedOut,
+    /** Names what is on the page, so that the focus can move with it. */
+    place: session?.kind === 'anonymous' ? screen : session?.kind,
     signedIn(next: PreviewSession) { setNotice(undefined); setSession(next) },
     async recheck() {
       setChecking(true)

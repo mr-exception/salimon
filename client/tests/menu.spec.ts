@@ -196,6 +196,88 @@ test('AUTH-1416 a new Google player finishes with a name and consent, and lands 
   expect([...new Set(images)]).toEqual([menuBackgrounds.authentication.image, menuBackgrounds.lobby.image])
 })
 
+test('LOBBY-1417 a restored session opens the lobby, and only a click enters the world', async ({ page }, info) => {
+  await answerAsCore(page, { me: signedIn(), csrf })
+  const images = pictures(page)
+  let sockets = 0
+  await page.routeWebSocket(/.*/, socket => { sockets++; void socket.close() })
+  await page.goto('/')
+  await expect(heading(page, 'FixturePilot')).toBeVisible()
+  const menu = page.getByRole('navigation', { name: 'Main menu' })
+  expect(await menu.getByRole('button').or(menu.getByRole('link')).allTextContents()).toEqual(['Enter the world', 'Account', 'Settings', 'Credits', 'About Salimon', 'Sign out'])
+  await expect(page.locator('input, form')).toHaveCount(0)
+  for (const [width, height] of [[390, 844], [1920, 1080], [1280, 720]]) {
+    await page.setViewportSize({ width, height })
+    expect(await fits(page)).toBe(true)
+    await page.screenshot({ path: info.outputPath(`lobby-${width}x${height}.png`) })
+  }
+  for (const text of await menu.getByRole('button').or(menu.getByRole('link')).or(heading(page, 'FixturePilot')).all()) expect(await textContrast(page, text)).toBeGreaterThanOrEqual(4.5)
+  expect([...new Set(images)]).toEqual([menuBackgrounds.lobby.image])
+  expect(sockets).toBe(0)
+
+  await button(page, 'Account').press('Enter')
+  await expect(heading(page, 'FixturePilot')).toBeFocused()
+  await expect(button(page, 'Enter the world')).toHaveCount(0)
+  await page.getByText('Manage account').click()
+  await expect(button(page, 'View sessions')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('account.png') })
+  await button(page, 'Back to main menu').press('Enter')
+  await expect(button(page, 'Account')).toBeFocused()
+
+  await button(page, 'Enter the world').click()
+  await expect(page.locator('.online-notice')).toBeVisible()
+  expect(sockets).toBeGreaterThan(0)
+  await expect(page.locator('.menu-page')).toHaveCount(0)
+  await page.locator('.online-notice').getByRole('button', { name: 'Main menu' }).click()
+  await expect(heading(page, 'FixturePilot')).toBeFocused()
+  await expect(button(page, 'Enter the world')).toBeEnabled()
+})
+
+test('LOBBY-1417 an account without access learns why, and enters once Core allows it', async ({ page }, info) => {
+  let me = signedIn({ emailVerified: false, gameplayAccess: false, verificationDeadline: '2026-12-20T12:00:00.000Z' })
+  const asked = await answerAsCore(page, { me: () => me, csrf, 'resend-verification': { status: 202 } })
+  await page.goto('/')
+  await expect(page.getByText('You cannot enter the world yet.')).toBeVisible()
+  await expect(page.getByText('Your email is not verified')).toBeVisible()
+  await expect(button(page, 'Enter the world')).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('ineligible-1280x720.png') })
+  await page.getByText('Send the email again').click()
+  await page.getByRole('textbox', { name: 'Email' }).fill('someone@example.test')
+  await button(page, 'Resend verification email').click()
+  await expect(page.getByText('If the request can be completed, further instructions will be sent.')).toBeVisible()
+  expect(asked).toContain('POST resend-verification')
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.screenshot({ path: info.outputPath('ineligible-1920x1080.png') })
+  me = signedIn({ emailVerified: false })
+  await button(page, 'Check again').click()
+  await expect(page.getByText('You can play without it until')).toBeVisible()
+  await expect(button(page, 'Enter the world')).toBeVisible()
+})
+
+test('LOBBY-1417 signing out, an ended session and an outage leave the lobby', async ({ page }) => {
+  let me = signedIn(), logout: Reply = { status: 503 }
+  await answerAsCore(page, { me: () => me, csrf: () => me.status === 401 ? { status: 401 } : csrf, logout: () => { if (logout.status === 204) me = { status: 401 }; return logout } })
+  await page.routeWebSocket(/.*/, socket => { void socket.close() })
+  await page.goto('/')
+  await button(page, 'Sign out').click()
+  await expect(page.getByText('The account service is unavailable.')).toBeVisible()
+  await button(page, 'Try again').click()
+  await expect(heading(page, 'FixturePilot')).toBeFocused()
+  logout = { status: 204 }
+  await button(page, 'Sign out').click()
+  await expect(heading(page, 'Sign in')).toBeFocused()
+  await expect(button(page, 'Enter the world')).toHaveCount(0)
+
+  me = signedIn()
+  await page.reload()
+  await button(page, 'Enter the world').click()
+  await expect(page.locator('.online-notice')).toBeVisible()
+  me = { status: 401 }
+  await expect(page.locator('.online-notice')).toContainText('Signed out')
+  await page.locator('.online-notice').getByRole('button', { name: 'Main menu' }).click()
+  await expect(heading(page, 'Sign in')).toBeVisible()
+})
+
 test('AUTH-1416 the page waits for Core without a picture, and an outage offers another try', async ({ page }, info) => {
   let answer!: (reply: Reply) => void
   let me: Reply | (() => Promise<Reply>) = () => new Promise<Reply>(resolve => { answer = resolve })

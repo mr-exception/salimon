@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446), the [Storage and Locker layout](#storage-and-locker-layout-1439) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -272,6 +272,22 @@ Left: the character's own code with its expiry, and the actions to replace or ca
 Core's time from the last snapshot. Right: the pod offer, or how one arrives. An offer is read, accepted and then confirmed. It
 shows the owner and the Scout as Core names them, the deadline and what happens to the current pod. Accepting and moving each repeat
 what stays behind, and only the move is coral, because nothing changes before it. A new offer comes into view without taking the focus.
+
+## Storage and Locker layout (#1439)
+
+Both panels put the container on the left and the player's inventory on the right, in one modal. Each side has its title, weight and
+slots, and one row for each stack or piece of gear. Its list scrolls by itself. The review, the server's answer and the way out stay in
+view below the container. Below 680 px the sides become tabs.
+
+- A stack row shows the count, the mass of one item and of the stack, a whole-item amount, **Max** and the action. **Max** is what the
+  other side still takes by weight and slots. A row says why an amount cannot move.
+- A row of gear shows its condition, its mass with what is installed in it, and the names of those modules, so two suits can be told apart.
+- The review names both sides, the amount and what the destination holds then. Escape drops the review first and closes the dialog after that.
+- Scout Storage has its upgrades below the stored items.
+- Until the Utility Locker stands, its side shows the plan, the materials in place or the assembly, and never a container.
+
+`EquipmentTransferDialog wide` gives two equal sides that scroll separately. `ui/itemIcons.tsx` has the icon of each item and piece of
+gear. `ui/WholeItemStorageDialog.tsx` owns the rows and the review, also in the local development game.
 
 ## Scout cockpit layout (#1447)
 

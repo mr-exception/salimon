@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { WHOLE_ITEM_CATALOG } from '../../../core/src/crafting/catalog.ts'
 import { formatCargoKilograms } from '../metricFormat.ts'
+import { itemIcon } from '../ui/itemIcons.tsx'
 import { Field, PanelRow } from '../ui/panels.tsx'
 import { Button } from '../ui/primitives.tsx'
 import { itemName } from './cargo.ts'
@@ -9,7 +10,7 @@ import type { PanelState } from './shipRequests.ts'
 /** One kind of item in `PanelRows`, with its mass. `children` are its controls. */
 export function ItemRow({ itemId, count, note, children }: { itemId: string; count: number; note?: string | undefined; children?: ReactNode }) {
   const { gramsPerItem } = WHOLE_ITEM_CATALOG[itemId] ?? {}
-  return <PanelRow name={`${itemName(itemId)} × ${count}`} detail={[gramsPerItem && count > 1 && `${formatCargoKilograms(gramsPerItem)} kg each`,
+  return <PanelRow icon={itemIcon(itemId)} name={`${itemName(itemId)} × ${count}`} detail={[gramsPerItem && count > 1 && `${formatCargoKilograms(gramsPerItem)} kg each`,
     gramsPerItem && `${formatCargoKilograms(gramsPerItem * count)} kg`, note].filter(Boolean).join(' · ')}>{children}</PanelRow>
 }
 

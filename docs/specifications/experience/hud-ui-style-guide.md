@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446), the [Storage and Locker layout](#storage-and-locker-layout-1439), the [Fabricator layout](#fabricator-layout-1443), the [Gear Crafting Bench layout](#gear-crafting-bench-layout-1448) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446), the [Storage and Locker layout](#storage-and-locker-layout-1439), the [Fabricator layout](#fabricator-layout-1443), the [Gear Crafting Bench layout](#gear-crafting-bench-layout-1448), the [trade layout](#trade-layout-1442) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -316,6 +316,17 @@ one action and its summary, which stay in view with the way out, and what the ri
   waits for the job nor uses energy.
 - Core names no gear for the repair under way, so its job and output read "Repaired gear", and whether it fits is known only after the claim.
 - Carried gear beside every machine shows its condition, so that two suits can be told apart.
+
+## Trade layout (#1442)
+
+What the player gives is on the left and what the player gets on the right, each with its items, gear, mass and whether that side confirmed.
+Below them, the player's inventory offers more, beside what both loads are after the trade. In one column, both offers come before the inventory.
+
+- What holds for the terms now, a warning, the server's answer, the amber confirmation and the way to stop stay in view below the content.
+- When something changes after the player confirmed, the panel says so, brings both offers back into view and drops the old answer. It asks for a new confirmation of what it shows.
+- The player's own weight and slots after the trade follow Core's rules for both offers. Of the other load the panel only says whether it fits,
+  because Core tells nothing else. Core alone decides whether a trade is too heavy.
+- Without a trade, the left side lists the travelers in reach, or the request that waits for an answer. The right side shows what the player carries.
 
 ## Energy Core layout (#1440)
 

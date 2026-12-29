@@ -1,21 +1,3 @@
-.expedition-ui .online-stock { list-style: none; padding: 0; margin-block: 4px 8px; }
-.expedition-ui .online-stock li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding-block: 6px;
-  border-bottom: 1px solid var(--ui-surface);
-}
-.expedition-ui .module-service {
-  margin-top: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-surface);
-  background: var(--ui-void);
-}
-.expedition-ui .module-service h3 { margin-block: 4px 8px; }
-.expedition-ui .module-service small { display: block; color: var(--ui-muted); }
 /* A titled section below other content that has no columns yet. */
 .online-panel :not(.ui-column) > .ui-section { margin-top: 12px; }
 /* How long a wreck stays, in the nearby interaction. */

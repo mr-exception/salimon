@@ -25,7 +25,9 @@ const origin = 'https://client.example.test'
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } })
 const transport = { connections: 8, handshakeMs: 2000, revalidateMs: 50, ownerRequestMs: 5000, inboundBytes: 1024,
-  queuedCommands: 4, commandsPerSecond: 100, outboundBytes: 65_536 }
+  queuedCommands: 4, commandsPerSecond: 100, outboundBytes: 65_536,
+  // Every player of a test shares the loopback address.
+  handshakesPerClient: 8, attemptsPerClientPerMinute: 10_000 }
 const limits = { pulseMs: 5, leaseMs: 90_000, heartbeatMs: 45_000, ioTimeoutMs: 5000, clockGapMs: 40_000,
   regions: 1, catchUpSteps: 10_000, tickDebt: 100_000, queuedCommands: 8, pendingEffects: 8, snapshotEveryTicks: 2 }
 /** A lease that a restart outlasts quickly after its owner is killed. */

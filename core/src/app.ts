@@ -6,6 +6,7 @@ import { REGISTRATION, RegistrationController } from './registration/controller'
 import { manualRegistration, type RegistrationOptions } from './registration/service'
 import { ApiOkResponse, ApiServiceUnavailableResponse, DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { MongoClient } from 'mongodb'
+import { clientAddress } from './admission'
 import type { CoreConfig } from './config'
 import { BlockList, isIP } from 'node:net'
 import { TLSSocket } from 'node:tls'
@@ -300,6 +301,7 @@ async function assembleApp(
         secure: request => (request.socket instanceof TLSSocket && request.socket.encrypted) ||
           (['https', 'wss'].includes(String(request.headers['x-forwarded-proto'])) &&
             runtime?.trustProxy(request.socket.remoteAddress ?? '', 0) === true),
+        clientAddress: request => clientAddress(request, runtime?.trustProxy ?? (() => false)),
         authority: {
           ready: () => simulation.ready() && authority.ready(),
           admit: (connection, command) => authority.admit(connection, command),

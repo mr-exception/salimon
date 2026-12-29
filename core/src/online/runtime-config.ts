@@ -1,6 +1,6 @@
 import { MongoClient } from 'mongodb'
 import { ConfigError, type CoreConfig } from '../config'
-import type { GameplayTransport } from '../gameplay-network/gateway'
+import { admissionDefaults, gatewayLimits, type GameplayTransport } from '../gameplay-network/gateway'
 import type { ChronyOptions } from '../simulation/chrony-clock'
 import { openChronyCheckpointedSimulation, type CoreSimulation, type SimulationLimits } from '../simulation/runtime'
 import { starterWorldPublication } from '../world/catalog'
@@ -27,6 +27,8 @@ const shape: Readonly<Record<keyof GameplaySettings, readonly string[]>> = {
   chrony: ['chronycPath', 'monitorPort', 'leapSecondsPath', 'pollMs', 'commandTimeoutMs', 'maxReferenceAgeMs'],
   clock: ['maxSampleAgeMs', 'maxUncertaintyMs', 'maxClockDisagreementMs'],
 }
+/** Settings that arrived later. A deployment from before them keeps working with their defaults. */
+const optional: Partial<Record<keyof GameplaySettings, readonly string[]>> = { transport: Object.keys(admissionDefaults) }
 const strings = new Set(['scale', 'chronycPath', 'leapSecondsPath'])
 const hasExactly = (value: unknown, names: readonly string[]): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) &&
@@ -46,9 +48,11 @@ export function loadGameplayRuntimeConfig(env: NodeJS.ProcessEnv) {
   try { settings = JSON.parse(env.GAMEPLAY_SETTINGS ?? '') } catch { throw new ConfigError('GAMEPLAY_SETTINGS') }
   if (!hasExactly(settings, Object.keys(shape)) || !Object.entries(shape).every(([section, names]) => {
     const value = (settings as Record<string, unknown>)[section]
-    return hasExactly(value, names) && names.every(name => strings.has(name) ? typeof value[name] === 'string'
+    const present = (optional[section as keyof GameplaySettings] ?? []).filter(name =>
+      typeof value === 'object' && value !== null && Object.hasOwn(value, name))
+    return hasExactly(value, [...names, ...present]) && [...names, ...present].every(name => strings.has(name) ? typeof value[name] === 'string'
       : Number.isSafeInteger(value[name]) && (value[name] as number) >= 0)
-  })) throw new ConfigError('GAMEPLAY_SETTINGS')
+  }) || !gatewayLimits((settings as unknown as GameplaySettings).transport)) throw new ConfigError('GAMEPLAY_SETTINGS')
   return { transferKey: Buffer.from(secret, 'base64'), settings: settings as unknown as GameplaySettings }
 }
 

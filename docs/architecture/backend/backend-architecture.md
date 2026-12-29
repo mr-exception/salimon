@@ -155,6 +155,20 @@ reconnect starts with a fresh connection identity and current authorized snapsho
 The internal receipt reports admission status. Critical outcome confirmation
 continues to require the durable gameplay transaction.
 
+[Admission](../../../core/src/admission.ts) protects players from whoever is still outside (#1464):
+
+- New connections have their own budgets: 8 authentications at once, 2 of them and 20 attempts a minute for one client. They never
+  take a player's place. A place stays taken until the database has answered, also when the 5-second deadline has ended the socket.
+- `connections` counts accounts in the world. At full capacity an account can still replace its own connection, and nobody else gets
+  in. Only an authenticated handshake replaces a connection, and never one that asked to come in later.
+- The rate and the queue of commands belong to the account, so a new connection does not refill them.
+- Every 30 seconds Core pings each player. No answer within 10 seconds counts as network loss and starts the usual grace window.
+  Core first reads answers that arrived while it was busy itself.
+- The client's address comes from the immediate trusted ingress alone, from the last `X-Forwarded-For` entry. An IPv6 /64 counts as one
+  client. Core keeps keyed hashes in memory, at most 4096, and never logs an address. A restart resets every counter.
+
+A refused attempt gets 429 or 503, and `Retry-After` when its budget is spent. The log names the cause as `core.gameplay_refused`.
+
 The caller supplies connection, queue, payload, request timeout, revalidation,
 input rate and outbound buffer limits. The gateway closes overloaded sockets
 and signals temporary unavailability on authority or storage failure. Production

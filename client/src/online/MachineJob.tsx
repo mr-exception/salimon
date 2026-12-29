@@ -43,16 +43,16 @@ export function occupied(self: OwnState, machine: Machine) {
 
 /** The inventory side of a machine that also draws from the ship's storage. With `ingredients` it marks what a job would take
  * from each, in Core's order: what the character carries goes first. */
-export function MachineStock({ self, ingredients }: { self: OwnState; ingredients?: Ingredients | undefined }) {
+export function MachineStock({ self, ingredients, purpose = 'the chosen recipe' }: { self: OwnState; ingredients?: Ingredients | undefined; purpose?: string }) {
   const { cargo, ship } = self
   if (!cargo || !ship) return null
   const needs = Object.entries(ingredients ?? {}).map(([id, count]) => [id, count, Math.min(count, sources(self, id).carried)] as const)
   const fromShip = Object.fromEntries(needs.map(([id, count, carried]) => [id, count - carried])), stock = Object.entries(ship.stock)
   return <>
-    <CarriedCargo cargo={cargo} takes={Object.fromEntries(needs.map(([id, , carried]) => [id, carried]))} />
+    <CarriedCargo cargo={cargo} purpose={purpose} takes={Object.fromEntries(needs.map(([id, , carried]) => [id, carried]))} />
     <PanelSection title="Ship storage" icon={<BoxIcon />} status="Used after what you carry">
       {stock.length ? <PanelRows label="Stock for jobs">{stock.map(([id, count]) =>
-        <PanelRow key={id} icon={itemIcon(id)} name={itemName(id)} detail={fromShip[id] ? `${fromShip[id]} for the chosen recipe` : undefined} value={`×${count}`} />)}</PanelRows>
+        <PanelRow key={id} icon={itemIcon(id)} name={itemName(id)} detail={fromShip[id] ? `${fromShip[id]} for ${purpose}` : undefined} value={`×${count}`} />)}</PanelRows>
         : <p>There is nothing that a job could use.</p>}
     </PanelSection>
   </>
@@ -63,7 +63,7 @@ export function MachineJob({ machine, nameOf, work, claimed, requests, state }: 
   machine: Machine
   nameOf: (recipeId: string) => string
   /** The whole powered work of a job, where the recipe alone tells it. */
-  work?: { readonly seconds: number; readonly watts: number }
+  work?: { readonly seconds: number; readonly watts: number } | undefined
   /** The load with the output in it, or undefined when the panel cannot tell what the output holds. */
   claimed: (inventory: ResourceInventory, recipeId: string) => ResourceInventory | undefined
   requests: ShipRequests

@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so does the [Stasis Pod layout](#stasis-pod-layout-1437); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437) and the [Field Notebook layout](#field-notebook-layout-1444); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -235,6 +235,13 @@ Offering a pod stays coral, unlike in the concept, because the owner gives no se
 
 `online/ModuleService.tsx` is the shared repair and upgrade section, also of the Energy Core, the thrusters and Scout Storage.
 `ModuleCondition` shows the wear, and each panel puts it beside its other readings.
+
+## Field Notebook layout (#1444)
+
+Left: what the character does where it stands, which is recording an observation and deploying a marker. Right: what the notebook
+holds, with the notes, visited regions and markers as tabs. The search covers only the list in view, and that list scrolls by itself,
+so the tabs and the search stay in view. A new note or marker opens its list. A marker shows the way to it while it leads the player.
+Deploying uses `Decision`, because the kit cannot be taken back. The guidance over the world is a compact context surface.
 
 ## Equipment transfer implementation
 

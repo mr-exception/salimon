@@ -1,4 +1,5 @@
-.account-authentication { width: min(100%, 27rem); }
+.account-authentication, .menu-page:has(.account-authentication) h1 { width: min(100%, 27rem); }
+.menu-page:has(.account-authentication) .logo img { margin-inline: auto; }
 .account-preview__panel form, .account-preview__panel label, .account-field { display: grid; gap: .5rem; }
 .account-preview__panel form { gap: .85rem; }
 .account-preview__panel input {

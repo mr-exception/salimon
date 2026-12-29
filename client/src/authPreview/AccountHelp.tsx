@@ -1,4 +1,4 @@
-import { AnonymousRequest, email, emailMessage, password, value, type Action } from './ActionForm.tsx'
+import { AccountRequest, email, emailMessage, password, value, type Action } from './ActionForm.tsx'
 import type { AccountTransport } from './session.ts'
 
 const passwordReset: Action = { label: 'Request password reset', fields: [email], accepted: emailMessage,
@@ -22,7 +22,7 @@ const requests: readonly { title: string; text: string; action: Action }[] = [
 export function PasswordReset({ transport }: { transport: AccountTransport }) {
   return <>
     <p>Enter the email address of your account.</p>
-    <AnonymousRequest action={passwordReset} transport={transport} />
+    <AccountRequest action={passwordReset} transport={transport} />
   </>
 }
 
@@ -30,6 +30,6 @@ export function AccountHelp({ transport }: { transport: AccountTransport }) {
   return <div className="account-help">{requests.map(({ title, text, action }) => <details key={title} name="account-help">
     <summary>{title}</summary>
     <p>{text}</p>
-    <AnonymousRequest action={action} transport={transport} />
+    <AccountRequest action={action} transport={transport} />
   </details>)}</div>
 }

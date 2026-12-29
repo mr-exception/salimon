@@ -15,7 +15,7 @@ export async function textContrast(page: Page, element: Locator) {
   const text = luminance(color[0], color[1], color[2])
   let lowest = Infinity
   // The frame of a control is not behind its text.
-  for (let y = 3; y < height - 3; y++) for (let x = 3; x < width - 3; x++) {
+  for (let y = 6; y < height - 6; y++) for (let x = 6; x < width - 6; x++) {
     const i = (y * width + x) * 4, behind = luminance(data[i], data[i + 1], data[i + 2])
     lowest = Math.min(lowest, (Math.max(text, behind) + .05) / (Math.min(text, behind) + .05))
   }

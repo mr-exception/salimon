@@ -76,4 +76,21 @@
 @media (forced-colors: active) {
   .menu-page__picture { display: none; }
 }
-.expedition-ui.menu-page .ui-control:has(> .menu-back) { margin-bottom: var(--ui-space-3); }
+
+/* A page with parts: their names on the left, the open one beside them. It starts at the top, so that nothing jumps between parts. */
+.menu-page:has(.menu-sections) { align-items: start; }
+.menu-page__content:has(.menu-sections) { width: min(calc((100vw - var(--menu-edge)) / var(--expedition-scale, 1)), 58rem); padding-top: clamp(24px, 7vh, 96px); }
+.menu-bar { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-bottom: var(--ui-space-4); }
+.menu-page__content:has(.menu-sections) > h2 { margin: 0 0 var(--ui-space-4); font-size: 2rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.menu-sections { display: grid; grid-template-columns: 13rem minmax(0, 1fr); align-items: start; gap: var(--ui-space-6); }
+.menu-sections > nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-2); }
+.menu-sections > nav .ui-button { width: 100%; text-align: left; }
+.expedition-ui.menu-page .menu-sections > nav .ui-button[aria-current] { border-color: var(--ui-active); background: var(--ui-surface); box-shadow: inset 3px 0 var(--ui-active); }
+.menu-sections h3 { margin: 0 0 var(--ui-space-4); font-size: 1.25rem; font-weight: 600; }
+.menu-sections h4 { margin: 0 0 var(--ui-space-2); font-size: 1rem; font-weight: 600; }
+.menu-sections section > :last-child { margin-bottom: 0; }
+@media (max-width: 900px) {
+  .menu-sections { grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-4); }
+  .menu-sections > nav { display: flex; flex-wrap: wrap; }
+  .menu-sections > nav .ui-button { width: auto; }
+}

@@ -6,15 +6,17 @@ import { turnstileSiteKey, useTurnstile } from './turnstile.ts'
 import { useTask } from './useTask.ts'
 
 /** Adds Google to the signed-in account or removes it. Core asks for a recent sign-in, and Google opens in its own tab. */
-export function GoogleLink({ transport, onAnonymous }: { transport: AccountTransport; onAnonymous(): void }) {
+export function GoogleLink({ transport, onAnonymous }: { transport: AccountTransport; onAnonymous(message: string): void }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
+  const [failed, setFailed] = useState(false)
   const [authorization, setAuthorization] = useState('')
   const { busy, run } = useTask()
   const { element, error, token, reset } = useTurnstile(open ? 'oidc' : undefined)
 
   function report(result: ActionResult, accepted: string) {
-    if (result === 'anonymous') onAnonymous()
+    if (result === 'anonymous') { onAnonymous('Your session has ended. Sign in again.'); return }
+    setFailed(result !== 'accepted')
     setMessage(result === 'accepted' ? accepted : result === 'unavailable' ?
       'The account service is unavailable. Try again.' : 'Unable to complete the request. Sign in again, then start again.')
   }
@@ -50,6 +52,6 @@ export function GoogleLink({ transport, onAnonymous }: { transport: AccountTrans
       </>}
     </>}
     {error && <StatusMessage priority="error">Verification unavailable. Start again.</StatusMessage>}
-    {message && <StatusMessage>{message}</StatusMessage>}
+    {message && <StatusMessage priority={failed ? 'error' : 'status'}>{message}</StatusMessage>}
   </section>
 }

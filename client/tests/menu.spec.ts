@@ -218,9 +218,6 @@ test('LOBBY-1417 a restored session opens the lobby, and only a click enters the
   await button(page, 'Account').press('Enter')
   await expect(heading(page, 'FixturePilot')).toBeFocused()
   await expect(button(page, 'Enter the world')).toHaveCount(0)
-  await page.getByText('Manage account').click()
-  await expect(button(page, 'View sessions')).toBeVisible()
-  await page.screenshot({ path: info.outputPath('account.png') })
   await button(page, 'Back to main menu').press('Enter')
   await expect(button(page, 'Account')).toBeFocused()
 
@@ -276,6 +273,142 @@ test('LOBBY-1417 signing out, an ended session and an outage leave the lobby', a
   await expect(page.locator('.online-notice')).toContainText('Signed out')
   await page.locator('.online-notice').getByRole('button', { name: 'Main menu' }).click()
   await expect(heading(page, 'Sign in')).toBeVisible()
+})
+
+const parts = ['Profile', 'Security', 'Connected accounts', 'Delete account']
+const part = (page: Page, name: string) => page.getByRole('navigation', { name: 'Account', exact: true }).getByRole('button', { name, exact: true }).click()
+const rows = [{ id: '1'.repeat(36), current: true, createdAt: '2026-12-29T08:00:00.000Z' }, { id: '2'.repeat(36), current: false, createdAt: '2026-12-20T08:00:00.000Z' }]
+
+test('ACCOUNT-1418 the account has four parts that fit at every scale and show nothing that Core did not say', async ({ page }, info) => {
+  await answerAsCore(page, { me: signedIn({ emailVerified: false }), csrf, sessions: { status: 200, body: rows } })
+  const images = pictures(page)
+  await page.goto('/')
+  await button(page, 'Account').click()
+  await expect(heading(page, 'FixturePilot')).toBeFocused()
+  expect(await page.getByRole('navigation', { name: 'Account', exact: true }).getByRole('button').allTextContents()).toEqual(parts)
+  await expect(page.getByRole('combobox')).toHaveCount(0)
+  for (const name of parts) {
+    await part(page, name)
+    await expect(button(page, name).first()).toHaveAttribute('aria-current', 'true')
+    await expect(heading(page, name)).toBeVisible()
+    if (name === 'Security') { await button(page, 'View sessions').click(); await expect(button(page, 'Revoke current session')).toBeVisible() }
+    for (const scale of ['100', '125']) {
+      await page.evaluate(value => document.querySelector('.menu-page')!.setAttribute('data-ui-scale', value), scale)
+      for (const [width, height] of [[390, 844], [1920, 1080], [1280, 720]]) {
+        await page.setViewportSize({ width, height })
+        expect(await fits(page), `${name} ${width}x${height} ${scale}%`).toBe(true)
+        await page.screenshot({ path: info.outputPath(`${name.toLowerCase().replaceAll(' ', '-')}-${width}x${height}-${scale}.png`) })
+      }
+    }
+    for (const text of await page.locator('.menu-sections :is(p, small, h3, h4, label, .ui-button)').filter({ visible: true }).all()) expect(await textContrast(page, text), (await text.textContent())!).toBeGreaterThanOrEqual(4.5)
+  }
+  await part(page, 'Profile')
+  await expect(page.getByText('Not verified')).toBeVisible()
+  await expect(page.getByText('@')).toHaveCount(0)
+  expect([...new Set(images)]).toEqual([menuBackgrounds.lobby.image, menuBackgrounds['account-settings'].image])
+})
+
+test('ACCOUNT-1418 every request reports what Core answered and keeps no password', async ({ page }) => {
+  await answerAsTurnstile(page)
+  const replies: Record<string, Reply> = { me: signedIn(), csrf, sessions: { status: 200, body: rows }, 'request-email-change': { status: 202 }, 'change-password': { status: 400 },
+    'set-password': { status: 204 }, google: { status: 503 }, 'google/link': { status: 400 } }
+  const live = Object.fromEntries(['me', 'csrf', 'sessions', 'request-email-change', 'change-password', 'set-password', 'google/link', 'google/link/complete', `sessions/${rows[1].id}`].map(name => [name, () => replies[name] ?? { status: 204 }]))
+  const asked = await answerAsCore(page, live)
+  await page.goto('/account-preview')
+  await expect(page.getByText('Your account is eligible for gameplay.')).toBeVisible()
+  await expect(button(page, 'Back to main menu')).toHaveCount(0)
+
+  await page.getByLabel('New email').fill('next@example.test')
+  await button(page, 'Request email change').click()
+  await expect(page.getByText('If the request can be completed, further instructions will be sent.')).toBeVisible()
+  await expect(page.getByLabel('New email')).toHaveValue('')
+
+  await part(page, 'Security')
+  const change = async () => {
+    await page.getByLabel('Current password').fill('the current passphrase')
+    await page.getByLabel('New password').first().fill('a new long passphrase')
+    await button(page, 'Change password').click()
+  }
+  await page.getByLabel('Current password').fill('the current passphrase')
+  await page.getByLabel('New password').first().pressSequentially('short')
+  await button(page, 'Change password').click()
+  expect(asked).not.toContain('POST change-password')
+  await change()
+  await expect(page.getByText('Error: Unable to complete the request.')).toBeVisible()
+  await expect(page.getByLabel('Current password')).toHaveValue('')
+  await expect(page.getByLabel('New password').first()).toHaveValue('')
+  replies['change-password'] = { status: 204 }
+  await change()
+  await expect(page.getByText('Your password is changed.')).toBeVisible()
+  await page.getByText('Set a first password').click()
+  await page.getByLabel('New password').last().fill('a first long passphrase')
+  await button(page, 'Set password').click()
+  await expect(page.getByText('Your password is set.')).toBeVisible()
+
+  await button(page, 'View sessions').click()
+  replies.sessions = { status: 200, body: [rows[0]] }
+  await button(page, 'Revoke session').click()
+  await expect(page.getByText('The session is signed out.')).toBeVisible()
+  await expect(button(page, 'Revoke session')).toHaveCount(0)
+  replies.sessions = { status: 503 }
+  await button(page, 'View sessions').click()
+  await expect(page.getByText('Error: The account service is unavailable. Try again.')).toBeVisible()
+
+  await part(page, 'Connected accounts')
+  await button(page, 'Unlink Google').click()
+  await expect(page.getByText('Error: Unable to complete the request.')).toBeVisible()
+  replies['google/link'] = { status: 200, body: { authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=fixture' } }
+  await button(page, 'Link Google').click()
+  await button(page, 'Start Google authorization').click()
+  await expect(page.getByRole('link', { name: 'Open Google in a new tab' })).toHaveAttribute('href', /^https:\/\/accounts\.google\.com\//)
+  await button(page, 'Confirm Google link').click()
+  await expect(page.getByText('Google linked.')).toBeVisible()
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+})
+
+test('ACCOUNT-1418 deletion needs a deliberate step and a confirmation, and ends at the sign-in', async ({ page }, info) => {
+  let remove: Reply = { status: 503 }
+  const asked = await answerAsCore(page, { me: signedIn(), csrf, 'delete-account': () => remove })
+  await page.goto('/')
+  await button(page, 'Account').click()
+  await part(page, 'Delete account')
+  await button(page, 'Delete this account').press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Delete your account?' })
+  await expect(dialog.getByRole('button', { name: 'Keep my account' })).toBeFocused()
+  await page.screenshot({ path: info.outputPath('delete-confirmation.png') })
+  await dialog.getByRole('button', { name: 'Delete account' }).click()
+  await dialog.getByRole('button', { name: 'Keep my account' }).click()
+  await expect(button(page, 'Delete this account')).toBeFocused()
+  await button(page, 'Delete this account').click()
+  await dialog.getByRole('checkbox').check()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(asked).not.toContain('POST delete-account')
+
+  await button(page, 'Delete this account').click()
+  await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+  await dialog.getByRole('checkbox').check()
+  await dialog.getByRole('button', { name: 'Delete account' }).click()
+  await expect(dialog.getByText('The account service is unavailable. Try again.')).toBeVisible()
+  remove = { status: 200, body: {} }
+  await dialog.getByRole('checkbox').check()
+  await dialog.getByRole('button', { name: 'Delete account' }).click()
+  await expect(page.getByText('Your account is deleted.')).toBeVisible()
+  await expect(heading(page, 'Sign in')).toBeFocused()
+})
+
+for (const [name, open, act] of [
+  ['revoking this session', 'Security', async (page: Page) => { await button(page, 'View sessions').click(); await button(page, 'Revoke current session').click() }],
+  ['signing out everywhere', 'Security', async (page: Page) => button(page, 'Sign out all sessions').click()],
+  ['a session that ended meanwhile', 'Profile', async (page: Page) => { await page.getByLabel('New email').fill('a@example.test'); await button(page, 'Request email change').click() }],
+] as const) test(`ACCOUNT-1418 ${name} leads to the sign-in`, async ({ page }) => {
+  await answerAsCore(page, { me: signedIn(), csrf, sessions: { status: 200, body: rows }, ['sessions/' + rows[0].id]: { status: 204 }, 'logout-all': { status: 204 } })
+  await page.goto('/')
+  await button(page, 'Account').click()
+  await part(page, open)
+  await act(page)
+  await expect(heading(page, 'Sign in')).toBeFocused()
+  await expect(page.getByText(/You are signed out|Your session has ended/)).toBeVisible()
 })
 
 test('AUTH-1416 the page waits for Core without a picture, and an outage offers another try', async ({ page }, info) => {

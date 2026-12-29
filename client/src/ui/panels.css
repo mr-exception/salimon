@@ -112,6 +112,7 @@
 
 /* Columns appear when both have room, at any window size and interface scale. */
 .expedition-ui .ui-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--ui-space-4); align-items: start; }
+.expedition-ui .ui-columns + .ui-columns { margin-top: var(--ui-space-4); }
 .expedition-ui .ui-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-4); }
 
 /* Titled inner frame. */

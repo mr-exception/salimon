@@ -1,8 +1,9 @@
-import type { CargoView, GearView } from '../../../core/src/gameplay-network/protocol.ts'
-import { WHOLE_ITEM_CATALOG } from '../../../core/src/crafting/catalog.ts'
+import type { CargoView, GearView, TradeSideView } from '../../../core/src/gameplay-network/protocol.ts'
+import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../../core/src/crafting/catalog.ts'
 import { GEAR_DEFINITIONS, gearName } from '../../../core/src/crafting/equipment.ts'
 import * as q from '../../../core/src/crafting/exact.ts'
-import type { ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
+import { exchange } from '../../../core/src/crafting/exchange.ts'
+import { resourceInventoryUsage, type ResourceInventory } from '../../../core/src/crafting/resourceInventory.ts'
 
 export const itemName = (id: string) => WHOLE_ITEM_CATALOG[id]?.name ?? id
 export { gearName }
@@ -21,6 +22,15 @@ export const durabilityText = (remaining: string) => `${wholeHp(remaining)} / 10
 export function inventoryOf({ items, capacityGrams, capacitySlots, gear = [] }: CargoView): ResourceInventory {
   return { items, quantities: {}, capacityGrams, capacitySlots, equipment: { version: 1, instances: gear,
     generation: Math.max(0, ...gear.map(({ id }) => Number(id.split(':')[1]))) } }
+}
+
+/** Weight and slots of the character's load once both offers changed hands, by the rules of Core. They can be more than it can carry. */
+export function loadAfterTrade(cargo: CargoView, own: TradeSideView, other: TradeSideView) {
+  const unlimited = { capacityGrams: Number.MAX_SAFE_INTEGER, capacitySlots: Number.MAX_SAFE_INTEGER }
+  const offerOf = (side: TradeSideView) => ({ items: side.items, gear: looseGear(side).map(({ id }) => id) })
+  // Of the other load only the offer is known, and nothing else matters here.
+  const [after] = exchange([inventoryOf({ ...cargo, ...unlimited }), inventoryOf({ ...cargo, ...unlimited, items: other.items, gear: other.gear ?? [] })], [offerOf(own), offerOf(other)])
+  return resourceInventoryUsage(after, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
 }
 
 /** Shared rule messages that need plainer words. */

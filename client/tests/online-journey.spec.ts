@@ -1057,7 +1057,7 @@ test('a player without a gathering tool learns why nothing happens, gets one fro
   await dialog(loser, 'Trade').getByRole('button', { name: 'Accept', exact: true }).click()
   await dialog(helper, 'Trade').getByRole('button', { name: 'Offer 1 Gathering tool' }).click()
   await dialog(helper, 'Trade').getByRole('button', { name: 'Confirm these terms' }).click()
-  await expect(dialog(loser, 'Trade').getByRole('region', { name: 'You get' })).toContainText('confirmed')
+  await expect(dialog(loser, 'Trade').getByRole('region', { name: 'You get' })).toContainText('✓ Confirmed')
   await dialog(loser, 'Trade').getByRole('button', { name: 'Confirm these terms' }).click()
   await expect.poll(() => [carried(loser, tool), carried(helper, tool)]).toEqual([1, 1])
   await dialog(loser, 'Trade').getByRole('button', { name: 'Close Trade' }).click()

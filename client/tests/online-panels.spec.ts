@@ -2114,7 +2114,8 @@ test('a trade shows both offers, takes confirmations back after a change and mov
     server.partners = [{ id: 'run-2', direction: [1.5, 0] }, { id: 'run-3', direction: [0, -1] }]
     server.publish()
   })
-  await expect(dialog.getByRole('listitem')).toHaveText([/Traveler → right/, /Traveler ↑ up/])
+  await expect(dialog.getByRole('list', { name: 'Travelers' }).getByRole('listitem')).toHaveText([/Traveler → right/, /Traveler ↑ up/])
+  await expect(dialog.getByRole('list', { name: 'Carried items' })).toContainText('Banded mineral×3')
   await page.screenshot({ path: info.outputPath('trade-partners.png') })
   await dialog.getByRole('listitem').filter({ hasText: 'right' }).getByRole('button').click()
   await expect(feedback(page)).toHaveText('You asked for a trade.')
@@ -2134,7 +2135,7 @@ test('a trade shows both offers, takes confirmations back after a change and mov
   await dialog.getByRole('button', { name: 'Accept' }).focus()
   await page.keyboard.press('Enter')
   await expect(feedback(page)).toHaveText('You accepted. Now both of you can offer something.')
-  const give = dialog.getByRole('region', { name: 'You give' }), get = dialog.getByRole('region', { name: 'You get' }), confirm = dialog.getByRole('button', { name: 'Confirm these terms' })
+  const give = dialog.getByRole('region', { name: 'You give' }), get = dialog.getByRole('region', { name: 'You get' }), confirm = dialog.getByRole('button', { name: 'Confirm these terms' }), agreement = dialog.getByRole('status', { name: 'Agreement' })
   await expect(confirm).toHaveAttribute('aria-disabled', 'true')
   await dialog.getByLabel('Banded mineral quantity').selectOption('2')
   await press('Offer 2 Banded mineral')
@@ -2143,20 +2144,30 @@ test('a trade shows both offers, takes confirmations back after a change and mov
   await expect(give).toContainText('Banded mineral × 2')
   await expect(give).toContainText('with Poison module · Tier 1')
   await expect(dialog).toContainText('This is a gift. You get nothing in return.')
+  // The offered suit took its button along, but not the focus.
+  await expect(dialog).toBeFocused()
+  await expect(dialog.getByRole('list', { name: 'Loads after the trade' })).toContainText('Your load2 / 12 slots · 2 / 10 kg')
   await press('Keep Basic spacesuit')
   await expect(give).not.toContainText('Basic spacesuit')
   await page.evaluate(() => { const { server } = window; server.trading = { trade: server.terms(undefined, { items: { biomass: 3 }, gear: [] }) }; server.publish() })
   await expect(get).toContainText('Plate biomass × 3')
   await confirm.click()
   await expect(feedback(page)).toHaveText('You confirmed. The other traveler has to confirm too.')
-  await expect(give).toContainText('confirmed')
-  await dialog.evaluate(element => { element.scrollTop = 0 })
+  await expect(give).toContainText('✓ Confirmed')
+  await expect(agreement).toHaveText('The exchange happens when the other traveler confirms these terms too.')
   await page.screenshot({ path: info.outputPath('trade-confirmed.png') })
   expect(await page.evaluate(() => window.server.goods.inventory.items)).toEqual({ mineral: 3, biomass: 2 })
 
+  await dialog.getByRole('button', { name: 'Offer Basic spacesuit' }).scrollIntoViewIfNeeded()
+  await expect(give.getByRole('heading')).not.toBeInViewport()
   // The other one changes its offer just before this player confirms what it no longer sees.
   await page.evaluate(() => { const { server } = window; server.trading = { trade: server.terms(undefined, { items: { biomass: 1 }, gear: [] }) }; server.publish() })
-  await expect(give).not.toContainText('confirmed')
+  await expect(give).toContainText('Not confirmed')
+  // Both offers come back into view.
+  await expect(give.getByRole('heading')).toBeInViewport({ ratio: 1 })
+  // The old answer goes, because it would contradict what holds now.
+  await expect(agreement).toHaveText('Something changed after you confirmed. Check both offers and confirm again.')
+  await expect(feedback(page)).toHaveCount(0)
   await page.evaluate(() => {
     const { server } = window
     server.network = 'hold'
@@ -2198,7 +2209,7 @@ test('a trade that would be too heavy cannot be confirmed, and one that the othe
   })
   await expect(dialog).toContainText('You could not carry everything after this trade.')
   await expect(confirm).toHaveAttribute('aria-disabled', 'true')
-  await dialog.getByRole('region', { name: 'Agreement' }).scrollIntoViewIfNeeded()
+  await expect(dialog.getByRole('list', { name: 'Loads after the trade' })).toContainText('Too full')
   await page.screenshot({ path: info.outputPath('trade-overfull-900x600.png') })
   await page.evaluate(() => { window.server.fatigue = 0; window.server.publish() })
   await expect(dialog.getByRole('button', { name: 'Offer 1 Banded mineral' })).toHaveAttribute('aria-disabled', 'true')
@@ -2222,4 +2233,68 @@ test('a trade that would be too heavy cannot be confirmed, and one that the othe
   await page.evaluate(() => { const { server } = window; server.trading = { tradeEnd: { tradeId: 'trade:3', outcome: 'completed' } }; server.publish() })
   await expect(dialog).toContainText('Your last trade is complete.')
   await expect(feedback(page)).toHaveCount(0)
+})
+
+test('an open trade survives closing the window and a short outage, and a restart of the server ends it', async ({ page }) => {
+  await page.goto(url)
+  await page.evaluate(() => {
+    const { server } = window, nothing = { items: {}, confirmed: false, overfull: false }
+    server.partners = [{ id: 'run-2', direction: [1, 0] }]
+    server.trading = { trade: { tradeId: 'trade:1', revision: '1', characterId: 'run-2', state: 'open', own: nothing, other: nothing } }
+    server.trading = { trade: server.terms({ items: { mineral: 1 }, gear: [] }, { items: { biomass: 2 }, gear: [] }) }
+    server.publish()
+  })
+  const dialog = page.getByRole('dialog', { name: 'Trade' }), confirm = dialog.getByRole('button', { name: 'Confirm these terms' })
+  await page.getByRole('button', { name: 'Open trade' }).click()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(await requests(page)).toEqual([])
+  await page.getByRole('button', { name: 'Open trade' }).click()
+  await expect(dialog.getByRole('region', { name: 'You get' })).toContainText('Plate biomass × 2')
+  await page.evaluate(() => { window.server.disconnect() })
+  await expect(feedback(page)).toContainText('Connection lost.')
+  for (const name of ['Confirm these terms', 'Stop trading', 'Keep Banded mineral']) await expect(dialog.getByRole('button', { name })).toBeDisabled()
+  await page.evaluate(() => window.server.reconnect())
+  await expect(confirm).toBeEnabled()
+  await page.evaluate(() => { const { server } = window; server.trading = {}; server.publish() })
+  await expect(dialog.getByRole('region', { name: 'Travelers in reach' })).toBeVisible()
+  await expect(confirm).toHaveCount(0)
+  expect(await requests(page)).toEqual([])
+})
+
+test('the trade panel fits every desktop size, with both offers side by side and the confirmation always in view', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) for (const full of [false, true]) {
+    await page.setViewportSize({ width, height })
+    await open(page, 'trade')
+    await page.evaluate(([scale, full]) => {
+      document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale
+      const { server } = window, nothing = { items: {}, confirmed: false, overfull: false }
+      const gear = (id: string, definitionId: string, location: object, remaining = '1000/1') => ({ id: 'gear:0:' + id, definitionId, remaining, location }) as never
+      server.partners = [{ id: 'run-2', direction: [1, 0] }]
+      server.theirs = { ...server.theirs, items: { biomass: 1, mineral: 3, 'gathering-tool': 1 }, equipment: { version: 1, generation: 0, instances: [
+        gear('theirs', 'suit:basic', { kind: 'inventory' }, '500/1'), gear('mask', 'module:poison:t1', { kind: 'installed', suitId: 'gear:0:theirs', slot: 0 })] } }
+      server.trading = { trade: { tradeId: 'trade:1', revision: '1', characterId: 'run-2', state: 'open', own: nothing, other: nothing } }
+      const trade = server.terms({ items: { mineral: 2 }, gear: [] }, { items: full ? { mineral: 3 } : { biomass: 1, 'gathering-tool': 1 }, gear: full ? ['gear:0:theirs'] : [] })
+      server.trading = { trade: { ...trade, other: { ...trade.other, confirmed: !full } } }
+      server.publish()
+    }, [scale, full] as const)
+    const dialog = page.getByRole('dialog', { name: 'Trade' }), where = `${width} at ${scale}${full ? ', too full' : ''}`
+    await expect(dialog.getByRole('region', { name: 'You get' })).toContainText(full ? 'Basic spacesuit' : 'Gathering tool × 1')
+    const confirm = dialog.getByRole('button', { name: 'Confirm these terms' })
+    await (full ? expect(confirm, where).toBeDisabled() : expect(confirm, where).toBeEnabled())
+    const fit = await dialog.evaluate(el => {
+      const { x, y, right, bottom } = el.getBoundingClientRect()
+      return { inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight, sideways: [el, ...el.querySelectorAll('*')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible').length,
+        columns: new Set([...el.querySelectorAll('.ui-column')].map(column => column.getBoundingClientRect().x)).size }
+    })
+    expect(fit, where).toEqual({ inside: true, sideways: 0, columns: width === 960 && scale === '125' ? 1 : 2 })
+    await page.screenshot({ path: info.outputPath(`${full ? 'full' : 'terms'}-${width}-${scale}.png`) })
+    const last = dialog.getByRole('button', { name: 'Offer Basic spacesuit' })
+    await last.focus()
+    for (const button of [last, confirm, dialog.getByRole('button', { name: 'Close Trade' })]) await expect(button, where).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    expect(await requests(page)).toEqual([])
+  }
 })

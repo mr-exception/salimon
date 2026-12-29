@@ -20,8 +20,9 @@ Acceptance: built actual-control start → guidance → gather/store → Core/ma
 
 ## Player settings
 
-Open Help during an expedition to find Graphics, Audio, Controls, Accessibility
-and General settings. Graphics quality and audio gains retain their existing
+In the online game, open Settings from the sign-in page, the lobby or the world. In the
+local test game, open Help during an expedition. Both have Graphics, Audio, Controls,
+Accessibility and General settings. Graphics quality and audio gains retain their existing
 browser preferences. The Controls section lists the bindings currently available.
 
 Accessibility offers interface scaling for the field HUD and dialogs, reduced

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { useExpeditionAudio } from '../audio/ExpeditionAudio.tsx'
 import { acceptsFlightShortcut, NavigationInput, panAxisForCode } from '../input.ts'
-import { PlayerSettings, usePlayerPreferences } from '../PlayerSettings.tsx'
+import { OnlineSettings, usePlayerPreferences } from '../PlayerSettings.tsx'
 import { useWorldGraphics } from '../rendering/WorldGraphicsSettings.tsx'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button, Dialog } from '../ui/primitives.tsx'
@@ -133,8 +133,8 @@ export function OnlineWorld({ origin, session, onMenu }: WorldProps) {
         quiet={settings || leaving} showTips={player.preferences.showContextualGuidance} showHints={player.preferences.showControlHints} onStop={stop} onSettings={() => { stop(); setSettings(true) }} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
       {!live && online && <Notice status={status} connection={online.connection} onMenu={onMenu} />}
     </main>
-    {settings && <Dialog open title={menuText.settings} initialFocus="heading" onDismiss={() => setSettings(false)}>
-      <PlayerSettings online audio={audio} graphics={graphics} player={player} />
+    {settings && <Dialog open title={menuText.settings} className="menu-sections-dialog" initialFocus="heading" onDismiss={() => setSettings(false)}>
+      <OnlineSettings audio={audio} graphics={graphics} player={player} />
     </Dialog>}
     <Dialog open={leaving} title={onlineText.leaveTitle} initialFocus="heading" dismissLabel={onlineText.stay} onDismiss={() => setLeaving(false)}
       actions={<Button variant="danger" pending={pending} onClick={leave}>{onlineText.leave}</Button>}>

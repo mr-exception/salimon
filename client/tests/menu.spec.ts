@@ -62,8 +62,8 @@ test('MENU-1415 the start page works from the keyboard on its picture', async ({
   }
   expect(reached).toEqual(['identifier', 'password', 'Sign in', 'Forgot password?', 'Other account help', 'Continue with Google', 'Create account', 'Settings', 'Credits', 'About Salimon'])
   await page.getByRole('button', { name: 'Settings', exact: true }).press('Enter')
-  await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('heading')).toBeFocused()
-  await page.keyboard.press('Escape')
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeFocused()
+  await page.getByRole('button', { name: 'Back', exact: true }).press('Enter')
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused()
   await page.screenshot({ path: info.outputPath('start.png') })
 })
@@ -409,6 +409,103 @@ for (const [name, open, act] of [
   await act(page)
   await expect(heading(page, 'Sign in')).toBeFocused()
   await expect(page.getByText(/You are signed out|Your session has ended/)).toBeVisible()
+})
+
+const setting = (page: Page, name: string) => page.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('button', { name, exact: true }).click()
+
+test('SETTINGS-1419 every setting works before the sign-in, stays after a reload and applies at once', async ({ page }, info) => {
+  await answerAsCore(page)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const images = pictures(page)
+  await page.goto('/')
+  await button(page, 'Settings').click()
+  expect(await page.getByRole('navigation', { name: 'Settings', exact: true }).getByRole('button').allTextContents()).toEqual(['Graphics', 'Audio', 'Controls', 'Accessibility', 'General'])
+  // What only the local game has is not offered.
+  await expect(page.getByLabel(/camera/i)).toHaveCount(0)
+  await page.getByLabel('World quality').selectOption('Custom')
+  for (const range of await page.getByRole('slider').all()) { await range.focus(); await page.keyboard.press('Home') }
+  await page.getByLabel('World lighting').selectOption('reduced')
+  await page.getByLabel('World shadows').selectOption('contact')
+  await page.getByLabel('Resolution cap').selectOption('1.5')
+  await page.getByLabel('Interface motion').selectOption('reduced')
+  await expect(page.locator('.menu-page')).toHaveAttribute('data-interface-motion', 'reduced')
+  await setting(page, 'Audio')
+  for (const range of await page.getByRole('slider').all()) { await range.focus(); await page.keyboard.press('End'); await page.keyboard.press('ArrowLeft') }
+  await page.getByLabel('Mono positional audio').check()
+  await setting(page, 'Controls')
+  await expect(page.getByText('W A S D')).toBeVisible()
+  await setting(page, 'Accessibility')
+  await expect(page.getByLabel(/cockpit/i)).toHaveCount(0)
+  await page.getByLabel('Interface scale').selectOption('125')
+  await page.getByLabel('Reduce motion').check()
+  await expect(page.locator('.menu-page')).toHaveAttribute('data-ui-scale', '125')
+  await expect(page.locator('.menu-page')).toHaveAttribute('data-interface-motion', 'off')
+  await setting(page, 'General')
+  await page.getByLabel('Show first-use guidance').uncheck()
+  await page.getByLabel('Show surface shortcut hints').uncheck()
+  const read = async () => {
+    const values: Record<string, unknown> = {}
+    for (const name of ['Graphics', 'Audio', 'Accessibility', 'General']) {
+      await setting(page, name)
+      values[name] = await page.locator('.player-settings :is(select, input)').evaluateAll(fields => fields.map(field => (field as HTMLInputElement).type === 'checkbox' ? (field as HTMLInputElement).checked : (field as HTMLInputElement).value))
+    }
+    return values
+  }
+  const chosen = await read()
+  expect(chosen).toMatchObject({ Accessibility: ['125', true], General: [false, false] })
+  await button(page, 'Back').click()
+  await expect(button(page, 'Settings')).toBeFocused()
+  await expect(heading(page, 'Sign in')).toBeVisible()
+  await page.reload()
+  await button(page, 'Settings').click()
+  expect(await read()).toEqual(chosen)
+  expect([...new Set(images)].sort()).toEqual([menuBackgrounds['account-settings'].image, menuBackgrounds.authentication.image])
+  await page.screenshot({ path: info.outputPath('after-reload-125.png') })
+})
+
+test('SETTINGS-1419 settings and credits fit at every scale and are readable', async ({ page }, info) => {
+  await answerAsCore(page, { me: signedIn(), csrf })
+  await page.goto('/')
+  await button(page, 'Settings').click()
+  for (const name of ['Graphics', 'Audio', 'Controls', 'Accessibility', 'General', 'Credits']) {
+    if (name === 'Credits') { await button(page, 'Back to main menu').click(); await expect(button(page, 'Settings')).toBeFocused(); await button(page, 'Credits').click(); await expect(heading(page, 'Credits')).toBeFocused() } else await setting(page, name)
+    if (name === 'Graphics') await page.getByLabel('World quality').selectOption('Custom')
+    for (const scale of ['100', '125']) {
+      await page.evaluate(value => document.querySelector('.menu-page')!.setAttribute('data-ui-scale', value), scale)
+      for (const [width, height] of [[390, 844], [1920, 1080], [1280, 720]]) {
+        await page.setViewportSize({ width, height })
+        expect(await fits(page), `${name} ${width}x${height} ${scale}%`).toBe(true)
+        await page.screenshot({ path: info.outputPath(`${name.toLowerCase()}-${width}x${height}-${scale}.png`) })
+      }
+    }
+    for (const text of await page.locator('.ui-panel :is(p, label, output, h2, h3, a)').filter({ visible: true }).all()) expect(await textContrast(page, text), (await text.textContent())!).toBeGreaterThanOrEqual(4.5)
+  }
+  await expect(page.getByRole('link', { name: 'Source code and contributors' })).toHaveAttribute('href', 'https://github.com/mr-exception/salimon')
+  await expect(page.getByRole('link', { name: 'About Salimon' })).toHaveAttribute('href', '/about.html')
+  await button(page, 'Back to main menu').press('Enter')
+  await expect(button(page, 'Credits')).toBeFocused()
+  await expect(button(page, 'Enter the world')).toBeVisible()
+})
+
+test('SETTINGS-1419 the settings answer to the keyboard alone, also before Core does', async ({ page }) => {
+  let answer!: (reply: Reply) => void
+  await answerAsCore(page, { me: () => new Promise<Reply>(resolve => { answer = resolve }) })
+  await page.goto('/')
+  await expect(page.getByText('Checking session…')).toBeVisible()
+  await button(page, 'Settings').press('Enter')
+  await expect(heading(page, 'Settings')).toBeFocused()
+  for (const name of ['Graphics', 'Audio', 'Controls', 'Accessibility']) { await page.keyboard.press('Tab'); await expect(button(page, name)).toBeFocused() }
+  await page.keyboard.press('Enter')
+  await expect(button(page, 'Accessibility')).toHaveAttribute('aria-current', 'true')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(page.getByLabel('Interface scale')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Space')
+  await expect(page.getByLabel('Reduce motion')).toBeChecked()
+  answer(signedIn())
+  await expect(button(page, 'Back to main menu')).toBeVisible() // The page stays open while the session arrives.
+  await expect(page.getByLabel('Reduce motion')).toBeFocused()
 })
 
 test('AUTH-1416 the page waits for Core without a picture, and an outage offers another try', async ({ page }, info) => {

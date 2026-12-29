@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Button } from '../ui/primitives.tsx'
+import './menuSections.css'
 
 export interface MenuSectionEntry { readonly id: string; readonly title: string; readonly content: ReactNode }
 

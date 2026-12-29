@@ -10,10 +10,14 @@ import {
   type GameplayCommand, type GameplayMessage, type GameplayReceipt, type GameplayResult, type VisibleSnapshot,
 } from './protocol'
 
-interface Session {
+/** The access of one signed-in player for as long as the connection lasts. */
+interface Grant {
   readonly accountId: string
   readonly sessionId: string
-  readonly gameplayAccess: boolean
+  access(): 'allowed' | 'denied' | 'uncertain'
+  settled(): Promise<void>
+  onDenied(listener: () => void): void
+  release(): void
 }
 
 /** Abort reason of a connection's signal. An outage is caused by Core, never by the player's network or session. */
@@ -75,7 +79,8 @@ export interface GameplayTransport {
 
 type Options = GameplayTransport & {
   readonly origins: readonly string[]
-  authenticate(token: string): Promise<Session | null>
+  /** Check a token once and return the access that it gives from now on. */
+  authenticate(token: string): Promise<Grant | null>
   secure?(request: IncomingMessage): boolean
   /** The address of the client as the trusted ingress reports it. */
   clientAddress?(request: IncomingMessage): string
@@ -172,9 +177,9 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
     socket.once('close', () => clearTimeout(timer))
   }
 
-  function connect(socket: WebSocket, session: Session, token: string, attempt: number) {
+  function connect(socket: WebSocket, grant: Grant, attempt: number) {
     const abort = new AbortController()
-    const { accountId, sessionId } = session
+    const { accountId, sessionId } = grant
     const connectionId = randomUUID()
     const connectedAt = performance.now()
     const current = () => !abort.signal.aborted && peers.get(accountId) === peer && socket.readyState === WebSocket.OPEN
@@ -183,7 +188,7 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
     const budget = budgetOf(accountId)
     let silence: ReturnType<typeof setTimeout> | undefined
     let commands = Promise.resolve()
-    let check: Promise<boolean> | undefined
+    let check: Promise<void> | undefined
     let snapshot: Promise<void> | undefined
     let lastSnapshotTick: bigint | undefined
     let catalogRevision: string | undefined
@@ -205,6 +210,7 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
       }
       if (peers.get(accountId) === peer) peers.delete(accountId)
       clearTimeout(silence)
+      grant.release()
       abort.abort(end)
     }
 
@@ -258,24 +264,28 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
       } finally { clearTimeout(timer) }
     }
 
-    function authorize() {
-      if (!current()) return Promise.resolve(false)
-      if (!authorityReady()) {
-        unavailable({ during: 'authorize', cause: 'owner_not_ready' })
-        return Promise.resolve(false)
-      }
-      return check ??= bounded(() => options.authenticate(token)).then(result => {
+    /** Whether this player may be served right now. It normally asks no database. While the access is uncertain, nothing goes
+     * out or in, and the connection ends when that takes too long. */
+    async function authorize() {
+      for (;;) {
         if (!current()) return false
-        if (!result?.gameplayAccess || result.accountId !== accountId || result.sessionId !== sessionId) {
-          stop(1008, 'Session unavailable')
-          return false
-        }
         if (!authorityReady()) {
           unavailable({ during: 'authorize', cause: 'owner_not_ready' })
           return false
         }
-        return true
-      }).catch(error => { if (current()) unavailable({ during: 'authorize' }, error); return false }).finally(() => { check = undefined })
+        const access = grant.access()
+        if (access === 'allowed') return true
+        if (access === 'denied') {
+          stop(1008, 'Session unavailable')
+          return false
+        }
+        try {
+          await (check ??= bounded(() => grant.settled()).finally(() => { check = undefined }))
+        } catch (error) {
+          if (current()) unavailable({ during: 'authorize' }, error)
+          return false
+        }
+      }
     }
 
     function refresh() {
@@ -305,6 +315,7 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
     const replaced = peers.get(accountId)
     peers.set(accountId, peer)
     replaced?.stop(1008, 'Session replaced')
+    grant.onDenied(() => { void authorize() })
     log('info', 'core.player_connected', { connectionId, connections: peers.size })
     send({ version: gameplayVersion, kind: 'connected', connectionId })
     renewWindow()
@@ -392,15 +403,16 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
     handshakes.add(socket)
     const deadline = performance.now() + limits.handshakeMs
     const timeout = setTimeout(() => socket.destroy(), limits.handshakeMs)
+    let grant: Grant | null = null, connected = false
     try {
       // The deadline ends the socket. The slot stays taken until the database has answered, so abandoned work stays bounded.
-      const session = await options.authenticate(token)
+      grant = await options.authenticate(token)
       if (performance.now() >= deadline) socket.destroy()
       if (socket.destroyed || closing) return
-      if (!session?.gameplayAccess) { rejectUpgrade(socket, 401); return }
+      if (!grant) { rejectUpgrade(socket, 401); return }
       if (!authorityReady()) { rejectUpgrade(socket, 503); return }
       if (requested === gameplaySubprotocol) {
-        const existing = peers.get(session.accountId)
+        const existing = peers.get(grant.accountId)
         const cause = existing ? existing.attempt > attempt && 'overtaken' : peers.size >= limits.connections && 'full'
         if (cause) {
           logRefusal(cause, 'warn', 'core.gameplay_refused', { status: 503, cause, connections: peers.size })
@@ -408,11 +420,14 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
           return
         }
       }
+      const admitted = grant
       sockets.handleUpgrade(request, socket, head, client => {
         // A browser cannot read why an upgrade was refused, so an outdated page is told by a close reason.
         // It never becomes the account's connection, so it cannot replace a current page.
-        if (requested === gameplaySubprotocol) connect(client, session, token, attempt)
-        else {
+        if (requested === gameplaySubprotocol) {
+          connected = true
+          connect(client, admitted, attempt)
+        } else {
           logRefusal('version', 'warn', 'core.gameplay_refused', { cause: 'version', requested, served: gameplaySubprotocol })
           client.on('error', () => client.terminate())
           closeSocket(client, 1008, unsupportedVersion)
@@ -424,6 +439,7 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
       rejectUpgrade(socket, 503)
     } finally {
       clearTimeout(timeout)
+      if (!connected) grant?.release()
       release()
       handshakes.delete(socket)
       socket.off('error', onSocketError)

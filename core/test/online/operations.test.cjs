@@ -27,11 +27,10 @@ test('an operation happens once, and its name never works again after its window
   const world = await online(t)
   let core = await world.start()
   const anna = await player(world, core, 'Anna'), bert = await player(world, core, 'Bert')
-  const { regionId, scope } = await world.collection('simulation_critical_operations').findOne().then(({ _id }) => {
-    const [regionId, scope] = JSON.parse(_id)
-    return { regionId, scope }
-  })
-  assert.ok([anna, bert].some(({ account }) => account.id === scope))
+  // The world settles operations of its own meanwhile.
+  const mine = { _id: { $regex: anna.account.id } }
+  const [regionId, scope] = JSON.parse((await world.collection('simulation_critical_operations').findOne(mine))._id)
+  assert.equal(scope, anna.account.id)
   const key = operationId => JSON.stringify([regionId, anna.account.id, hash(operationId)])
   const windowAt = (ageMs, account = anna.account) => operationWindows(world.transferKey, regionId, () => Date.now() - ageMs).issue(account.id) + ':' + randomUUID()
   const markers = world.collection('simulation_critical_operations'), receipts = world.collection('simulation_critical_receipts')
@@ -42,13 +41,13 @@ test('an operation happens once, and its name never works again after its window
   const closing = windowAt(operationWindowMs - 2500), first = await anna.client.ask(mark('First'), closing)
   assert.equal(first.status, 'accepted')
   assert.equal(await status(mark('Changed'), closing), 'rejected')
-  const settled = await markers.countDocuments()
+  const settled = await markers.countDocuments(mine)
   // Closed, foreign, forged and unnamed identities do nothing and leave nothing.
   assert.equal(await status(mark('Closed'), windowAt(operationWindowMs + 1000)), 'rejected')
   assert.equal(await status(mark('Foreign'), windowAt(0, bert.account)), 'rejected')
   assert.equal(await status(mark('Forged'), windowAt(0).replace(/:([^:])([^:]*):([^:]*)$/, (_, one, rest, name) => ':' + (one === 'A' ? 'B' : 'A') + rest + ':' + name)), 'rejected')
   assert.equal(await status(mark('Old page'), randomUUID(), { exact: true }), 'rejected')
-  assert.equal(await markers.countDocuments(), settled)
+  assert.equal(await markers.countDocuments(mine), settled)
   await delay(2600)
 
   // An outcome from before windows stays readable under its old name.

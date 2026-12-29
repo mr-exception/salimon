@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { hash } from '@node-rs/argon2'
+import { changesAccess } from '../accounts/access-changes'
 import { accountEligibility, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
@@ -82,6 +83,7 @@ export async function manualRegistration(options: RegistrationOptions) {
         if (!live.matchedCount || !await tokens.consume(token, { purpose: 'verification', accountId, addressKey: row.addressKey }, session)) return null
         // The address is no longer up for release.
         await tokenRows.deleteMany({ accountId, purpose: 'email-reclaim' }, { session })
+        changesAccess(accountId, session)
         await accounts.updateOne({ _id: accountId }, {
           $set: { emailVerifiedAt }, $unset: { nextVerificationReminderAt: 1 },
         }, { session })

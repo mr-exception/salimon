@@ -591,6 +591,7 @@ In Coolify, open **Logs** of the application and look for the last record with `
 | Progress at risk | `core.checkpoint_failed` | How old the last checkpoint is. The world stops at `staleAfterMs` |
 | Old history stays | `core.history_maintenance_failed` | Why the [cleanup](../docs/architecture/backend/backend-persistence-recovery.md#operation-windows-and-history-cleanup-1468) after a checkpoint failed. The next one tries again, and the world goes on |
 | A player lost the connection | `core.player_disconnected` | `reason` and, for a fault of Core, what it was doing. The browser console shows the same `connectionId` |
+| Everyone loses the connection, or nobody can join | `core.access_check_failed`, `core.access_feed_lost` | Why Core could not [check the access](../docs/architecture/backend/backend-authentication.md#live-access-of-connected-players-1470) of players. `Unauthorized` means that the database user may not open change streams |
 | An action does nothing | `core.request_denied`, `core.request_unavailable` | The rule that refused it, or the state of the world that could not take it |
 | Sign-in answers 429 or 503 | `core.auth_refused`, `core.auth_overloaded` | `cause`, such as `client_rate` or `requests`. See the [overload limits](B1-validation.md#overload-limits-1465) |
 | Nobody can join | `core.gameplay_refused` | `cause`, such as `full`, `origin`, an untrusted proxy, or `client_rate` when one address tries too often |

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { createConnection, Schema, type Connection, type ClientSession } from 'mongoose'
 import type { CoreConfig } from '../config'
+import { accessChanges } from './access-changes'
 import { normalizeEmail, normalizeUsername, utcClock, verificationDeadline, type Clock } from './lifecycle'
 import { releaseExpired } from './provisional'
 
@@ -120,8 +121,12 @@ export async function openAccountRepository(
   }
 
   const models = repositories(connection)
+  const access = accessChanges()
   return {
     models,
+    database: connection.db!,
+    /** Be told about every transaction that can take access away, from before its write until after its end. */
+    onAccessChange: access.listen,
     close: () => connection.close(),
     async verifyRuntimeSchema() {
       const hello = await connection.db!.command({ hello: 1 })
@@ -150,9 +155,9 @@ export async function openAccountRepository(
       }
     },
     transaction<T>(work: (session: ClientSession) => Promise<T>) {
-      return connection.transaction(work, {
+      return access.track(begin => connection.transaction(session => { begin(session); return work(session) }, {
         readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' },
-      })
+      }))
     },
     findUnexpiredSession(id: string) {
       return models.sessions.findOne({ _id: id, revokedAt: null, expiresAt: { $gt: clock.now() } }).lean().exec()

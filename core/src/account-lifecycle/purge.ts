@@ -1,4 +1,5 @@
 import { utcClock, type Clock } from '../accounts/lifecycle'
+import { changesAccess } from '../accounts/access-changes'
 import { eraseAccountRecords } from '../accounts/provisional'
 import type { openAccountRepository } from '../accounts/repository'
 
@@ -12,6 +13,7 @@ export async function purgeDueAccounts(repository: Repository, clock: Clock = ut
   let purged = 0
   for (const candidate of due) {
     const removed = await repository.transaction(async session => {
+      changesAccess(candidate._id, session)
       const account = await accounts.findOneAndDelete({
         _id: candidate._id, status: 'deleted', deletionDeadline: { $lte: clock.now() },
       }).session(session).lean()

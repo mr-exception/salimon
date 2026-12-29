@@ -1,4 +1,5 @@
 import type { ClientSession } from 'mongoose'
+import { changesAccess } from '../accounts/access-changes'
 import { accessibleAccount, utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
@@ -88,6 +89,7 @@ export function accountPasswords(
         // cannot authorize a credential mutation from a stale session snapshot.
         const locked = await sessions.updateOne(live, { $inc: { credentialRevision: 1 } }, { session })
         if (!locked.matchedCount) return false
+        changesAccess(account._id, session)
         await accounts.updateOne(eligible, { $set: { passwordHash }, $inc: { sessionRevision: 1 } }, { session })
         await tokens.deleteMany({ accountId: account._id, purpose: 'reset' }, { session })
         if (!first) {
@@ -125,6 +127,7 @@ export function accountPasswords(
         }
         const account = await accounts.findOne(eligible).session(session).lean()
         if (!account || !await actions.consume(token, binding, session)) return false
+        changesAccess(account._id, session)
         await accounts.updateOne(eligible, { $set: { passwordHash }, $inc: { sessionRevision: 1 } }, { session })
         await sessions.updateMany({ accountId: account._id, revokedAt: null },
           { $set: { revokedAt: clock.now() } }, { session })

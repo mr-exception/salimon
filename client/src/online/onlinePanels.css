@@ -73,3 +73,8 @@
   font: inherit;
 }
 .expedition-ui .online-notebook :is(strong, small, p) { overflow-wrap: anywhere; }
+/* The art of a piece of gear needs more room than an outline icon. */
+.expedition-ui .gear-rows { --ui-row-icon: 44px; }
+.expedition-ui .ui-capacity + .ui-field { margin-top: var(--ui-space-3); }
+/* A long reason wraps below its button instead of taking the place of the next one. */
+.expedition-ui .gear-rows .ui-reason { width: 0; min-width: 24ch; }

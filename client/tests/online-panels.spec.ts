@@ -230,9 +230,13 @@ test('gear is worn, fitted and switched only as the server allows', async ({ pag
   const suit = dialog.locator('[data-gear-id="gear:0:spare-suit"]'), module = dialog.locator('[data-gear-id="gear:0:spare-module"]')
   await expect(dialog).toContainText('No spacesuit worn')
   await suit.getByRole('button', { name: 'Wear suit' }).click()
-  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Slot 1: Poison module · Tier 1')
+  const worn = dialog.getByRole('region', { name: 'Worn suit' }), slot = (number: number) => worn.getByRole('listitem').filter({ hasText: new RegExp(`Slot ${number}`) })
+  await expect(slot(1)).toContainText('Poison module · Tier 1')
+  // The focus follows the gear to where it is now.
+  await expect(suit.getByRole('button', { name: 'Take off' })).toBeFocused()
   await module.getByRole('button', { name: 'Install in slot 2' }).click()
-  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Slot 1: Empty')
+  await expect(slot(1)).toHaveText('EmptySlot 1')
+  await expect(slot(2)).toContainText('2 HP/s protection')
   await page.evaluate(() => {
     const { server } = window, { inventory } = server.goods, equipment = inventory.equipment!
     server.goods = { ...server.goods, inventory: { ...inventory, equipment: { ...equipment, instances: [...equipment.instances,
@@ -244,15 +248,118 @@ test('gear is worn, fitted and switched only as the server allows', async ({ pag
   const loose = dialog.locator('[data-gear-id="gear:0:loose"]')
   await expect(loose).toContainText('That slot is occupied')
   await dialog.locator('[data-gear-id="gear:0:second-suit"]').getByRole('button', { name: 'Switch to this suit' }).click()
-  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Suit 2 · 999 / 1000 HP')
+  await expect(worn).toContainText('Suit 2')
+  await expect(worn.locator('[data-gear-id="gear:0:second-suit"]')).toContainText('Condition: 999 / 1000 HP')
+  // The other suit keeps its module, and both are carried now.
+  await expect(dialog.getByRole('region', { name: 'Carried gear' }).locator('[data-gear-id="gear:0:spare-module"]')).toContainText('Slot 2 of Suit 1')
   await loose.getByRole('button', { name: 'Install in slot 1' }).click()
   await expect(feedback(page)).toHaveText('Radiation module · Tier 2 installed in slot 1.')
-  await dialog.evaluate(element => { element.scrollTop = 0 })
   await page.screenshot({ path: info.outputPath('equipment.png') })
   await page.evaluate(() => { window.server.fatigue = 0; window.server.publish() })
   await expect(feedback(page)).toHaveText(/too exhausted/)
   await expect(suit.getByRole('button').first()).toHaveAttribute('aria-disabled', 'true')
   expect((await requests(page)).map(({ kind }) => kind)).toEqual(['place-gear', 'place-gear', 'switch-suit', 'place-gear'])
+})
+
+test('the equipment panel tells an empty load, a destroyed suit and the conditions outside as they are', async ({ page }, info) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), worn = dialog.getByRole('region', { name: 'Worn suit' }), outside = dialog.getByRole('region', { name: 'Conditions outside' })
+  const show = (remaining: string | null, climate?: { temperatureC: number; radiation: number; toxicity: number }) => page.evaluate(([remaining, climate]) => {
+    const { server } = window, { inventory } = server.goods
+    const suit = { id: 'gear:0:worn', definitionId: 'suit:basic', remaining: remaining ?? '', location: { kind: 'equipped' } } as const
+    const shield = { id: 'gear:0:shield', definitionId: 'module:radiation:t1', remaining: '1000/3', location: { kind: 'installed', suitId: suit.id, slot: 1 } } as const
+    server.surroundings = climate ? { climate } : {}
+    server.goods = { ...server.goods, inventory: { ...inventory, items: {}, equipment: { version: 1, generation: 0, instances: remaining === null ? [] : [suit, shield] } } }
+    server.carriedRevision++
+    server.publish()
+  }, [remaining, climate] as const)
+  await show(null)
+  await expect(worn).toContainText('No spacesuit worn · no protection')
+  await expect(worn.getByRole('listitem')).toHaveCount(0)
+  await expect(dialog).toContainText('You carry no gear.')
+  await expect(dialog).toContainText('You carry no items.')
+  await expect(dialog).toContainText('0 / 12 slots · 10 kg free')
+  await expect(outside).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('equipment-empty.png') })
+
+  const cold = { temperatureC: -26, radiation: 1, toxicity: 0 }
+  await show('1000/1', cold)
+  await expect(worn.locator('[data-gear-id="gear:0:shield"]')).toContainText('Condition: 333 / 1000 HP')
+  await expect(outside.getByRole('listitem')).toHaveText([/^Temperature5 HP\/s outside · .* up to 0 HP\/sMissing protection$/, /^Radiation1 HP\/s outside · .* up to 2 HP\/sProtection sufficient$/])
+  await show('1/2', cold)
+  await expect(worn).toContainText('less than 1 HP left')
+  await expect(worn).not.toContainText('destroyed')
+  await show('0/1', cold)
+  await expect(worn).toContainText('This suit is destroyed, so its modules do not protect you.')
+  await expect(worn).toContainText('2 HP/s protection once the suit is repaired')
+  await expect(outside.getByRole('listitem').last()).toContainText('Missing protection')
+  await page.screenshot({ path: info.outputPath('equipment-destroyed.png') })
+  await show('1000/1', { temperatureC: 24, radiation: 0, toxicity: 0 })
+  await expect(outside).toContainText('Nothing outside harms you')
+  expect(await requests(page)).toEqual([])
+})
+
+test('a refused, changed or unanswered gear change moves nothing by itself', async ({ page }) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), suit = dialog.locator('[data-gear-id="gear:0:spare-suit"]'), wear = suit.getByRole('button', { name: 'Wear suit' })
+  const worn = dialog.getByRole('region', { name: 'Worn suit' })
+  // The load changes on the server while the request is on its way.
+  await page.evaluate(() => { window.server.network = 'hold' })
+  await wear.click()
+  await expect(feedback(page)).toHaveText('Waiting for the server.')
+  await expect(worn).toContainText('No spacesuit worn')
+  await expect(wear).toHaveAttribute('aria-disabled', 'true')
+  await page.evaluate(() => { const { server } = window; server.carriedRevision++; server.publish(); server.release() })
+  await expect(feedback(page)).toHaveText(/Refused, because the contents changed first/)
+  await expect(worn).toContainText('No spacesuit worn')
+  // The answer gets lost after the change. The same request settles once.
+  await page.evaluate(() => { window.server.network = 'lose' })
+  await wear.click()
+  await expect(feedback(page)).toHaveText(/Connection lost/)
+  await expect(worn).toContainText('No spacesuit worn')
+  await page.evaluate(() => window.server.reconnect())
+  await expect(feedback(page)).toHaveText('Basic spacesuit on.')
+  await expect(worn.locator('[data-gear-id="gear:0:spare-suit"]')).toHaveCount(1)
+  await expect(worn.locator('[data-gear-id="gear:0:spare-module"]')).toHaveCount(1)
+  const operations = await page.evaluate(() => window.server.requests.map(({ operationId }) => operationId))
+  expect([operations.length, new Set(operations).size]).toEqual([3, 2])
+})
+
+test('a full load keeps the worn suit on, and the equipment panel fits every desktop size', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) {
+    await page.setViewportSize({ width, height })
+    await open(page, 'equipment')
+    await page.evaluate(scale => {
+      document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale
+      const { server } = window, { inventory } = server.goods, at = { kind: 'inventory' } as const
+      const gear = (id: string, definitionId: string, location: object, remaining = '1000/1') => ({ id: 'gear:0:' + id, definitionId, remaining, location })
+      server.surroundings = { climate: { temperatureC: -26, radiation: 1, toxicity: 0 } }
+      server.goods = { ...server.goods, inventory: { ...inventory, items: { mineral: 3, biomass: 2, 'gathering-tool': 1 }, equipment: { version: 1, generation: 0, instances: [
+        gear('worn', 'suit:basic', { kind: 'equipped' }, '850/1'), gear('warm', 'module:temperature:t2', { kind: 'installed', suitId: 'gear:0:worn', slot: 0 }, '640/1'),
+        gear('spare', 'suit:basic', at), gear('shield', 'module:radiation:t1', { kind: 'installed', suitId: 'gear:0:spare', slot: 0 }), gear('mask', 'module:poison:t3', at)] as never } } }
+      server.carriedRevision++
+      server.publish()
+    }, scale)
+    const dialog = page.getByRole('dialog', { name: 'Equipment' }), where = `${width} at ${scale}`
+    await expect(dialog).toContainText('Carried weight: 10 / 10 kg')
+    const fit = await dialog.evaluate(el => {
+      const { x, y, right, bottom } = el.getBoundingClientRect()
+      return { inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight, sideways: [el, ...el.querySelectorAll('*')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible').length,
+        columns: new Set([...el.querySelectorAll('.ui-column')].map(column => column.getBoundingClientRect().x)).size }
+    })
+    expect(fit, where).toEqual({ inside: true, sideways: 0, columns: width === 960 && scale === '125' ? 1 : 2 })
+    await page.screenshot({ path: info.outputPath(`equipment-${width}-${scale}.png`) })
+    const off = dialog.getByRole('button', { name: 'Take off' })
+    await expect(off).toHaveAccessibleDescription('This does not fit. There is too little weight or too few slots left.')
+    await off.press('Enter')
+    const drop = dialog.getByRole('button', { name: 'Drop 1 Gathering tool' })
+    await drop.focus()
+    await expect(drop, where).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    expect(await requests(page)).toEqual([])
+  }
 })
 
 test('dropped belongings can be taken as far as they fit, and never twice', async ({ page }, info) => {

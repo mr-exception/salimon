@@ -56,7 +56,7 @@ export function authAbuse(models: Models, keySecret: Buffer, clock: Clock = utcC
           expiresAt,
           ...(progressive ? { nextEligibleAt } : {}),
         },
-      }], { upsert, new: false, setDefaultsOnInsert: false, session }).lean()
+      }], { upsert, returnDocument: 'before', setDefaultsOnInsert: false, updatePipeline: true, session }).lean()
       const previous = await update(true).catch(error => {
         if (session || (error as { code?: number })?.code !== 11000) throw error
         return update(false).orFail()

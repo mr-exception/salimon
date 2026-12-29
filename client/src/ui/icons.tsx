@@ -35,3 +35,5 @@ export const SuitIcon = () => <Icon><path d="M8 7a4 4 0 018 0v2a4 4 0 01-8 0zM8 
 export const SlotIcon = () => <Icon><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /></Icon>
 export const KeyIcon = () => <Icon><circle cx="8" cy="15" r="4.5" /><path d="M11.2 11.8L20 3M16 7l3 3M13.5 9.5l2 2" /></Icon>
 export const ClockIcon = () => <Icon><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></Icon>
+export const EnergyIcon = () => <Icon><path d="M13 3L6 13h5l-1 8 8-11h-5z" /></Icon>
+export const FuelIcon = () => <Icon><path d="M7 5h10v15H7zM10 5V3h4v2M7 10h10M7 15h10" /></Icon>

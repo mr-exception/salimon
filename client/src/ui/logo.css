@@ -1,0 +1,4 @@
+.logo img { display: block; inline-size: min(100%, 340px); block-size: auto; }
+@media (min-width: 761px) and (max-height: 899px) {
+  .logo img { inline-size: min(100%, 480px); }
+}

@@ -37,7 +37,7 @@ export function AccountPage({ account, details, headingRef, onBack }: {
       <Button variant="secondary" pending={account.checking} onClick={() => { void account.signOut() }}>{onlineText.signOut}</Button>
     </div>
     <p className="ui-eyebrow">{onlineText.account}</p>
-    <h2 className="menu-title" ref={headingRef} tabIndex={-1}>{details.username}</h2>
+    <h2 className="menu-title menu-name" ref={headingRef} tabIndex={-1}>{details.username}</h2>
     <MenuSections label="Account" sections={[
       { id: 'profile', title: 'Profile', content: <div className="account-preview__panel account-parts">
         <Profile account={account} details={details} />

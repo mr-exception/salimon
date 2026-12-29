@@ -1,11 +1,12 @@
 import { useId, type ReactNode, type Ref } from 'react'
 import type { usePlayerPreferences } from '../PlayerSettings.tsx'
 import type { useWorldGraphics } from '../rendering/WorldGraphicsSettings.tsx'
+import { Logo } from '../ui/Logo.tsx'
 import '../ui/primitives.tsx'
 import { menuBackgrounds, type MenuBackground } from './backgrounds.ts'
 import './menu.css'
 
-/** One full page of the online menu: an approved picture, the wordmark and the content on its dark side. */
+/** One full page of the online menu: an approved picture, the logo and the content on its dark side. */
 export function MenuLayout({ background, graphics, player, children }: {
   /** Left out while the page does not know yet which screen it will show, so that it loads no picture for nothing. */
   background: MenuBackground | undefined
@@ -18,7 +19,7 @@ export function MenuLayout({ background, graphics, player, children }: {
     data-interface-motion={player.reducedMotion ? 'off' : graphics.preferences.interfaceMotion}>
     <div className="menu-page__picture" aria-hidden="true" style={image && { backgroundImage: `url("${image}")`, backgroundPosition: position }} />
     <div className="menu-page__content">
-      <h1><img src="/branding/wordmark.svg" alt="Salimon" width={510} height={120} /></h1>
+      <h1><Logo /></h1>
       {children}
     </div>
   </main>

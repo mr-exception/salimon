@@ -25,7 +25,7 @@ export function Lobby({ account, details, headingRef, returnedFrom, onPlay, onAc
   const { checking } = account
   return <section className="lobby" aria-labelledby="lobby-heading">
     <p className="ui-eyebrow">{onlineText.signedInAs}</p>
-    <h2 id="lobby-heading" ref={headingRef} tabIndex={-1}>{details.username}</h2>
+    <h2 id="lobby-heading" className="menu-name" ref={headingRef} tabIndex={-1}>{details.username}</h2>
     {details.gameplayAccess && !details.emailVerified && <p>{onlineText.verifyUntil} <Moment at={details.verificationDeadline} />.</p>}
     {!details.gameplayAccess && <div className="ui-panel account-preview__panel lobby__blocked">
       <StatusMessage>{onlineText.notEligible}</StatusMessage>

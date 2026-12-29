@@ -313,7 +313,7 @@ test('H10-922 fresh production expedition from main menu through terminal recove
     await page.keyboard.press('Escape')
     await expect(menu.getByRole('button', { name: 'Settings', exact: true })).toBeFocused()
     await expect(page.locator('.expedition-menu')).toHaveAttribute('data-interface-motion', 'off')
-    await page.getByRole('img', { name: 'Salimon', exact: true }).evaluate(image => (image as HTMLImageElement).decode())
+    await page.getByRole('img', { name: 'Salimon: Echoes of Absenat', exact: true }).evaluate(image => (image as HTMLImageElement).decode())
     await capture('main-menu')
     await menu.getByRole('button', { name: 'New journey', exact: true }).press('Enter')
     await expect.poll(async () => { await page.clock.runFor(32); return scene(page).getAttribute('data-render-ready') }).toBe('true')

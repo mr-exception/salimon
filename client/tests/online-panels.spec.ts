@@ -476,22 +476,36 @@ test('the Fabricator panel fits every desktop size, with starting and closing al
   }
 })
 
+/** Changes what the bench panel starts from: the condition of the carried suit, and whole items on both sides. */
+const equipBench = (page: Page, start: { remaining?: string; items?: Record<string, number>; stored?: Record<string, number>; more?: readonly object[] }) => page.evaluate(({ remaining, items, stored, more = [] }) => {
+  const { server } = window, { inventory, stores } = server.goods, equipment = inventory.equipment!, store = stores['cargo:scout-1']!
+  server.goods = { ...server.goods, stores: { 'cargo:scout-1': { ...store, items: stored ?? store.items ?? {} } }, inventory: { ...inventory, items: items ?? inventory.items,
+    equipment: { ...equipment, instances: [...equipment.instances.map(gear => remaining && gear.id === 'gear:0:spare-suit' ? { ...gear, remaining } : gear), ...more as typeof equipment.instances] } } }
+  server.carriedRevision++
+  server.shipRevision++
+  server.publish()
+}, start)
+
 test('the bench crafts gear, repairs a carried suit and upgrades the tool', async ({ page }, info) => {
   await open(page, 'bench')
   const bench = page.getByRole('region', { name: 'Gear Crafting Bench', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
-  await expect(bench).toContainText('This is not damaged.')
-  await bench.getByRole('button', { name: 'Upgrade gathering tool' }).click()
+  const mode = (name: string) => bench.getByRole('tab', { name }).click()
+  await mode('Repair')
+  await expect(bench.getByRole('button', { name: 'Start repair' })).toHaveAccessibleDescription('This is not damaged.')
+  await mode('Tool upgrade')
+  await expect(bench.getByRole('list', { name: 'Gathering speed' })).toContainText('After the upgrade1.5 × the starting speed')
+  const upgrade = bench.getByRole('button', { name: 'Upgrade gathering tool' })
+  await upgrade.press('Enter')
   await expect(feedback(page)).toHaveText('Gathering tool upgraded.')
-  await expect(bench.getByRole('region', { name: 'Gathering tool' })).toHaveCount(0)
-  await page.evaluate(() => {
-    const { server } = window, { inventory } = server.goods, equipment = inventory.equipment!
-    server.goods = { ...server.goods, inventory: { ...inventory, equipment: { ...equipment,
-      instances: equipment.instances.map((gear, index) => index ? gear : { ...gear, remaining: '1999/2' }) } } }
-    server.publish()
-  })
+  await expect(upgrade).toHaveAccessibleDescription('There is no further upgrade.')
+  await expect(upgrade).toBeFocused()
+  await expect(bench.getByRole('list', { name: 'Gathering speed' })).toContainText('Now1.5 × the starting speed')
+  await equipBench(page, { remaining: '1999/2' })
+  await mode('Repair')
   await bench.getByLabel('HP to restore').fill('0.75')
-  await expect(bench).toContainText('Enter no more HP than are missing.')
+  await expect(bench).toContainText('Enter more than 0 HP and no more than are missing.')
   await bench.getByLabel('HP to restore').fill('')
+  await expect(bench).toContainText('restores 0.5 HP, to 1000 / 1000 HP')
   await bench.getByRole('button', { name: 'Start repair' }).click()
   await expect(feedback(page)).toHaveText('Repair started.')
   await expect(player).not.toContainText('Basic spacesuit')
@@ -499,14 +513,146 @@ test('the bench crafts gear, repairs a carried suit and upgrades the tool', asyn
   await page.screenshot({ path: info.outputPath('bench.png') })
   await bench.getByRole('button', { name: 'Claim output' }).click()
   await expect(player).toContainText('Basic spacesuit')
-  await bench.getByLabel('Equipment recipe').selectOption({ label: 'Radiation module · Tier 1' })
+  await mode('Craft')
+  await bench.getByRole('radio', { name: 'Radiation module · Tier 1' }).check()
+  await expect(bench).toContainText('1 × Radiation module · Tier 1 of 0.5 kg in 15 s at 2 kW · 2 HP/s protection in a worn suit')
   await bench.getByRole('button', { name: 'Start gear crafting' }).click()
-  await page.evaluate(() => window.server.step(900))
+  await page.evaluate(() => window.server.step(450))
+  await expect(bench).toContainText('7 of 15 s of work done at 2 kW.')
+  await page.evaluate(() => window.server.step(450))
   await bench.getByRole('button', { name: 'Claim output' }).click()
   await expect(player).toContainText('Radiation module · Tier 1')
   const asked = await requests(page)
   expect(asked.map(({ kind }) => kind)).toEqual(['upgrade-tool', 'repair-suit', 'claim-output', 'start-job', 'claim-output'])
-  expect(asked[1]).toMatchObject({ amount: '1/2' })
+  expect(asked[1]).toMatchObject({ gearId: 'gear:0:spare-suit', amount: '1/2' })
+})
+
+test('the bench repairs exactly the chosen gear by the chosen HP, and holds it until it is claimed', async ({ page }) => {
+  await open(page, 'bench')
+  const bench = page.getByRole('region', { name: 'Gear Crafting Bench', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
+  const start = bench.getByRole('button', { name: 'Start repair' }), claim = bench.getByRole('button', { name: 'Claim output' }), hp = bench.getByLabel('HP to restore')
+  const suit = () => page.evaluate(() => window.server.goods.inventory.equipment!.instances.filter(({ id }) => id.includes('spare')))
+  await equipBench(page, { remaining: '0/1', items: { mineral: 1 }, stored: {}, more: [
+    { id: 'gear:0:worn', definitionId: 'suit:basic', remaining: '900/1', location: { kind: 'equipped' } },
+    { id: 'gear:0:second', definitionId: 'suit:basic', remaining: '1000/3', location: { kind: 'inventory' } }] })
+  await bench.getByRole('tab', { name: 'Craft' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(bench.getByRole('tab', { name: 'Repair' })).toBeFocused()
+  // Only carried gear can go in. The numbers count the worn suit too, as in the equipment panel.
+  await expect(bench.getByRole('radio')).toHaveCount(2)
+  await expect(bench).toContainText('Take off the spacesuit that you wear to repair it.')
+  const destroyed = bench.getByRole('radio', { name: 'Basic spacesuit · Suit 1' })
+  await expect(destroyed).toBeChecked()
+  await expect(destroyed).toHaveAccessibleDescription('With Poison module · Tier 1 Destroyed · 0 / 1000 HP')
+  // An amount stays with its own gear.
+  for (const wrong of ['0', '-5', '1000.5', 'much']) {
+    await hp.fill(wrong)
+    await expect(start).toHaveAccessibleDescription('Enter more than 0 HP and no more than are missing.')
+  }
+  await bench.getByRole('radio', { name: 'Basic spacesuit · Suit 3' }).check()
+  await expect(hp).toHaveValue('')
+  await expect(bench).toContainText('restores just over 666.66 HP, to 1000 / 1000 HP')
+  await destroyed.check()
+  // A partial repair from zero, paused without energy.
+  await hp.fill('400')
+  await expect(bench).toContainText('Basic spacesuit · Suit 1: restores 400 HP, to 400 / 1000 HP, in 20 s at 2 kW')
+  await expect(player.getByRole('list', { name: 'Carried items' })).toContainText('Banded mineral1 for the repair×1')
+  await start.press('Enter')
+  await expect(feedback(page)).toHaveText('Repair started.')
+  await expect(start).toHaveAccessibleDescription('One job is active.')
+  expect(await suit()).toEqual([])
+  await page.evaluate(() => window.server.step(600))
+  await page.evaluate(() => {
+    const { server } = window, { machines } = server.goods
+    server.goods = { ...server.goods, machines: { ...machines, power: { ...machines.power, freeQ: 0, safetyQ: 0 } } }
+    server.step(5)
+  })
+  await expect(bench.getByRole('status', { name: 'Machine status' })).toHaveText('Error: Paused · not enough energy')
+  await expect(bench).toContainText('Repaired gear: 50 / 100 %')
+  await page.evaluate(() => {
+    const { server } = window, { machines } = server.goods
+    server.goods = { ...server.goods, machines: { ...machines, power: { ...machines.power, freeQ: 3_000_000_000 } } }
+    server.step(600)
+  })
+  await expect(start).toHaveAccessibleDescription('Claim the output first.')
+  // Only the server knows whether the suit fits with its modules. A refusal leaves it in the bench.
+  await equipBench(page, { items: { mineral: 7 } })
+  await claim.press('Enter')
+  await expect(feedback(page)).toContainText('Nothing changed')
+  await equipBench(page, { items: {} })
+  await claim.press('Enter')
+  await expect(feedback(page)).toHaveText('Repaired gear moved to your inventory.')
+  await expect(page.getByRole('dialog', { name: 'Gear Crafting Bench' })).toBeFocused()
+  expect(await suit()).toMatchObject([{ id: 'gear:0:spare-suit', remaining: '400/1' }, { id: 'gear:0:spare-module', remaining: '1000/1', location: { kind: 'installed', suitId: 'gear:0:spare-suit' } }])
+  await expect(start).toHaveAccessibleDescription('Not enough carried and stored ingredients.')
+  await start.press('Enter')
+  expect((await requests(page)).map(intent => [intent.kind, 'amount' in intent ? intent.amount : ''])).toEqual([['repair-suit', '400/1'], ['claim-output', ''], ['claim-output', '']])
+})
+
+test('the bench says why it cannot start, and an upgrade takes carried material only', async ({ page }) => {
+  await open(page, 'bench')
+  const bench = page.getByRole('region', { name: 'Gear Crafting Bench', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
+  await equipBench(page, { items: { mineral: 1 }, stored: { mineral: 9 } })
+  await expect(bench.getByRole('radio')).toHaveCount(11)
+  await expect(bench.getByRole('radio', { name: 'Radiation module · Tier 1' })).toHaveAccessibleDescription('1 Banded mineral Enough for 10')
+  await expect(bench.getByRole('button', { name: 'Start gear crafting' })).toHaveAccessibleDescription('Not enough carried and stored ingredients.')
+  await bench.getByRole('radio', { name: 'Radiation module · Tier 2' }).check()
+  await expect(bench.getByRole('button', { name: 'Start gear crafting' })).toHaveAccessibleDescription('Not enough carried and stored ingredients.')
+  await bench.getByRole('tab', { name: 'Tool upgrade' }).click()
+  await expect(player.getByRole('list', { name: 'Stock for jobs' })).toHaveCount(0)
+  const upgrade = bench.getByRole('button', { name: 'Upgrade gathering tool' })
+  await expect(upgrade).toHaveAccessibleDescription('You do not carry enough material.')
+  await upgrade.press('Enter')
+  expect(await requests(page)).toEqual([])
+  // The load changes while the request is on its way.
+  await equipBench(page, { items: { mineral: 2 } })
+  await expect(player.getByRole('list', { name: 'Carried items' })).toContainText('Banded mineral2 for the upgrade×2')
+  await page.evaluate(() => { window.server.network = 'hold' })
+  await upgrade.press('Enter')
+  await expect(feedback(page)).toHaveText('Waiting for the server.')
+  await equipBench(page, { items: { mineral: 3 } })
+  await page.evaluate(() => window.server.release())
+  await expect(feedback(page)).toHaveText(/because the contents changed first/)
+  await expect(bench).toContainText('Level 0 of 1')
+  // The answer gets lost. The upgrade is made and paid once.
+  await page.evaluate(() => { window.server.network = 'lose' })
+  await upgrade.press('Enter')
+  await expect(feedback(page)).toContainText('Connection lost.')
+  await page.evaluate(() => window.server.reconnect())
+  await expect(feedback(page)).toHaveText('Gathering tool upgraded.')
+  await expect(bench).toContainText('Level 1 of 1')
+  await expect(player.getByRole('list', { name: 'Carried items' })).toContainText('Banded mineral×1')
+})
+
+test('the bench panel fits every desktop size, with its action and closing always in view', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const actions = { Craft: 'Start gear crafting', Repair: 'Start repair', 'Tool upgrade': 'Upgrade gathering tool' }
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) {
+    await page.setViewportSize({ width, height })
+    await open(page, 'bench')
+    await page.evaluate(scale => { document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale }, scale)
+    await equipBench(page, { remaining: '1235/2', more: [{ id: 'gear:0:unit', definitionId: 'stabilizer:basic', remaining: '950/1', location: { kind: 'inventory' } }], items: { mineral: 1 } })
+    const dialog = page.getByRole('dialog', { name: 'Gear Crafting Bench' })
+    for (const machine of ['ready', 'complete'] as const) {
+      if (machine === 'complete') await page.evaluate(() => {
+        const { server } = window, { machines } = server.goods
+        server.goods = { ...server.goods, machines: { ...machines, bench: { ...machines.bench, started: 1, completed: 1, tray: { jobId: 1, recipeId: 'module:poison:t2', gear: [{ id: 'gear:0:made', definitionId: 'module:poison:t2', remaining: '1000/1', location: { kind: 'inventory' } }] } } } }
+        server.publish()
+      })
+      for (const [mode, action] of Object.entries(actions)) {
+        const where = `${machine} ${mode} ${width} at ${scale}`
+        await dialog.getByRole('tab', { name: mode }).click()
+        for (const name of [action, 'Close Gear Crafting Bench']) await expect(dialog.getByRole('button', { name }), where).toBeInViewport({ ratio: 1 })
+        const fit = await dialog.evaluate(el => {
+          const { x, y, right, bottom } = el.getBoundingClientRect(), panes = [...el.querySelectorAll('.ui-transfer-surface')].map(pane => pane.getBoundingClientRect())
+          return { inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight, paired: panes[0]!.right <= panes[1]!.x && panes[0]!.y === panes[1]!.y,
+            clipped: [el, ...el.querySelectorAll('*')].filter(node => getComputedStyle(node).overflowX !== 'visible' && node.scrollWidth > node.clientWidth).length, still: el.scrollHeight <= el.clientHeight }
+        })
+        expect(fit, where).toEqual({ inside: true, paired: true, clipped: 0, still: true })
+        await page.screenshot({ path: info.outputPath(`${machine}-${mode.replace(' ', '-').toLowerCase()}-${width}-${scale}.png`) })
+      }
+    }
+  }
 })
 
 test('gear is worn, fitted and switched only as the server allows', async ({ page }, info) => {

@@ -223,7 +223,7 @@ test('LOBBY-1417 a restored session opens the lobby, and only a click enters the
 
   await button(page, 'Enter the world').click()
   await expect(page.locator('.online-notice')).toBeVisible()
-  expect(sockets).toBeGreaterThan(0)
+  await expect.poll(() => sockets).toBeGreaterThan(0)
   await expect(page.locator('.menu-page')).toHaveCount(0)
   await page.locator('.online-notice').getByRole('button', { name: 'Main menu' }).click()
   await expect(heading(page, 'FixturePilot')).toBeFocused()

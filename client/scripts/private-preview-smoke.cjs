@@ -16,7 +16,7 @@ const { openAccountRepository } = require('../../core/dist/accounts/repository')
 const { MongoClient } = require('../../core/node_modules/mongodb')
 
 const origin = 'https://127.0.0.1:27401'
-const mime = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' }
+const mime = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.webp': 'image/webp' }
 
 async function openPort() {
   const server = createServer()

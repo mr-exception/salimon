@@ -180,8 +180,6 @@ body:has(.panoramic) .vital-meters { gap:6px }
 .player-settings details > label { margin-block: .7rem; }
 .expedition-ui[data-interface-motion="off"] .scout-obstruction { transition: none; }
 
-.expedition-ui[data-ui-scale="115"] { --expedition-scale: 1.15; }
-.expedition-ui[data-ui-scale="125"] { --expedition-scale: 1.25; }
 .expedition-ui :is(.ui-dialog, .survival-hud, .resource-hud, .top-down-bottom) {
   zoom: var(--expedition-scale, 1);
 }

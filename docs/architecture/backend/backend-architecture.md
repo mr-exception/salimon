@@ -17,7 +17,7 @@ status: mixed-contract
 
 **B1 authentication and rollout:** The owner-approved [authentication specification](backend-authentication.md) and [external configuration handover](backend-b1-configuration.md) govern account policy and the `core/` location. Existing client-only gameplay stays independent until B8.
 
-**Specification precedence:** Current browser capabilities are inventoried in [current-client-status](../../implementation/current-client-status.md), [technical-architecture](../client/technical-architecture.md) and [playable-2d-foundation](../../implementation/playable-2d-foundation.md). Existing approved multiplayer/presence, [cockpit/reconnect](../../specifications/navigation/cockpit-navigation-and-reconnect.md), [Stasis Pod/run lifecycle](../../specifications/characters/stasis-pod-and-transfer.md), [resource/inventory](../../specifications/inventory/resource-inventory-and-gathering.md), [canonical planetary generation](../../specifications/universe/canonical-planet-generation.md), and [universe expansion](../../specifications/universe/universe-expansion-approved-design.md) define gameplay rules. This file introduces backend boundaries, not new balancing, damage, physics, canonical catalog, or authentication-product decisions. Historical Rust/native save or networking notes are **not** current browser implementation.
+**Specification precedence:** Current browser capabilities are inventoried in [current-client-status](../../implementation/current-client-status.md), [technical-architecture](../client/technical-architecture.md) and [playable-2d-foundation](../../implementation/playable-2d-foundation.md). Existing approved multiplayer/presence, [cockpit/reconnect](../../specifications/navigation/cockpit-navigation-and-reconnect.md), [Stasis Pod/run lifecycle](../../specifications/characters/stasis-pod-and-transfer.md), [R1 inventory contract](../../specifications/inventory/unified-item-inventory.md), [canonical planetary generation](../../specifications/universe/canonical-planet-generation.md), and [universe expansion](../../specifications/universe/universe-expansion-approved-design.md) define gameplay rules. This file introduces backend boundaries, not new balancing, damage, physics, canonical catalog, or authentication-product decisions. Historical Rust/native save or networking notes are **not** current browser implementation.
 
 ## 1. Technology and deployment scope
 
@@ -45,7 +45,7 @@ Do **not** introduce Kafka, Redis, Kubernetes or microservices for the first ver
 | `WorldModule` | Planet sites, stable entities, interaction footprints and mutable world deltas | Does not credit inventories |
 | `PlayerModule` | Player simulation, anchored location, movement, health, alive/dead state | Does not own network sockets |
 | `ShipModule` | One owner/ship, ship physics, mass, cockpit and machine simulation | Does not implement client radar UI |
-| `InventoryModule` | Integer-gram and count-item accounting, capacity, conservation, transfer proposals | Does not write to collections except via persistence owner |
+| `InventoryModule` | R1 whole-item counts and stable instances, exact integer-gram physical mass accounting, capacity, conservation, transfer proposals | Does not write to collections except via persistence owner |
 | `InteractionModule` | Validated use/mining/fabrication/construction command transitions | Does not independently publish or durably commit an outcome |
 | `PresenceModule` | Connect/disconnect, active controls/locks cancellation, reconnect anchor and offline passenger tracking | Does not retain offline avatars in world |
 | `InterestModule` | Per-subscriber visible/sensed/authorized entity selection, snapshot filtering | Does not reveal hidden world/catalog details |
@@ -834,7 +834,7 @@ type SnapshotEnvelope<T> = {
 };
 ```
 
-These are proposals, not shipped API signatures. The [client migration contract](client-migration-contract.md#messages) describes the shipped messages. Validate at the server edge; clients cannot set mass, health, inventory totals, source remaining grams, ship owner, other player locations, or terminal state. Command IDs for once-only operations are **distinct** from volatile movement input sequence numbers.
+These are proposals, not shipped API signatures. The [client migration contract](client-migration-contract.md#messages) describes the shipped messages. Validate at the server edge; clients cannot set mass, health, inventory totals, source remaining item counts, ship owner, other player locations, or terminal state. Command IDs for once-only operations are **distinct** from volatile movement input sequence numbers.
 
 ### Client prediction and reconciliation
 
@@ -871,7 +871,7 @@ Follow [Stasis Pod, logout, transfer and permadeath](../../specifications/charac
 | --- | --- | --- |
 | 1. Bootstrap | `core/` NestJS, MongoDB replica-set development config, WS/REST auth skeleton, health/readiness, ownership fence | Build, config/health, one-instance ownership, startup with unavailable DB |
 | 2. Movement | Pure 2D movement and collision contracts, server 60 Hz scheduler, typed inputs, prediction/reconciliation, two clients | Deterministic tick/reference tests, malformed commands, latency/jitter/reorder, actual browser E2E |
-| 3. Shared mining | Source/ledger conservation, atomic gram transfers, count-item validation, checked revisions, durable operations | Two-player depletion race, retries, full capacity, crash at each commit boundary |
+| 3. Shared mining | Source/ledger conservation, atomic whole-item transfers, trusted catalog mass and stack validation, checked revisions, durable operations | Two-player depletion race, retries, full capacity, crash at each commit boundary |
 | 4. Ship, pod and reconnect | Owner-only chair, modular pod placement, safe/unsafe logout, single-use approved transfer, per-run ownership and pod-loss death | Two players aboard, cargo-safe logout vs dropped suit/gear, 1h code races, online/offline pod loss, fresh run, 2D destination spawn |
 | 5. Scaling readiness (later) | Region isolation/metrics, idle catch-up qualification, fenced ownership handoff | Transfer, crash/recovery and simultaneous-region acceptance; no unverified seamless scale claim |
 

@@ -62,27 +62,12 @@ World velocity and committed assists are preserved; recovery requires fresh inpu
 [Owner approval](https://github.com/mr-exception/salimon/issues/799#issuecomment-6679680904)
 was recorded before implementation. Hunger **<20** applies a **×0.75** mining
 multiplier; fatigue **≤20** applies **×0.75**. They multiply to **×0.5625**.
-Baseline remains 1 kg/s. Exhaustion and zero-health bans take precedence.
-The 30-minute hunger, 18-hour fatigue, six-hour offline recovery and 200 HP
-maximum remain unchanged.
+The 30-minute hunger, 18-hour fatigue, six-hour offline recovery and 200 HP maximum remain unchanged. Exhaustion and zero-health bans take precedence. Each admitted 60 Hz tick samples starting survival conditions and adds 16 / 12 / 9 integer work units at baseline / one penalty / both penalties. The [R1 playtest](../specifications/inventory/unified-item-inventory.md#gathering-and-construction) uses 960 work for one mineral, 480 for one biomass, and a rested upgraded rate of 24. Whole-item capacity and finite source counts constrain credit; residual work stays source-bound through interruptions. A full inventory earns no extra work. Pause/background/offline grant no gathering work; reload requires explicitly restarting. Work, item credit and depletion commit atomically.
 
-Each admitted 60 Hz tick samples its starting survival conditions and adds
-16 / 12 / 9 integer work units at baseline / one penalty / both penalties.
-**960 units** completes an extraction of up to 1,000 integer grams, limited by
-source remainder, free weight and slots. The last capacity/source-limited batch
-consumes the full interval; unextracted grams remain in the source. No rounding
-of elapsed seconds or fractional material occurs. Residual work stays with its
-source, including when switching sources, stowing, moving, cancelling or reloading.
-Interruption checkpoints the exact work with clock/location/inventory/depletion.
-A full inventory earns no extra work. Pause/background/offline grant no work;
-reload always requires re-equipping and explicitly restarting gathering.
-Schema v8 requires canonical source-bound work in (0,960); absent entries mean
-zero. V1–v7 migrate with zero work and preserve all previously committed resources.
-Work debit, gram transfer and survival state use the same atomic save; failed
-writes restore the last whole checkpoint and freeze play. No duplicated credit.
+
 
 Discrete machine actions share **250 ms / 15 active ticks** of recovery after a
-successful action. `completeDiscreteAction` is the tested future adapter boundary
+successful action. `completeDiscreteAction` is the local adapter boundary
 for Core intake, Fabricator submission and tray collection. Validate the machine
 operation first, then atomically commit its result and returned survival deadline;
 rejected operations consume no recovery. Paused/offline time does not advance it,
@@ -90,10 +75,7 @@ and save/reload preserves it. Exhaustion/terminal conditions deny ordinary work.
 Emergency controls (including shutdown/exit/cancel) bypass the recovery and
 exhaustion gate and never extend the deadline. Continuous mining, inspection,
 storage transfer, movement and cockpit exit do not acquire machine recovery.
-**No playable machine callers exist yet**; their future integrations must use this
-boundary. This adds no machine UI, recipes, power or automatic resource grants.
-Food/medkits, wounds, oxygen, multiplayer and medical treatment remain separate
-content work. The [hazard domain](browser-hazards.md) retains its own source and
+Current online machine integration is described in [online panel status](current-client-status.md#online-ship-and-inventory-panels). The [hazard domain](browser-hazards.md) retains its own source and
 equipment catalog boundary.
 
 The top-left HUD exposes native labelled meters and numerical text. Values change

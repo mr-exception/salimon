@@ -6,7 +6,7 @@ status: mixed-contract
 
 # Spaceship, Building & Survival
 
-> **R1 approved future target:** [Unified item inventory](../inventory/unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
+Inventory and machine quantities follow [R1](../inventory/unified-item-inventory.md).
 
 > Future target: [approved J1–J4 progression and expeditions](module-progression-and-expeditions.md) supersedes conflicting future wear, upgrades, protected reserve and authorized offline operation assumptions; existing browser/native implementation descriptions remain historical or delivered-scope evidence.
 
@@ -14,17 +14,13 @@ status: mixed-contract
 
 ## Current 2D implementation boundary
 
-Today's **playable** Scout contains an open cargo doorway, local cockpit chair and radar transition, inspection-only machinery, sample mining and a persistent player inventory. Stacked issue #783 adds a raw-resource ledger **domain**, but that does not provide a functioning Resource Container interface or Core/Fabricator processing. Upcoming work is separately owned by #784–#788; do not treat old Rust implementations of power, repair, crafting, survival or ship construction as browser-delivered.
-
-For new 2D mechanics, use **10 kg and 12 shared slots** for the starting player inventory, **integer grams** for raw materials, **no volume**, and **50 kg raw-only Resource Container** as a future ship-store capacity. Tierless modular suits and the **200 HP** hazard model are approved but not present in the browser. Current 2D damage is **whole-ship only** (damaged intact or destroyed entirely); room and individual module breakage described in historical construction sections is deferred. A decorative sprite is not a running machine, protected locker, craftable item, or backed server process.
+The online client uses [R1 inventory and machines](../inventory/unified-item-inventory.md) and the [live panel implementations](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Use R1 whole-item quantities, 10 kg / 12 starting shared player slots, no volume and general-purpose Scout Storage. Preserve actual gear, equipment, hull and module rules from their owning contracts; a decorative sprite is not a running machine.
 
 
 > Historical native evidence is available in the [archive](../../decisions/2d-migration-register.md); current delivery is tracked in [browser status](../../implementation/current-client-status.md).
 
 
 > **Cockpit, Stasis Pod and ship-wide damage update (2026-11-06):** Default gameplay is 2D; owner enters 3D radar via cockpit. Disconnect removes avatar/releases interactions. For **future multiplayer**, reconnect uses assigned [Stasis Pod](../characters/stasis-pod-and-transfer.md), not last planet/ship position; safe pod logout keeps carried items, unsafe departure drops all carried items, gear and suit as loot. **Combat damage remains ship-wide** for the current 2D scope; deliberate component-by-component salvage is separate future modular construction. See [cockpit/reconnect](../navigation/cockpit-navigation-and-reconnect.md).
-
-> **Updated 2D inventory (2026-11-05):** [Strict top-down art](../experience/top-down-art-direction.md), [weight-only 10 kg / 12-slot inventory](../inventory/resource-inventory-and-gathering.md) and [modular spacesuits/hazards](../characters/spacesuit-and-hazards.md) supersede earlier dual weight/volume, whole-litre, physically carried raw-resource, suit-tier and fragment-based text below. The browser currently supports weight-based raw gathering, not playable gear/crafting. Historical native implementation notes remain historical.
 
 > **Approved future Scout/construction contract (2026-10-22):** [Scout art direction and modular construction](scout-and-modular-construction.md). Older entries below describe the **currently implemented** authored Scout where noted; they do not override the new target. This page is not evidence that modular building or the new cargo bay has shipped.
 
@@ -91,9 +87,9 @@ The ship itself must provide or support the resources and equipment needed to ma
 Death is intentionally severe. If the player dies or suffers unrecoverable total loss, the run ends and the player starts fresh **outside a new landed Scout** with a new character, ship and assigned Stasis Pod. A dead character's intact previous ship remains in the world, owned by that historical run and never automatically inherited. In future multiplayer, destruction/dismantling of an **offline player's assigned pod** causes terminal run death, not a rescue session. The [Stasis Pod contract](../characters/stasis-pod-and-transfer.md) governs the exact logout, transfer and death boundary.
 ## Unified inventory, equipment and storage (current 2D direction)
 
-The player has **12 shared item slots** and **10 kg of weight capacity** at the start. Raw resources use exact integer grams and one slot per resource type; count-based items have per-type weights and stack sizes (e.g. suit protection modules stack to one). There are **no volume limits**. A suit can be worn or removed, has no tier and initially has two protection module slots. The player starts equipped with a basic suit. See the [full resource/gathering contract](../inventory/resource-inventory-and-gathering.md) and [spacesuit/hazard design](../characters/spacesuit-and-hazards.md).
+The player starts with 12 shared slots and 10 kg capacity. Every stackable item, including all resources, has an integer count, trusted unit mass and stack size. No volume limits. Worn suits and installed modules follow [equipment custody](../characters/spacesuit-and-hazards.md#equipment-and-custody); see [R1 inventory](../inventory/unified-item-inventory.md#item-and-inventory-model).
 
-The Scout has a **50 kg raw-only Resource Container**, separate **50 kg Fabricator** input and **50 kg Core** fuel buffers. Future equipment storage: **Spacesuit Drawer** tiers with 4/8/12 suit slots and **Protection Module Storage** tiers with 12/16/24 uninstalled-module slots. Their weight caps remain TBD. No inventory or storage volume limits apply. Gear bench construction enables future suit/module crafting; content, recipes and upgrades are TBD.
+Scout Storage is general-purpose (starter 50 kg and 12 shared slots). The Utility Locker is built under R1; there is no mandatory dedicated suit drawer or module storage. Fabricator and Gear Bench pull whole recipe items from authorized carried/ship storage; the Core has individual eligible fuel positions rather than a 50 kg raw buffer. See [R1 machine requirements](../inventory/unified-item-inventory.md#energy-core).
 
 ## Space EVA and airlock
 - When the ship is in open space and is **not landed**, the player may open the airlock and leave the ship for EVA/free-flight.
@@ -104,7 +100,7 @@ The Scout has a **50 kg raw-only Resource Container**, separate **50 kg Fabricat
 - Opening the airlock in space is intentionally allowed. Future pressure, oxygen, suit-safety, decompression, and death consequences may add risk, but they must not invalidate the core ability to perform EVA.
 ## Resource gathering (new 2D direction)
 
-Asteroid mining, planetary extraction and biological harvesting credit raw material by **integer grams** directly to the player's unified inventory and debit the same mass from the source. Collection is constrained by the one weight cap and shared slots, **not volume**. The authored current sample gathers up to **1 kg/s** in complete interaction intervals. Uncollected mass stays in the source; no raw fragment spheres or carrying are required. See [resource inventory and gathering](../inventory/resource-inventory-and-gathering.md).
+Gathering credits whole items on completed catalog-defined work cycles and atomically debits the same item count from finite sources. Both mass and slot capacity constrain credit; partial work stays source-bound without fractional inventory. No physical fragments or fractional resource credit. See [R1 gathering](../inventory/unified-item-inventory.md#gathering-and-construction).
 
 ## Resource uses
 Resources may be used for:
@@ -135,13 +131,6 @@ Research and technology unlocks should enable:
 - Ship-wide damage and destruction still impact physical occupants through normal survival rules; **do not use old ship-local offline-anchor membership as the sole automatic pod-loss death test**. Compare the active pod's state. Last physical location remains needed for loot/world physics.
 - [D2](../characters/loot-wreck-recovery-d2.md) governs terminal wreck conversion, retained storage and public wreck recovery. Passenger clearance on deliberate structural dismantling, final Core-root recovery and exact salvage yields, recipes and tools remain open. [D1](../characters/character-lifecycle-d1.md) governs pod power, logout grace, primary items and suitless arrival.
 
-## Confirmed personal inventory (updated 2026-11-05)
-
-- A unified 12-slot / 10 kg starting inventory holds raw materials and count-based items. Every item has weight; item stack sizes are defined per type. Weight is the only physical carrying constraint, with no volume checks.
-- Raw-resource quantities and depletion are integer grams, not whole litres. All materials gathered directly into inventory, with atomic source debits.
-- Suits are tierless modular equipment. A basic suit starts equipped, and future drawers, module storage and Gear Crafting Bench follow [spacesuit and hazard rules](../characters/spacesuit-and-hazards.md).
-- Exact equipment masses, suit expansions, extra slots, and weight upgrade recipes remain TBD.
-
 ## Historical localized construction and damage model
 
 These localized damage rules are legacy/deferred. The approved future browser
@@ -164,20 +153,6 @@ velocity and adds the shared fixed 9.81 m/s² radial gravity. Airborne assisted
 existing eye-height surface walking takes over. Exiting influence disables radial
 gravity and preserves accumulated drift. Ship interior gravity overrides this
 mode after re-entry. This does not add orbital physics to ship flight.
-
-### Historical physical planet/ship fragment transfer (#47; superseded for raw resources)
-
-E picks up an aimed fragment on the surface or while walking inside; E releases
-the carried fragment from hand height. Gravity and contact let fragments settle
-on the ground or pile against one another. Doorway
-movement keeps the same carried world entity relative to the player's eye/up
-basis. Releasing inside attaches that physical entity to a ship-local support
-anchor: it moves with the ship while simulated against the cabin deck. Pickup detaches
-it; releasing outside lets it fall onto radial ground.
-Identity, material, mass, and source stay unchanged through repeated trips.
-Current greybox cubes retain world-axis orientation with conservative clearance
-for rotated decks. This adds no abstract inventory, container system, cargo
-containers or backend persistence. Physical fragments now contribute to cached ship mass; see below.
 
 ## Implemented starter flight (#201)
 
@@ -216,44 +191,10 @@ per identity. Mass changes affect force/mass acceleration and preserve velocity.
 The lowered ramp outside the cabin is outside onboard containment. Session
 streaming never removes physical cargo. This does not add abstract inventories.
 
-## Implemented Energy Core (#188)
+## Energy Core and fuel
 
-The configurable starter battery stores 60 GJ, initially 45 GJ (75%). Maximum
-forward/reverse draw is 100 MW/50 MW scaled by signed throttle magnitude.
-Artificial gravity and cockpit instruments independently draw configurable idle
-watts (starter tuning: 100 kW and 10 kW). A full-capacity ten-minute forward-burn
-estimate excludes idle loads; endurance is not a fixed gameplay invariant.
+[R1](../inventory/unified-item-inventory.md#energy-core) governs individual counted fuel positions, J/item, continuous funded conversion, reserve headroom and waiting-fuel withdrawal. The [live starter balance](../navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23) owns numerical values; capacity and generation upgrades are distinct.
 
-Zero energy stops thrust, cockpit controls/display and artificial cabin gravity,
-preserving throttle selection and velocity. Inside gravity never falls back to
-planetary gravity. Charge restoration resumes selected throttle automatically.
-Core transactions can charge and discharge together; requested loads receive
-incoming energy before surplus storage is capped. Fractional joules are retained
-internally. Physical fragment intake/conversion and powered recovery are implemented.
-Assist activation reserves forward watts × duration atomically (800 MJ landing,
-600 MJ takeoff at starter tuning). Reserved energy is isolated from ordinary
-consumers; bus blackout cannot cancel the path. Unused budget is refunded on
-completion, clipped to capacity. Insufficient energy rejects activation.
-
-`advance_with_core_input(delta, incoming_joules)` settles converted energy at a
-step boundary with that step's normal idle/propulsion consumers before storage
-clipping. It preserves exact powered-thrust duration. Conversion timing/rate is
-owned by E03; no continuous charging source is assumed by this task.
-
-## Energy Core generation rate — new 2D design (2026-11-04)
-
-The approved future 2D Core consumes raw resources from its own **50 kg buffer**, with continuous energy output bounded by a fixed maximum generation power in watts. Mass-based batch/yield selection and tie-breaking remain TBD; it pauses when the energy reserve fills and resumes when capacity returns, with unconsumed materials withdrawable. There is no litre/volume storage constraint.
-
-**The maximum generation rate is upgradeable in the future.** Its starting power, tiers, upgrade costs, prerequisites and cap remain **undecided and must be explicitly discussed and defined later**; do not reuse the historical 200 MJ/s native default as an approved 2D rate. See [resource lifecycle](../inventory/resource-inventory-and-gathering.md).
-
-## Historical physical Core fueling (#189; superseded for 2D raw resources)
-
-Carry one fragment to the Core, aim at it within 3 m and press E. Mechanical
-intake works without power, immediately consumes the fragment and removes its
-cargo mass. One fragment processes at a time, automatically, wherever the player
-is. Conversion defaults to 200 MJ/s with material-specific configurable yields
-(iron 1 GJ/kg, rock 0.5 GJ/kg, ice 2 GJ/kg). Discharge continues during conversion;
-excess energy above capacity is wasted and processing never pauses at full charge.
 
 ## Interior blackout movement (#191)
 
@@ -272,85 +213,6 @@ power, then selected nonzero thrust automatically returns even without a seated
 pilot. Steering stops at exhaustion and needs fresh powered input after outage.
 Assisted sequences retain their reserved energy and cannot be overridden.
 
-## Accepted propulsion and Core review (2026-10-14)
-
-These numbered references reconcile the 15-round, 84-decision review with the
-owning gameplay rules above. They supersede the original direct-speed/no-energy
-Phase 0 baseline; historical evidence remains evidence of its original revision.
-The [ship architecture](https://github.com/mr-exception/salimon/blob/8f112bb6e6be9f813174efb47d706a8601930d04/client/ship/architecture.md) owns numerical contracts,
-and [technical architecture](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/technical-architecture.md#flight-update-and-validation-decisions-197)
-owns timing, validation and implementation boundaries.
-
-- **1–8:** Velocity persists independently of orientation, with no speed cap.
-  Ship-local forward/reverse force changes world velocity through total mass;
-  turning alone does not redirect travel. Signed −100..+100% throttle persists
-  after release/seat exit. Reverse is deliberately weaker.
-- **9–13:** This wave has no planetary ship gravity or orbital simulation.
-  Braking is manual reverse thrust; landing requires safe total speed; takeoff
-  retains terminal velocity. Mass affects translation only, not steering inertia.
-  Existing nearby-body EVA gravity remains a distinct character feature.
-- **14–18:** Count dry hull, configured equipment and all physical cargo.
-  Reverse force is 50% of forward; arrows change 1% and repeat while held.
-  Propulsion consumes Core energy; no reaction-mass fuel tank is introduced.
-- **19–24:** Every velocity component counts toward the starter 20 m/s landing
-  limit. Future upgrades may increase it. Show vector/relative speed and braking
-  distance/time. Empty energy prevents thrust/new assistance; watt draw scales
-  with absolute throttle and forward/reverse capacity. Fuel with physical
-  fragments using resource-specific energy ratios.
-- **25–30:** Interact with the Core while carrying one fragment. Its yield is
-  J/kg × material mass, converted at a configurable rate; over-capacity energy
-  is discarded. Reserve assistance energy up front. Future upgrades may improve
-  consumption; no progression/modifier system is implemented here.
-- **31–36:** Loose, held and future stored onboard objects count once. Mass
-  changes immediately affect acceleration without changing velocity or adding
-  recoil. Keep existing physical cargo contacts and permanent one-object carry.
-  Intake accepts one process at a time and keeps processing at full charge,
-  wasting excess. EVA inherits velocity once at exit; later ship acceleration
-  does not tow the player.
-- **37–41, 43–48:** Starter hull is 100 tonnes. Historical 4/2 MN capacities are
-  superseded by #493: 1 N·s/J from funded Core propulsion gives 100/50 MN and
-  1000/500 m/s² dry. Watt demand and resource J/kg remain configuration. Forward draw is 100 MW and reverse 50 MW; battery capacity is 60 GJ,
-  initially 75% (45 GJ). Ten minutes at full charge/max forward is a rough tuning
-  estimate excluding idle, not guaranteed endurance. Thrusters, assistance,
-  artificial gravity and cockpit consume power. Accepted fragments become energy
-  and cease to exist physically. Fixed stepping (42) belongs to technical architecture.
-- **49–54:** Accepted fragments disappear immediately; conversion transfers
-  joules gradually and continues without a nearby/seated player. Gravity and
-  cockpit have independent configurable idle loads. Depletion switches off
-  powered systems while preserving heading, signed throttle and coasting.
-  Restored power automatically resumes the selected nonzero throttle.
-- **55–60:** Without cabin gravity the player floats using EVA-like controls,
-  retaining momentum; loose fragments retain velocity and collide. Cockpit
-  controls wait for power; throttle persists. Manual power management is deferred
-  (58). Charging/discharging operate together on net available energy. A physical
-  Core-local status display includes remaining-runtime information.
-- **61–66:** The Core display blanks at depletion and restarts with power.
-  Interior movement retains momentum; detailed acceleration-induced cabin
-  forces are deferred. Contacts prevent penetration; ship contact response is
-  refined by decisions 74/79 below, with no damage. There are no powerless
-  alternative flight controls. Show velocity magnitude/vector and heading versus
-  travel angle on the cockpit console.
-- **67–71:** Landing/contact reset throttle to zero. Landing permits any heading
-  at total relative speed ≤20 m/s. Normal engine thrust is disabled during
-  assistance and stays zero afterward until changed. Braking estimates use the
-  full vector, orientation, reverse force and cached total mass; misaligned
-  reverse thrust cannot promise a stop. Sweep travel continuously against bodies
-  and terrain to prevent high-speed tunneling.
-- **73–77:** Endurance is an estimate, not a fixed core mechanic. A crash bounces
-  and settles without damage; the pilot requests recovery to standardize the
-  landed pose for takeoff. Proper landing finishes stationary, throttle zero.
-  Float to the Core and insert the carried fragment through normal interaction.
-  Cache mass from entry/exit/consumption events and reconcile explicitly for
-  validation, rather than scanning every flight tick.
-- **79–83 (final collision/recovery clarification):** Rebounds lose velocity until
-  resting in GroundedAfterCrash, distinct from Landed. L requests powered lift,
-  alignment and proper touchdown; the 20 m/s limit still applies. Insufficient
-  energy leaves the ship grounded until refueled. Deduct the entire assistance
-  budget atomically on activation, isolate it from other consumers, and refund
-  unused joules if applicable. Mechanical intake works without electricity and
-  can bootstrap the Core. These final clarifications supersede earlier shorthand
-  about stopping immediately or calling crash contact a stable Landed state.
-
 ## Future upgrades and systems — OUT OF SCOPE for this wave
 
 Future thruster upgrades may change force/efficiency; landing upgrades may raise
@@ -360,19 +222,6 @@ power management, damage, fuel reaction mass and survival consequences are not
 implemented by this wave. Existing configuration seams alone do not constitute progression. The later
 instant Core capacity system is implemented by #548 under its [separate paid-material contract](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/core-upgrades.md). Owner-only multiplayer navigation is a future rule;
 current client-only authority means the powered occupied cockpit.
-
-## Historical native spherical mining (2026-10-15; superseded for raw 2D resources)
-
-> This historical implementation is not the future 2D collecting contract. See [direct gathering](../inventory/resource-inventory-and-gathering.md).
-
-Holding left mouse aimed at a valid deposit grows one sphere at the mining tool's
-front-left, with a configurable per-tool **10 kg** initial cap. Release the sphere
-immediately on mouse-up or loss of valid aim; automatically release at cap and
-start another on continued hold. Depletion releases a smaller final sphere.
-Unequip/interruption also releases. Phase 0 mining consumes no energy. Keep
-single-object carrying and physical mechanical Core feeding. Portable lifecycle,
-conservation, density/radius and sequencing are canonical in the
-[resource contract](https://github.com/mr-exception/salimon/blob/8f112bb6e6be9f813174efb47d706a8601930d04/client/world/resource-contracts.md#spherical-mining-lifecycle-230).
 
 ## Local takeoff and powered handoff (#295)
 
@@ -413,126 +262,10 @@ controller traces and exact portable validation. Native M1 flight/input/EVA
 signoff remains [#312](https://github.com/mr-exception/salimon/issues/312).
 
 
-## Accepted Fabricator contracts (2026-10-19, #336)
+## Fabricator
 
-This section is the canonical gameplay contract for the five approved Fabricator
-Q&A rounds. It authorizes crafting beyond the historical Phase 0 exclusions;
-it does not authorize survival, disk persistence, upgrades or progression gameplay.
-Implementation is staged through #336–#348; documentation is not playable delivery.
+Use [R1 counted machine recipes](../inventory/unified-item-inventory.md#fabricator-and-gear-crafting-bench), authoritative paid processing, one active job and explicit output claim. Current implementation owners are listed in [online panel status](../../implementation/current-client-status.md#online-ship-and-inventory-panels).
 
-| Round | Approved behavior |
-| --- | --- |
-| 1 — Products and collection | Start with medkits and food rations. Basic blueprints are unlocked by default; future advanced blueprints have unlock requirements. Select a recipe and positive quantity, then collect finished output from the physical tray. Three food slots and two medical slots are separate from equipment and physical carrying. |
-| 2 — Raw storage and reservation | One universal port accepts resource fragments. Store at most 20 kg of each material. Consume the entire inserted fragment, discard overflow, and provide no raw withdrawal. Deduct/reserve all ingredients for the requested quantity atomically at enqueue; reject insufficient materials without mutation. |
-| 3 — Work scheduling | Fixed recipe durations and continuous Core watts, one operation at a time in strict FIFO order. Blackout pauses progress without losing it; power restoration resumes. Add/cancel jobs; cancellation never refunds inputs. The single occupied output tray blocks production, including the next unit of a multi-unit request. Work continues while the player is away whenever powered. |
-| 4 — Physical interaction and UI | Wall-integrated module, universal insertion port, physical monitor and output tray. E opens its interface. Dedicated food/medical HUD slots remain separate from the five-slot equipment toolbar. Consumable selection is owned by the hold-Q wheel (#377); M/N consumption is retired. |
-| 5 — Final scope | Exactly one item per slot. The Q wheel consumes a specific occupied slot even if a future health/hunger benefit is wasted. Implement item crafting/inventory only; no healing, hunger or health effects. Design persistence boundaries but keep state in memory until the game has persistence. Crafting continues during landing, takeoff and acceleration. Count stored raw resources and physical tray output in ship mass; exclude reserved inputs and carried consumable inventory. Add real raw material identities suitable for food/medicine. Blueprints are data-driven: ingredients, time, watts, output mass/category and unlock requirements. |
-
-### Ownership, commands and snapshots
-
-`salimon-world` owns raw material identity, generation, extraction, physical
-fragments and the single carried world-object slot. The portable
-`salimon-fabrication` crate (introduced by #338) owns validated blueprints, bounded
-raw storage, reservation, queue/progress and its one-item output tray. It depends
-only on world resource contracts and std; never renderer, native IO or ship.
-Runtime owns proximity/aim/E gating, consuming a real world fragment exactly
-once after storage acceptance, Core energy settlement, tray-to-inventory
-transactions, Q-wheel input, and cached ship mass updates. Ship owns electricity and
-its mass ledger. Renderer receives observation DTOs only. Dedicated consumable
-inventory must not enlarge world carrying or equipment capacity.
-
-Typed API (implemented in #338; [crate guide](https://github.com/mr-exception/salimon/blob/8f112bb6e6be9f813174efb47d706a8601930d04/client/fabrication/architecture.md)): `RecipeId`, `JobId`, `Mass`,
-`Ingredient`, validated `RecipeBook`, `Fabricator`, `FabricationCommand` and
-`FabricatorSnapshot`. Commands insert material, enqueue recipe/quantity, cancel
-by job identity and collect tray output. Errors are typed and transactional.
-Snapshots expose stable IDs, raw balances, ordered pending quantities, active
-progress/state, requested watts and tray item; reads never advance simulation.
-Private authoritative state is mutated only through validated methods. A step
-accepts exact elapsed `Duration` and an explicitly powered interval from the
-runtime/Core adapter; no wall clock or cockpit/player dependency participates.
-Power draw applies only while actual work advances. Empty queue, blocked tray
-and blackout consume no crafting watts. Runtime splits at energy/job boundaries
-rather than granting an entire powered frame on the basis of one charged joule.
-
-Use integer mass quanta (milligrams) and `Duration` for the portable ledger;
-convert positive finite world kilograms once at the insertion boundary with an
-explicit rounding policy. Never repeatedly subtract floating-point recipe mass.
-Queue limits are configurable technical bounds, not approved gameplay capacity;
-reject a full queue atomically. Stable monotonic job IDs are never reused.
-
-### Invariants and transactions
-
-- Stored mass is bounded independently per stable world resource identity.
-  Insertion consumes the original fragment and discards overflow only when space
-  remains; a full bin rejects without consuming the carried object (#339).
-- All units' ingredients leave storage together at enqueue. Reserved ingredients
-  are committed costs, cannot be withdrawn and are never credited on cancellation.
-- Only the FIFO head advances. Collecting output frees the tray; no elapsed time
-  accumulated while blocked or unpowered may later be applied as free progress.
-- Cancellation of an active job discards its partial work and remaining units;
-  existing completed tray output survives. Cancelling a waiting job preserves
-  survivors' order. Collection transfers exactly one output or changes nothing.
-- Core interruption, player departure and flight state never reset queued work.
-- Mass accounting intentionally makes an exception to universal physical mass:
-  raw insertion replaces fragment mass with accepted storage mass (overflow lost);
-  enqueue immediately removes all reserved ingredient mass; completion adds only
-  finished tray mass; collection removes tray mass, with no consumable-inventory
-  contribution. Cancellation adds no mass. This is a deliberate simplified rule,
-  not conservation of ship mass or a reason to change other physical cargo.
-  Integration must test every transition and avoid double-counting journal events.
-
-```mermaid
-sequenceDiagram
-    participant R as Runtime
-    participant W as World
-    participant F as Fabricator
-    participant S as Ship ledger
-    R->>W: Read carried fragment
-    R->>F: Validate and insert material
-    F-->>R: Accepted and discarded mass
-    R->>W: Remove original fragment once
-    R->>S: Drain removal, replace stored mass
-    R->>F: Enqueue recipe and quantity
-    F-->>R: Reserve all inputs or typed error
-    R->>S: Update stored mass
-```
-
-```mermaid
-sequenceDiagram
-    participant R as Runtime
-    participant S as Core
-    participant F as Fabricator
-    participant I as Consumable slots
-    R->>F: Read next work boundary and watts
-    R->>S: Settle powered interval
-    R->>F: Advance funded time only
-    F-->>R: Progress or one tray item
-    R->>I: Validate free matching slot
-    R->>F: Collect one item after validation
-    R->>I: Place item; update tray mass
-```
-
-### Data, persistence and tuning boundary
-
-Recipes identify materials by stable world keys and carry fixed quantities,
-duration, watts, finished mass, category and unlock prerequisites. Ration and
-medkit are initially unlocked. Categories/prerequisites permit future expansion;
-no unlock acquisition, upgrade effects or research gameplay is authorized here.
-Proposed starter tuning, **not user-specified or balanced**: ration uses 0.4 kg
-organic biomass + 0.1 kg water ice, 10 seconds at 10 kW, output 0.3 kg; medkit uses
-0.2 kg medicinal compounds + 0.1 kg water ice, 15 seconds at 20 kW, output 0.2 kg.
-Catalog density, distribution, Core yields and technical queue bounds are also
-proposed tunables. Food/medicine inputs must be real world resources, not fake
-crafting-only counters.
-
-Future persistence would version stable recipe/material/job IDs, balances,
-ordered jobs including captured recipe parameters/progress, tray and consumable
-slots. Validate unknown IDs, mass bounds and recipe-version compatibility before
-restoring atomically. Snapshots are observations, not a shipped save format.
-No filesystem/serialization or save/load integration is implemented in this wave.
-Portable domain tests cover reservation, overflow, ordering, power, cancellation,
-tray gates and arithmetic; later runtime tests cover physical intake, power
-settlement, inventory and mass transitions. Native visuals/signoff are separate.
 
 ## Hold-Q consumable wheel (#377)
 

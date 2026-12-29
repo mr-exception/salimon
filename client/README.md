@@ -18,10 +18,7 @@ production loop, supported sample sites, safety/save boundaries and QA coverage.
 
 Use the [2D documentation migration register](../docs/2d-migration-register.md) to distinguish the current browser implementation, approved future mechanics and archived native source contracts.
 
-**2D gathering (#757; weight-only revision):** The continuous Scout/planet browser world uses one **10 kg** weight cap, **12 shared inventory slots**, and **up to 1 kg/s integer-gram** sample gathering with approved survival penalties with atomic local saves. `resourceInventory.ts` also models count-based items with mass and per-type stack sizes (future content). `resourceSession.ts` saves a schema-v13 resource/item/survival/hazard/Scout/site/expedition ledger and migrates valid v1
-litre / v2 gram saves without loss. `resourceLedger.ts` validates exact transfers
-and store mass; future stores require trusted ID/ship/capacity declarations.
-The default world enables the 50 kg Scout Resource Container and deposit/withdraw panel (#784/#785). See [resource design](../docs/resource-inventory-and-gathering.md).
+**Inventory:** Fresh local games and live gameplay use [R1](../docs/specifications/inventory/unified-item-inventory.md): whole item counts, 10 kg / 12 shared slots, no volume limit, and general-purpose Scout Storage. Online actions are server-authoritative; see [online panel status](../docs/implementation/current-client-status.md#online-ship-and-inventory-panels).
 
 The default client is a React + TypeScript + Vite 2D world with a Three.js /
 React Three Fiber panoramic cockpit. Start with [current implementation and legacy
@@ -195,14 +192,14 @@ and compares simultaneous indoor/outdoor captures using the unchanged visual pol
 
 The same world contains a graphite/slate Scout outline, exposed warm cabin,
 cockpit desk and separate chair, bunk, partitioned aft cargo room, Core,
-Fabricator and **50 kg raw-only Resource Container**. Cargo passage (2.6 m) and aft
+Fabricator and **50 kg Scout Storage**. Cargo passage (2.6 m) and aft
 entry (3 m) are open; visible jambs and room boundaries block walking. The
 threshold marks the aft approach. No roof layer, transparency or interior scene
 swap is used. Explicit line metrics keep the desktop SVG viewport on the device-pixel grid.
 The world viewport and translucent caption use rectangular pixel-aligned edges;
 curved ancestor clipping otherwise varies at compositor/capture boundaries. `scoutLayout.ts` owns ship-local named anchors, shared collision/
 visual footprints and storage capacity metadata; Core/Fabricator interactions
-open reachable industrial consoles. The Resource Container opens its transfer panel in the default game.
+open reachable industrial consoles. Scout Storage opens its transfer panel in the default game.
 
 `/?scene=top-down&view=exterior` starts a fresh development world outside the
 Scout to inspect its always-visible interior. The default fixture starts outdoors;
@@ -263,28 +260,8 @@ Marker-kit use, multiplayer and localized damage remain future features; whole-s
 
 ## Gathering and saved expeditions (#757)
 
-In the default world, click **Equip gathering tool**, approach the banded outcrop
-or plate colony and press **E / Gather**. Up to **1 kg** is collected per completed work interval; low hunger/fatigue reduce the rate. See [approved tuning](../docs/browser-survival.md#approved-work-and-action-tuning-799).
-Movement, Escape, loss of reach, stowing the tool or focus loss stops gathering
-and checkpoints source-bound partial work, which survives reload. The HUD shows weight/slot limits,
-separate resource stacks and remaining source mass. A full inventory leaves
-the source's uncollected material intact. No physical fragments or carrying
-simulation are involved.
+Equip the gathering tool, approach a deposit and gather whole items subject to capacity, survival and source-bound work. The [R1 gathering contract](../docs/specifications/inventory/unified-item-inventory.md#gathering-and-construction) and [work tuning](../docs/implementation/browser-survival.md#approved-work-and-action-tuning-799) govern credit and interruptions. Local expeditions save committed state; a reload does not automatically restart gathering. Online persistence follows backend authority.
 
-Completed gram transfers save immediately in this browser. Movement is checkpointed at
-most once per simulated second, at movement stop and on page hide/blur. Reload
-restores location and inventory, never active gathering. Cockpit reloads stand
-beside the chair. A second same-origin tab cannot edit the open expedition.
-Use HTTPS or localhost; blocked storage/invalid saves pause gathering and preserve
-the saved bytes. Data is browser-local; there is no server/cloud/multiplayer save.
-
-`npm test` covers exact grams, weight/slot caps, count-item stacks, interruptions, failed and
-stale writes, malformed/incompatible saves, upgrades, depletion and payload mass.
-The existing Navigation client CI includes `GATHER-1`/`GATHER-2` through
-`npm run test:browser -- --project=cockpit --grep GATHER`, using the built entry,
-real input, reload, competing tabs and repeat screenshot comparisons. Approved
-navigation baselines are unchanged. Machine buffers/transfers, upgrade UI/costs
-and broader resource balance are future work.
 
 ## Controls (desktop mouse and keyboard)
 
@@ -400,69 +377,10 @@ in PR #834; subjective review happens in the deployed version, with separate iss
 for regressions. Automated comparisons, repeats and negative checks remain required.
 Software WebGL does not qualify hardware GPUs.
 
-## Scout container domain (#784)
-
-The default ResourceSession declares `scout:storage`, a 50,000 g raw-only store.
-Exact `deposit(resourceId, grams, revision)` / `withdraw(...)` transactions use
-the shared ledger and atomic save. Schema v5 migrates old v1/v2/v3/v4 expeditions
-without changing source/player mass, and rejects damaged current container data.
-Store mass contributes once to ship simulation independently of player location.
-The default game opens the playable panel described below; the isolated development
-world retains inspection-only fixtures.
-
 ## Scout Storage inspection and transfers (#1044)
 
-Right-click Scout Storage in the starboard aft cargo bay. **Inspect** shows the
-Scout’s contents and 50 kg capacity. **Transfer** approaches the storage fixture
-if needed and opens the two-sided dialog. Within reach, **E** or the **Transfer**
-button opens the same view. **Your Inventory** shows carried items, its own weight
-and used slots. Narrow layouts put the two sides in named tabs.
+Approach Scout Storage, inspect its contents or open the paired storage and player inventory transfer surfaces. Select whole item counts and review the transfer. Mass and slot capacities are displayed; failed or stale transactions leave both inventories unchanged. See [R1](../docs/specifications/inventory/unified-item-inventory.md) and [online panel status](../docs/implementation/current-client-status.md#online-ship-and-inventory-panels).
 
-Choose a raw resource and enter kg to three decimal places. **Store** moves it
-from Your Inventory to Scout Storage. **Take** moves it back. Each direction
-shows available stock and destination space. Confirm the exact reviewed amount.
-Rejection leaves both balances intact. Count items and gear stay in their
-existing inventory and equipment flows.
-
-Escape, Close, window focus loss, resize/hidden state, movement/target range loss
-or cockpit/scene transitions cancel an active transfer draft. Committed transfers
-remain saved. The native modal contains focus, and closing it restores world
-input while ship simulation continues. `ScoutStoragePanel.tsx` owns presentation.
-`resourceContainerInteraction.ts` retains exact-gram draft and confirmation
-authority through the existing save transaction.
-
-`tests/storage.spec.ts` uses the built default entry to mine → enter → deposit →
-withdraw → exit → reload twice, compares original panel/error captures and
-checks a validated prior full-container save, overweight/stale-save errors and a
-narrow viewport. `STORE-UI-3` verifies the production shell at 960×600,
-1280×720 and 1920×1080: focus wrapping/isolation, accessible names/descriptions,
-text contrast, reduced motion, panel-local overflow, repeat originals and a wrong
-checkpoint negative. Captures/measurements are retained in
-[the #829 report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-829/README.md). It is part of the existing cockpit project and full browser CI.
-The player-slot feedback helper is tested with validated synthetic usage; the
-current two-resource/empty-item catalog cannot fill all 12 slots in browser play.
-
-The NAV-1 replay completes a 1,200 ms input window (75 × 16 ms RAF intervals,
-72 fixed 60 Hz ticks) before equality comparison, and asserts that exact tick
-count. A partial 1,088 ms window could quantize to 65 or 66 ticks depending on
-renderer startup phase. The build/browser CI job allows 20 minutes for cold
-Chromium installation plus the full matrix; individual test limits and assertions
-remain in force.
-
-### Generic count items (#786)
-
-The field inventory displays raw kg and registered item counts/kg/shared slots.
-`ResourceSession.changeItem` validates positive integer counts, trusted authored
-weights/stack sizes and an expected revision, then atomically persists the full
-candidate. The production item catalog stays empty until content is approved.
-Schema v5 binds saved definitions to that trusted catalog and migrates valid
-v1–v4 empty-item expeditions without changing raw mass or location.
-
-`tests/items.html` is an explicit non-shipping fixture using the production
-session/HUD with synthetic stack=1/stack=4 definitions and fixture-only controls.
-Run `npx playwright test --project=cockpit items.spec.ts` for mixed inventory,
-overfill, exact removal, reload, narrow layout and repeat/negative captures.
-Normal gameplay has no query flag, controls or item grants from this fixture.
 
 ## Survival clock (#787)
 
@@ -976,7 +894,7 @@ body/coordinates/orientation in flight and across mid-launch/mid-landing restore
 `sites` stores visited region addresses and existing terrain anchors/removals.
 Only trusted original entity definitions can be restored: no saved artwork,
 collider or fabricated source definitions. Required ground/source IDs cannot be
-removed. The single global gram ledger retains original source depletion, player
+removed. The atomic resource ledger retains original source depletion, player
 cargo, Scout stores and partial mining work; new sites never duplicate it or
 permit remote extraction. Local terrain edits stay in their owning region.
 Versions 1–10 migrate without changing original bytes until a successful write.
@@ -1169,113 +1087,14 @@ images intentionally propose the corrected durable-notes wording, with retained
 originals/diffs and unchanged pixel thresholds; appearance review remains with the
 owner. No new monitoring is introduced. CI acceptance awaits the owner's report.
 
-### Energy Core processing (#875)
+### Energy Core and Fabricator
 
-The [active Core contract](../docs/browser-core-fabricator-vertical-slice.md#e03-deterministic-processing-and-power-api-875)
-owns units, fuels, whole-gram eligibility, bounded budget, status and draw order.
-`ResourceSession.advance(world, { watts, paused })` handles one consumer from the
-single world clock; read `corePower` only as the receipt for that invocation.
-Duplicate/rejected calls publish no draw. Fabricator job progress commits in that
-same boundary; the reachable Core console controls fuel transfers.
-
-Focused domain checks: `node --experimental-strip-types --test src/corePower.test.ts src/scoutEnergyCore.test.ts`.
-Built clock/reload checks: `npx playwright test --project=cockpit tests/core-power.spec.ts`.
-The latter also runs in the nightly world regression. Original captures
-and raw saved states stay in ignored test output and existing CI uploads.
-
-
-### Reachable Energy Core console (#876)
-
-Right-click the Energy Core in the Scout engineering compartment and choose
-**Inspect** for the machine readout alone. Use **E** or **Use Energy Core**
-within reach to open the fuel transfer controls and **Your Inventory**. The
-two separately framed surfaces share a modal. Named tabs switch readouts on
-narrow screens. The Core reports eligible fuel in g/kg, the independent 50 kg
-fuel reserve, energy reserve in J, generation and consumer draw in W, and
-processing, empty, full, outage, and save-error states. Rates are the last
-committed 1/60 s receipt, not an estimated steady rate: whole-gram generation
-pulses can exceed 10,000 W for one tick while the existing accumulated conversion
-budget enforces 10,000 W over time. No consumer work means zero draw; flight
-continues to use its independent prototype power.
-
-Select the raw type, enter positive whole grams, then Review deposit/withdrawal
-and Confirm. Drafts do not move resources. Conversion continues on the sole world
-clock during review; confirmation revalidates the exact amount of unconverted
-fuel still available. A depleted request is rejected in full, never silently
-reduced. Other material changes invalidate the reviewed transaction. Escape,
-Cancel transfer, leaving reach, window blur/visibility loss or closing discards
-only the draft. Native modal focus owns typing and Tab; world shortcuts cannot
-move the player behind the console. Committed transfers and conversion are
-atomic and survive reload; rates are unavailable until this session observes a successful simulation tick. Failed/stale storage writes preserve saved bytes.
-
-Focused verification after `npm run build`:
-`node --experimental-strip-types --test src/resourceContainerInteraction.test.ts`
-and `npx playwright test --project=cockpit tests/core-console.spec.ts`.
-The built-production journey gathers material, walks aboard, transfers exact
-grams, exercises cancellation/rejection and verifies material/energy conservation
-through reload. The 960×600, 1280×720 and 1920×1080 matrix retains original,
-repeat, diff, scrolled-control and state JSON evidence under ignored
-`test-results/` / CI artifacts, using the existing pixel policy and a wrong-state
-negative comparison. Original captures remain subject to owner visual review;
-no approved reference is replaced. `tests/core-power.spec.ts` retains sole-clock
-and cockpit continuity coverage. CI artifacts retain the existing 14-day limit.
-
-## Browser Fabricator domain (#877)
-
-`client/src/scoutFabricator.ts` owns the trusted marker-kit recipe and one-job/tray
-state; `resourceLedger.ts` accounts for reserved/transformed mineral and exact
-physical output mass, and `resourceSession.ts` owns revision-bound start/claim,
-Core-paid progress on the existing world clock and schema v16 migration from
-v1–v15. No offline work or post-start cancellation; failed writes preserve the
-previous snapshot. The kit deploys a durable visible field marker (#879). The reachable Fabricator
-console is delivered in #878. See [the E05 contract](../docs/browser-core-fabricator-vertical-slice.md) for numbers, validation and boundaries.
-
-
-### Reachable Fabricator console (#878)
-
-Right-click the Fabricator in the aft cargo room and choose **Inspect** to see
-its recipe, ingredient reserve, job, and output tray. Within reach, press **E**
-or choose **Use Fabricator** to transfer ingredients and collect output with a
-separately framed **Your Inventory** companion. Both surfaces share one modal
-and use named tabs on narrow screens. The field marker recipe remains **1,000 g mineral → one 1,000 g kit**, one slot, **20 simulated
-seconds at 5,000 W / 100,000 J**. The kit can be deployed as described below.
-
-Choose raw material and whole grams, **Review deposit/withdrawal**, then confirm.
-The independent **50 kg input buffer** includes reserved job grams; the table
-shows only unreserved grams available for withdrawal. Start requires the exact
-recipe ingredients and an empty job/tray. **Start fabrication** reserves once;
-there is one active job and no post-start cancellation. The live job shows
-remaining ticks/seconds, reserved grams, real Core reserve and committed draw.
-Power exhaustion pauses work; carry fuel to the Core console to resume.
-
-Completion leaves one item on the **output tray**. **Claim output** deliberately
-moves it to carried inventory using the existing count-item transaction. A full
-weight/slot rejection keeps the tray intact and explains the missing capacity.
-Free capacity through storage/input transfers and retry. Claims save immediately.
-**Escape**, window blur, focus leaving the dialog or loss of reach discards pending
-transfers; committed jobs/trays remain. Typing in the dialog captures walking
-shortcuts. The world continues while the console is open; pause/hidden tabs stop
-the clock, and closed tabs make no fabrication progress. Reload restores the job,
-tray and claimed item without a second output grant.
-
-Built-production acceptance: `CHROMIUM_PATH=/usr/bin/chromium npx playwright test
---project=cockpit tests/vertical-slice.spec.ts tests/fabricator-console.spec.ts` (omit the environment variable
-for Playwright Chromium). The journey starts with a valid prior low-reserve
-expedition, then uses actual keyboard/mouse controls for mine → carry → ship
-storage → Core fuel → input → start → natural power loss → refuel → claim →
-reload. State fixtures supplement that journey with blocked/ready/powered/paused/
-complete/full-cargo states, rejected amounts/reserved withdrawals/claims, stale
-save failures, focus/Escape and 960/1280/1920 DPR-1 reduced-motion captures.
-Original/repeat/diff/state artifacts use ignored `test-results/`; comparisons use
-the shared fixed zero-changed-pixel policy, with a mismatched-state negative.
-The owner retains deployed-version visual review. CI artifacts retain 14 days;
-the PR holds the validation record, with no new committed evidence reports.
+The [R1 machine contract](../docs/specifications/inventory/unified-item-inventory.md#energy-core) governs five individual fuel positions and J/item conversion; the [Fabricator contract](../docs/specifications/inventory/unified-item-inventory.md#fabricator-and-gear-crafting-bench) governs counted recipes, eligible sourcing, one active job, power pauses and explicit output claim. See [live controls and owners](../docs/implementation/current-client-status.md#online-ship-and-inventory-panels).
 
 
 ## Deploy a fabricated field marker (#879)
 
-Mine mineral, deposit 1,000 g in the Fabricator, start its paid 20-second job and
-claim the 1 kg kit. Walk outdoors, open **Field inventory (I)**, choose **Deploy
+Craft a field marker kit using the counted Fabricator recipe and claim its output. Walk outdoors, open **Field inventory (I)**, choose **Deploy
 field marker**, enter a name and **Confirm deployment**. One kit moves from your
 carried inventory into a permanent surface marker; it frees 1 kg and one slot.
 A flag cue shows its physical location. No reclaim or equip slot is provided.
@@ -1308,36 +1127,10 @@ traces and canonical state in ignored `test-results/` and existing 14-day CI
 artifacts. No changed approved baseline is implied; owner visual review remains.
 
 
-## Combined Core/Fabricator acceptance (#880)
+## Machine integration verification
 
-`tests/vertical-slice.spec.ts` owns the actual-control journey formerly named
-FAB-UI-1: mine 2 kg, store/withdraw, fuel, reserve 1 kg, exhaust power, refuel,
-complete/claim, deploy/rename/guide to the marker, enter/exit the panoramic cockpit
-and reload. Its only journey seed is a domain-admitted prior expedition with
-5 kJ reserve, to make a real outage reproducible without waiting for long depletion.
-No test command adapter, item grant or production query backdoor drives the route.
-Pause/hidden-document/reload checks run during the interrupted job. Hidden state
-is injected through the real visibility handler; it does not prove OS minimize behavior.
+Consult the [current client status](../docs/implementation/current-client-status.md#online-ship-and-inventory-panels) and [R1 validation](../docs/specifications/inventory/unified-item-inventory.md#validation) for current integration requirements. Run the relevant domain/browser tests against the exact head; local fixtures do not establish online acceptance.
 
-After `npm ci --no-audit --no-fund`, run `npm test`, `npm run build`, then:
-
-```sh
-npx playwright test --project=cockpit tests/vertical-slice.spec.ts tests/fabricator-console.spec.ts
-npm run test:browser:smoke
-```
-
-Set `CHROMIUM_PATH` only to reuse a compatible installed Chromium. Optional
-`SALIMON_SLOW_BROWSER=1` batches walking ticks without changing physics/tolerances.
-`SALIMON_EVIDENCE_DIR=test-results/issue-880/targeted` isolates originals, traces,
-canonical conservation snapshots, save-error and capacity negatives. To inspect a
-trace, use `npx playwright show-trace <path-to-trace.zip>`. Traces omit DOM snapshots
-to avoid duplicating sprites; retained JSON records the authoritative saved states.
-Existing fixed-tolerance console/marker repeat and injected-defect checks remain
-in `fabricator-console.spec.ts`; no approved reference is overwritten.
-
-See [the acceptance matrix and limits](../docs/browser-core-fabricator-vertical-slice.md#e08-built-production-acceptance-880).
-The existing full workflow includes the suite in its cockpit/world group. CI
-outcomes need an exact head/run binding in the PR, separately from local results.
 
 ## Right-click ground movement (#890)
 
@@ -1446,7 +1239,7 @@ Live target ID/frame/position/site, phase, tool, inventory, survival and capabil
 are checked during approach and immediately before dispatch. Door endpoints must
 also be clear of the threshold. A consumed menu-publication receipt prevents a
 replayed selection from restarting mining or toggling a door twice. Gathering
-continues on the sole ResourceSession clock with its exact-gram atomic ledger;
+continues on the sole ResourceSession clock with its atomic item ledger;
 commands never add their own mining ticks or transfers.
 
 New commands/ground movement, WASD, Escape, pause and focus/pointer/scene loss

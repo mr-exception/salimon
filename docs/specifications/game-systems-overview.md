@@ -26,8 +26,8 @@ This list mostly describes long-term direction. See the [current browser status]
 4. **Ship construction** — modular rooms/hull expansion while landed/docked plus interior module placement during flight.
 5. **Ship simulation** — power/Core, propulsion, oxygen, pressure, thermal state, hull, sensors, weapons, damage, maintenance and environmental protection.
 6. **Survival** — oxygen, food, water, temperature, sleep, health, radiation, pressure and stamina; permadeath resets the player's run.
-7. **Unified inventory & cargo** — 12 shared player slots and one 10 kg weight cap for integer-gram raw resources and count-based items with per-item weight/stack sizes; no volume constraints. Ship Resource Containers hold only raw resources, and dedicated suit/module storage has its own tiered slot capacities.
-8. **Mining & gathering** — direct credit of integer grams (1 kg/s current sample) to the unified inventory, with exact persistent source depletion rather than carryable fragments.
+7. **Unified inventory & cargo** — [R1 whole-item inventory](inventory/unified-item-inventory.md): 12 shared player slots and 10 kg starting weight cap, trusted integer-gram unit masses and per-item stack sizes, no volume constraints. General-purpose Scout Storage accepts eligible items and gear.
+8. **Mining & gathering** — atomic whole-item credit on each completed catalog-defined work cycle, with exact counted source depletion rather than fractional material or carryable fragments.
 9. **Processing & crafting** — refining raw resources, repair kits, survival supplies, construction materials, ammunition, equipment and modules.
 10. **Research & progression** — technologies that improve propulsion, modules, weapons, tools and environmental survivability, allowing farther travel.
 11. **World simulation** — real astronomical data where practical, realistic orbital motion, fictional fill content, sectors/snapshots and deterministic catch-up.

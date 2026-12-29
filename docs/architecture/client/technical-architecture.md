@@ -43,7 +43,7 @@ advances the clock. Opening requires a validated grounded site; flight and maneu
 retain the sealed barrier. Open-top cutaway artwork has no pressure meaning.
 `topDownInteraction.ts` owns swept collision and stable-ID nearby selection/reach;
 entity-local footprints match the artwork. `cockpit.ts` owns local owner control,
-one-chair reservation and power/view transitions. The Core/Fabricator resource slice has since delivered paid processing; see its [contract](../../implementation/browser-core-fabricator-vertical-slice.md). the Scout Resource Container domain (#784) and
+one-chair reservation and power/view transitions. The Core/Fabricator resource slice has since delivered paid processing; see its [R1 machine contract](../../specifications/inventory/unified-item-inventory.md#energy-core). Scout Storage and
 confirmed transfer UI (#785) are enabled. Mining and durable local saves use the resource owners below;
 Server authority remains future work.
 
@@ -101,49 +101,12 @@ currently retains local simulation and local saves.
 
 ## Implemented architecture
 
-### Browser resource gathering (#757)
+### Browser inventory, gathering and machines
 
-`resourceInventory.ts` owns exact integer-gram arithmetic, the 10 kg / 12-slot
-player inventory and count-item per-type stack limits. Volume is not a limit.
-`resourceLedger.ts` owns complete source/player/store conservation and exact
-revision-checked transfers; trusted store declarations validate saved identity
-and gram capacity. The default session declares the 50 kg Scout store in `scoutResourceContainer.ts`.
-`resourceSession.ts` composes the existing world interaction/tick path, a versioned
-sample gram/source catalog, atomic v5 inventory/item-definition/store/depletion/location saves with v1/v2/v3/v4 migration, validated
-restore and derived player/ship resource payload. `TopDownView.tsx` owns tool/UI
-actions and the exclusive browser save lock. Resource state never enters the
-SVG art or collision owners. Unit/integration coverage is in
-`resourceInventory.test.ts`/`resourceSession.test.ts`; `tests/gathering.spec.ts`
-drives the built production entry and retains repeat screenshots in existing CI.
-See [the resource contract](../../specifications/inventory/resource-inventory-and-gathering.md) for save/failure
-semantics and unsupported machine/server features.
+[R1](../../specifications/inventory/unified-item-inventory.md) governs whole-item inventory and stable equipment identities. Quantities are positive whole counts; grams are physical mass only. For online operations, the [panel and command registry](../../implementation/current-client-status.md#online-ship-and-inventory-panels) identifies the actual server-authoritative integrations. Local test journeys use the resource session and atomic ledger, with exact source work and capacity checks; do not treat local save schemas as live backend requirements.
 
-The Scout raw-store declaration is owned by `scoutResourceContainer.ts`, bound to
-the existing `scout:storage` ship-local anchor and 50,000 g metadata. Default
-ResourceSession commands persist it atomically in schema v7; v3 saves acquire
-the previously absent container empty, while v4 missing data fails closed.
-`resourceContainerInteraction.ts` owns reachable world admission, revision-bound
-drafts and consume-once confirmation (arrival location is checkpointed before
-a draft captures its revision); `ResourceContainerPanel.tsx` owns the native
-modal and exact gram/derived kg presentation. TopDownView integrates cancellation
-with the existing input/focus/scene path while retaining simulation state.
+Hazard arithmetic is owned by shared `core/src/survival/hazards.ts` and reduced rational `core/src/crafting/exact.ts`. See [spacesuits and hazards](../../specifications/characters/spacesuit-and-hazards.md) and [browser hazard invariants](../../implementation/browser-hazards.md).
 
-
-Hazard arithmetic (#788) is owned by the shared `core/src/survival/hazards.ts` and reduced rational
-`core/src/crafting/exact.ts`. `core/src/survival/survival.ts` applies hazard damage inside the sole 60 Hz loop before healing;
-`resourceSession.ts` commits exact HP/exposure/budgets in schema v7 before
-publication. See [browser hazard invariants](../../implementation/browser-hazards.md) and the explicit,
-separately built `tests/hazards.html` fixture; normal gameplay has no sources or
-modules. Equipment, planetary sampling and unspecified categories remain future.
-
-Generic count items (#786) use `registerCountItems` for immutable, fully validated
-trusted definitions and `ResourceSession.changeItem` for revision-checked exact
-add/remove under the same atomic persistence boundary. The session catalog flows
-through gathering, storage capacity previews, payload and the unified HUD.
-Schema v5 binds saved definitions to trusted authored metadata; older valid saves
-have no count items and migrate without guessing weights. `countItemSession.test.ts`
-and the non-shipping `tests/items.html`/`items.spec.ts` cover these paths. The
-production catalog remains empty pending content approval.
 
 ## Future orbital navigation
 

@@ -6,7 +6,7 @@ status: mixed-contract
 
 # Canonical planetary generation and multi-seed world identity
 
-> **R1 approved future target:** [Unified item inventory](../inventory/unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
+Inventory and machine quantities follow [R1](../inventory/unified-item-inventory.md).
 
 > **Navigation target updated:** [orbital navigation and interactive 3D world view](../navigation/navigation-design.md) supersede earlier future ship-camera and flight-control assumptions. Retain the approved planetary identity, discovery, art, interaction and experience rules that do not conflict.
 

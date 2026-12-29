@@ -20,7 +20,7 @@ The free-flight behavior below applies to the isolated `/?scene=radar` sample.
 
 > **Current browser cockpit access (2026-11-05):** The production 3D panoramic view opens **only from the in-world powered cockpit desk** in the default strict-top-down 2D Scout. Local owner and single-seat admission, seated representation, normal exit-to-standing and forced power-fixture return-to-seated are implemented in `client/src/cockpit.ts` and `TopDownView.tsx`. **Other players seeing the pilot seated, authoritative power failures, reconnect and backend multiplayer are still future contracts.** See [cockpit and reconnect](../specifications/navigation/cockpit-navigation-and-reconnect.md).
 
-> **Current world view:** Scout interiors and the illustrated landing area **are already strict top-down 2D**. The radar remains a separate 3D instrument. [Weight-only gathering and inventory](../specifications/inventory/resource-inventory-and-gathering.md) are playable in the 2D world, not inside the radar.
+> **Current world view:** Scout interiors and the illustrated landing area **are already strict top-down 2D**. The radar remains a separate 3D instrument. [R1 gathering and inventory](../specifications/inventory/unified-item-inventory.md) are playable in the 2D world, not inside the radar.
 
 Status: approved navigation design and prototype scope. This is **not** a claim that the previous Rust/native gameplay, planetary exploration, interiors, Energy Core, or save systems were migrated.
 

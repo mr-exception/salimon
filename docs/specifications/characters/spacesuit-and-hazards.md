@@ -6,11 +6,11 @@ status: mixed-contract
 
 # Spacesuits, gear storage and environmental hazards
 
-> **R1 approved future target:** [Unified item inventory](../inventory/unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
+Inventory and machine quantities follow [R1](../inventory/unified-item-inventory.md).
 
 **Approved contract (#913), 2026-11-26; not an implementation claim.**
 The existing [hazard domain](../../implementation/browser-hazards.md) and
-[Core/Fabricator](../../implementation/browser-core-fabricator-vertical-slice.md) are foundations.
+[R1 machine contract](../inventory/unified-item-inventory.md#fabricator-and-gear-crafting-bench) are foundations.
 Delivery is split across #914–#922. Persistent equipment (#914), ship-only transactions (#915) and raw environmental queries (#916) now have separate source owners; live hazards, the bench and equipment/scanner UI are delivered by #917–#921. See [current browser status](../../implementation/current-client-status.md).
 
 ## Equipment and custody
@@ -32,8 +32,8 @@ older instance. Same-type modules add; different types act independently.
 Durability uses exact rational HP, never a rounded display value.
 
 Every suit/module has one persistent unique identity, trusted definition and
-single ownership location. A module belongs to inventory, module storage, or one
-specific slot on one suit. A suit belongs to inventory, drawer, or the equipped
+single ownership location. A module belongs to inventory, an eligible general-purpose container, or one
+specific slot on one suit. A suit belongs to inventory, an eligible general-purpose container, or the equipped
 location. Stored/carried suits retain installed module identities and durability.
 Destroyed modules become unavailable permanently; preserve tombstone identities
 so reload cannot resurrect/reuse them. Malformed definitions, duplicate IDs,
@@ -48,10 +48,7 @@ Unequipped carried suits and loose modules each use one shared inventory slot.
 A carried suit's mass includes its installed modules. Equipped gear consumes no
 personal carry capacity; all gear aboard, including equipped gear, counts exactly
 once in ship payload. Gear outside Scout does not count aboard. No volume stat.
-The preinstalled tier-1 **Spacesuit Drawer** stores **4** suits (tiers 2/3: **8/12**);
-preinstalled **Protection Module Storage** stores **12** loose modules (tiers 2/3:
-**16/24**). No additional storage mass cap. Actual storage upgrades are deferred.
-The raw-only Resource Container remains separate.
+[R1 storage](../inventory/unified-item-inventory.md#item-and-inventory-model) replaces the predecessor specialized drawer/module storage and raw-only container. General-purpose containers accept loose gear under their trusted mass/slot limits.
 
 Legacy saves gain the starter set exactly once when migrated to the equipment
 schema. Ordinary reload never grants gear. Existing progress, ledger, depletion,
@@ -125,44 +122,10 @@ exposure, equipment budgets/removal and events commit or roll back together.
 
 ## Gear Crafting Bench (#918) and repair (#919)
 
-The existing repair contract below uses grams. [R1](../inventory/unified-item-inventory.md#gathering-and-construction) requires whole-item costs. The provisional 1,000 g mineral unit cannot reproduce the current ceil(requested HP) gram charge on partial repairs. The [fresh R1 playtest recipe](../inventory/unified-item-inventory.md#gathering-and-construction) uses one mineral for up to 1,000 requested HP. Final repair-kit content and balance remain open. The configured browser path debits whole items from carried inventory at the bench and preserves exact requested HP, suit custody and funded progress. Each job records its recipe identity. A recipe supplies exact HP coverage per item, which determines how many whole items are reserved. The gram charge below describes the predecessor bench path.
+The [R1 contract](../inventory/unified-item-inventory.md#fabricator-and-gear-crafting-bench) governs counted recipes, authorized sourcing, one active job, explicit output claim and funded progress. Live recipe definitions are owned by `core/src/crafting/gear-recipes.ts`. Fuel conversion and consumer accounting follow the live power contract.
 
-Preinstall one reachable bench: separate **50 kg raw input**, one job, one output
-item tray, **2 kW active draw**, explicit claim, no cancellation/offline progress.
-Reuse exact reservations/revision checks and Core accounting. On each sole world
-tick, convert Core fuel first, then pay **Fabricator before Gear Crafting Bench**;
-only a fully paid tick progresses its job. Insufficient energy pauses without
-partial progress or double spending. A full tray blocks starting another job;
-full carry leaves output untouched. Unreserved input alone can be withdrawn.
+Repair reserves an unequipped suit identity (including zero HP), attached modules unchanged, and an exact positive requested HP amount no greater than missing durability. The counted recipe uses one mineral per up to 1,000 requested HP; final repair-kit content and balance remain open. No full-health suit or module repair. The suit leaves its source into exclusive bench custody and cannot be equipped, transferred or reserved twice; attached module changes are locked. Actual restoration never rounds up. Power loss pauses work without unpaid restoration. Completion moves the same identity into the output tray, then explicit capacity-checked claim returns it to inventory. Failed writes roll back all endpoints. Repair above zero reactivates a destroyed suit.
 
-| Recipe | Mineral g | Biomass g | Seconds | Output g |
-| --- | ---: | ---: | ---: | ---: |
-| Basic suit | 2000 | 1000 | 60 | 3000 |
-| Temperature T1 | 400 | 100 | 15 | 500 |
-| Radiation T1 | 500 | 0 | 15 | 500 |
-| Poison T1 | 200 | 300 | 15 | 500 |
-| Any T2 module | 1500 | 500 | 30 | 1000 |
-| Any T3 module | 3000 | 1000 | 60 | 1500 |
-
-Recipe input minus output is declared consumed material with no byproduct, never
-extra payload. Claim creates a unique fresh full-durability instance once.
-
-Repair reserves an **unequipped** suit identity (including zero HP), attached
-modules unchanged, and requested missing HP, in the same single-job bench.
-The suit leaves its source into exclusive bench custody; it cannot be equipped,
-transferred or reserved twice. No full-health suit or module repair. Choose exact
-positive rational HP up to missing durability; charge **ceil(requested HP) g
-mineral**, restore only requested HP, no free fractional repair. Progress is
-**20 HP/s**, **2 kW**; at most **1,000 g / 50 seconds**, with a final partial
-tick charge rounded up to the Core’s exact 1/60 J unit and no unpaid restoration.
-The material ceiling and energy ceiling are independent; HP restoration never
-rounds up. The suit must be carried to the bench first; drawer access retains
-its own proximity requirement. Bench custody locks attached module changes too.
-Terminal new-character reset preserves bench-held suit/module identities as
-machine contents across the new character generation. Completion moves the same identity into
-the output tray, then explicit capacity-checked claim returns it to inventory.
-No cancellation; power loss pauses, reload retains custody, failed writes roll
-back all endpoints. Repair above zero reactivates a destroyed suit.
 
 ## Presentation and exclusions
 

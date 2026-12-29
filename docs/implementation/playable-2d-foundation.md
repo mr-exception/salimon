@@ -98,30 +98,13 @@ reviewer or independent execution is claimed.
 | Need | Existing owner / integration surface | Gathering integration |
 | --- | --- | --- |
 | Player movement, collisions and camera | `topDownRuntime.ts`, `topDownInteraction.ts`, `TopDownView.tsx` | Same world and input adapter |
-| Stable source identity | `planetarySite.ts`: `source:landing:mineral:01` and `source:landing:biology:01`, `site:illustrated-landing:v1` | Versioned gram quantities and depletion in `resourceSession.ts` |
+| Stable source identity | `planetarySite.ts`: authored source and site identifiers | Counted deposit identity and depletion in the resource session |
 | Source selection and interaction | `requestInteraction` / `cancelInteraction`, reach tests, stable target ID | Tool action with capacity/success feedback and interruption semantics |
 | Exact spatial locations | `capturePlayerLocation` / `copyPlayerLocation` retain split cells, offsets, facing and frame | Validated durable local save envelope; atomic with inventory/depletion |
 | Ship-local / planet-fixed continuity | `crossScoutEntry`, `convertAnchor`; cockpit seat stays ship-local | Existing frame handoff preserved, payload counted once aboard |
 
-**Gathering (#757):** Equip the gathering tool beside Field inventory, approach either
-source and use **E / Gather**. It collects up to 1 kg/s directly into the player's
-10 kg / 12-slot unified inventory. Movement, Escape or stowing the tool stops it;
-unfinished extraction work is saved per source. Weight and remaining source
-mass are shown in kg; there is no volume limit. Completed transfers, source depletion, capacities
-and frame-relative locations save together in this browser; reload never resumes
-gathering automatically. See [the resource contract](../specifications/inventory/resource-inventory-and-gathering.md)
-for the catalog, transaction and interruption details. The multi-inventory
-ledger foundation (#783) preserves this journey and mining behavior; schema v4
-enables the identified 50 kg Scout Resource Container domain (#784), with
-its playable E/Use deposit/withdraw panel (#785). Schema v5 adds trusted count-item definitions and exact atomic add/remove (#786),
-with count/mass/shared-slot presentation in Field inventory. The production item
-catalog remains empty pending approved content. Schema v6 adds the [active survival clock and HUD](browser-survival.md), 200 HP, pause/background handling and launch-only offline fatigue recovery (#787). Existing v1–v5 saves migrate losslessly under the same key.
+**Gathering:** Equip the gathering tool, approach a source and use **E / Gather**. The [R1 contract](../specifications/inventory/unified-item-inventory.md#gathering-and-construction) governs whole-item credit, source-bound work, interruptions, 10 kg / 12-slot inventory, exact depletion and capacity. Local saves commit completed work and location together; reload never resumes gathering automatically. Online inventory and machines follow [current panel status](current-client-status.md#online-ship-and-inventory-panels).
 
-**Unsupported future features:** loot/machine transfers; actual Core power; Fabricator recipes or
-production; multiplayer/backend authority and reconnect; ship damage/destruction;
-full planetary generation. Visible Core/Fabricator objects are inspection
-placeholders; the Resource Container supports confirmed gram transfers. Gathering reuses this same world and resource-source IDs, with
-integer grams and atomic local persistence; no independent scene was added.
 
 The panoramic cockpit and 2D world share one live `ScoutLocation` (#838).
 Fresh runs remain grounded on Vesper. `ResourceSession.transitionScout` provides
@@ -142,11 +125,8 @@ Synthetic desktop input and
 SwiftShader WebGL qualify the existing cloud path; physical input, hardware GPU,
 mobile/touch, M1/Metal and native performance are unverified separately.
 
-**Container loop (#785):** Mine material, enter through the aft entry and approach
-the starboard Resource Container. Use E, enter positive integer grams, review
-deposit/withdrawal and confirm. Escape/Close/focus loss cancels only the draft;
-committed amounts survive exiting and reload. The built storage browser scenarios
-join the existing cockpit project and retain panel/full/error captures.
+**Storage loop:** Gather items, approach Scout Storage in the cargo bay and open its transfer panel. Review and confirm whole-item counts between titled player and storage surfaces. Reject stale, unauthorized or over-capacity transfers atomically. See [R1](../specifications/inventory/unified-item-inventory.md).
+
 
 ## Viewport and HUD (#803)
 

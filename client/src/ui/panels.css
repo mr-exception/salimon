@@ -183,6 +183,17 @@
   font-size: var(--ui-body);
 }
 
+/* One choice out of a few. The whole row can be clicked, and the radio button itself shows what is chosen. */
+.expedition-ui .ui-choices { display: grid; gap: var(--ui-space-1); }
+.expedition-ui .ui-choice { display: flex; align-items: center; gap: var(--ui-space-3); min-height: 44px; margin: 0; box-sizing: border-box; color: var(--ui-text); font-size: var(--ui-body); padding: var(--ui-space-1) var(--ui-space-3); border: 1px solid var(--ui-surface); border-radius: 4px; background: var(--ui-void); cursor: pointer; }
+.expedition-ui .ui-choice:hover { border-color: var(--ui-muted); }
+.expedition-ui .ui-choice:has(:checked) { border-color: var(--ui-active); background: var(--ui-surface); }
+.expedition-ui .ui-choice:has(:focus-visible) { outline: 2px solid var(--ui-active); outline-offset: 2px; }
+.expedition-ui .ui-choice > input { flex: none; width: 18px; height: 18px; margin: 0; outline: none; accent-color: var(--ui-active); }
+.expedition-ui .ui-choice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.expedition-ui .ui-choice small { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--ui-space-3); color: var(--ui-muted); font-size: var(--ui-small); }
+.expedition-ui .ui-choice:has(:checked) small { color: var(--ui-text); }
+
 .expedition-ui .ui-tabs { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-bottom: 10px; }
 
 /* A short prompt over the world or the cockpit. It is no dialog and takes no focus. */

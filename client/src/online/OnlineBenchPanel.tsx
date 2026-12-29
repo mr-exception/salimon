@@ -28,11 +28,9 @@ export function OnlineBenchPanel({ requests, onClose, onCue }: OnlinePanelProps)
   if (!cargo || !ship) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
   const ingredients = COUNTED_GEAR_INGREDIENTS[recipeId]!
   const module = <>
-    <section className="fabricator-readout" aria-label="Job and output">
-      {/* Only the server knows which modules a repaired suit brings back. */}
-      <MachineJob machine="bench" nameOf={nameOf} requests={requests} state={state}
-        claimed={(load, id) => id === SUIT_REPAIR_ID ? undefined : depositGear(load, [crafted(id)])} />
-    </section>
+    {/* Only the server knows which modules a repaired suit brings back. */}
+    <MachineJob machine="bench" nameOf={nameOf} requests={requests} state={state}
+      claimed={(load, id) => id === SUIT_REPAIR_ID ? undefined : depositGear(load, [crafted(id)])} />
     <section className="fabricator-readout" aria-label="Gear recipe">
       <label>Equipment recipe<select value={recipeId} onChange={event => setRecipeId(event.target.value)}>
         {Object.keys(GEAR_RECIPES).map(id => <option key={id} value={id}>{gearName(id)}</option>)}

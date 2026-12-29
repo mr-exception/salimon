@@ -4,42 +4,49 @@ import { exactCraftingCounts } from '../../../core/src/crafting/craftingSources.
 import { addCountItem } from '../../../core/src/crafting/resourceInventory.ts'
 import { FABRICATOR_RECIPES, FABRICATOR_TICKS, FABRICATOR_WATTS, type FabricatorProductId } from '../../../core/src/crafting/scoutFabricator.ts'
 import { EquipmentTransferDialog } from '../ui/EquipmentTransferDialog.tsx'
+import { WrenchIcon } from '../ui/icons.tsx'
+import { itemIcon } from '../ui/itemIcons.tsx'
+import { Choices, PanelColumn, PanelSection } from '../ui/panels.tsx'
 import { Button } from '../ui/primitives.tsx'
-import { CarriedCargo } from './CarriedCargo.tsx'
 import { itemName } from './cargo.ts'
-import { IngredientList, MachineJob, missingFor, occupied } from './MachineJob.tsx'
+import { enoughFor, IngredientList, MachineJob, MachineStock, missingFor, occupied } from './MachineJob.tsx'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
-import '../fabricatorPanel.css'
-import '../resourceContainer.css'
 
 const title = 'Fabricator', eyebrow = 'Scout / Manufacturing'
-const recipeIds = Object.keys(FABRICATOR_RECIPES) as FabricatorProductId[]
+const work = { seconds: FABRICATOR_TICKS / 60, watts: FABRICATOR_WATTS }
+const recipes = (Object.keys(FABRICATOR_RECIPES) as FabricatorProductId[]).map(id =>
+  ({ id: id as FabricatorProductId, name: itemName(id), icon: itemIcon(id), grams: FABRICATOR_RECIPES[id].grams, ingredients: exactCraftingCounts(FABRICATOR_RECIPES[id].materials, WHOLE_ITEM_CATALOG) }))
 
 export function OnlineFabricatorPanel({ requests, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
-  const [recipeId, setRecipeId] = useState<FabricatorProductId>(recipeIds[0]!)
+  const [recipeId, setRecipeId] = useState<FabricatorProductId>(recipes[0]!.id)
   const { self, blocked } = state, cargo = self?.cargo, ship = self?.ship
   if (!cargo || !ship) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
-  const { materials, grams } = FABRICATOR_RECIPES[recipeId]
-  const ingredients = exactCraftingCounts(materials, WHOLE_ITEM_CATALOG)
-  const module = <>
-    <section className="fabricator-readout" aria-label="Job and output">
-      <MachineJob machine="fabricator" nameOf={itemName} requests={requests} state={state}
-        claimed={(load, id) => addCountItem(load, id, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)} />
-    </section>
-    <section className="fabricator-readout" aria-label="Recipe">
-      <label>Recipe<select value={recipeId} onChange={event => setRecipeId(event.target.value as FabricatorProductId)}>
-        {recipeIds.map(id => <option key={id} value={id}>{itemName(id)}</option>)}
-      </select></label>
+  const { name, grams, ingredients } = recipes.find(({ id }) => id === recipeId)!
+  const busy = occupied(self, 'fabricator'), missing = missingFor(self, ingredients)
+  const module = <PanelColumn>
+    <MachineJob machine="fabricator" nameOf={itemName} work={work} requests={requests} state={state}
+      claimed={(load, id) => addCountItem(load, id, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)} />
+    <PanelSection title="Recipe" icon={<WrenchIcon />}>
+      <Choices label="Recipe" selected={recipeId} onSelect={setRecipeId} options={recipes.map(recipe => {
+        const times = enoughFor(self, recipe.ingredients)
+        return { ...recipe, detail: Object.entries(recipe.ingredients).map(([id, count]) => `${count} ${itemName(id)}`).join(' and '),
+          value: times ? `Enough for ${times}` : 'Not enough material' }
+      })} />
       <IngredientList self={self} ingredients={ingredients} />
-      <p>Makes 1 × {itemName(recipeId)} of {grams / 1000} kg in {FABRICATOR_TICKS / 60} s at {FABRICATOR_WATTS / 1000} kW.</p>
-      <Button unavailable={!!blocked} disabledReason={occupied(self, 'fabricator') ?? missingFor(self, ingredients)}
-        onClick={() => requests.send({ kind: 'start-job', machine: 'fabricator', recipeId, carriedRevision: cargo.revision, shipRevision: ship.revision },
-          `${itemName(recipeId)} started.`)}>Start fabrication</Button>
-    </section>
-  </>
-  return <div className="expedition-ui online-panel resource-container fabricator-console">
-    <EquipmentTransferDialog open title={title} eyebrow={eyebrow} onDismiss={onClose} moduleContent={module} inventoryContent={<CarriedCargo cargo={cargo} />}
-      feedback={<PanelFeedback state={state} />} actions={<RetryAction requests={requests} state={state} />}>{null}</EquipmentTransferDialog>
+    </PanelSection>
+  </PanelColumn>
+  return <div className="expedition-ui online-panel">
+    <EquipmentTransferDialog wide open title={title} eyebrow={eyebrow} onDismiss={onClose} moduleContent={module}
+      inventoryContent={<MachineStock self={self} ingredients={busy || missing ? undefined : ingredients} />}
+      feedback={<PanelFeedback state={state} />} actions={<>
+        <RetryAction requests={requests} state={state} />
+        {/* An output that waits is the main action until it is claimed. */}
+        <Button variant={ship.fabricator.output ? 'secondary' : 'mechanical'} unavailable={!!blocked} disabledReason={busy ?? missing}
+          onClick={() => requests.send({ kind: 'start-job', machine: 'fabricator', recipeId, carriedRevision: cargo.revision, shipRevision: ship.revision },
+            `${name} started.`)}>Start fabrication</Button>
+      </>}>
+      1 × {name} of {grams / 1000} kg in {work.seconds} s at {work.watts / 1000} kW
+    </EquipmentTransferDialog>
   </div>
 }

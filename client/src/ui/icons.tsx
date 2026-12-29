@@ -30,6 +30,7 @@ export const MarkerIcon = () => <Icon><path d="M7 21V3l11 4.5-11 4.5M4 21h6" /><
 export const PlaceIcon = () => <Icon><path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></Icon>
 export const BoxIcon = () => <Icon><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8" /></Icon>
 export const BiomassIcon = () => <Icon><path d="M5 19C4 10 9 4 20 4c0 11-6 16-15 15zM5 19l8-8" /></Icon>
+export const FoodIcon = () => <Icon><path d="M4 9l3-3h10l3 3v9H4zM4 9h16M12 12v3" /></Icon>
 export const SuitIcon = () => <Icon><path d="M8 7a4 4 0 018 0v2a4 4 0 01-8 0zM8 9l-4 3v6h3v3h10v-3h3v-6l-4-3M10 7h4" /></Icon>
 export const SlotIcon = () => <Icon><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /></Icon>
 export const KeyIcon = () => <Icon><circle cx="8" cy="15" r="4.5" /><path d="M11.2 11.8L20 3M16 7l3 3M13.5 9.5l2 2" /></Icon>

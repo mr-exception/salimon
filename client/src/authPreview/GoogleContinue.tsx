@@ -42,7 +42,7 @@ export function GoogleContinue({ transport, entry }: { transport: AccountTranspo
   }, [])
 
   return <div className="account-google">
-    <Button className="account-wide" pending={busy || leaving} unavailable={challenged} onClick={() => { void start('') }}>Continue with Google</Button>
+    <Button variant="secondary" className="account-wide" pending={busy || leaving} unavailable={challenged} onClick={() => { void start('') }}>Continue with Google</Button>
     {leaving && <StatusMessage>Opening Google…</StatusMessage>}
     {challenged && !leaving && <>
       <p>Complete the check to continue with Google.</p>

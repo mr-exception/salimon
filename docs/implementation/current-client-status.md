@@ -20,8 +20,9 @@ own entry in [`tests/offline`](../../client/tests/offline/main.tsx).
 **Menu look (#1415):** [`client/src/menu`](../../client/src/menu/MenuLayout.tsx) holds the layout, sections and entries of the
 [Deep Space menu](../specifications/experience/player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28).
 [`backgrounds.ts`](../../client/src/menu/backgrounds.ts) is the one owner of the three approved pictures. A page loads only its own picture
-and keeps working on a dark color without it. The start screen uses the look with the authentication picture. The separate
-sign-in, lobby, account and settings screens are not built yet. The local test game keeps its own menu (`MenuScreen.tsx`).
+and keeps working on a dark color without it. Before Core has answered, a page loads none. [`Authentication.tsx`](../../client/src/authPreview/Authentication.tsx)
+has the screens without a session (#1416) for the game and the account preview, and [`useAccount.ts`](../../client/src/authPreview/useAccount.ts) their state.
+The separate lobby, account and settings screens are not built yet. The local test game keeps its own menu (`MenuScreen.tsx`).
 Hosting keeps files below `/assets/` for a year, so a changed picture needs a new name. `npm run test:browser:menu` checks
 the built menu without Core, with answers that the [test](../../client/tests/menu/core.ts) gives itself.
 

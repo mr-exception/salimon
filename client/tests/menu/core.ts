@@ -19,3 +19,13 @@ export async function answerAsCore(page: Page, replies: Record<string, Reply | (
   })
   return asked
 }
+
+export const csrf = { status: 200, body: { csrf: 'c'.repeat(43) } }
+export const signedIn = (changes: object = {}): Reply => ({ status: 200, body: {
+  username: 'FixturePilot', emailVerified: true, verificationDeadline: '2027-01-05T12:00:00.000Z', accountAccess: true, gameplayAccess: true, ...changes } })
+
+/** A Turnstile that passes at once, or a script that does not load. */
+export async function answerAsTurnstile(page: Page, works = true) {
+  await page.route('https://challenges.cloudflare.com/**', route => works ? route.fulfill({ contentType: 'application/javascript',
+    body: `window.turnstile={render(element,options){element.textContent='Check passed';setTimeout(()=>options.callback('fixture-captcha'));return options.action},remove(){},reset(){}}` }) : route.abort())
+}

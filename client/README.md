@@ -35,7 +35,11 @@ npm run dev:offline   # the local game
 VITE_ONLINE_API_ORIGIN=https://<core origin> npm run dev   # the online game
 ```
 
-Open the URL Vite prints. `npm run build` produces `dist/`, and
+Open the URL Vite prints. The Vite servers are for this computer only. Do not start them with `--host`, a public address or a tunnel,
+also not in CI: a reachable development server can run code for a stranger ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7), fixed in Vite 7.3.8).
+`scripts/dev-server.test.ts` checks every script and configuration. Production serves the compiled files through Nginx.
+
+`npm run build` produces `dist/`, and
 `npm run build:offline` produces the local game in `.offline-fixture/`. A browser
 only keeps Core's session on an HTTPS client origin that Core allows, so use
 `npm run test:browser:online` to try the online game on one machine.

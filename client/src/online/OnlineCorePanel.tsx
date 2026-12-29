@@ -9,7 +9,7 @@ import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button, Progress } from '../ui/primitives.tsx'
 import { CarriedCargo } from './CarriedCargo.tsx'
 import { denialOf, inventoryOf, itemName } from './cargo.ts'
-import { ModuleService } from './ModuleService.tsx'
+import { ModuleCondition, ModuleService } from './ModuleService.tsx'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 import '../energyCorePanel.css'
 import '../resourceContainer.css'
@@ -36,6 +36,7 @@ export function OnlineCorePanel({ requests, onClose, onCue }: OnlinePanelProps) 
       <StatusMessage label="Core operating status" priority={ship.modules.core.status === 'broken' ? 'error' : 'status'}>{status}</StatusMessage>
       <div className="ui-meter"><span>Energy reserve: {formatEnergy(ship.chargeJ)} / {formatEnergy(ship.capacityJ)}</span>
         <progress aria-label="Energy reserve" value={ship.chargeJ} max={ship.capacityJ} aria-valuetext={`${formatEnergy(ship.chargeJ)} / ${formatEnergy(ship.capacityJ)}`} /></div>
+      <ModuleCondition view={ship.modules.core} />
     </section>
     <section className="core-fuel" aria-label="Core fuel positions">
       <h3>Fuel · {ship.fuel.filter(Boolean).length} / {ship.fuel.length} positions</h3>

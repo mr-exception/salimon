@@ -350,7 +350,7 @@ test('carried items and loose gear can be dropped, and then lie there for anyone
 test('the cockpit plans, starts and stops flights, and says why it cannot', async ({ page }, info) => {
   await open(page, 'cockpit')
   const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name })
-  await expect(dialog.getByRole('region', { name: 'Thrusters condition and upgrades' })).toBeVisible()
+  await expect(dialog.getByRole('region', { name: 'Maintenance and upgrades' })).toBeVisible()
   await expect(button('Plan takeoff')).toHaveCount(0)
   await button('Take the pilot chair').click()
   await expect(feedback(page)).toHaveText('You are in the pilot chair.')
@@ -1033,7 +1033,7 @@ test('the flight controls work without the picture', async ({ page }) => {
 test('the pod warns before a logout that ends in death, and before another character dies', async ({ page }, info) => {
   await open(page, 'pod')
   const dialog = page.getByRole('dialog', { name: 'Stasis pod' }), button = (name: string) => dialog.getByRole('button', { name })
-  await expect(dialog.getByRole('region', { name: 'Stasis Pod condition and upgrades' })).toBeVisible()
+  await expect(dialog.getByRole('region', { name: 'Maintenance and upgrades' })).toBeVisible()
   await dialog.getByLabel('Transfer code').fill('AbCd1234')
   await page.evaluate(() => {
     window.server.told = [{ kind: 'rate-limited', retryAt: '2026-01-01T00:00:00.000Z' },
@@ -1063,6 +1063,100 @@ test('the pod warns before a logout that ends in death, and before another chara
   await button('Stay in the world').click()
   await expect(button('Prepare to log out')).toBeVisible()
   expect((await requests(page)).map(({ kind }) => kind)).not.toContain('confirm-logout')
+})
+
+test('the pod panel tells every state of a pod, its assignment and its condition as they are', async ({ page }) => {
+  await open(page, 'pod')
+  const dialog = page.getByRole('dialog', { name: 'Stasis pod' }), status = dialog.getByRole('region', { name: 'Pod status' })
+  const reading = (name: string) => status.getByRole('listitem').filter({ hasText: name })
+  const show = (pod: SampleServer['pod'], podId: string | null, posture: 'standing' | 'in-pod' = 'standing') => page.evaluate(([pod, podId, posture]) => {
+    const { server } = window
+    server.pod = pod; server.binding = { podId }; server.scout = { ...server.scout, posture }
+    server.publish()
+  }, [pod, podId, posture] as const)
+  const enter = dialog.getByRole('button', { name: /^Enter/ }), noPod = dialog.getByText('No pod is assigned to you.')
+  for (const [pod, podId, state, assignment, entry] of [
+    [{ id: 'pod-1', state: 'own', assigned: true }, 'pod-1', 'Ready', 'Assigned to you', 'Enter the pod'],
+    [{ id: 'pod-1', state: 'broken', assigned: true }, 'pod-1', 'Does not work', 'Assigned to you', undefined],
+    [{ id: 'pod-2', state: 'foreign', assigned: true }, 'pod-1', 'Ready', 'Assigned to someone else', 'Enter and take this pod'],
+    [{ id: 'pod-2', state: 'occupied', assigned: true }, 'pod-1', 'Someone is inside', 'Assigned to someone else', undefined],
+    [{ id: 'pod-1', state: 'foreign' }, null, 'Ready', 'Assigned to nobody', 'Enter and take this pod'],
+  ] as const) {
+    await show(pod, podId)
+    await expect(reading('State')).toContainText(state)
+    await expect(reading('Assignment')).toContainText(assignment)
+    if (entry) await expect(enter).toHaveText(entry)
+    else await expect(enter).toHaveCount(0)
+    await expect(noPod).toHaveCount(podId ? 0 : 1)
+  }
+  await expect(status).toContainText('Condition: 1000 / 1000 points')
+  await expect(reading('Carried Banded mineral')).toContainText('3')
+  // Nothing needs a repair, and work on a pod needs an empty one.
+  await expect(dialog.getByRole('button', { name: /^Restore/ })).toHaveCount(0)
+  await show(undefined, 'pod-1', 'in-pod')
+  await expect(reading('State')).toContainText('You are inside')
+  await expect(dialog.getByRole('region', { name: 'Maintenance and upgrades' })).toHaveCount(0)
+  // Someone ended the assignment while the character was inside.
+  await show(undefined, null, 'in-pod')
+  await expect(reading('Assignment')).toContainText('Not assigned to you')
+  await expect(dialog).toContainText('This pod is not yours any more.')
+})
+
+test('a worn pod is repaired with carried mineral only after the server commits', async ({ page }, info) => {
+  await open(page, 'pod')
+  const dialog = page.getByRole('dialog', { name: 'Stasis pod' }), restore = dialog.getByRole('button', { name: /^Restore/ })
+  await page.evaluate(() => {
+    const { server } = window, { machines } = server.goods, pod = machines.pod!
+    server.goods = { ...server.goods, machines: { ...machines, pod: { ...pod, power: { ...pod.power, durability: Math.round(pod.power.durability * .85) } } } }
+    server.shipRevision++
+    server.network = 'hold'
+    server.publish()
+  })
+  await expect(dialog).toContainText('Condition: 850 / 1000 points')
+  await dialog.getByLabel('Mineral to spend').selectOption('2')
+  await page.screenshot({ path: info.outputPath('pod-worn.png') })
+  await restore.click()
+  await expect(feedback(page)).toHaveText('Waiting for the server.')
+  await expect(dialog).toContainText('Condition: 850 / 1000 points')
+  await expect(restore).toHaveAttribute('aria-disabled', 'true')
+  await page.evaluate(() => window.server.release())
+  await expect(feedback(page)).toHaveText('Stasis Pod repaired.')
+  await expect(dialog).toContainText('Condition: 1000 / 1000 points')
+  await expect(dialog.getByRole('button', { name: 'Upgrade durability' })).toHaveAccessibleDescription('You do not carry enough material.')
+})
+
+test('the pod panel fits every desktop size, and a fatal choice takes the focus and stays in view', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) {
+    await page.setViewportSize({ width, height })
+    await open(page, 'pod')
+    await page.evaluate(scale => {
+      document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale
+      window.server.pod = { id: 'pod-1', state: 'own', assigned: true }
+      window.server.publish()
+    }, scale)
+    const dialog = page.getByRole('dialog', { name: 'Stasis pod' }), where = `${width} at ${scale}`
+    const fit = await dialog.evaluate(el => {
+      const { x, y, right, bottom } = el.getBoundingClientRect()
+      return { inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight, sideways: [el, ...el.querySelectorAll('*')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible').length,
+        columns: new Set([...el.querySelectorAll('.ui-column')].map(column => column.getBoundingClientRect().x)).size }
+    })
+    expect(fit, where).toEqual({ inside: true, sideways: 0, columns: width === 960 && scale === '125' ? 1 : 2 })
+    await page.screenshot({ path: info.outputPath(`pod-${width}-${scale}.png`) })
+    await dialog.getByRole('button', { name: 'Give up my pod…' }).press('Enter')
+    const choice = dialog.getByRole('group', { name: /your character dies for good when it leaves the world/ })
+    await expect(choice).toBeFocused()
+    await expect(choice, where).toBeInViewport({ ratio: 1 })
+    await page.screenshot({ path: info.outputPath(`pod-choice-${width}-${scale}.png`) })
+    await page.keyboard.press('Tab')
+    await expect(choice.getByRole('button', { name: 'Give up my pod' })).toBeFocused()
+    await choice.getByRole('button', { name: 'Keep my pod' }).press('Enter')
+    await expect(choice).toHaveCount(0)
+    await expect(dialog).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    expect(await requests(page)).toEqual([])
+  }
 })
 
 test('an owner without a pod can assign the one in the own Scout, and only the owner can', async ({ page }, info) => {

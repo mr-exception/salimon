@@ -146,7 +146,7 @@ export function OnlineControls({ online, requests, notebook, chart, frame, live,
         </OnlineInventory>
         <OnlineGuidance notebook={notebook} guidance={self?.guidance} />
       </div>
-      {tip && <div className={`ui-context online-hud__tip${onlineGuide.topics[tip].text.length > 200 ? ' online-hud__tip--long' : ''}`}><FirstUseTip topic={onlineGuide.topics[tip]} onDismiss={() => guide.dismiss(tip)} /></div>}
+      {tip && <div className="ui-context online-hud__tip" data-long={onlineGuide.topics[tip].text.length > 600 || undefined}><FirstUseTip topic={onlineGuide.topics[tip]} onDismiss={() => guide.dismiss(tip)} /></div>}
       <div className="online-hud__actions">
         {state.scout?.flight && <OnlineFlightStatus scout={state.scout} flight={state.scout.flight} held={state.scout.owned && !!self?.ship?.autopilot?.held} />}
         <OnlineGathering gathering={self?.gathering} itemId={working && frame.view.objects.get(working)?.deposit?.itemId} onStop={targetId => requests.send({ kind: 'interact', action: 'stop-gathering', targetId }, '')} />

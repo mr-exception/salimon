@@ -95,6 +95,22 @@
   .expedition-ui .ui-dialog--wide > .ui-dialog-content { overflow: visible; }
 }
 
+/* Paired lists: each side scrolls by itself between its title and what stays in view below it. */
+.expedition-ui .ui-dialog.ui-dialog--transfer-wide { width: min(1080px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
+.expedition-ui .ui-dialog--transfer-wide .ui-transfer-surfaces { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: stretch; }
+.expedition-ui .ui-dialog--transfer-wide .ui-transfer-surface { padding: var(--ui-space-4); }
+@media (min-width: 681px) and (min-height: 481px) {
+  .expedition-ui .ui-dialog--transfer-wide[open] { display: flex; flex-direction: column; overflow: hidden; }
+  .expedition-ui .ui-dialog--transfer-wide .ui-transfer-surfaces { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .expedition-ui .ui-dialog--transfer-wide .ui-transfer-surface { display: flex; flex-direction: column; min-height: 0; }
+  .expedition-ui .ui-dialog--transfer-wide .ui-transfer-surface > * { flex: none; }
+  .expedition-ui .ui-dialog--transfer-wide .ui-transfer-surface > .ui-transfer-content { flex: 1 1 auto; min-height: 0; overflow: auto; margin: -6px; padding: 6px; }
+  .expedition-ui .ui-dialog--transfer-wide .ui-dialog-feedback { position: static; padding: 0; background: none; }
+  .expedition-ui .ui-dialog--transfer-wide .ui-dialog-feedback > * { margin: var(--ui-space-3) 0 0; }
+}
+.expedition-ui .ui-dialog--transfer-wide .ui-transfer-content > .ui-capacity:first-child > .ui-meter { margin-top: 0; }
+.expedition-ui .ui-dialog--transfer-wide .ui-dialog-content:not(:empty) { margin-top: var(--ui-space-3); }
+
 /* Columns appear when both have room, at any window size and interface scale. */
 .expedition-ui .ui-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--ui-space-4); align-items: start; }
 .expedition-ui .ui-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-4); }

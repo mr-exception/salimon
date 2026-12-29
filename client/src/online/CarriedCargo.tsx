@@ -1,5 +1,6 @@
 import type { CargoView } from '../../../core/src/gameplay-network/protocol.ts'
-import { Capacity } from '../ui/panels.tsx'
+import { itemIcon } from '../ui/itemIcons.tsx'
+import { Capacity, PanelRow, PanelRows } from '../ui/panels.tsx'
 import { gearName, itemName, looseGear } from './cargo.ts'
 
 /** The inventory side of a machine panel. */
@@ -7,9 +8,9 @@ export function CarriedCargo({ cargo, summary }: { cargo: CargoView; /** Without
   const items = Object.entries(cargo.items), gear = looseGear(cargo)
   return <>
     <Capacity label="Carried weight" {...cargo} />
-    {summary ? null : items.length + gear.length ? <ul className="online-stock" aria-label="Carried items">
-      {items.map(([id, count]) => <li key={id}><span>{itemName(id)}</span><span>×{count}</span></li>)}
-      {gear.map(({ id, definitionId }) => <li key={id}><span>{gearName(definitionId)}</span><span>Carried gear</span></li>)}
-    </ul> : <p>Inventory is empty.</p>}
+    {summary ? null : items.length + gear.length ? <PanelRows label="Carried items">
+      {items.map(([id, count]) => <PanelRow key={id} icon={itemIcon(id)} name={itemName(id)} value={`×${count}`} />)}
+      {gear.map(({ id, definitionId }) => <PanelRow key={id} icon={itemIcon(definitionId)} name={gearName(definitionId)} value="Carried gear" />)}
+    </PanelRows> : <p>Inventory is empty.</p>}
   </>
 }

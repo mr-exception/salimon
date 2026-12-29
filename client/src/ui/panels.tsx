@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type LiHTMLAttributes, type ReactNode } from 'react'
 import { formatCargoKilograms } from '../metricFormat.ts'
 import type { FeedbackPriority } from './feedback.ts'
 import { StatusMessage } from './Feedback.tsx'
@@ -26,12 +26,13 @@ export function PanelSection({ title, icon, status, children }: { title: string;
 export const PanelRows = ({ label, children }: { label: string; children: ReactNode }) => <ul className="ui-rows" aria-label={label}>{children}</ul>
 
 /** One item, reading or service. `children` are its controls. `stacked` puts them below a longer text. */
-export function PanelRow({ icon, name, detail, value, stacked = false, children, 'data-gear-id': gearId }: {
+export function PanelRow({ icon, name, detail, value, stacked = false, drag, children, 'data-gear-id': gearId }: {
   icon?: ReactNode; name: ReactNode; detail?: ReactNode; value?: ReactNode; stacked?: boolean; children?: ReactNode
+  drag?: Pick<LiHTMLAttributes<HTMLLIElement>, 'draggable' | 'onDragStart' | 'onDragEnd'>
   /** The one piece of gear that the row stands for. */
   'data-gear-id'?: string
 }) {
-  return <li data-gear-id={gearId} className={`ui-row${stacked ? ' ui-row--stacked' : ''}`}>
+  return <li {...drag} data-gear-id={gearId} className={`ui-row${stacked ? ' ui-row--stacked' : ''}`}>
     {icon && <span className="ui-row-icon" aria-hidden="true">{icon}</span>}
     <span className="ui-row-name">{name}{detail && <small>{detail}</small>}</span>
     {value !== undefined && <span className="ui-row-value">{value}</span>}

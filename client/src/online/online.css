@@ -102,9 +102,12 @@
 .expedition-ui .online-hud .online-hud__tip { grid-area: tip; justify-self: center; width: min(340px, 100%); pointer-events: none; }
 .online-hud__tip > .first-use-tip { position: static; width: auto; transform: none; zoom: 1; padding: 0; border: 0; background: none; font-size: inherit; }
 .online-hud__tip .ui-button { pointer-events: auto; }
-/* A long tip stays above the character, and its text scrolls. */
+/* A tip stays above the character. Only one whose text may have to scroll takes the pointer there. */
 .online-hud__tip [role=status] { max-height: calc(50cqh - 110px); overflow: auto; }
-.online-hud__tip--long [role=status] { pointer-events: auto; }
+.online-hud__tip[data-long] [role=status] { pointer-events: auto; }
+@container (max-height: 520px) {
+  .online-hud__tip [role=status] { pointer-events: auto; }
+}
 
 /* A window narrower than any supported one still shows everything. */
 @media (max-width: 640px) {

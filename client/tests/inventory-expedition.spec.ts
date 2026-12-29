@@ -1,7 +1,10 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page, type Locator } from '@playwright/test'
 import { RESOURCE_SAVE_KEY, type ResourceSave } from '../src/resourceSession.ts'
 import { SCOUT_RESOURCE_CONTAINER_ID } from '../src/scoutResourceContainer.ts'
 import { scene, waitForWorldCapture, walkBatchedTicks, walkTicks, walkTo } from './worldJourney.ts'
+
+/** The row of an item in one list. */
+const row = (side: Locator, name: string) => side.getByRole('list', { name: /items$/ }).getByRole('listitem').filter({ hasText: name })
 
 test.use({ baseURL: 'http://127.0.0.1:4482' })
 
@@ -62,23 +65,23 @@ test('New journey gathers whole items and commits Scout cargo in the normal buil
   await openStorage()
   const cabinet = dialog.getByRole('region', { name: 'Scout Storage' })
   const player = dialog.getByRole('region', { name: 'Your Inventory' })
-  await expect(cabinet.getByText('0 / 50000 g · 0 / 12 slots')).toBeVisible()
+  await expect(cabinet.getByText('Stored weight: 0 / 50 kg')).toBeVisible()
   const left = (await cabinet.boundingBox())!, right = (await player.boundingBox())!
   expect(right.x - left.x - left.width).toBeGreaterThan(0)
   await player.getByLabel('Banded mineral quantity').fill('0.5')
   await expect(player.getByRole('button', { name: 'Store Banded mineral' })).toBeDisabled()
   await player.getByLabel('Banded mineral quantity').fill('2')
-  await player.getByText('Banded mineral × 2').dragTo(cabinet)
+  await row(player, 'Banded mineral').getByText('Banded mineral').dragTo(cabinet)
   await expect(dialog.getByRole('button', { name: 'Confirm store' })).toBeFocused()
   expect((await saved(page)).stores[SCOUT_RESOURCE_CONTAINER_ID]!.items?.mineral).toBeUndefined()
   await dialog.getByRole('button', { name: 'Cancel transfer' }).click()
   await player.getByRole('button', { name: 'Store 2 Banded mineral' }).click()
   await dialog.getByRole('button', { name: 'Confirm store' }).click()
-  await expect(cabinet.getByText('Banded mineral × 2')).toBeVisible()
+  await expect(row(cabinet, 'Banded mineral')).toContainText('×2')
   await cabinet.getByRole('button', { name: 'Take 1 Banded mineral' }).click()
   await dialog.getByRole('button', { name: 'Confirm take' }).click()
-  await expect(player.getByText('Banded mineral × 1')).toBeVisible()
-  await expect(cabinet.getByText('Banded mineral × 1')).toBeVisible()
+  await expect(row(player, 'Banded mineral')).toContainText('×1')
+  await expect(row(cabinet, 'Banded mineral')).toContainText('×1')
   const committed = await saved(page)
   expect(committed.inventory.items.mineral).toBe(1)
   expect(committed.stores[SCOUT_RESOURCE_CONTAINER_ID]!.items?.mineral).toBe(1)
@@ -100,13 +103,13 @@ test('New journey gathers whole items and commits Scout cargo in the normal buil
   await dialog.getByRole('button', { name: 'Confirm take' }).click()
   await expect(dialog.getByRole('status')).toContainText(/save|storage/i)
   expect(await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)).toBe(beforeFailure)
-  await expect(player.getByText('Banded mineral × 1')).toBeVisible()
-  await expect(cabinet.getByText('Banded mineral × 1')).toBeVisible()
+  await expect(row(player, 'Banded mineral')).toContainText('×1')
+  await expect(row(cabinet, 'Banded mineral')).toContainText('×1')
   await page.reload()
   await ready()
   await openStorage()
-  await expect(cabinet.getByText('Banded mineral × 1')).toBeVisible()
-  await expect(player.getByText('Banded mineral × 1')).toBeVisible()
+  await expect(row(cabinet, 'Banded mineral')).toContainText('×1')
+  await expect(row(player, 'Banded mineral')).toContainText('×1')
   expect(errors).toEqual([])
 })
 
@@ -173,7 +176,7 @@ test('normal New journey gathers the starter locker, repair, and tool recipes', 
   await walkBatchedTicks(page, [], 305)
   await expect(page.locator(`[data-entity="${locker}"]`)).toBeVisible()
   const installed = await open(locker, 'Transfer', 'Utility locker')
-  await expect(installed.getByText('0 / 5000 g · 0 / 2 slots')).toBeVisible()
+  await expect(installed.getByText('0 / 2 slots · 5 kg free')).toBeVisible()
   await installed.getByRole('button', { name: 'Store 1 Banded mineral' }).click()
   await installed.getByRole('button', { name: 'Confirm store' }).click()
   expect((await saved(page)).stores[locker]!.items?.mineral).toBe(1)

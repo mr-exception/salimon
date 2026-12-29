@@ -1,4 +1,7 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator } from '@playwright/test'
+
+/** The row of an item in one list. */
+const row = (side: Locator, name: string) => side.getByRole('list', { name: /items$/ }).getByRole('listitem').filter({ hasText: name })
 
 const url = '/tests/inventory-preview.html'
 const key = 'salimon:inventory-qualification:fresh-v1'
@@ -22,18 +25,18 @@ test('inspect is module-only; split transfers conserve whole stock and unique co
   await expect(player.getByRole('button', { name: /Store mineral/ })).toBeDisabled()
   await amount.fill('2')
   await player.getByRole('button', { name: 'Store 2 mineral' }).click()
-  await expect(cabinet.getByText('mineral × 2')).toBeVisible()
+  await expect(row(cabinet, 'mineral')).toContainText('×2')
   await player.getByRole('button', { name: 'Store Temperature module' }).click()
-  await expect(cabinet.getByText('Temperature module · condition 1000/1')).toBeVisible()
+  await expect(row(cabinet, 'Temperature module')).toContainText('Condition 1000 / 1000 HP')
   await cabinet.getByRole('button', { name: 'Take 1 biomass' }).click()
-  await expect(player.getByText('biomass × 1')).toBeVisible()
+  await expect(row(player, 'biomass')).toContainText('×1')
   await page.screenshot({ path: info.outputPath('scout-storage-and-player-inventory.png') })
   await page.reload()
   await expect(page.getByText('Inventory revision 3')).toBeVisible()
   await page.getByRole('button', { name: 'Transfer cargo' }).click()
-  await expect(cabinet.getByText('Temperature module · condition 1000/1')).toBeVisible()
-  await expect(player.getByText('mineral × 1')).toBeVisible()
-  await expect(player.getByText('biomass × 1')).toBeVisible()
+  await expect(row(cabinet, 'Temperature module')).toContainText('Condition 1000 / 1000 HP')
+  await expect(row(player, 'mineral')).toContainText('×1')
+  await expect(row(player, 'biomass')).toContainText('×1')
 })
 
 test('two views reject stale writes and a failed browser write leaves both sides unchanged', async ({ page, context }) => {
@@ -69,5 +72,5 @@ test('narrow transfer keeps named sides accessible', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Your Inventory' })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('button', { name: 'Store 1 mineral' }).click()
   await page.getByRole('tab', { name: 'Scout Storage' }).click()
-  await expect(page.getByRole('tabpanel', { name: 'Scout Storage' }).getByText('mineral × 1')).toBeVisible()
+  await expect(row(page.getByRole('tabpanel', { name: 'Scout Storage' }), 'mineral')).toContainText('×1')
 })

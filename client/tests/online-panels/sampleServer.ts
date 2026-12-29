@@ -93,7 +93,16 @@ export class SampleServer implements PanelServer, NotebookServer {
   trading: Pick<OwnState, 'trade' | 'tradeEnd'> = {}
   theirs: ResourceInventory = { ...startingResourceInventory(), items: { biomass: 5 } }
   characterId = 'run-1'
+  health = 200
+  hunger = 1
   fatigue = 1
+  /** The tool in hand and what it works on. */
+  gathering: OwnState['gathering']
+  route: OwnState['route']
+  /** Items of the outcrops within reach in the picture of the world, nearest first. */
+  outcrops: readonly string[] = []
+  /** Whether first-use tips are on. */
+  tips = false
   /** Where the character stands, and what that does to it. */
   surroundings: Pick<OwnState, 'climate' | 'exposure'> = {}
   inReach = true
@@ -203,7 +212,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     const { inventory, stores, machines } = this.goods
     const opened = Object.values(stores).filter(({ id }) => id !== lockerStoreId(shipId) || lockerBuilt(machines.locker))
     const self: OwnState = { characterId: this.characterId, lastProcessedInputSequence: '0', cargo: cargoView(inventory, this.carriedRevision),
-      ...(this.loot.length && { loot: this.loot }), ...(this.wreck && { wreck: this.wreck }), ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: 200, hunger: 1, fatigue: this.fatigue }, ...this.surroundings,
+      ...(this.loot.length && { loot: this.loot }), ...(this.wreck && { wreck: this.wreck }), ...(this.toolUpgrades.length && { toolUpgrades: this.toolUpgrades }), vitals: { health: this.health, hunger: this.hunger, fatigue: this.fatigue }, ...(this.gathering && { gathering: this.gathering }), ...(this.route && { route: this.route }), ...this.surroundings,
       notebook: { marks: String(this.marks.revision), visits: String(this.visits.revision), markers: String(this.markers.revision) },
       ...(this.followed && { guidance: { markerId: this.followed, distanceM: 0, direction: [0, 0] } }), ship: this.#ship(),
       ...(this.binding.podId && { podId: this.binding.podId }), ...(this.pod && { pod: this.pod }), ...this.offers,

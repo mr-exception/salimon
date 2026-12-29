@@ -32,4 +32,13 @@ export const SuitIcon = () => <Icon><path d="M8 9V7a4 4 0 018 0v2a4 4 0 01-8 0zM
 export const BoxIcon = () => <Icon><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8" /></Icon>
 export const SlotIcon = () => <Icon><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /></Icon>
 export const KeyIcon = () => <Icon><circle cx="8" cy="15" r="4.5" /><path d="M11.2 11.8L20 3M16 7l3 3M13.5 9.5l2 2" /></Icon>
+export const FoodIcon = () => <Icon><path d="M7 3v7M4 3v4a3 3 0 006 0V3M7 10v11M17 21v-7h-3V8c0-3 1-5 3-5z" /></Icon>
+export const RestIcon = () => <Icon><path d="M20 14.5A8.500 8.500 0 019.500 4 8.500 8.500 0 1020 14.500z" /></Icon>
+export const ToolIcon = () => <Icon><path d="M5 20L15 8M8 5c5-2 10 1 12 6M12.500 6.500l4.500 3.500" /></Icon>
+export const TemperatureIcon = () => <Icon><path d="M10 14V5a2 2 0 014 0v9a4 4 0 11-4 0zM12 9v8" /></Icon>
+export const WarningIcon = () => <Icon><path d="M12 4l9 16H3zM12 10v5M12 17.500v.5" /></Icon>
+export const MenuIcon = () => <Icon><path d="M4 7h16M4 12h16M4 17h16" /></Icon>
+export const HelpIcon = () => <Icon><circle cx="12" cy="12" r="9" /><path d="M9.500 9.500a2.500 2.500 0 115 0c0 2-2.500 2-2.500 4M12 16.500v.5" /></Icon>
+export const SettingsIcon = () => <Icon><path d="M4 7h8M17 7h3M4 17h3M12 17h8" /><circle cx="14.500" cy="7" r="2.500" /><circle cx="9.500" cy="17" r="2.500" /></Icon>
+export const KeysIcon = () => <Icon><path d="M3 7h18v10H3zM7 11h.5M12 11h.5M17 11h.5M8 14h8" /></Icon>
 export const ClockIcon = () => <Icon><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></Icon>

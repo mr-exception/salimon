@@ -92,6 +92,8 @@ export const onlineText = {
   resend: 'Send the email again',
   leave: 'Leave world',
   help: 'Help',
+  menu: 'Menu',
+  goesOn: 'The world goes on while this is open.',
   leaveTitle: 'Leave the world?',
   leaveWarning: 'You are not logging out through your pod. Everything your character carries and wears stays behind where it stands, and anyone can take it. To log out safely, do it in your pod.',
   leaveWithoutPod: 'You have no pod. Your character dies for good if you leave.',

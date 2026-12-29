@@ -3,7 +3,7 @@ import { ResourceSession } from '../src/resourceSession.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
 import { createTopDownState } from '../src/topDownRuntime.ts'
 import { decodeGameplayCommand } from '../../core/src/gameplay-network/protocol.ts'
-import { join, live, ownId } from './online-world/players.ts'
+import { join, live, openFromMenu, ownId } from './online-world/players.ts'
 
 /** A journey that the previous client could continue. */
 function localJourney() {
@@ -50,7 +50,7 @@ test('AC-1 AC-3 a reload keeps the session, and a sign-out ends it at every addr
   const { page } = player
   const id = ownId(player)
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openFromMenu(player, 'Settings')
   const settings = page.getByRole('dialog', { name: 'Settings' })
   await settings.getByText('Accessibility', { exact: true }).click()
   await settings.getByLabel('Interface scale').selectOption('125')

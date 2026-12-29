@@ -161,7 +161,7 @@ online game offers. A tip appears where its action is possible, one at a time,
 and stays away while a window or a connection notice is open. Its progress is a
 browser preference, separate from the local game's, and Core never learns of it.
 
-Help (F1) opens the field manual, the control reference and the reset. The
+Help (F1, or in the menu of the HUD) opens the field manual, the control reference and the reset. The
 setting to show prompts is the shared General preference.
 [`guide.ts`](../../../client/src/online/guide.ts) owns the topics and their
 conditions.

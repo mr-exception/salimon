@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
-import { canonical, freshWorld, join, live, ownId, time, travel, type Player } from './online-world/players.ts'
+import { canonical, freshWorld, join, live, openFromMenu, ownId, time, travel, type Player } from './online-world/players.ts'
 
 const pod = ({ page }: Player) => page.getByRole('dialog', { name: 'Stasis pod', exact: true })
 const press = (player: Player, name: string) => pod(player).getByRole('button', { name, exact: true }).click()
@@ -54,7 +54,7 @@ test('a traveler takes the pod of a sleeping character after a warning, and lose
   await expect(feedback(host)).toHaveText('You are in the pod. It is yours now.')
   await expect(guest.page.getByText('You have no pod. If you leave the world, your character dies for good.')).toBeVisible()
   await guest.page.screenshot({ path: info.outputPath('pod-lost-1280x800.png') })
-  await guest.page.getByRole('button', { name: 'Leave world' }).click()
+  await openFromMenu(guest, 'Leave world')
   await expect(guest.page.getByRole('dialog', { name: 'Leave the world?' })).toContainText('You have no pod. Your character dies for good if you leave.')
 })
 
@@ -71,7 +71,7 @@ test('an owner without a pod gives the one in its Scout to a friend, and the sle
   await expect(sleeper!.page.locator('.online-notice')).toContainText('You logged out safely')
 
   const transfer = friend!.page.getByRole('dialog', { name: 'Stasis transfer', exact: true }), choose = (name: string) => transfer.getByRole('button', { name }).click()
-  await friend!.page.getByRole('button', { name: 'Stasis transfer' }).click()
+  await openFromMenu(friend!, 'Stasis transfer')
   await choose('Create a code')
   const code = (await transfer.locator('.transfer-code strong').textContent())!
   await travel(host!, berth)

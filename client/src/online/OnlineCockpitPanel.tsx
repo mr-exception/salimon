@@ -46,7 +46,7 @@ const stopped: Readonly<Partial<Record<FlightStatus, string>>> = { meeting: 'The
 
 /** Only what Core reports about a ship that is away from its site. */
 export function OnlineFlightStatus({ scout, flight, held }: { scout: AboardScout; flight: OnlineFlight; held?: boolean }) {
-  return <p className="flight-status">{situationOf(flight, besideScout(scout)?.wreck)} · Altitude {formatDistance(flight.altitudeM)} · Speed {formatSpeed(flight.speedMps)}{flight.spin && ` · Turning ${degreesPerS(flight.spin)}° each second`}{held && ' · The flight queue waits for you'}</p>
+  return <p className="ui-context flight-status">{situationOf(flight, besideScout(scout)?.wreck)} · Altitude {formatDistance(flight.altitudeM)} · Speed {formatSpeed(flight.speedMps)}{flight.spin && ` · Turning ${degreesPerS(flight.spin)}° each second`}{held && ' · The flight queue waits for you'}</p>
 }
 
 /** What Core last reported about the flight, the energy and the thrusters. */

@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from 'react'
 import { resendVerification } from '../authPreview/AccountHelp.tsx'
-import { AnonymousRequest } from '../authPreview/ActionForm.tsx'
+import { AccountRequest } from '../authPreview/ActionForm.tsx'
 import type { PreviewAccount } from '../authPreview/session.ts'
 import type { AccountState } from '../authPreview/useAccount.ts'
 import { MenuNav } from '../menu/MenuLayout.tsx'
@@ -33,7 +33,7 @@ export function Lobby({ account, details, headingRef, returnedFrom, onPlay, onAc
       <Button pending={checking} onClick={() => { void account.recheck() }}>{onlineText.checkAgain}</Button>
       <details>
         <summary>{onlineText.resend}</summary>
-        <AnonymousRequest action={resendVerification} transport={account.transport} />
+        <AccountRequest action={resendVerification} transport={account.transport} />
       </details>
     </div>}
     <MenuNav label={menuText.title}>

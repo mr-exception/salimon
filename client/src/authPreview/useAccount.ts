@@ -52,9 +52,9 @@ export function useAccount(origin: string, entry: GoogleEntry) {
     setScreen(next)
     leaveReturn(entry)
   }
-  function signedOut() {
+  function signedOut(message?: string) {
     setSession({ kind: 'anonymous' })
-    open('sign-in')
+    open('sign-in', message ? { text: message } : undefined)
   }
 
   return {

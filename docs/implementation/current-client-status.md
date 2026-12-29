@@ -24,7 +24,9 @@ and keeps working on a dark color without it. Before Core has answered, a page l
 has the screens without a session (#1416) for the game and the account preview, and [`useAccount.ts`](../../client/src/authPreview/useAccount.ts) their state.
 After the sign-in, [`OnlinePlay.tsx`](../../client/src/online/OnlinePlay.tsx) opens the lobby (#1417). Only **Enter the world** opens a
 connection. A player without access reads the reason there and can check again or ask for the verification email. Every way out of the
-world leads back to the lobby, which asks Core for the session again. The separate account sections and settings pages are not built yet. The local test game keeps its own menu (`MenuScreen.tsx`).
+world leads back to the lobby, which asks Core for the session again. [`AccountPage.tsx`](../../client/src/authPreview/AccountPage.tsx) (#1418) has
+the parts Profile, Security, Connected accounts and Delete account, for the game and the account preview. Core tells the client neither the
+email address nor whether a password or Google is linked, so the page says that instead of guessing. The separate settings pages are not built yet. The local test game keeps its own menu (`MenuScreen.tsx`).
 Hosting keeps files below `/assets/` for a year, so a changed picture needs a new name. `npm run test:browser:menu` checks
 the built menu without Core, with answers that the [test](../../client/tests/menu/core.ts) gives itself.
 

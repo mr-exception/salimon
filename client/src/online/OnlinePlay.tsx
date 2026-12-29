@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type Ref } from 'react'
 import { Authentication } from '../authPreview/Authentication.tsx'
-import { SignedInAccount } from '../authPreview/SignedInAccount.tsx'
+import { AccountPage } from '../authPreview/AccountPage.tsx'
 import { useAccount, type AccountState } from '../authPreview/useAccount.ts'
 import { useAudioPreferences } from '../audio/ExpeditionAudio.tsx'
 import { MenuLayout, MenuNav, MenuSection } from '../menu/MenuLayout.tsx'
@@ -73,8 +73,7 @@ function Menu({ account, page, returnedFrom, headingRef, onOpen }: {
     {dialogs}
   </MenuLayout>
   if (page === 'account') return <MenuLayout background="account-settings" {...frame}>
-    <Button variant="secondary" className="menu-back" onClick={() => onOpen('lobby')}>{onlineText.backToMenu}</Button>
-    <SignedInAccount account={account} headingRef={headingRef} />
+    <AccountPage account={account} details={session.account} headingRef={headingRef} onBack={() => onOpen('lobby')} />
   </MenuLayout>
   return <MenuLayout background="lobby" {...frame}>
     <Lobby account={account} details={session.account} headingRef={headingRef} returnedFrom={returnedFrom}

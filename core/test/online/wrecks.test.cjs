@@ -59,6 +59,7 @@ test('two people board a wreck, share exactly what it holds and leave again, als
   assert.deepEqual(total(records), { mineral: 6, biomass: 4 })
   assert.deepEqual(inside(first.client, wreckId).sort(), records.map(({ _id }) => 'loot:' + _id).sort())
   assert.equal(first.client.last().self.loot, undefined)
+  assert.equal(first.client.last().self.wreck, undefined)
 
   const walk = async ({ client }, frameId, spot, route = 'arrived') => assert.equal(await walkRoute(client, frameId, spot), route)
   // Standing close outside the hull reaches nothing.
@@ -69,6 +70,10 @@ test('two people board a wreck, share exactly what it holds and leave again, als
   for (const { client, runId } of finders) {
     await client.see(({ self }) => self.loot)
     assert.ok(inside(client, wreckId).includes(runId))
+    // The wreck and its contents share one grade and end.
+    const { loot, wreck } = client.last().self
+    assert.deepEqual([wreck.id, wreck.grade], [wreckId, 'uncommon'])
+    assert.ok(loot.every(({ grade, expiresAtTick }) => grade === wreck.grade && expiresAtTick === wreck.expiresAtTick))
     // The hull is open, so the weather outside acts on the people in it.
     assert.equal(client.last().self.climate.radiation, 1)
     assert.equal(client.last().self.ship, undefined)
@@ -106,6 +111,7 @@ test('two people board a wreck, share exactly what it holds and leave again, als
   await other.client.see(({ entities }) => entities.some(({ id }) => id === 'loot:' + dropped))
   assert.ok(inside(other.client, wreckId).includes('loot:' + dropped))
 
+  const ending = other.client.last().self.wreck.expiresAtTick
   await walk(other, 'planet:starter-s000007:' + chart.id, [x, y + 9])
   assert.equal(other.client.last().entities.find(({ id }) => id === other.runId).position.frameId, 'planet:starter-s000007')
   const left = await world.collection('character_loot_outcomes').find({ 'frame.supportId': wreckId }).toArray()
@@ -113,6 +119,7 @@ test('two people board a wreck, share exactly what it holds and leave again, als
 
   // The wreck and what is in it are uncommon and rest there for 7 days.
   const custody = world.collection('wreck_custody'), { tick: { tick: createdAt } } = await custody.findOne({ _id: wreckId })
+  assert.equal(ending, String(BigInt(createdAt) + 7n * 86_400n * 60n))
   /** Restart so many seconds before the lifetime is over. */
   const place = async left => {
     assert.equal(await core.close(), undefined)

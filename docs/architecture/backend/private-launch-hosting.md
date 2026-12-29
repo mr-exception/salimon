@@ -81,7 +81,7 @@ Add these variables and deploy again.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From Google Cloud |
 | `GOOGLE_REDIRECT_URI` | `https://core.salimon.net/api/v1/auth/google/callback`, the same in Google Cloud |
 | `TURNSTILE_SECRET_KEY` | From Cloudflare. The widget must allow `salimon.net` |
-| `TERMS_VERSION`, `PRIVACY_POLICY_VERSION` | Your version names, for example `private-1` |
+| `TERMS_VERSION`, `PRIVACY_POLICY_VERSION` | `private-1` for both, the versions of the [policy pages](#policies) |
 | `MAIL_PROVIDER`, `AWS_REGION` | `ses`, `us-east-1` |
 | `GAMEPLAY_TIME_SERVERS` | Optional. Your time servers, separated by spaces. The default is `pool.ntp.org` |
 
@@ -163,8 +163,24 @@ Deploy the client from the same commit as Core. Set these as build variables, be
 | --- | --- |
 | `VITE_ONLINE_API_ORIGIN` | `https://core.salimon.net`. The build stops without it |
 | `VITE_B1_TURNSTILE_SITE_KEY` | The public key of the Turnstile widget |
-| `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION` | The same as in Core |
-| `VITE_B1_TERMS_URL`, `VITE_B1_PRIVACY_URL` | The pages with your texts |
+| `VITE_B1_TERMS_VERSION`, `VITE_B1_PRIVACY_VERSION` | `private-1` for both, the same as in Core. The build stops if the page shows another version |
+| `VITE_B1_TERMS_URL` | `https://salimon.net/terms` |
+| `VITE_B1_PRIVACY_URL` | `https://salimon.net/privacy` |
+
+### Policies
+
+The client serves the Terms of Service at `/terms` and the Privacy Policy at `/privacy`, without the game or an account. **Both texts are drafts.** Each open decision in them starts with
+"To be decided". They become final only when you have approved them and had them legally reviewed. Until then, use them for private tests and do not open registration to the public.
+
+The texts are in [`client/policies`](../../../client/policies), one file for each version. Accounts record the version that they accepted, so never change a file after real players
+have accepted it. To publish a new version:
+
+1. Copy the current file to a new name, for example `client/policies/terms/2027-02.html`, and edit the copy. Remove the draft notice only from an approved text. Keep the old file.
+2. Name the new version in [`policy-pages.ts`](../../../client/scripts/policy-pages.ts) and merge.
+3. Change `TERMS_VERSION` or `PRIVACY_POLICY_VERSION` on Core and the matching `VITE_B1_*_VERSION` on the client.
+4. Deploy Core, then rebuild the client. Between the two, Core refuses new registrations, because the old page still sends the old version. Sign-in and play go on.
+
+Core asks for consent only at registration. It does not ask existing players to accept a new version.
 
 **Keep it private.** Core has no invitation list. Anyone who opens the client can register, and the world has room for 16 characters in all.
 Put a password on the client's address in the proxy until the public launch. Do not put one on Core, because it would block the game's own requests.
@@ -187,7 +203,7 @@ Then play:
 2. One closes the browser and returns. The character is where it was.
 3. Restart the database for half a minute while someone plays. The game reports the loss. When the database is back,
    `/api/v1/health/ready` shows `"simulation":"unavailable"` and then `ready` again, without your help.
-4. Restore a backup of the database into a second, disposable database.
+4. Make a [backup and check it](backup-and-restore.md). The check restores it into a disposable server of its own.
 
 Record the commit, the output of the check and the results in [#1220](https://github.com/mr-exception/salimon/issues/1220).
 
@@ -205,6 +221,29 @@ Docker's restart policy starts it again. Coolify needs no extra service for this
 
 After a kill the log shows a few `core.startup_failed` lines, until the dead process's claim on the world runs out.
 
+## Watch a running Core
+
+Core logs one `core.health` line each minute, so Coolify needs no extra service. Open **Logs** of the Core application and search for `core.health`. [Health summary](../../../core/README.md#health-summary)
+explains every field.
+
+| To know | Look at |
+| --- | --- |
+| Whether the API answers | `/api/v1/health/live`. No new `core.health` line for some minutes also means that the process is stuck or gone |
+| Whether the world runs | `simulation.ready`, then `ticksPerSecond` (60) and `lagTicks` (near 0) |
+| Whether progress is saved | `checkpointAgeMs` (mostly below 6,000) and `newCheckpointFailures` (0) |
+| Whether the database answers | `database`. If the world stopped but this says `ready`, read `reason` |
+| Whether mail goes out | `mail`. A fault here never stops the game |
+| Whether the server is too small | `eventLoopPercent` and `cpuPercent` for the processor. `container.memoryBytes` for memory, against `memoryLimitBytes` or the size of the server |
+
+If you want alerts, start with these. They are suggestions, not measured limits:
+
+- Coolify's own notifications for a container that stops or becomes unhealthy.
+- An outside check of `/api/v1/health/ready` every minute, with an alert after three failures in a row.
+- When you read the log by hand, search for `"degraded"`. One such line can be a short fault. Several in a row need you.
+- Compare `process.rssBytes` of today with last week. Steady growth without more players is a leak.
+
+`HEALTH_LOG_SECONDS` changes the interval or turns the summary off with `0`. Leave it unset for one minute.
+
 ## When it does not start
 
 Core names the reason in its log, never a secret. [Find the cause of a failure](../../../core/README.md#find-the-cause-of-a-failure) lists the records for a running game, and [phases and categories](../../../core/README.md#phases-and-categories) tells where to look when Core or the mail worker does not start.
@@ -221,7 +260,7 @@ Core names the reason in its log, never a secret. [Find the cause of a failure](
 
 - **Rebuild Core without the build cache before 2027-06-28.** The image holds the official list of leap seconds, which expires. The game stops when it does.
   A list published in early 2027 carries the next date.
-- **Updates.** Take a backup, deploy Core, then the client from the same commit.
+- **Updates.** [Make a backup and check it](backup-and-restore.md), deploy Core, then the client from the same commit.
 - **Going back.** Follow the [rollback steps](client-migration-contract.md#rollback).
 
 ## Proposed limits

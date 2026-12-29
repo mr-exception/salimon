@@ -6,7 +6,7 @@ import {
 
 test('browser and Core use the same lossless gameplay wire codec', () => {
   const snapshot = {
-    version: 18, kind: 'snapshot', tick: '90071992547409931234', epochS: 0, catalogRevision: 'world-v1',
+    version: 20, kind: 'snapshot', tick: '90071992547409931234', epochS: 0, catalogRevision: 'world-v1',
     entities: [{
       id: 'moving-scout', kind: 'ship', revision: '90071992547409931221',
       position: { frameId: 'inertial', cells: ['9900000000000000123', '-9007199254740998', '0'],
@@ -15,7 +15,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   } as const
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(snapshot)), snapshot)
   const command = {
-    version: 18, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
+    version: 20, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
     intent: { kind: 'interact', action: 'open', targetId: 'target-1' },
   } as const
   assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(command)), command)
@@ -66,8 +66,10 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   assert.throws(() => decodeGameplayMessage(seen({ kind: 'ship', contact: { as: 'ship' } })), /Invalid/)
   const cargo = { revision: '4', items: { mineral: 2 }, grams: 2000, slots: 1, capacityGrams: 10_000, capacitySlots: 12 }
   const own = (value: object) => JSON.stringify({ ...entered, self: { ...entered.self, ...value } })
-  assert.doesNotThrow(() => decodeGameplayMessage(own({ scanner: { bodies: ['fiction:a.s1.p00'], powered: true } })))
-  assert.throws(() => decodeGameplayMessage(own({ scanner: { bodies: ['fiction:a.s1.p00'] } })), /Invalid/)
+  assert.doesNotThrow(() => decodeGameplayMessage(own({ scanner: { bodies: ['fiction:a.s1.p00'], powered: true, chart: { bodies: '300', routes: '1' } } })))
+  for (const change of [{ powered: undefined }, { chart: undefined }, { chart: { bodies: '300' } }, { chart: { bodies: 300, routes: '1' } }, { chart: { bodies: '300', routes: '1', runId: '1' } }]) {
+    assert.throws(() => decodeGameplayMessage(own({ scanner: { bodies: ['fiction:a.s1.p00'], powered: true, chart: { bodies: '300', routes: '1' }, ...change } })), /Invalid/)
+  }
   const stored = { ...cargo, id: 'cargo:1' }
   const ship = { id: 'scout', revision: '4', chargeJ: 500_000, capacityJ: 2_000_000, fuel: [null, { itemId: 'mineral', remaining: .25 }],
     stock: { mineral: 2 }, fabricator: {}, bench: { job: { id: 1, recipeId: 'module:poison:t1', progress: .5, paused: false } },
@@ -81,9 +83,13 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   for (const value of [{ cargo }, { cargo, storage: [stored] }, { cargo: { ...cargo, gear: [suit, fitted] }, toolUpgrades: ['tool-v1'] }, { ship }, { ship: { ...ship, locker: { items: { mineral: 1 }, progress: 0 } } }, { ship: { ...ship, fabricator: done } }, { gathering: {} }, { gathering: { targetId: 'ore', progress: .5 } }, { cargo, gathering: { stopped: 'full' } }]) {
     assert.doesNotThrow(() => decodeGameplayMessage(own(value)))
   }
-  const pile = { id: 'loot:run-1', revision: '0', items: { mineral: 2 }, grams: 5000, gear: [suit, fitted] }
+  const pile = { id: 'loot:run-1', revision: '0', grade: 'uncommon', expiresAtTick: '9', items: { mineral: 2 }, grams: 5000, gear: [suit, fitted] }
   assert.doesNotThrow(() => decodeGameplayMessage(own({ loot: [pile] })))
-  for (const value of [pile, [{ ...pile, grams: -1 }], [{ ...pile, runId: 'run-1' }], [{ ...pile, items: { mineral: 0 } }]]) {
+  assert.doesNotThrow(() => decodeGameplayMessage(own({ loot: [{ ...pile, grade: null, expiresAtTick: null }], wreck: { id: 'wreck-1', grade: 'rare', expiresAtTick: '9' } })))
+  for (const wreck of [{ id: 'wreck-1', grade: 'rare' }, { id: 'wreck-1', grade: 'best', expiresAtTick: '9' }, { id: 'wreck-1', grade: 'rare', expiresAtTick: 9 }, { id: 'wreck-1', grade: 'rare', expiresAtTick: '9', shipId: 'scout' }]) {
+    assert.throws(() => decodeGameplayMessage(own({ wreck })), /Invalid/)
+  }
+  for (const value of [pile, [{ ...pile, grams: -1 }], [{ ...pile, runId: 'run-1' }], [{ ...pile, grade: 'mythic' }], [{ ...pile, expiresAtTick: '-1' }], [{ ...pile, expiresAtTick: undefined }], [{ ...pile, items: { mineral: 0 } }]]) {
     assert.throws(() => decodeGameplayMessage(own({ loot: value })), /Invalid/)
   }
   for (const value of [{ toolUpgrades: 'tool-v1' }, ...[{ ...suit, remaining: '.5' }, { ...suit, location: { kind: 'bench' } }, { ...suit, owner: 'x' },
@@ -121,7 +127,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { trade: { ...trade, other: { ...theirs, gear: [{ id: spareSuit.id }] } } }, { partners: 'run-2' }, { tradeEnd: { tradeId: 'trade:1', outcome: 'lost' } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
-  const envelope = { version: 18, kind: 'command', sequence: '1' } as const
+  const envelope = { version: 20, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',
     intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const
@@ -171,7 +177,12 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   const rename = { ...take, intent: { kind: 'rename-marker', markerId: 'marker:0123456789abcdef', name: 'North', markerRevision: '0' } } as const
   const read = { ...envelope, intent: { kind: 'read-notebook', section: 'marks', from: 32 } } as const
   const follow = { ...envelope, intent: { kind: 'follow-marker', markerId: null } } as const
-  for (const value of [mark, deploy, rename, read, follow]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
+  const route = { ...take, intent: { kind: 'record-route', name: 'Home', note: '', frameId: 'planet:zone', originId: null, destinationId: 'fiction:a.s1.star', routesRevision: '0' } } as const
+  const chart = { ...envelope, intent: { kind: 'read-chart', section: 'routes', from: 0 } } as const
+  for (const intent of [{ ...route.intent, name: 'x'.repeat(49) }, { ...route.intent, originId: undefined }, { ...route.intent, destinationId: null }, { ...route.intent, frameId: 'no spaces' },
+    { ...route.intent, routesRevision: 0 }, { ...route.intent, positionM: [0, 1, 0] }]) assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)
+  for (const intent of [{ ...chart.intent, section: 'marks' }, { ...chart.intent, from: .5 }, { ...chart.intent, shipId: 'scout' }]) assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...envelope, intent })), /Invalid/)
+  for (const value of [route, chart, mark, deploy, rename, read, follow]) assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(value)), value)
   for (const intent of [{ ...mark.intent, name: 'x'.repeat(49) }, { ...mark.intent, note: 'x'.repeat(161) }, { ...mark.intent, note: 'a\nb' }, { ...mark.intent, note: '\ud83d' },
     { ...mark.intent, position: [0, 1, 0] }, { ...deploy.intent, landmarkId: null }, { ...rename.intent, markerRevision: 0 }]) {
     assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...take, intent })), /Invalid/)

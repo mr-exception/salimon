@@ -4,12 +4,10 @@ import { MAX_FIELD_MARKS, MAX_MARK_NAME, MAX_MARK_NOTE } from '../../../core/src
 import type { GuidanceView, OwnMarker } from '../../../core/src/gameplay-network/protocol.ts'
 import { interfaceLocale, provenance } from '../ui/interfaceText.ts'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
-import { guidanceText, placeIdOf, regionName, type Notebook } from './notebook.ts'
+import { guidanceText, placeIdOf, regionName, typed, type Notebook } from './notebook.ts'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
 import { PanelFeedback, RetryAction, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 
-/** What the server takes as text. Half a character can remain where a paste was cut off. */
-const typed = (text: string) => text.replace(/[\u0000-\u001f]|\p{Surrogate}/gu, '')
 const defaultMarkerName = 'Field marker'
 
 /** The character's private notes and visits, and the markers that it put into the ground. */

@@ -13,7 +13,7 @@ For the current cross-project capability and integration summary, start with [de
 **Shipped client (#1219):** every address opens the online game, which requires a sign-in and a Core
 [set in the build](../architecture/backend/backend-b1-configuration.md#client-build-for-online-play). The start screen
 (`MenuScreen.tsx`) also has Settings, Credits and the About page. The [sign-in screens](../architecture/backend/client-migration-contract.md#sign-in-screens-1402)
-are in `client/src/authPreview`. The [Deep Space redesign](../specifications/experience/player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28)
+are in `client/src/authPreview`, and the draft policies at `/terms` and `/privacy` in `client/policies`. The [Deep Space redesign](../specifications/experience/player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28)
 is approved, with static artwork supplied, but the dedicated authentication/lobby/account/settings
 layouts are not implemented by the documentation/assets change. The build fails if the local game gets into it. The local
 game that the rest of this page calls the default, normal or production route is a development and test build with its
@@ -138,6 +138,9 @@ answers of Core. Settings has the volumes, also on the start screen.
 [First-use tips and the help window](../specifications/experience/player-experience.md#online-guidance) have their own
 online topics and progress.
 
+Dropped belongings shows the grade and the time left of each container ([`lifetime.ts`](../../client/src/online/lifetime.ts)), or of the wreck that they lie in.
+Inside a wreck the nearby interaction shows the same.
+
 The Trade window opens next to another character that Core lets the player trade with, and from the menu while a trade or a request is open.
 Characters have no public name, so the window tells them apart by their direction on the screen. It shows both offers as Core has them, who
 confirmed them, and whose load would be too full. A present is named as one. Closing the window keeps the trade open.
@@ -197,6 +200,11 @@ never commands the Scout. The flight programs stand beside it.
   within sight is shown as it is now, with its heading. Far ones are unknown objects without a speed. Where labels would cover each
   other, the picture keeps one of them and the list keeps all. The star, the planet and the station stand
   where Core's own time puts them. Every snapshot carries it, so a wrong clock of the computer changes nothing.
+- **Navigation chart:** a switch goes from the live scanner to the [chart](../architecture/backend/backend-architecture.md#navigation-chart)
+  and back. The chart lists only the planets and stars that Core sends, draws them where they were measured and says how old that is. A body that was never measured is listed and
+  not drawn. The pilot can search, select and focus, look at saved routes, and save a new one. A route is drawn as a line and flies nothing. The flight programs
+  stay beside it, and a landing site can only be picked in the live view. [`chart.ts`](../../client/src/online/chart.ts) reads the chart only while it is open. Without a connection it stays as
+  last seen and says so.
 - **Landing site:** while the pilot chooses another place, the camera shows the planet, and a mark stands on the chosen place.
 - **Paths:** the coasting path (blue) follows from the reported position and velocity under the planet's gravity. In free flight it shows
   where the Scout would go without more thrust. It is hidden during takeoff, landing, meeting and docking. The planned path (pink) is the way that Core

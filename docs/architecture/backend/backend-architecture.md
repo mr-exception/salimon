@@ -489,6 +489,23 @@ Only the owner in the pilot seat gets the result:
   ship that someone sees up close, or the contact of another scanner.
 - One snapshot shows at most the 32 nearest contacts. That bounds the message and is no rule of the game.
 
+#### Navigation chart
+
+By the [chart rules](../../specifications/universe/universe-scanner.md#live-navigation-chart-1410) each paid pulse also keeps a
+[sample](../../../core/src/exploration/chart.ts) of every planet and star in range, next to the known IDs in the checkpoint of the Scout. That is about 250 bytes for each
+body and Scout, and no database work of its own. After a crash the samples go back to the last checkpoint, and the next paid pulse measures again.
+A checkpoint from before has only IDs, which stay known without a time or place. A checkpoint with a history that no pulse can have made is refused like any other broken one.
+
+Saved routes are the third part of the [field journal](#live-field-journals), so they are durable at once and belong to the character.
+Everything here needs the own pilot seat, like the scanner:
+
+- `self.scanner.chart` has one revision for `bodies`, which is the tick of the latest paid pulse, and one for `routes`.
+- `read-chart` returns `bodies` or `routes` in pages of 32 from the published world, without a transaction. A body has `observed` with source, frame,
+  world revision, place, velocity and both ticks, or null. Places are in metres from the centre of the planet, in its axes, like contacts.
+- `record-route` names the frame that the player saw, two places and the revision of the route list. `originId` null means the Scout itself.
+  Core copies the samples from its own state at that tick and answers `route-recorded` with the route. The same operation ID returns the same route.
+  It changes no ship, program or revision of a ship. The 128th route is the last one, because routes cannot be deleted yet.
+
 ### Live gathering
 
 Every published outcrop is a shared visible object with one balance of whole items. A
@@ -561,6 +578,11 @@ the [D2.1 recovery service](../../../core/src/loot/physical-recovery.ts), all or
 players who want the same thing, one gets it. What does not fit is refused, and so is a module without the
 suit it is installed in. An empty container disappears. Exhausted characters cannot take anything.
 
+Each entry of `self.loot` also has its `grade` and `expiresAtTick`, and `self.wreck` has them for the wreck that the character is in. What lies in a
+wreck shares the values of the wreck. They come from the [lifetimes](../../../core/src/online/lifetimes.ts) that decide about removal, so players see what
+Core acts on. A null tick means that it never disappears, and a null grade that something in it has no known value. After the tick it still stays while
+anyone is within 100 m. A container out of reach, a wreck seen from outside and a scanner contact show neither.
+
 One snapshot shows at most the 64 nearest containers, and the contents of those in reach. That bounds the message and is no
 rule of the game.
 
@@ -612,7 +634,7 @@ and `self.tradeEnd` how their last one ended: `completed` or `ended`. Snapshots 
 Every living character has one private journal ([#1299](https://github.com/mr-exception/salimon/issues/1299)). The
 [journal record](../../../core/src/exploration/journal-custody.ts) is keyed by run and names its account and
 publication. It holds up to 256 marks and the last 128 surface regions that the character went to, each with its own
-revision. The [shared rules](../../implementation/browser-planet-surface.md#shared-exploration-rules) decide what may be written.
+revision, and up to 128 [routes](#navigation-chart). Records from before routes have none. The [shared rules](../../implementation/browser-planet-surface.md#shared-exploration-rules) decide what may be written.
 
 Core records a visit when a character stands outdoors in another region than its latest visit names. That is one
 settled outcome like any other lifecycle outcome, and it waits behind all of them. Steps within a region write nothing.

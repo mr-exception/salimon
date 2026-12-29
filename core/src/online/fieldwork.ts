@@ -4,7 +4,7 @@ import { MARKER_KIT_ID } from '../crafting/scoutFabricator'
 import type { FieldJournal } from '../exploration/journal-custody'
 import type { FieldMarker } from '../exploration/marker-custody'
 import type { openSurfaceField } from '../exploration/surface-field'
-import { NOTEBOOK_PAGE, type GuidanceView, type NotebookPage, type NotebookSection, type NotebookView } from '../gameplay-network/protocol'
+import { NOTEBOOK_PAGE, type ChartPage, type GuidanceView, type NotebookPage, type NotebookSection, type NotebookView } from '../gameplay-network/protocol'
 import type { Cargo } from '../ship/item-custody'
 import type { LiveTick } from '../ship/ship-custody'
 import { inWorld, type Avatar, type OnlineState, type VisitRequest } from './region-state'
@@ -49,7 +49,7 @@ export function openFieldwork(field: ReturnType<typeof openSurfaceField>) {
     spendKit: ({ inventory }: Cargo) => ({ inventory: removeCountItem(inventory, MARKER_KIT_ID, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG) }),
 
     /** Revisions only, so that a client knows when to read a section again. */
-    notebook(state: OnlineState, { marks, visits }: FieldJournal, runId: string): NotebookView {
+    notebook(state: OnlineState, { marks, visits }: Pick<FieldJournal, 'marks' | 'visits'>, runId: string): NotebookView {
       return { marks: String(marks.revision), visits: String(visits.revision), markers: String(markersRevision(ownMarkers(state, runId))) }
     },
 
@@ -61,6 +61,12 @@ export function openFieldwork(field: ReturnType<typeof openSurfaceField>) {
       const { revision, entries } = section === 'markers' ? { revision: markersRevision(markers),
         entries: markers.map(({ markerId, revision, name, frame: { position } }) => ({ id: markerId, revision: String(revision), name, position })) } : journal[section]
       return { kind: 'notebook', section, revision: String(revision), from, total: entries.length, entries: entries.slice(from, from + NOTEBOOK_PAGE) } as NotebookPage
+    },
+
+    /** Part of a character's own saved routes. */
+    routes({ journals }: Pick<OnlineState, 'journals'>, runId: string, from: number): ChartPage | undefined {
+      const routes = journals[runId]?.routes
+      return routes && { kind: 'chart', section: 'routes', revision: String(routes.revision), from, total: routes.entries.length, entries: routes.entries.slice(from, from + NOTEBOOK_PAGE) }
     },
 
     owns: ({ markers }: OnlineState, runId: string, markerId: string) => Object.hasOwn(markers, markerId) && markers[markerId]!.runId === runId,

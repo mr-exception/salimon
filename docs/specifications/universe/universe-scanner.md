@@ -89,6 +89,23 @@ and the three-hour memory are unchanged.
 - Only the owner in the pilot seat sees contacts. The scanner keeps working while the owner is away, as long as it is funded.
 - It never shows owner names, people, cargo, loose items or outcrops.
 
+### Live navigation chart (#1410)
+
+The chart of the online game keeps what the scanner of the player's own Scout measured. It follows the
+[player-known chart](#player-known-chart-469) with these limits:
+
+- A paid pulse writes down place, velocity, tick, frame and world revision of every planet and star in range. The first tick stays, and
+  the last sample stays through power loss, distance and restarts. It is a sample of the past, not the place of now.
+- A body that a Scout already knew before this stays known. Its first tick stays unknown for good, and it has no place until a pulse finds it again.
+- A saved route joins two measured bodies, or the Scout and one body, with a name and a note. It copies the samples. It is a note and
+  never flies, lands or unlocks anything. Core refuses places that the scanner never measured, other frames and an old route list.
+- Ships, wrecks and the station are no part of the chart. They keep their three hours.
+- The measurements belong to the Scout and end with it. The routes belong to the character. A Scout belongs to one character for life, so nobody inherits either.
+- The limits are 256 bodies for each Scout and 128 routes for each character, instead of the native 65,536 and 4,096.
+- The cockpit shows either the live scanner or the chart, never both at once. The chart says for each place whether the latest pulse measured it, how old
+  it is, or that it was never measured. A saved route is a line between the two old places.
+- There are no transmitted or inferred leads online, because nothing there sends any. Earth is not in the published system and is never named.
+
 The next planet is 3.0 to 4.3 × 10¹¹ m away, so it is always in range and ships there are not. The [study](../../../core/test/ship-balance/sites.mts)
 compares other draws. At 1 kW the next planet would be out of reach at its farthest.
 

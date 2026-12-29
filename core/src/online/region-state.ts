@@ -2,6 +2,7 @@ import type { Loot } from '../characters/loot-custody'
 import type { LootRetention } from '../loot/valuation'
 import type { FieldJournal } from '../exploration/journal-custody'
 import type { FieldMarker } from '../exploration/marker-custody'
+import { requireScans, type ObservedRoute, type Scan } from '../exploration/chart'
 import { recordMark, recordRegionVisit } from '../exploration/field-marks'
 import type { FieldMark, RegionVisit } from '../exploration/surface-field'
 import type { LifecycleFrame } from '../characters/run-persistence'
@@ -190,14 +191,6 @@ export interface LiveWreck {
   readonly structure: Parameters<LootRetention['evaluate']>[0]
 }
 
-/** What a ship's scanner found so far. */
-export interface Scan {
-  /** Tick of its latest successful pulse. */
-  readonly pulsedAt: string
-  /** Planets and stars that were ever in range. */
-  readonly bodies: readonly string[]
-}
-
 /** A ship or wreck as it was at one pulse. */
 export interface Sighting {
   readonly shipId: string
@@ -262,7 +255,7 @@ export interface LifecycleEffect {
   readonly loot: OnlineState['loot']
   /** What a trade request is decided from. */
   readonly trading?: Pick<OnlineState, 'trades' | 'tradeEnds' | 'cargo'>
-  /** What scanners found, for a free program that has to know what is around. */
+  /** What scanners found, for a free program that has to know what is around, and for a route between observed places. */
   readonly sensed?: Pick<OnlineState, 'scans' | 'sightings'>
 }
 
@@ -356,7 +349,7 @@ export interface WorldChange {
   /** The whole journal of a character that enters. */
   readonly journal?: FieldJournal & { readonly runId: string }
   /** One new or updated entry of a journal, with the revision that it made. */
-  readonly noted?: { readonly runId: string; readonly revision: number } & ({ readonly mark: FieldMark } | { readonly visit: RegionVisit })
+  readonly noted?: { readonly runId: string; readonly revision: number } & ({ readonly mark: FieldMark } | { readonly visit: RegionVisit } | { readonly route: ObservedRoute })
   /** A trade that started or got other terms. */
   readonly trade?: Trade
   readonly tradeEnd?: { readonly trade: Trade; readonly outcome: TradeEnd['outcome'] }
@@ -464,7 +457,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   return { state: next,
     effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships, wrecks, ...(state.stationM && { stationM: state.stationM }) }, machines: state.machines, loot: state.loot,
       ...(request.kind === 'intent' && isTradeIntent(request.intent) && { trading: { trades: state.trades, tradeEnds: state.tradeEnds, cargo: state.cargo } }),
-      ...((request.kind === 'start-queued' || request.kind === 'intent' && ['forecast-free', 'start-free', 'queue-free'].includes(request.intent.kind)) && { sensed: { scans: state.scans, sightings: state.sightings } }) } }] : [] }
+      ...((request.kind === 'start-queued' || request.kind === 'intent' && ['forecast-free', 'start-free', 'queue-free', 'record-route'].includes(request.intent.kind)) && { sensed: { scans: state.scans, sightings: state.sightings } }) } }] : [] }
 }
 
 /** The published Scout fixtures share this ship-local interaction reach. */
@@ -582,6 +575,7 @@ export function applyChange(state: OnlineState, change: WorldChange): OnlineStat
   if (journal) {
     const { runId, revision } = noted
     journals[runId] = 'mark' in noted ? { ...journal, marks: { revision, entries: recordMark(journal.marks.entries, noted.mark) } }
+      : 'route' in noted ? { ...journal, routes: { revision, entries: [...journal.routes.entries, noted.route] } }
       : { ...journal, visits: { revision, entries: recordRegionVisit(journal.visits.entries, noted.visit) } }
   }
   const machines = { ...state.machines, ...(recovering && Object.fromEntries((change.powered ?? []).map(live => [live.shipId, live]))) }
@@ -660,7 +654,8 @@ export function captureOnline(state: Readonly<OnlineState>): PhysicalChunk[] {
         ...(state.wreckPeriod !== undefined && { wreckPeriod: state.wreckPeriod }) }) })).toString('base64') }))
 }
 
-export function restoreOnline(chunks: readonly PhysicalChunk[]): OnlineState {
+/** `through` is the tick of the checkpoint. Nothing in it can be later. */
+export function restoreOnline(chunks: readonly PhysicalChunk[], through?: string): OnlineState {
   const names = Object.entries(chunkNames)
   if (chunks.length !== names.length) throw Error('Unsupported online region checkpoint')
   const contents = names.map(([kind, name]) => {
@@ -673,6 +668,7 @@ export function restoreOnline(chunks: readonly PhysicalChunk[]): OnlineState {
   const entries = contents.map(value => value.entries)
   // Older checkpoints do not have all of these.
   const { scans = {}, sightings = {}, wrecks = [], wreckPeriod } = contents[0]!
+  requireScans(scans, through)
   const ships = entries[0] as LandedShip[]
   const avatars = entries[1] as Avatar[]
   const deposits = entries[2] as DepositState[]

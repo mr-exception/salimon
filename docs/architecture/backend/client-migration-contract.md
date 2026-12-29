@@ -40,17 +40,19 @@ are separate surfaces. The flow and security requirements below remain authorita
   A reload keeps that form until the registration expires. The hint only chooses the words of a message.
 - Nobody enters the world without **Enter the world**. Nothing about the account is stored in the browser.
 - Linking Google is under **Manage account** and still opens its own tab.
+- The policies open in their own tab at `/terms` and `/privacy`. These [static pages](private-launch-hosting.md#policies) run no script and ask Core
+  for nothing, so anybody can read them.
 
 ## Messages
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v18`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v20`, the session cookie and the exact client origin.
 
 1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
 3. `provision` creates a character once, and `enter` puts it into the world. A new connection always enters again.
-4. `move`, `walk-to`, `enter`, `read-notebook` and `follow-marker` belong to the connection. Every other request except `sync` carries an operation ID. Asking
+4. `move`, `walk-to`, `enter`, `read-notebook`, `read-chart` and `follow-marker` belong to the connection. Every other request except `sync` carries an operation ID. Asking
    again with the same ID and content, also from a new connection, returns the first outcome. Receipts are kept for seven
    days, and definitive refusals for 24 hours. Doors, standing up and the gathering tool also carry an ID, but only name the wanted state
    and keep no receipt.
@@ -123,9 +125,10 @@ compiled Core ([source](../../../client/tests/online-world.spec.ts), [source](..
 | Manual flight and speed-gated landing | **No.** Replaced by flight programs and free flight. Nobody steers by hand | None | Not offered |
 | Hazards and module wear | Yes, outside the starting zone | `exposure`, `hazards`, `landing` | `journey`, `panels`, warnings in unit tests |
 | Scanner and contacts | Yes, for the owner in the pilot seat | `scanner`, `landing` | `panels`, unit tests |
+| Navigation chart and saved routes | New online. The cockpit switches between the live scanner and the chart ([contract](backend-architecture.md#navigation-chart)) | `chart`, `scanner`, `journal-custody` | `panels`, `journey`, unit tests |
 | Wrecks | Yes. Everyone can walk in and take what lies there | `flying`, `scanner`, `wrecks` | `journey`, unit tests and `world-view` |
 | Wreck in orbit | New online. Anyone may meet it, stop its turn, dock with it and take what lies there | Wreck, `orbital-wreck`, `scanner` | `journey`, `panels`, unit tests |
-| Lifetimes of loot and wrecks | Yes, by grade | `scout-policy`, `loot`, `wrecks` | Nothing shows the time left |
+| Lifetimes of loot and wrecks | Yes, by grade. Grade and time left show with the contents in reach, and inside a wreck | `scout-policy`, `loot`, `wrecks` | `panels`, `journey`, unit tests |
 | Docking and walking across | New online, between two Scouts and with the other owner's consent | Ships, `flights`, `walking`, `docking` | `journey`, `panels` |
 | Docking with a station and walking through it | New online | Station, `flights`, `station`, `walking` | `panels`, `journey`, unit tests |
 | Stabilizers | New online, on another Scout in orbit with its owner's consent, and on the wreck there | Station, Wreck, `stabilizing`, `stabilizers` | `panels` |
@@ -174,7 +177,7 @@ Before that client is deployed for players:
 
 The [hosting guide](private-launch-hosting.md) gives the owner's steps. Order of the first activation, on a **new test database (proposed)**:
 
-1. Take a backup, then run `migrate:accounts` and `migrate:characters`. Both only add indexes and can run again.
+1. Take a [backup and check it](backup-and-restore.md), then run `migrate:accounts` and `migrate:characters`. Both only add indexes and can run again.
 2. Start one Core with `GAMEPLAY_ENABLED=true`. The first start fixes the universe's `epoch` in the database.
 3. Check readiness and play one journey with two accounts.
 4. Deploy the client from the same revision.

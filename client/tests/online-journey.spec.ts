@@ -239,6 +239,7 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   await travel(finder, [spot[0] + (spot[0] > 0 ? -1 : 1), spot[1]])
   await finder.page.getByRole('button', { name: 'Search dropped belongings' }).click()
   const loot = dialog(finder, 'Dropped belongings'), answer = loot.getByLabel('Server feedback')
+  await expect(loot).toContainText(/Grade: Uncommon · 6 d 23 h left/)
   await loot.getByRole('button', { name: `Take ${dropped} Banded mineral` }).click()
   await expect(answer).toHaveText(`You took ${dropped} Banded mineral.`)
   await finder.page.screenshot({ path: info.outputPath('loot-900x600.png') })
@@ -258,6 +259,7 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   await equipment.getByRole('button', { name: 'Close Equipment' }).click()
   await finder.page.getByRole('button', { name: 'Search dropped belongings' }).click()
   await expect(loot).toContainText('Banded mineral × 1')
+  await expect(loot).toContainText(/Grade: Common · 23 h 5\d min left/)
   expect(carried(finder, 'mineral')).toBe(dropped - 1)
 
   // The loser comes back in its pod with nothing.
@@ -448,6 +450,20 @@ test('AC-1 AC-2 a pilot lands on another site and walks there', async ({ browser
   // The scanner finds the planet, the star and the other Scout. From far away nobody can tell what stands there.
   const inView = cockpit.getByRole('region', { name: 'In view' })
   for (const name of ['Planet', 'Star', /^Landed Scout/]) await expect(inView.getByRole('button', { name }).first()).toBeVisible()
+  // The chart holds what was measured, and nothing of other Scouts. A saved route moves nothing.
+  await inView.getByRole('button', { name: 'Navigation chart' }).click()
+  const known = inView.getByRole('list', { name: 'Known planets and stars' })
+  await expect(known.getByRole('button')).toHaveText(['Planet', 'Star'])
+  await expect(known).toContainText('Measured by the latest pulse')
+  await expect(inView.getByRole('button', { name: /^Landed Scout/ })).toHaveCount(0)
+  await inView.getByRole('combobox', { name: 'To', exact: true }).selectOption({ label: 'Star' })
+  await inView.getByLabel('Name (optional)').fill('Toward the light')
+  await inView.getByRole('button', { name: 'Save route' }).click()
+  await expect(answer).toHaveText('Route saved. Your Scout does not fly it.')
+  await expect(inView.getByRole('button', { name: 'Toward the light' })).toHaveAttribute('aria-pressed', 'true')
+  expect(ownScout(player).flight).toBeUndefined()
+  await page.screenshot({ path: info.outputPath('chart-1280x800.png') })
+  await inView.getByRole('button', { name: 'Live scanner' }).click()
   await cockpit.getByRole('button', { name: 'Plan takeoff' }).click()
   await cockpit.getByRole('button', { name: 'Start takeoff' }).click()
   await expect(answer).toHaveText(/The takeoff has started/)
@@ -455,6 +471,10 @@ test('AC-1 AC-2 a pilot lands on another site and walks there', async ({ browser
   await expect.poll(() => ownScout(player).flight?.status).toBe('orbit')
   await page.keyboard.press('e')
   await cockpit.getByRole('button', { name: 'Take the pilot chair' }).click()
+  // The route is still there after a restart of Core.
+  await inView.getByRole('button', { name: 'Navigation chart' }).click()
+  await expect(inView.getByRole('list', { name: 'Saved routes' })).toContainText('Toward the lightYour Scout to Star')
+  await inView.getByRole('button', { name: 'Live scanner' }).click()
 
   // 220 m from the starting area is too close. The refusal costs nothing.
   await cockpit.getByRole('button', { name: 'Another place' }).click()
@@ -817,6 +837,7 @@ test('AC-1 a pilot finds the wreck in orbit, docks with it, takes what lies ther
   await expect(page.getByRole('button', { name: 'Close door', exact: true })).toBeVisible()
   await stepTo(pilot, aboard(abandoned)([.7, 4.25]))
   expect(pilot.view().characters.get(ownId(pilot))!.place.shipId).toBe(abandoned)
+  await expect(page.getByLabel('Nearby interaction')).toContainText(/Wreck · Grade: Rare · \d+ d/)
   await page.screenshot({ path: info.outputPath('inside-the-orbiting-wreck-1280x800.png') })
   await page.keyboard.press('e')
   const found = dialog(pilot, 'Dropped belongings')

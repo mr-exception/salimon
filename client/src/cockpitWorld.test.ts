@@ -11,7 +11,7 @@ import { telemetry, visibleObject } from './worldView/model.ts'
 
 const { radiusM, muM3PerS2 } = homePlanet
 const [planetBody, starBody] = ['salimon-fiction:awakening.s000007.p00', 'salimon-fiction:awakening.s000007.star'] as const
-const scanner = { bodies: [planetBody, starBody], powered: true, contacts: [] }
+const scanner = { bodies: [planetBody, starBody], powered: true, chart: { bodies: '0', routes: '0' }, contacts: [] }
 const nowMs = Date.UTC(2027, 1, 3, 4, 5, 6)
 /** Core sends this with its snapshots. */
 const epochS = nowMs / 1000 - motionSource.reference_unix_seconds

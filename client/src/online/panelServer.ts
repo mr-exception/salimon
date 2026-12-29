@@ -7,8 +7,8 @@ import type { AboardScout, OnlineView } from './world.ts'
 
 export type OwnState = NonNullable<VisibleSnapshot['self']>
 
-/** Questions about the character's own notebook. They change nothing in the world and carry no operation ID. */
-export type QuickIntent = Extract<GameplayIntent, { readonly kind: 'read-notebook' | 'follow-marker' }>
+/** Questions about the character's own notebook and chart. They change nothing in the world and carry no operation ID. */
+export type QuickIntent = Extract<GameplayIntent, { readonly kind: 'read-notebook' | 'read-chart' | 'follow-marker' }>
 
 /** Everything a player asks for with an operation ID, except creating a character and leaving the world. */
 export type PlayerIntent = Exclude<GameplayIntent, { readonly kind: 'enter' | 'move' | 'walk-to' | 'sync' | 'provision' | 'leave' | QuickIntent['kind'] }>

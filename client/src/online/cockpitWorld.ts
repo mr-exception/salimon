@@ -74,6 +74,13 @@ const seenAgainM = 200
 /** The planet does not turn, so a place on it keeps its direction. */
 const surface = { reference: { bodyId: PLANET_ID, version: 1, digest: onlineCatalog.revision }, spinRad: 0 }
 
+/** A published body at a place, for a body that the scanner found. The published world knows how it looks. */
+export function bodyObject(id: string, positionM: Vec3, velocityMps: Vec3): VisibleObject | undefined {
+  if (id === publication.planet.id) return { id: PLANET_ID, label: 'Planet', kind: 'planet', radiusM, positionM, velocityMps, ridges, surface }
+  if (id === publication.star.id) return { id: STAR_ID, label: 'Star', kind: 'star', radiusM: motion.star_radius_meters, positionM, velocityMps }
+  return undefined
+}
+
 /** The mark of a place on the globe. */
 export function siteMark({ contacts }: VisibleWorld, direction: Vec3) {
   const planet = contacts.find(({ id }) => id === PLANET_ID)
@@ -97,9 +104,8 @@ export function cockpitWorld(scout: Pick<AboardScout, 'positionM' | 'flight' | '
   const hall = port === undefined ? undefined : besideStation(flight!, port, epochS), other = docked ?? hall
   const own = other ? joined(shipOf(scout), other.positionM) : shipOf(scout)
   const farther = contacts.filter(contact => !(hall && contact.as === 'station') && !beside.some(({ positionM }) => length(sub(coastedM(contact), positionM)) < seenAgainM))
-  const planet: VisibleObject = { id: PLANET_ID, label: 'Planet', kind: 'planet', radiusM, positionM: [0, 0, 0], velocityMps: [0, 0, 0], ridges, surface }
-  const star: VisibleObject = { id: STAR_ID, label: 'Star', kind: 'star', radiusM: motion.star_radius_meters, positionM: scale(planetAt(phase), -1),
-    velocityMps: sub(scale(axisX, speed * Math.sin(phase)), scale(axisZ, speed * Math.cos(phase))) }
+  const planet = bodyObject(publication.planet.id, [0, 0, 0], [0, 0, 0])!
+  const star = bodyObject(publication.star.id, scale(planetAt(phase), -1), sub(scale(axisX, speed * Math.sin(phase)), scale(axisZ, speed * Math.cos(phase))))!
   return {
     epochS, ship: own,
     contacts: [...bodies.includes(publication.planet.id) ? [planet] : [], ...bodies.includes(publication.star.id) ? [star] : [], ...hall ? [hall] : [], ...shown,

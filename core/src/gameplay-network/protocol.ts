@@ -1,4 +1,5 @@
 import { HAZARD_TYPES, type HazardType } from '../survival/hazards.ts'
+import type { ObservedRoute } from '../exploration/chart.ts'
 import { validMarkText } from '../exploration/field-marks.ts'
 import type { FieldMark, RegionVisit } from '../exploration/surface-field.ts'
 import type { Vec3 } from '../world/vector.ts'
@@ -6,8 +7,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 18
-export const gameplaySubprotocol = 'salimon.gameplay.v18'
+export const gameplayVersion = 20
+export const gameplaySubprotocol = 'salimon.gameplay.v20'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -90,6 +91,10 @@ export type LifecycleIntent =
   | { readonly kind: 'take-stabilizer'; readonly gearId: string; readonly shipRevision: string }
   /** Write down the spot the character stands on, or a feature within 12 m of it. The same thing again updates its mark. */
   | { readonly kind: 'record-mark'; readonly name: string; readonly note: string; readonly landmarkId: string | null }
+  /** From the pilot chair, write down a route between two places that the ship's scanner measured. A null origin is the place of the ship itself.
+   * It copies what Core knows and never flies the ship. `frameId` is the frame that the chart showed. */
+  | { readonly kind: 'record-route'; readonly name: string; readonly note: string; readonly frameId: string; readonly originId: string | null;
+      readonly destinationId: string; readonly routesRevision: string }
   /** Put one carried marker kit into the ground for good, at the spot that the player reviewed. */
   | { readonly kind: 'deploy-marker'; readonly name: string; readonly placeId: string; readonly carriedRevision: string }
   /** Rename one of the character's own markers. */
@@ -207,6 +212,8 @@ export type GameplayIntent =
   | { readonly kind: 'interact'; readonly action: PhysicalAction | 'sit' | 'enter-pod'; readonly targetId: string }
   /** Read part of the character's own notebook, starting at one entry. */
   | { readonly kind: 'read-notebook'; readonly section: NotebookSection; readonly from: number }
+  /** From the pilot chair, read part of the navigation chart, starting at one entry. */
+  | { readonly kind: 'read-chart'; readonly section: ChartSection; readonly from: number }
   /** Show the way to one of the character's own markers in every snapshot of this connection, or stop with null. */
   | { readonly kind: 'follow-marker'; readonly markerId: string | null }
   | { readonly kind: 'sync' }
@@ -227,8 +234,8 @@ export interface OwnMarker {
   readonly position: Vec3
 }
 
-interface Page<Section extends NotebookSection, Entry> {
-  readonly kind: 'notebook'
+interface Page<Section extends NotebookSection | ChartSection, Entry, Kind = 'notebook'> {
+  readonly kind: Kind
   readonly section: Section
   readonly revision: string
   readonly from: number
@@ -237,6 +244,26 @@ interface Page<Section extends NotebookSection, Entry> {
 }
 /** The result of `read-notebook`. Pages of different revisions do not belong together. */
 export type NotebookPage = Page<'marks', FieldMark> | Page<'visits', RegionVisit> | Page<'markers', OwnMarker>
+
+const chartSections = ['bodies', 'routes'] as const
+export type ChartSection = typeof chartSections[number]
+/** A planet or star that the scanner of the character's own ship found. `observed` is null for one that is only known from before Core
+ * kept measurements. Its values are a sample from `lastTick`, not where the body is now. */
+export interface ChartBody {
+  readonly id: string
+  readonly observed: null | {
+    readonly source: 'own-scanner'
+    readonly catalogRevision: string
+    readonly frameId: string
+    readonly positionM: Vec3
+    readonly velocityMps?: Vec3
+    /** Null when it was already known before Core kept measurements. */
+    readonly firstTick: string | null
+    readonly lastTick: string
+  }
+}
+/** The result of `read-chart`, in pages of the same size as the notebook. Pages of different revisions do not belong together. */
+export type ChartPage = Page<'bodies', ChartBody, 'chart'> | Page<'routes', ObservedRoute, 'chart'>
 
 /** The way to the followed marker in a straight line, with a direction in ground axes that is zero right above or below it.
  * There is none from aboard a ship or beyond 384 m. */
@@ -318,8 +345,19 @@ export interface StorageView extends CargoView {
   readonly id: string
 }
 
-/** Dropped things within reach. Anyone may take them. A worn suit keeps its place in the list, with its modules. */
-export interface LootView extends Pick<CargoView, 'revision' | 'items' | 'grams' | 'gear'> {
+const lootGrades = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'exceptional'] as const
+export type LootGrade = typeof lootGrades[number]
+/** How long Core keeps a container or a wreck, by its current contents and its original age. */
+export interface LifetimeView {
+  /** Null while something in it has no known value. */
+  readonly grade: LootGrade | null
+  /** Null while it never disappears. After this tick it still stays for as long as anyone is near it. */
+  readonly expiresAtTick: string | null
+}
+
+/** Dropped things within reach. Anyone may take them. A worn suit keeps its place in the list, with its modules.
+ * What lies in a wreck has the grade and lifetime of the whole wreck. */
+export interface LootView extends Pick<CargoView, 'revision' | 'items' | 'grams' | 'gear'>, LifetimeView {
   readonly id: string
 }
 
@@ -468,6 +506,8 @@ export interface VisibleSnapshot {
     readonly toolUpgrades?: readonly string[]
     readonly storage?: readonly StorageView[]
     readonly loot?: readonly LootView[]
+    /** The wreck that the character is in. */
+    readonly wreck?: LifetimeView & { readonly id: string }
     readonly ship?: ShipView
     /** The pod that the character is assigned to, anywhere. Absent without one. */
     readonly podId?: string
@@ -483,8 +523,9 @@ export interface VisibleSnapshot {
     readonly climate?: ClimateView
     /** Present while hazards still act on the character. Buildup goes from 0 to 100, and `harm` names what takes health now. */
     readonly exposure?: ExposureView
-    /** Present for the owner in the pilot seat: the planets and stars that the scanner ever found, and whether its latest pulse had power. */
-    readonly scanner?: { readonly bodies: readonly string[]; readonly powered: boolean }
+    /** Present for the owner in the pilot seat: the planets and stars that the scanner ever found, whether its latest pulse had power,
+     * and the revision of each section that `read-chart` reads. That of the bodies is the tick of the latest paid pulse. */
+    readonly scanner?: { readonly bodies: readonly string[]; readonly powered: boolean; readonly chart: Readonly<Record<ChartSection, string>> }
     /** Read the sections with `read-notebook`. */
     readonly notebook?: NotebookView
     /** Present while this connection follows a marker. */
@@ -601,6 +642,8 @@ const lifecycle = new Map<unknown, Readonly<Record<string, (value: unknown) => b
   ['send-stabilizer', { gearId: id, mount: id, shipRevision: counter }],
   ['take-stabilizer', { gearId: id, shipRevision: counter }],
   ['record-mark', { name: value => written(value, ''), note: value => written('', value), landmarkId: value => value === null || id(value) }],
+  ['record-route', { name: value => written(value, ''), note: value => written('', value), frameId: id, originId: value => value === null || bodyId(value),
+    destinationId: bodyId, routesRevision: counter }],
   ['deploy-marker', { name: value => written(value, ''), placeId: id, carriedRevision: counter }],
   ['rename-marker', { markerId: id, name: value => written(value, ''), markerRevision: counter }],
   ['eat', { itemId: id, carriedRevision: counter }],
@@ -650,6 +693,10 @@ function readIntention(value: unknown): GameplayIntent {
   }
   if (intent?.kind === 'read-notebook' && exact(intent, ['kind', 'section', 'from']) &&
       notebookSections.includes(intent.section as NotebookSection) && amount(intent.from)) {
+    return intent as unknown as GameplayIntent
+  }
+  if (intent?.kind === 'read-chart' && exact(intent, ['kind', 'section', 'from']) &&
+      chartSections.includes(intent.section as ChartSection) && amount(intent.from)) {
     return intent as unknown as GameplayIntent
   }
   if (intent?.kind === 'follow-marker' && exact(intent, ['kind', 'markerId']) && (intent.markerId === null || id(intent.markerId))) {
@@ -711,11 +758,17 @@ function validCargo(value: unknown, ...identity: string[]) {
 
 const validStorage = (value: unknown) => Array.isArray(value) && value.every(store => validCargo(store, 'id'))
 
+const validLifetime = ({ grade, expiresAtTick }: Fields) => (grade === null || lootGrades.includes(grade as LootGrade)) && (expiresAtTick === null || counter(expiresAtTick))
+function validWreck(value: unknown) {
+  const wreck = fields(value)
+  return wreck !== null && exact(wreck, ['id', 'grade', 'expiresAtTick']) && id(wreck.id) && validLifetime(wreck)
+}
+
 function validLoot(value: unknown) {
   const loot = fields(value)
   if (!loot) return false
   const geared = Object.hasOwn(loot, 'gear')
-  return exact(loot, ['id', 'revision', 'items', 'grams', ...(geared ? ['gear'] : [])]) && id(loot.id) && counter(loot.revision) && amount(loot.grams) &&
+  return exact(loot, ['id', 'revision', 'items', 'grams', 'grade', 'expiresAtTick', ...(geared ? ['gear'] : [])]) && validLifetime(loot) && id(loot.id) && counter(loot.revision) && amount(loot.grams) &&
     validItems(loot.items) && (!geared || Array.isArray(loot.gear) && loot.gear.every(validGear))
 }
 
@@ -869,8 +922,8 @@ function validEntity(value: unknown) {
 }
 
 function validScanner(value: unknown) {
-  const scanner = fields(value)
-  return scanner !== null && exact(scanner, ['bodies', 'powered']) && Array.isArray(scanner.bodies) && scanner.bodies.every(bodyId) && typeof scanner.powered === 'boolean'
+  const scanner = fields(value), chart = fields(scanner?.chart)
+  return scanner !== null && exact(scanner, ['bodies', 'powered', 'chart']) && chart !== null && exact(chart, chartSections) && chartSections.every(section => counter(chart[section])) && Array.isArray(scanner.bodies) && scanner.bodies.every(bodyId) && typeof scanner.powered === 'boolean'
 }
 
 function validNotebook(value: unknown) {
@@ -927,7 +980,7 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance], ['transferRequest', validTransferRequest], ['podOffer', validPodOffer], ['partners', (value: unknown) => Array.isArray(value) && value.every(id)], ['trade', validTrade], ['tradeEnd', validTradeEnd]] as const) {
+  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['wreck', validWreck], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance], ['transferRequest', validTransferRequest], ['podOffer', validPodOffer], ['partners', (value: unknown) => Array.isArray(value) && value.every(id)], ['trade', validTrade], ['tradeEnd', validTradeEnd]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

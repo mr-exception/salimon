@@ -4,7 +4,7 @@ import type { LiveTick } from '../ship/ship-custody'
 import { openWorldCatalog, type WorldPublicationReference } from '../world/catalog'
 import { worldEpochAfterTicks } from '../world/epoch'
 import { openChronyClock, type ChronyOptions } from './chrony-clock'
-import { checkpointRuntime, type CheckpointedRegion } from './checkpoint-runtime'
+import { checkpointRuntime, type CheckpointMetrics, type CheckpointedRegion } from './checkpoint-runtime'
 import { migrateCriticalOperations } from './critical-operations'
 import { simulationOwnerFence } from './owner-fence'
 import { qualifyRestartClock, type RestartClockPolicy, type UtcClockSample } from './restart-clock'
@@ -40,12 +40,15 @@ interface ClockAnchor {
   readonly fractionalTick?: bigint
 }
 
+/** The checkpoint numbers exist only where Core keeps checkpoints. */
+export type RegionMetrics = ReturnType<RegionScheduler<unknown, unknown, unknown, unknown>['status']> & Partial<CheckpointMetrics>
+
 export interface CoreSimulation {
   ready(): boolean
   start(): void
   close(): Promise<void>
   /** The state of each region for the log. */
-  metrics?(): object
+  metrics?(): Readonly<Record<string, RegionMetrics>>
 }
 
 const nanosecondsPerMs = 1_000_000n
@@ -154,7 +157,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
     blockedAdmission(): void
     pulse(): void
     close(): Promise<void>
-    metrics(): object
+    metrics(): CheckpointMetrics
   }>()
   const fresh = () => [...persistence.values()].every(region => region.fresh())
   function requireHealthyClock() {

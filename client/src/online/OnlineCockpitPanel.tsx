@@ -63,7 +63,7 @@ function nextProgram(flight: OnlineFlight | undefined, goal: Goal): FlightProgra
 const goals = [['landing', 'Land'], ['meeting', 'Meet a ship or the station'], ['free', 'Fly freely']] as const
 const freely: readonly FlightStatus[] = ['orient', 'burn', 'coast', 'velocity', 'capture']
 
-export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProps) {
+export function OnlineCockpitPanel({ requests, chart, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
   const { self, clock, scout, blocked, closed, live, phase } = state, ship = self?.ship
   const seated = scout?.posture === 'seated', powered = !!ship && ship.chargeJ > 0
@@ -120,7 +120,7 @@ export function OnlineCockpitPanel({ requests, onClose, onCue }: OnlinePanelProp
     ? { direction: place && directionAt(place), choose: (direction: Vec3) => choose(choiceAt(direction)) } : undefined
   const parts = { feedback: <PanelFeedback state={state} />, actions: <RetryAction requests={requests} state={state} /> }
   return <div className="expedition-ui online-panel equipment-panel">{viewing
-    ? <OnlineCockpitView title={title} eyebrow={eyebrow} scout={scout} clock={clock} status={status} programs={programs} picking={picking} planned={planned} {...parts} onExit={() => setLeaving(true)} />
+    ? <OnlineCockpitView title={title} eyebrow={eyebrow} scout={scout} clock={clock} status={status} programs={programs} picking={picking} planned={planned} chart={chart} state={state} requests={requests} {...parts} onExit={() => setLeaving(true)} />
     : <EquipmentDialog open title={title} eyebrow={eyebrow} onDismiss={onClose} {...parts}>
       <section aria-label="Flight">
         {status}

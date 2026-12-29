@@ -6,8 +6,6 @@ status: implementation-record
 
 # Canonical browser planet surface (#847 / #848)
 
-> **Inventory scope:** Pre-R1 local gram-based source, transfer, storage and machine evidence on this page is historical or legacy fixture-specific. Live gameplay and fresh local expeditions use [R1 whole items](../specifications/inventory/unified-item-inventory.md); grams represent physical mass only. Do not implement old gram commands or universal kg/s credit in the current game. Preserve the older tests/contracts only for their declared fixture scope.
-
 The browser owns three **illustrative packaged fixtures**, not observed scientific
 bodies: `vesper` (6,200,000 m), `vesper-moon` (1,400,000 m) and `caligo`
 (9,000,000 m). They retain the shipped sample catalog IDs. There is no archived
@@ -278,12 +276,11 @@ anchors and work remain unchanged. No physical geography is migrated.
 Four bounded candidates per canonical ratio-grid cell use the body's resource
 seed, publication, cell coordinates and slot. Canonical ownership rejects seam
 duplicates. A mixed 64-bit deterministic hash chooses subcell position, presence,
-rarity and integer grams. Highlands and fractured provinces raise the probability;
+rarity and finite deposit size. Highlands and fractured provinces raise the probability;
 polar ice, unsafe solid-ground footprints and the original 200 m Vesper inset
-are excluded. The prototype only generates existing `mineral`, never biomass:
-common deposits contain 2,000–12,000 g; rare deposits contain 30,000–60,000 g at
-4% of accepted candidates. These are illustrative prototype material rules,
-not a chemical/economic simulation. Barren cells are valid. Camera, player identity,
+are excluded. The prototype generates mineral, not biomass. Deposit quantities
+in fresh and online gameplay follow [R1](../specifications/inventory/unified-item-inventory.md#gathering-and-construction) and its trusted catalog.
+Barren cells are valid. Camera, player identity,
 LOD, neighboring query order and cache residency do not enter candidate identity.
 
 `ResourceSession` retains only the current two-ring immutable deposit neighborhood
@@ -297,15 +294,12 @@ seams. Depleted silhouettes keep their collider
 and existing dimmed cue. The active world frame reprojects neighboring source
 anchors; sources are absent in flight and on other bodies.
 
-Only starting work registers a procedural source in the existing atomic ledger.
-Initial mass is regenerated from the canonical ID on validation/reload, never
-trusted from saved metadata. Source IDs must bind a visited body's exact v2
-publication. Unworked baselines are disposable and do not accumulate in saves.
-Worked sources and fractional work survive eviction/revisit/reload; the same
-1 kg/s baseline, survival modifiers, partial weight/slot capacity, interruptions
-and 50 kg Scout container apply. No fragments, volume storage or new item types
-are created. `sourceDeltas()` exposes exact cumulative debited grams by source
-(including authored sources, omitting zero deltas) for P07 aggregate persistence.
+Only starting work registers a procedural source in the atomic ledger. Initial
+deposit state is regenerated from canonical identity, not trusted from saved metadata.
+Source IDs bind the exact publication; unworked baselines do not accumulate. Worked
+sources and partial work survive eviction/revisit/reload. Gather whole items subject to
+mass and slot capacity, survival modifiers and interruptions, with exact count debit
+and credit in the same transaction.
 
 `planetDeposits.test.ts` owns fixed barren/common/dense/rare vectors, fresh-process
 replay, body/seam validation, bounded queries, conservation, survival/capacity,

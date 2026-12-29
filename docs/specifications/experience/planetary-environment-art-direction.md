@@ -21,7 +21,7 @@ The current authored landing site has **two sample resources only**. Neither rea
 > Historical native evidence is available in the [archive](../../decisions/2d-migration-register.md); current delivery is tracked in [browser status](../../implementation/current-client-status.md).
 
 
-> **2D migration (2026-11-04):** Keep approved deterministic geology, climate, weather, alien biology and landmark identities, but illustrate environments in [strict top-down 2D](top-down-art-direction.md). Harvested raw resource units enter [the player's inventory directly](../inventory/resource-inventory-and-gathering.md). Historical physical fragment workflows are superseded.
+> **2D migration (2026-11-04):** Keep approved deterministic geology, climate, weather, alien biology and landmark identities, but illustrate environments in [strict top-down 2D](top-down-art-direction.md). Harvested raw resource units enter [R1 inventory contract](../inventory/unified-item-inventory.md). Historical physical fragment workflows are superseded.
 
 Status: **owner-approved future art/gameplay direction (2026-10-24); the wider climate/ecology/chart design remains future work; browser geology, deposits and local landmarks/marks are delivered in #847–#853**. This consolidates the fifteen-round planetary environment discussion. It is the environmental presentation/interaction source of truth alongside, not a replacement for, [canonical planet generation](../universe/canonical-planet-generation.md), [universe expansion](../universe/universe-expansion-approved-design.md), [planetary/world physics](../universe/world-and-realism.md), [visual style](visual-style.md), [experience direction](experience-direction.md), [Scout design](scout-interior-art-direction.md), [navigation and Archive](../narrative/archive-recovery-and-navigation.md), and [resource contracts](https://github.com/mr-exception/salimon/blob/8f112bb6e6be9f813174efb47d706a8601930d04/client/world/resource-contracts.md). When an approved physical or save contract is more specific, that contract controls; new capabilities require their own implementation and verification.
 
@@ -234,7 +234,7 @@ or create separate ship/planet scenes.
 
 This fixed sample is not a canonical astronomical publication, global planetary
 generator, ecology simulation or full material/resource catalog. Inspections do
-not gather or deplete anything. The historical gram-quantity inventory integration remained #757 after #767;
+not gather or deplete anything. Gathering follows R1;
 current quantities and capacity follow [R1](../inventory/unified-item-inventory.md). frame
 handoff and cockpit integration remain #765/#766. Automated browser comparisons
 cover repeated spawn, near-outcrop, near-colony and near-Scout captures plus a

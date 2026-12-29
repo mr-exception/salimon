@@ -16,7 +16,7 @@ Compatibility link only; not a specification. Read [the current document](archit
 
 ### Browser resource gathering (#757)
 
-[Moved section](architecture/client/technical-architecture.md#browser-resource-gathering-757)
+[Moved section](architecture/client/technical-architecture.md#browser-inventory-gathering-and-machines)
 
 ## Future orbital navigation
 

@@ -58,10 +58,6 @@ Compatibility link only; not a specification. Read [the current document](specif
 
 [Moved section](specifications/spaceships/spaceship-building-and-survival.md#confirmed-ship-destruction-modular-salvage-and-pod-access-rules)
 
-## Confirmed personal inventory (updated 2026-11-05)
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#confirmed-personal-inventory-updated-2026-11-05)
-
 ## Historical localized construction and damage model
 
 [Moved section](specifications/spaceships/spaceship-building-and-survival.md#historical-localized-construction-and-damage-model)
@@ -69,10 +65,6 @@ Compatibility link only; not a specification. Read [the current document](specif
 ### Nearby-body EVA implementation (#36)
 
 [Moved section](specifications/spaceships/spaceship-building-and-survival.md#nearby-body-eva-implementation-36)
-
-### Historical physical planet/ship fragment transfer (#47; superseded for raw resources)
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#historical-physical-planetship-fragment-transfer-47-superseded-for-raw-resources)
 
 ## Implemented starter flight (#201)
 
@@ -86,18 +78,6 @@ Compatibility link only; not a specification. Read [the current document](specif
 
 [Moved section](specifications/spaceships/spaceship-building-and-survival.md#implemented-physical-ship-mass-187)
 
-## Implemented Energy Core (#188)
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#implemented-energy-core-188)
-
-## Energy Core generation rate — new 2D design (2026-11-04)
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#energy-core-generation-rate--new-2d-design-2026-11-04)
-
-## Historical physical Core fueling (#189; superseded for 2D raw resources)
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#historical-physical-core-fueling-189-superseded-for-2d-raw-resources)
-
 ## Interior blackout movement (#191)
 
 [Moved section](specifications/spaceships/spaceship-building-and-survival.md#interior-blackout-movement-191)
@@ -106,37 +86,13 @@ Compatibility link only; not a specification. Read [the current document](specif
 
 [Moved section](specifications/spaceships/spaceship-building-and-survival.md#cockpit-blackout-authority-192)
 
-## Accepted propulsion and Core review (2026-10-14)
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#accepted-propulsion-and-core-review-2026-10-14)
-
 ## Future upgrades and systems — OUT OF SCOPE for this wave
 
 [Moved section](specifications/spaceships/spaceship-building-and-survival.md#future-upgrades-and-systems--out-of-scope-for-this-wave)
 
-## Historical native spherical mining (2026-10-15; superseded for raw 2D resources)
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#historical-native-spherical-mining-2026-10-15-superseded-for-raw-2d-resources)
-
 ## Local takeoff and powered handoff (#295)
 
 [Moved section](specifications/spaceships/spaceship-building-and-survival.md#local-takeoff-and-powered-handoff-295)
-
-## Accepted Fabricator contracts (2026-10-19, #336)
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#accepted-fabricator-contracts-2026-10-19-336)
-
-### Ownership, commands and snapshots
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#ownership-commands-and-snapshots)
-
-### Invariants and transactions
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#invariants-and-transactions)
-
-### Data, persistence and tuning boundary
-
-[Moved section](specifications/spaceships/spaceship-building-and-survival.md#data-persistence-and-tuning-boundary)
 
 ## Hold-Q consumable wheel (#377)
 

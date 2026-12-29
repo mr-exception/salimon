@@ -6,7 +6,7 @@ status: mixed-contract
 
 # Flight physics and ship power — retained contracts
 
-> **R1 approved future target:** [Unified item inventory](../inventory/unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
+Inventory and machine quantities follow [R1](../inventory/unified-item-inventory.md).
 
 > Future target: [approved J1–J4 progression and expeditions](../spaceships/module-progression-and-expeditions.md) supersedes conflicting future wear, upgrades, protected reserve and authorized offline operation assumptions; existing browser/native implementation descriptions remain historical or delivered-scope evidence.
 
@@ -36,7 +36,7 @@ Funded electrical energy E = P·dt (J); impulse = kE (N·s), k = 1 N·s/J at bas
 
 These are **existing values, not newly approved balanced flight tuning**. The [approved balance](#approved-starter-scout-balance-2026-12-23) replaces the contact limits for the live Scout. At 100 MW a 2 MJ reserve lasts only 0.02 s, excluding other loads and generation. Reconcile parameters before connecting real propulsion; the current energy values were approved for the browser resource slice, not orbital endurance.
 
-The [R1 Core and machine contract](../inventory/unified-item-inventory.md#energy-core) owns counted fuel positions, fixed J/item, ranked waiting fuel, funded conversion and exact energy accounting. [Live starter Scout balance](#approved-starter-scout-balance-2026-12-23) supplies live yields, reserve and generation; Fabricator pauses if a paid tick cannot be funded. Capacity and generation upgrades are distinct. The earlier [Core/Fabricator local vertical slice](../../implementation/browser-core-fabricator-vertical-slice.md) retains pre-R1 50 kg buffer and per-gram conversion as historical evidence only.
+The [R1 Core and machine contract](../inventory/unified-item-inventory.md#energy-core) owns counted fuel positions, fixed J/item, ranked waiting fuel, funded conversion and exact energy accounting. [Live starter Scout balance](#approved-starter-scout-balance-2026-12-23) supplies live yields, reserve and generation; Fabricator pauses if a paid tick cannot be funded. Capacity and generation upgrades are distinct. The earlier [R1 machine contract](../inventory/unified-item-inventory.md#energy-core) retains pre-R1 50 kg buffer and per-gram conversion as historical evidence only.
 
 Historical assists reserved actual estimated energy and isolated it from ordinary consumers; approved physically controlled programs reserve charge, release unused reservations and preserve state on shortage or cancellation. Interrupted programs require explicit restart; authorized active and scheduled programs continue offline, superseding legacy engines-off behavior for those programs. See [navigation decisions and open topics](navigation-design.md).
 

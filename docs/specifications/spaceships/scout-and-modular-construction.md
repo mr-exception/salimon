@@ -6,7 +6,7 @@ status: mixed-contract
 
 # Scout art direction and modular ship construction — approved design (2026-10-22)
 
-> **R1 approved future target:** [Unified item inventory](../inventory/unified-item-inventory.md) supersedes conflicting raw-gram quantities, raw-only storage, machine input buffers, gathering and per-mass fuel-yield assumptions. Retain compatible physical mass, power, ownership and delivered predecessor contracts.
+Inventory and machine quantities follow [R1](../inventory/unified-item-inventory.md).
 
 > Future target: [approved J1–J4 progression and expeditions](module-progression-and-expeditions.md) supersedes conflicting future wear, upgrades, protected reserve and authorized offline operation assumptions; existing browser/native implementation descriptions remain historical or delivered-scope evidence.
 

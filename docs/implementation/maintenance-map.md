@@ -100,9 +100,7 @@ bounded manual pan, follow restoration and the single-pointer drag lifecycle.
 camera projection. See `topDownCamera.test.ts`, `tests/camera.spec.ts` and the
 [client camera guide](../../client/README.md#2d-camera-controls-891).
 
-Core/Fabricator cross-feature QA (#880) belongs to `tests/vertical-slice.spec.ts`;
-`tests/fabricatorFixtures.ts` shares valid prior-expedition seeds/control helpers
-with console/marker visual negatives. See [acceptance and limits](browser-core-fabricator-vertical-slice.md#e08-built-production-acceptance-880).
+Machine integration QA: use [R1 validation](../specifications/inventory/unified-item-inventory.md#validation) and [online panel status](current-client-status.md#online-ship-and-inventory-panels).
 
 Usable field markers (#879): `fieldMarker.ts` validates durable deployment and
 bounded local guidance; `resourceSession.ts` owns atomic kit removal/placement and
@@ -113,28 +111,7 @@ save/authority/receipts; `tests/fabricator-console.spec.ts` extends the built
 mine-to-fabrication journey through deployment, guidance, negative/repeat captures
 and reload. Evidence stays in ignored test output and CI artifacts.
 
-Browser Fabricator console (#878): `ResourceContainerInteraction.ts` shares
-reachable admission, draft transfers and cancellation across storage/Core/input,
-then invokes `ResourceSession` start/claim. `ResourceContainerPanel.tsx` reads
-trusted recipe/job/reservation/tray and Core receipts in the shared industrial
-shell. `tests/fabricator-console.spec.ts` owns the built actual-control journey,
-negative transactions/focus and three-viewport repeated captures in ignored output.
-See [controls](../../client/README.md#reachable-fabricator-console-878).
-
-Browser Energy Core console (#876): `ResourceContainerPanel.tsx` shares the
-industrial transfer form/shell with storage and reads `ResourceSession` Core
-state/receipts; `resourceContainerInteraction.ts` binds the reachable Core fixture
-to its independent fuel store. Conversion-normalized draft signatures allow the
-sole world clock to run while confirming exact live grams. Domain rejection and
-atomic saves remain authoritative. `tests/core-console.spec.ts` owns built gather,
-transfer/reload and 960/1280/1920 state/repeat/negative captures in ignored output.
-
-
-Browser Core processing (#875): `scoutEnergyCore.ts` owns exact 60 Hz energy,
-fuel ranking and consumer receipts; `resourceLedger.ts` validates converted gram
-totals; `resourceSession.ts` commits schema v15 and prevents tick replay.
-See [E03 contracts](browser-core-fabricator-vertical-slice.md#e03-deterministic-processing-and-power-api-875),
-`corePower.test.ts` and built `tests/core-power.spec.ts`.
+Core and Fabricator use the [R1 machine contract](../specifications/inventory/unified-item-inventory.md#energy-core); live source and command routing is in [online panel status](current-client-status.md#online-ship-and-inventory-panels).
 
 Combined planetary QA (#854): `tests/planetary-journey.spec.ts` owns restored Vesper multi-region mining/mark/storage/reload and corrupt-save UI. `npm run test:planetary` selects the affected existing domain browser owners; see [acceptance routing](../engineering/browser-planetary-qa.md).
 
@@ -282,7 +259,7 @@ walking step, swept collision, aft threshold and Scout footprints by the shared
 `core/src/movement/` (tested in `core/test/movement/`),
 fixed site/source identity and outdoor spawn by `planetarySite.ts`,
 local cockpit occupancy/power/control by `cockpit.ts`,
-whole-litre/gram resource arithmetic by `resourceInventory.ts`, gathering/save
+resource and physical mass arithmetic by `resourceInventory.ts`, gathering/save
 transactions and payload by `resourceSession.ts`,
 original illustration authoring by `TopDownIllustration.tsx`, fixed-resolution
 sprite caching by `topDownSprites.tsx`, and SVG/input/gameplay composition by

@@ -92,7 +92,7 @@ The following is a **candidate layout inventory for subsequent owner review**, n
 | World HUD, context and utility | Compact vitals/capacity, current tool, actual nearby actions, warnings, temporary details | [2D interactions](mouse-driven-2d-interactions.md), live status; preserve scene access and priority |
 | Help, pause/leave, in-game settings | Lightweight matching controls without fake equipment identity | [Player experience](player-experience.md); online menus do not pause shared time |
 
-The old raw-only Resource Container, gram-based transfers and local jump-drive panel may use compatible visuals only within their local/test or historical scope. Do not revive them in the online game. Spatial Jump Drive is [excluded from the first online release](../navigation/jump-drive-and-interstellar-travel.md#not-in-the-first-online-release-approved-2026-12-26); Archive and other future functionality remain gated on their approved feature owners. Standalone authentication, lobby, account and out-of-game settings retain their separate [Deep Space design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28).
+The Jump Drive remains excluded from the first online release.
 
 ## 4. 2D world: adaptive compact HUD
 
@@ -142,7 +142,7 @@ Sounds: restrained neutral press, short mechanical relay for actual machine oper
 1. **Input authority:** Any focused dialog/form/input blocks flight, camera, walking, mining and shortcut side effects. Keyboard-specific controls are shown as actual bindings, not decorative hints. Clickable HUD bounds intercept pointers; the rest of scene remains interactive.
 2. **Escape order:** Dismiss topmost modal → expanded utility panel → contextual selection as appropriate, before invoking view-specific Escape/exit/cancel. Preserve existing cockpit normal exit, power-loss seated fallback and 2D interaction cancellation. Never make a closed modal reopen from a held key.
 3. **Time:** Ordinary menu openness does not itself freeze survival/ship simulation. The deliberate Pause action retains its owning clock rules. Blur/background follows existing checkpoint/input release behavior; no accidental completion of mining or transfers.
-4. **Transactions:** Review/confirm/reject state and exact whole-item quantities and physical mass are visible (legacy gram drafts only in their local fixture); no optimistic success banner before commit. Interrupted uncommitted draft cancels without rollback of prior committed resources.
+4. **Transactions:** Review/confirm/reject state and exact whole-item quantities and physical mass are visible; no optimistic success banner before commit. Interrupted uncommitted draft cancels without rollback of prior committed resources.
 5. **Warnings:** Priority order: terminal/critical danger > actionable error > active work feedback > routine status. Avoid hiding critical warning behind contact list, dialog or inventory panel; preserve actionability and screen-reader alert without repeated live-region announcements each simulation tick.
 6. **Small desktop windows:** Collapse secondary detail rather than clipping controls, relocate or scroll *within* panels, and retain full scene occupancy; supported keyboard interaction works at 960×600 and 1280×720 as well as 1920×1080. No mobile requirements.
 7. **Power/unavailable:** Distinguish disabled/grounded/seated/paused/unpowered states using text and icons; no fake physical failure or unauthorized ship actions. The online Core and machine panels are integrated; report actual server status and availability, not invented or legacy fixture states.
@@ -202,19 +202,10 @@ Run `cd client && npm test && npm run build && npm run test:browser`; focused
 iteration uses `npx playwright test --project=ui`. Captures are **candidates for
 human review**, not approved visual baselines. See the [#826 report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-826/README.md).
 
-## Resource Container equipment implementation (#829)
+## Equipment transfer implementation
 
-Historical local raw-resource fixture evidence; not the online R1 transfer contract.
+Use the shared equipment dialog/focus boundary and separately titled inventory and equipment surfaces. The [R1 contract](../inventory/unified-item-inventory.md) owns whole-item transfers, physical mass, capacity and confirmation; the [online panel registry](../../implementation/current-client-status.md#online-ship-and-inventory-panels) owns delivery status.
 
-`EquipmentDialog` now composes the shared native `Dialog` with industrial accent,
-identity/title/status, content, feedback and action/dismiss regions. The existing
-Resource Container is its first production consumer; no future machine mechanics
-are created. `ResourceContainerPanel.tsx` uses shared Button/Progress and tokens,
-retaining exact kg/g, slot/free capacity and review → confirm authority.
-`tests/storage.spec.ts` covers live transactions plus keyboard, contrast, local
-scroll, motion and repeat captures at all three desktop sizes. The
-[#829 report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-829/README.md) records actual evidence; deployed
-visual review remains with the owner under the current repository policy.
 
 ## 10. Explicit non-goals and delivery state
 

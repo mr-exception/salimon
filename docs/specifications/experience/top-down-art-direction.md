@@ -31,7 +31,7 @@ represent the full default `/` gameplay entry.
 - Retain the existing approved Scout identity: cozy, personal but well maintained, with graphite/slate machinery, warmer ivory habitation, ochre/terracotta accents and cyan functional indicators. Preserve layout intent, privacy screen, observation window/shutter, physical furniture, localized aging and clean repairs.
 - Preserve deterministic canonical geology, climate, weather, ecology, rare biological signatures and landmarks on planets. Empty worlds must remain visually interesting. Present these in illustrated overhead layers, not arbitrary independent AI-generated background pictures.
 - Characters and tools use coherent overhead silhouettes and motion. Distinct states include walking, mining/harvesting, machine interaction and future zero-G. Raw resource gathering does not attach visible carried fragment sprites.
-- Raw resources and count-based items share [one 10 kg / 12-slot weight-based inventory](../inventory/resource-inventory-and-gathering.md), with no volume cap. Tierless modular suits and their storage/hazard systems are [future design](../characters/spacesuit-and-hazards.md); installed fixtures stay separate until interactive.
+- Raw resources and count-based items share the [R1 inventory contract](../inventory/unified-item-inventory.md), with no volume cap. Tierless modular suits and their storage/hazard systems are [future design](../characters/spacesuit-and-hazards.md); installed fixtures stay separate until interactive.
 
 ## 3D navigation consistency
 

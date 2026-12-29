@@ -42,10 +42,6 @@ Compatibility link only; not a specification. Read [the current document](specif
 
 [Moved section](specifications/experience/hud-ui-style-guide.md#shared-foundation-implementation-826)
 
-## Resource Container equipment implementation (#829)
-
-[Moved section](specifications/experience/hud-ui-style-guide.md#resource-container-equipment-implementation-829)
-
 ## 10. Explicit non-goals and delivery state
 
 [Moved section](specifications/experience/hud-ui-style-guide.md#10-explicit-non-goals-and-delivery-state)

@@ -19,6 +19,7 @@
     "build:accounts": "O=https://127.0.0.1:27401; VITE_ONLINE_API_ORIGIN=$O VITE_B1_PREVIEW_API_ORIGIN=$O VITE_B1_TURNSTILE_SITE_KEY=fixture-site VITE_B1_TERMS_VERSION=private-1 VITE_B1_PRIVACY_VERSION=private-1 VITE_B1_TERMS_URL=$O/terms VITE_B1_PRIVACY_URL=$O/privacy npm run build",
     "test:browser:accounts": "npm --prefix ../core run build && npm run build:accounts && node scripts/private-preview-smoke.cjs",
     "test:browser:menu": "playwright test --config playwright.menu.config.ts",
+    "test:browser:menu:negative": "node scripts/negative-menu.mjs",
     "test:browser:panels": "playwright test --config playwright.online-panels.config.ts",
     "test:visual": "playwright test --project=navigation-captures",
     "test:visual:negative": "node scripts/negative-visual.mjs && node scripts/negative-panoramic.mjs",

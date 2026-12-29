@@ -40,8 +40,8 @@ not alter the pilot's position, inventory, clock or saved game.
 
 ### Deep Space online menu (owner-approved target, 2026-12-28)
 
-**Status:** approved presentation and navigation target; not a claim that the redesigned
-screens are implemented. The shipped game requires a Core session. The
+**Status:** approved presentation and navigation target. The screens are
+[implemented](../../implementation/current-client-status.md) (#1415 to #1420); the owner has not reviewed their final look yet. The shipped game requires a Core session. The
 [authentication contract](../../architecture/backend/backend-authentication.md#browser-sign-in-and-google-continuation-owner-approved-target-2026-12-28)
 and [client migration contract](../../architecture/backend/client-migration-contract.md#sign-in-screens-1402)
 retain authority for identity, admission, registration and account lifecycle.

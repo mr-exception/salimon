@@ -112,7 +112,7 @@ requirements, not playable behavior. “Decision pending” identifies missing r
 [#1218](https://github.com/mr-exception/salimon/issues/1218) moves the panels to the live server. The shipped client
 opens the online versions. The local panels and saves exist only in the development and test build.
 
-The owner-approved [chamfered equipment presentation direction](../specifications/experience/hud-ui-style-guide.md#owner-approved-stasis-pod-reference-and-shared-layout-direction-2026-12-29) is a visual refactor without new requests. Its [shared frames and controls](../specifications/experience/hud-ui-style-guide.md#industrial-panel-primitives-1436) are delivered, so every equipment dialog below has the chamfered shell and buttons. The Stasis Pod has its [approved two-column layout](../specifications/experience/hud-ui-style-guide.md#stasis-pod-layout-1437), and its repair and upgrade section is shared with the Energy Core, the cockpit and Scout Storage. Stasis Transfer has its [own code and the received offer side by side](../specifications/experience/hud-ui-style-guide.md#stasis-transfer-layout-1446). The equipment panel shows the worn suit beside everything carried, in its [own two-column layout](../specifications/experience/hud-ui-style-guide.md#equipment-and-carried-inventory-layout-1438). Scout Storage and the Utility locker have their [side-by-side lists](../specifications/experience/hud-ui-style-guide.md#storage-and-locker-layout-1439). The new layouts of the other panels are not delivered. The table below remains the live functional inventory; the local gram-transfer panel, panoramic sensor and jump-drive fixture are not online redesign targets.
+The owner-approved [chamfered equipment presentation direction](../specifications/experience/hud-ui-style-guide.md#owner-approved-stasis-pod-reference-and-shared-layout-direction-2026-12-29) is a visual refactor without new requests. Its [shared frames and controls](../specifications/experience/hud-ui-style-guide.md#industrial-panel-primitives-1436) are delivered, so every equipment dialog below has the chamfered shell and buttons. The Stasis Pod has its [approved two-column layout](../specifications/experience/hud-ui-style-guide.md#stasis-pod-layout-1437), and its repair and upgrade section is shared with the Energy Core, the cockpit and Scout Storage. Stasis Transfer has its [own code and the received offer side by side](../specifications/experience/hud-ui-style-guide.md#stasis-transfer-layout-1446). The equipment panel shows the worn suit beside everything carried, in its [own two-column layout](../specifications/experience/hud-ui-style-guide.md#equipment-and-carried-inventory-layout-1438). The Scout cockpit has its [instruments around the world view](../specifications/experience/hud-ui-style-guide.md#scout-cockpit-layout-1447). Scout Storage and the Utility locker have their [side-by-side lists](../specifications/experience/hud-ui-style-guide.md#storage-and-locker-layout-1439). The new layouts of the other panels are not delivered. The table below remains the live functional inventory; the local gram-transfer panel, panoramic sensor and jump-drive fixture are not online redesign targets.
 
 - [`online/OnlineControls.tsx`](../../client/src/online/OnlineControls.tsx) offers what is in reach. **E** uses the
   nearest thing, and every other one has a button. [`online/uses.ts`](../../client/src/online/uses.ts) finds them with
@@ -157,7 +157,7 @@ The Trade window opens next to another character that Core lets the player trade
 Characters have no public name, so the window tells them apart by their direction on the screen. It shows both offers as Core has them, who
 confirmed them, and whose load would be too full. A present is named as one. Closing the window keeps the trade open.
 
-The Field notebook (**M**) holds the character's notes, visited regions and field markers.
+The Field notebook (**M**) holds the character's notes, visited regions and field markers. Each has its own list with a search over the entries that Core gave to this character.
 [`online/notebook.ts`](../../client/src/online/notebook.ts) reads each part again when a snapshot names a newer revision, and
 asks for marker guidance again after a reconnect. Deploying a marker needs a confirmation. A step, a changed load, **Esc** and
 a lost connection end that review without a request. Everyone nearby sees a deployed marker as "Field marker". Its name, the
@@ -205,7 +205,7 @@ Scout they send units, choose what these do and take them back. The unit in the 
 
 Taking the pilot chair of a powered Scout opens the [approved world view](../specifications/navigation/navigation-design.md#approved-n1--interactive-world-view)
 instead of the local game's older panoramic view. It has its own camera, which orbits, pans, zooms and focuses, and it
-never commands the Scout. The flight programs stand beside it.
+never commands the Scout. The scanner or chart stands on its left and the flight programs on its right, or both share one side with tabs where the window is narrow.
 
 - **What it shows:** the Scout at the position and heading that Core reports, and what its
   [scanner](../architecture/backend/backend-architecture.md#live-scanner) found. The planet and the star appear after their first pulse and move as published.

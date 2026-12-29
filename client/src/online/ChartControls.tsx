@@ -3,7 +3,9 @@ import { MAX_ROUTES } from '../../../core/src/exploration/chart.ts'
 import { MAX_MARK_NAME, MAX_MARK_NOTE } from '../../../core/src/exploration/field-marks.ts'
 import { length, sub } from '../math.ts'
 import { formatDistance } from '../metricFormat.ts'
+import { ChartIcon, FlightPlanIcon, OrbitIcon, TargetIcon } from '../ui/icons.tsx'
 import { cockpitText, interfaceLocale } from '../ui/interfaceText.ts'
+import { Field, PanelSection } from '../ui/panels.tsx'
 import { Button } from '../ui/primitives.tsx'
 import type { VisibleWorld } from '../worldView/model.ts'
 import { ago, bodyName, knowledge, measuredObject, routeEnds, type ChartState } from './chart.ts'
@@ -31,16 +33,20 @@ export function ChartControls({ chart: { bodies, routes, read }, world, state, r
   const found = routes.filter(route => matches(route.name, route.note, routeEnds(route))).reverse()
   const selected = known.find(({ object }) => object && object.id === selectedId), route = routes.find(({ id }) => id === routeId)
   return <>
+    <PanelSection title="Navigation chart" icon={<ChartIcon />} status={live ? `${bodies.length} known` : 'Last seen'}>
     <p className="online-cockpit__help">{cockpitText.chart}</p>
     {!live && <p role="status">{cockpitText.chartStale}</p>}
     {!read ? live && <p role="status">{cockpitText.chartLoading}</p> : !bodies.length && <p>{cockpitText.chartEmpty}</p>}
-    {(bodies.length > 0 || routes.length > 0) && <label className="chart-search">Search the chart<input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>}
-    {bodies.length > 0 && <><h4>Planets and stars ({bodies.length})</h4>
-      <ul className="chart-list" aria-label="Known planets and stars">{shown.map(({ body, name, trust, object }) => <li key={body.id} data-trust={trust}>
+    {(bodies.length > 0 || routes.length > 0) && <Field label="Search the chart"><input type="search" value={query} onChange={event => setQuery(event.target.value)} /></Field>}
+    {bodies.length > 0 && <>
+      <ul className="cockpit-list" aria-label="Known planets and stars">{shown.map(({ body, name, trust, object }) => <li key={body.id} data-trust={trust}>
         <Button variant="secondary" active={!!object && object.id === selectedId} disabledReason={object ? undefined : cockpitText.chartUnmeasured}
           onClick={() => onSelect(object!.id)} onDoubleClick={() => onFocus(object!.id)}>{name}</Button>
         <small>{trust}{body.observed && `, ${ago(body.observed.lastTick, now)}`}</small>
       </li>)}</ul></>}
+    {wanted && !shown.length && !found.length && <p role="status">Nothing on the chart matches this search.</p>}
+    </PanelSection>
+    <PanelSection title="Selected place" icon={<TargetIcon />} status={selected?.name ?? world.ship.label}>
     {selected?.body.observed && selected.object && <dl className="flight-plan" aria-label={`Measurement of ${selected.name}`}>
       <div><dt>Distance to where it was</dt><dd>{formatDistance(length(sub(selected.object.positionM, world.ship.positionM)))}</dd></div>
       <div><dt>Last measured</dt><dd>{ago(selected.body.observed.lastTick, now)}</dd></div>
@@ -48,16 +54,16 @@ export function ChartControls({ chart: { bodies, routes, read }, world, state, r
       <div><dt>Measured by</dt><dd>Your Scout's scanner</dd></div>
       <div><dt>Place counted from</dt><dd>The centre of the planet</dd></div>
     </dl>}
-    <div className="online-cockpit__tools">
+    <div className="cockpit-choices">
       <Button variant="secondary" onClick={() => onFocus(selectedId)}>Focus selection</Button>
       <Button variant="secondary" onClick={() => onFocus(world.ship.id)}>Back to your Scout</Button>
     </div>
-    {routes.length > 0 && <><h4>Saved routes ({routes.length} / {MAX_ROUTES})</h4>
-      <ul className="chart-list" aria-label="Saved routes">{found.map(entry => <li key={entry.id}>
+    </PanelSection>
+    {routes.length > 0 && <PanelSection title="Saved routes" icon={<OrbitIcon />} status={`${routes.length} / ${MAX_ROUTES}`}>
+      <ul className="cockpit-list" aria-label="Saved routes">{found.map(entry => <li key={entry.id}>
         <Button variant="secondary" active={entry.id === routeId} onClick={() => onRoute(entry.id === routeId ? undefined : entry.id)}>{entry.name}</Button>
         <small>{routeEnds(entry)}, saved {ago(entry.recordedAtTick, now)}</small>
-      </li>)}</ul></>}
-    {wanted && !shown.length && !found.length && <p role="status">Nothing on the chart matches this search.</p>}
+      </li>)}</ul>
     {route && <dl className="flight-plan" aria-label={`Route ${route.name}`}>
       <div><dt>Length, as measured then</dt><dd>{formatDistance(length(sub(route.destination.positionM, route.origin.positionM)))}</dd></div>
       <div><dt>Start measured</dt><dd>{ago(route.origin.observedAtTick, now)}</dd></div>
@@ -65,6 +71,7 @@ export function ChartControls({ chart: { bodies, routes, read }, world, state, r
       {route.note && <div><dt>Note</dt><dd>{route.note}</dd></div>}
     </dl>}
     {onWhole && <Button variant="secondary" onClick={onWhole}><span className="trail-swatch trail-swatch--plan" aria-hidden="true" />Show the whole route</Button>}
+    </PanelSection>}
     {read && <RouteForm bodies={known.flatMap(({ body, name, object }) => object ? [{ id: body.id, name, frameId: body.observed!.frameId }] : [])}
       full={routes.length >= MAX_ROUTES} state={state} requests={requests} onSaved={onRoute} />}
   </>
@@ -84,14 +91,13 @@ function RouteForm({ bodies, full, state: { closed, phase, intent, answer, self 
   const target = bodies.find(({ id }) => id === to), revision = self?.scanner?.chart.routes
   const denial = !bodies.length ? 'The scanner has not measured any place yet.' : full ? `The chart holds ${MAX_ROUTES} routes, which is the limit.`
     : !target ? 'Choose where the route ends.' : from === to ? 'Choose two different places.' : revision === undefined ? cockpitText.chartStale : undefined
-  return <section aria-label="Save a route" className="chart-route">
-    <h4>Save a route</h4>
+  return <PanelSection title="Save a route" icon={<FlightPlanIcon />}>
     <p className="online-cockpit__help">{cockpitText.route}</p>
-    <label>From<select value={from} onChange={event => setFrom(event.target.value)}><option value={HERE}>Your Scout</option>{bodies.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
-    <label>To<select value={to} onChange={event => setTo(event.target.value)}><option value="">Choose a place</option>{bodies.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></label>
-    <label>Name (optional)<input value={name} maxLength={MAX_MARK_NAME} onChange={event => setName(typed(event.target.value))} /></label>
-    <label>Short note (optional)<input value={note} maxLength={MAX_MARK_NOTE} onChange={event => setNote(typed(event.target.value))} /></label>
+    <Field label="From"><select value={from} onChange={event => setFrom(event.target.value)}><option value={HERE}>Your Scout</option>{bodies.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></Field>
+    <Field label="To"><select value={to} onChange={event => setTo(event.target.value)}><option value="">Choose a place</option>{bodies.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></Field>
+    <Field label="Name (optional)"><input value={name} maxLength={MAX_MARK_NAME} onChange={event => setName(typed(event.target.value))} /></Field>
+    <Field label="Short note (optional)"><input value={note} maxLength={MAX_MARK_NOTE} onChange={event => setNote(typed(event.target.value))} /></Field>
     <Button unavailable={!!closed} disabledReason={denial} onClick={() => requests.send({ kind: 'record-route', name, note, frameId: target!.frameId,
       originId: from === HERE ? null : from, destinationId: to, routesRevision: revision! }, 'Route saved. Your Scout does not fly it.')}>Save route</Button>
-  </section>
+  </PanelSection>
 }

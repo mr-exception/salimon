@@ -109,6 +109,14 @@ export function EquipmentDialog({ wide = false, ...props }: Omit<DialogProps, 'c
   return <Dialog {...props} cornerDismiss={wide} className={`ui-dialog--equipment${wide ? ' ui-dialog--wide' : ''}`} />
 }
 
+/** Help, settings and short decisions of the game itself. It has the shape of the equipment dialogs, but it is no equipment. */
+export function OverlayDialog({ wide = false, className = '', ...props }: Omit<DialogProps, 'renderLayout' | 'cornerDismiss' | 'eyebrow' | 'icon'> & {
+  /** Only the content scrolls: the title and the way out stay in view. */
+  wide?: boolean
+}) {
+  return <Dialog {...props} cornerDismiss={wide} className={`ui-dialog--equipment ui-dialog--overlay${wide ? ' ui-dialog--wide' : ''} ${className}`} />
+}
+
 export function Meter({ label, value, max, unit }: { label: string; value: number; max: number; unit: string }) {
   const reading = meterValue(value, max)
   return <div className="ui-meter"><span>{label}: {reading.value} / {reading.max} {unit}</span>

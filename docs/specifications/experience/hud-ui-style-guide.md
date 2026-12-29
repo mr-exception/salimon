@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446), the [Storage and Locker layout](#storage-and-locker-layout-1439), the [Fabricator layout](#fabricator-layout-1443), the [Gear Crafting Bench layout](#gear-crafting-bench-layout-1448), the [trade layout](#trade-layout-1442) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446), the [Storage and Locker layout](#storage-and-locker-layout-1439), the [Fabricator layout](#fabricator-layout-1443), the [Gear Crafting Bench layout](#gear-crafting-bench-layout-1448), the [trade layout](#trade-layout-1442), the [Energy Core layout](#energy-core-layout-1440), the [dropped belongings layout](#dropped-belongings-layout-1441), the [cockpit layout](#scout-cockpit-layout-1447) and the [world HUD and overlays](#world-hud-and-overlays-1445). Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -205,8 +205,8 @@ human review**, not approved visual baselines. See the [#826 report](https://git
 ## Industrial panel primitives (#1436)
 
 `client/src/ui/panels.css` and `panels.tsx` extend the shared foundation with the chamfered look. It applies inside
-`EquipmentDialog`, `EquipmentPanel`, `EquipmentTransferDialog` and `ContextSurface` only. The menu, the account pages,
-the plain `Dialog` and the HUD keep the plain controls until their own issues change them.
+`EquipmentDialog`, `OverlayDialog`, `EquipmentPanel`, `EquipmentTransferDialog` and `ContextSurface` only. The menu, the account pages,
+the plain `Dialog` and the HUD of the local test game keep the plain controls.
 
 - A chamfer is painted with background gradients, never clipped. Hit areas, focus rings and scroll regions keep the whole box,
   and forced system colors show an ordinary border. Set `--ui-cut`, `--ui-fill` and `--ui-line` on a frame, not a border or background color.
@@ -353,6 +353,25 @@ around it instead of over it, so that no panel hides an object. Every panel is a
 Below 1200 px of width at the current interface scale, the two sides share one column with the tabs Flight and In view. Both keep what was entered.
 Starting a planned flight is the one amber action. Before the pilot sits down, a wide dialog shows the flight state beside the thrusters and their
 maintenance. It also shows the flight programs while the Scout has no energy for the view.
+
+## World HUD and overlays (#1445)
+
+The online HUD is a set of compact context surfaces over the world, which reaches every edge of the window. They stand in one grid
+(`.online-hud` in `online/online.css`), so they cannot cover each other or the character at any supported size and interface scale.
+
+- **Upper left:** health, hunger and fatigue with their exact values, then what is critical, what needs care, and the conditions outside.
+  A low vital says "Low" or "Critical" beside its color.
+- **Upper right:** carried weight and slots, which say "Full", and whether the gathering tool is in hand, carried or missing. **Items** opens the
+  carried items with **Eat**. **Menu** opens help, the stasis transfer, settings and leaving. An open trade and an offered pod have their own button there.
+  The way to a followed marker stands below, in the lower right.
+- **Lower left:** the reported flight, the gathering with its source and progress, and what is in reach. The nearest action comes first and shows **E**. Nothing
+  is shown where nothing can be done. The shortcut strip can be hidden in the settings.
+- **Top:** one first-use tip. A long one scrolls, so that it stays above the character.
+- **Overlays:** help, settings and leaving use `OverlayDialog`. It has the equipment shape with cyan accents and no equipment identity, and says that the world goes on.
+  Help has the real keys on the left and the field manual on the right, where each topic opens on demand and a search opens what it finds.
+- **Warnings:** every open window repeats the critical conditions (`dangersOf` in `online/condition.ts`), because it covers the HUD. Milder ones stay in the HUD.
+- **Focus:** a clicked HUD button gives the keys back to the world. With the keyboard, the focus stays, and returns after a window or a menu closes.
+  Escape closes an open menu before it stops a walk.
 
 ## Equipment transfer implementation
 

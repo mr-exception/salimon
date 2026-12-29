@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { useExpeditionAudio } from '../audio/ExpeditionAudio.tsx'
 import { acceptsFlightShortcut, NavigationInput, panAxisForCode } from '../input.ts'
-import { OnlineSettings, usePlayerPreferences } from '../PlayerSettings.tsx'
+import { usePlayerPreferences } from '../PlayerSettings.tsx'
 import { useWorldGraphics } from '../rendering/WorldGraphicsSettings.tsx'
-import { StatusMessage } from '../ui/Feedback.tsx'
-import { Button, Dialog } from '../ui/primitives.tsx'
-import { menuText, onlineText } from '../ui/interfaceText.ts'
+import { FeedbackScope, StatusMessage } from '../ui/Feedback.tsx'
+import { Button } from '../ui/primitives.tsx'
+import { onlineText } from '../ui/interfaceText.ts'
+import { cockpitDark, dangersOf } from './condition.ts'
 import { ConnectionLost, OnlineConnection, type OnlineStatus, type SessionState } from './connection.ts'
 import { OnlineControls } from './OnlineControls.tsx'
 import { NavigationChart } from './chart.ts'
 import { Notebook } from './notebook.ts'
+import { LeaveDialog, OnlineSettingsDialog } from './OnlineOverlays.tsx'
 import { OnlineScene } from './OnlineScene.tsx'
 import { OnlineSession, type OnlineFrame } from './session.ts'
 import { ShipRequests } from './shipRequests.ts'
@@ -79,6 +81,9 @@ export function OnlineWorld({ origin, session, onMenu }: WorldProps) {
   const { frame } = shown
   /** A lost connection only interrupts. The last character is gone once play has ended. */
   const playing = live || (status.kind === 'connecting' || status.kind === 'offline') && status.returning
+  // Many frames show the same dangers, and an open window follows only their change.
+  const dangers = playing ? dangersOf(own, cockpitDark(own, frame?.own.posture)) : [], said = dangers.map(({ text }) => text).join()
+  const warnings = useMemo(() => dangers, [said])
   const audio = useExpeditionAudio({ ...(shown.sound ?? silence), enabled: true, active: live && !!frame, view: playing ? 'world' : 'ended' })
   const stop = () => { input.clear(); online?.halt() }
   const leave = () => {
@@ -117,7 +122,7 @@ export function OnlineWorld({ origin, session, onMenu }: WorldProps) {
     }
   }, [online, input])
 
-  return <div className="expedition-ui" data-interface-motion={graphics.preferences.interfaceMotion} data-ui-scale={player.preferences.uiScale}>
+  return <div className="expedition-ui" data-interface-motion={graphics.preferences.interfaceMotion} data-ui-scale={player.preferences.uiScale}><FeedbackScope messages={warnings}>
     <main className="top-down-app" data-surface-bound={String(!frame || frame.own.spot.space === 'ground')} data-online-status={status.kind}>
       <h1 className="top-down-sr-only">Salimon online</h1>
       <section className="top-down-stage" inert={!live}>
@@ -133,16 +138,10 @@ export function OnlineWorld({ origin, session, onMenu }: WorldProps) {
         quiet={settings || leaving} showTips={player.preferences.showContextualGuidance} showHints={player.preferences.showControlHints} onStop={stop} onSettings={() => { stop(); setSettings(true) }} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
       {!live && online && <Notice status={status} connection={online.connection} onMenu={onMenu} />}
     </main>
-    {settings && <Dialog open title={menuText.settings} className="menu-sections-dialog" initialFocus="heading" onDismiss={() => setSettings(false)}>
-      <OnlineSettings audio={audio} graphics={graphics} player={player} />
-    </Dialog>}
-    <Dialog open={leaving} title={onlineText.leaveTitle} initialFocus="heading" dismissLabel={onlineText.stay} onDismiss={() => setLeaving(false)}
-      actions={<Button variant="danger" pending={pending} onClick={leave}>{onlineText.leave}</Button>}>
-      <p>{onlineText.leaveWarning}</p>
-      <StatusMessage priority="critical">{binding?.podId === null ? onlineText.leaveWithoutPod : own?.podOffer && own.podOffer.podId === own.podId ? onlineText.leaveAfterOffer : ''}</StatusMessage>
-      <StatusMessage priority="error">{refused ? onlineText.leaveRefused : ''}</StatusMessage>
-    </Dialog>
-  </div>
+    {settings && <OnlineSettingsDialog audio={audio} graphics={graphics} player={player} onClose={() => setSettings(false)} />}
+    <LeaveDialog open={leaving} refused={refused} pending={pending} onLeave={leave} onStay={() => setLeaving(false)}
+      cost={binding?.podId === null ? onlineText.leaveWithoutPod : own?.podOffer && own.podOffer.podId === own.podId ? onlineText.leaveAfterOffer : ''} />
+  </FeedbackScope></div>
 }
 
 /** A receipt that never came says nothing. The next snapshot shows what happened. */
@@ -152,7 +151,7 @@ function Notice({ status, connection, onMenu }: { status: OnlineStatus; connecti
   const [refused, setRefused] = useState(false)
   const [creating, setCreating] = useState(false)
   const show = (title: string, message: string, actions?: ReactNode) =>
-    <section className="ui-panel online-notice" aria-labelledby="online-notice">
+    <section className="ui-panel ui-panel--equipment online-notice" aria-labelledby="online-notice">
       <h2 id="online-notice">{title}</h2>
       <StatusMessage>{message}</StatusMessage>
       {actions && <div className="online-notice__actions">{actions}</div>}

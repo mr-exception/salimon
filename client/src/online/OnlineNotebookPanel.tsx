@@ -170,10 +170,8 @@ export function OnlineGuidance({ notebook, guidance }: { notebook: Notebook; gui
   const { markers, followed } = useSyncExternalStore(notebook.subscribe, notebook.state)
   const marker = followed === undefined ? undefined : markers.find(({ id }) => id === followed)
   if (!marker || !guidance || guidance.markerId !== followed) return null
-  return <aside className="exploration-hud" aria-label="Marker guidance">
-    <div className="ui-context">
-      <p data-marker-guidance={marker.id}>{guidanceText(marker.name, guidance)}</p>
-      <Button variant="secondary" onClick={event => { event.currentTarget.blur(); notebook.follow(undefined) }}>Stop guidance</Button>
-    </div>
+  return <aside className="ui-context online-hud__guidance" aria-label="Marker guidance">
+    <p data-marker-guidance={marker.id}>{guidanceText(marker.name, guidance)}</p>
+    <Button variant="secondary" onClick={event => { event.currentTarget.blur(); notebook.follow(undefined) }}>Stop guidance</Button>
   </aside>
 }

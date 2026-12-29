@@ -2557,3 +2557,141 @@ test('the trade panel fits every desktop size, with both offers side by side and
     expect(await requests(page)).toEqual([])
   }
 })
+
+/** The world with its HUD, over the bright ground or dark space. */
+async function world(page: Page, change: (server: SampleServer) => void, { scene = 'ground', scale = 100 } = {}) {
+  await page.goto(`${url}?scene=${scene}&scale=${scale}`)
+  await page.evaluate(`(${change.toString()})(window.server); window.server.publish()`)
+}
+
+const worst = (server: SampleServer) => {
+  Object.assign(server, { outcrops: ['mineral', 'biomass'], health: 40, hunger: 0, fatigue: .15, tips: true, gathering: { targetId: 'outcrop-0', progress: .4 },
+    surroundings: { climate: { temperatureC: -26, radiation: 1, toxicity: 0 }, exposure: { radiation: 41, poison: 0, harm: ['temperature'] } } })
+  server.goods = { ...server.goods, inventory: { ...server.goods.inventory, items: { 'gathering-tool': 1, 'ration:v1': 2, mineral: 3 } } }
+}
+
+for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of [100, 125]) {
+  test(`the HUD keeps its corners apart and in the window at ${width}×${height} and ${scale}%`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height })
+    await world(page, worst, { scale, scene: scale === 100 ? 'ground' : 'space' })
+    const surfaces = page.locator('.online-hud .ui-context:visible')
+    const apart = async () => {
+      const boxes = (await Promise.all((await surfaces.all()).map(surface => surface.boundingBox()))).map(box => box!)
+      expect(boxes.length).toBeGreaterThanOrEqual(5)
+      boxes.forEach((a, i) => {
+        expect(Math.min(a.x, a.y, width - a.x - a.width, height - a.y - a.height)).toBeGreaterThanOrEqual(0)
+        for (const b of boxes.slice(i + 1)) expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height, JSON.stringify([a, b])).toBe(false)
+        // The character in the middle stays in view.
+        expect(a.x < width / 2 && width / 2 < a.x + a.width && a.y < height / 2 && height / 2 < a.y + a.height).toBe(false)
+      })
+    }
+    await apart()
+    const danger = page.getByLabel('Survival condition').getByRole('status').first()
+    await expect(danger).toContainText('Low health.')
+    expect(await danger.evaluate(element => { const { bottom } = element.getBoundingClientRect(); return bottom <= element.parentElement!.getBoundingClientRect().bottom })).toBe(true)
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await apart()
+    await expect(page.getByRole('button', { name: 'Leave world' })).toBeInViewport({ ratio: 1 })
+    expect(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])).toEqual([width, height])
+    await page.screenshot({ path: info.outputPath('hud.png') })
+  })
+}
+
+test('the HUD says what is critical, full or missing, and an open window repeats what is critical', async ({ page }) => {
+  await world(page, worst)
+  const vitals = page.getByLabel('Survival condition'), load = page.getByRole('complementary', { name: 'Inventory' })
+  await expect(vitals).toContainText(/Health · Critical.*Hunger · Critical.*Fatigue · Low/)
+  await expect(vitals.getByRole('status').first()).toHaveText('Warning: The temperature is harming you. Get into a Scout. Starving. You lose health until you eat. Low health.')
+  await expect(vitals.getByText(/Caution: .*Radiation builds up.*Very tired/)).toBeVisible()
+  await expect(load).toContainText(/Gathering toolIn hand/)
+  for (const key of ['i', 'm', 'F1']) {
+    await page.keyboard.press(key)
+    await expect(page.getByRole('dialog').getByRole('status', { name: 'Persistent warnings' })).toHaveText(/Low health/)
+    await expect(page.getByRole('dialog')).not.toContainText('Very tired')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+  await page.evaluate(() => {
+    const { server } = window
+    server.gathering = undefined
+    server.goods = { ...server.goods, inventory: { ...server.goods.inventory, items: { mineral: 3 } } }
+    server.publish()
+    server.goods = { ...server.goods, inventory: { ...server.goods.inventory, capacityGrams: server.self!.cargo!.grams } }
+    server.publish()
+  })
+  await expect(load).toContainText(/Weight · Full/)
+  await expect(load).toContainText(/Gathering toolNone/)
+  // Without a tool the reason is told, and nothing is asked.
+  await page.keyboard.press('e')
+  await expect(page.getByLabel('Nearby interaction')).toContainText('Error: You carry no gathering tool.')
+  expect(await requests(page)).toEqual([])
+})
+
+test('nearby actions show their real key, and gathering shows its source', async ({ page }) => {
+  await world(page, server => { server.outcrops = ['mineral', 'biomass']; server.goods = { ...server.goods, inventory: { ...server.goods.inventory, items: { 'gathering-tool': 1 } } } })
+  const nearby = page.getByLabel('Nearby interaction'), actions = nearby.getByRole('listitem')
+  await expect(actions).toHaveText(['E Gather Banded mineral', 'Gather Plate biomass'])
+  await actions.last().getByRole('button').click()
+  await expect.poll(() => requests(page)).toEqual([expect.objectContaining({ action: 'equip-tool' }), expect.objectContaining({ action: 'gather', targetId: 'outcrop-1' })])
+  // After a click the keys still belong to the world.
+  await page.keyboard.press('e')
+  await expect.poll(async () => (await requests(page)).at(-1)).toMatchObject({ action: 'gather', targetId: 'outcrop-0' })
+  await page.evaluate(() => { const { server } = window; server.gathering = { targetId: 'outcrop-0', progress: .4 }; server.publish() })
+  await expect(page.getByRole('region', { name: 'Gathering' })).toContainText('Gathering Banded mineral')
+  await expect(page.getByRole('progressbar', { name: 'Next item' })).toHaveAttribute('aria-valuetext', '40 / 100 %')
+  await expect(actions).toHaveCount(1)
+  await page.evaluate(() => { const { server } = window; server.gathering = { stopped: 'full' }; server.publish() })
+  await expect(page.getByText('You have no room for another item.')).toBeVisible()
+
+  await world(page, server => { server.route = 'failed' })
+  await expect(nearby).toContainText('There is no way to walk there.')
+  await page.evaluate(() => { const { server } = window; server.route = undefined; server.publish() })
+  await expect(nearby).toBeHidden()
+  await page.evaluate(() => window.server.disconnect())
+  await expect(page.locator('.online-hud')).toHaveCount(0)
+})
+
+test('the menu, help, settings and leaving work from the keyboard and give the focus back', async ({ page }, info) => {
+  await world(page, server => { server.outcrops = ['mineral'] })
+  const button = (name: string) => page.getByRole('button', { name, exact: true }), menu = page.getByRole('group', { name: 'Menu' })
+  await button('Menu').focus()
+  await page.keyboard.press('Enter')
+  await expect(button('Menu')).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('Tab')
+  await expect(menu.getByRole('button', { name: 'Help' })).toBeFocused()
+  // A key in the menu is no command for the world.
+  await page.keyboard.press('i')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(button('Menu')).toBeFocused()
+  for (const [name, title] of [['Help', 'Help'], ['Settings', 'Settings'], ['Leave world', 'Leave the world?']] as const) {
+    await page.keyboard.press('Enter')
+    await menu.getByRole('button', { name }).press('Enter')
+    const dialog = page.getByRole('dialog', { name: title })
+    await expect(dialog.getByRole('heading', { name: title, exact: true })).toBeFocused()
+    await expect(dialog).toContainText('The world goes on while this is open.')
+    await page.screenshot({ path: info.outputPath(`${name.toLowerCase().replace(' ', '-')}.png`) })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(button('Menu')).toBeFocused()
+  }
+  await button('Menu').click()
+  await page.mouse.click(640, 400)
+  await expect(menu).toBeHidden()
+
+  await page.keyboard.press('F1')
+  const help = page.getByRole('dialog', { name: 'Help' }), topic = help.getByText(/Leave things in Scout Storage/)
+  await expect(topic).toBeHidden()
+  await help.getByRole('searchbox', { name: 'Search help' }).fill('carry less')
+  await expect(topic).toBeVisible()
+  await help.getByRole('searchbox', { name: 'Search help' }).fill('jump drive')
+  await expect(help.getByText('No help topics match this search.')).toBeVisible()
+})
+
+test('dialogs of the game open without motion when the player asks for less', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await world(page, () => {})
+  await page.keyboard.press('F1')
+  expect(await page.getByRole('dialog').evaluate(element => getComputedStyle(element).animationName)).toBe('none')
+})

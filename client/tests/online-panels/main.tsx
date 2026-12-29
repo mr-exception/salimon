@@ -6,6 +6,7 @@ import { OnlineCorePanel } from '../../src/online/OnlineCorePanel.tsx'
 import { OnlineEquipmentPanel } from '../../src/online/OnlineEquipmentPanel.tsx'
 import { OnlineFabricatorPanel } from '../../src/online/OnlineFabricatorPanel.tsx'
 import { OnlineVitals } from '../../src/online/OnlineHud.tsx'
+import { World } from './World.tsx'
 import { OnlineLockerPanel } from '../../src/online/OnlineLockerPanel.tsx'
 import { OnlineLootPanel } from '../../src/online/OnlineLootPanel.tsx'
 import { NavigationChart } from '../../src/online/chart.ts'
@@ -42,4 +43,5 @@ function Page() {
   </main>
 }
 
-createRoot(document.getElementById('root')!).render(<Page />)
+const query = new URLSearchParams(location.search), scene = query.get('scene')
+createRoot(document.getElementById('root')!).render(scene ? <World server={server} requests={requests} notebook={notebook} chart={chart} scene={scene} scale={query.get('scale') ?? '100'} /> : <Page />)

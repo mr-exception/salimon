@@ -1,10 +1,11 @@
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { notificationCue, orderedFeedback, type FeedbackMessage, type FeedbackPriority, type NotificationTone } from './feedback.ts'
 
 const CriticalFeedback = createContext<readonly FeedbackMessage[]>([])
 export function FeedbackScope({ messages, children }: { messages: readonly FeedbackMessage[]; children: ReactNode }) {
   const parent = useContext(CriticalFeedback)
-  return <CriticalFeedback.Provider value={orderedFeedback([...parent, ...messages])}>{children}</CriticalFeedback.Provider>
+  const value = useMemo(() => orderedFeedback([...parent, ...messages]), [parent, messages])
+  return <CriticalFeedback.Provider value={value}>{children}</CriticalFeedback.Provider>
 }
 function NotificationCue({ tone }: { tone: NotificationTone }) {
   const [icon, label] = notificationCue[tone]

@@ -95,6 +95,12 @@ export async function join(browser: Browser, role: string, viewport: { width: nu
   return player
 }
 
+/** Choose something in the menu of the HUD. */
+export async function openFromMenu({ page }: Player, name: string) {
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByRole('group', { name: 'Menu' }).getByRole('button', { name }).click()
+}
+
 /** Where a spot of the shared ground is on the screen, and whether no panel covers it there. */
 const onScreen = ({ page }: Player, spot: Point2) => page.evaluate(([x, y]) => {
   const { x: left, y: top } = new DOMPoint(x, y).matrixTransform(document.querySelector<SVGGElement>('.top-down-scene > g')!.getScreenCTM()!)
@@ -181,7 +187,7 @@ export async function gather(player: Player, itemId: string, name: string, count
   const [at] = [...player.view().objects.values()].filter(({ deposit }) => deposit?.itemId === itemId && deposit.remaining > count)
     .map(({ place: { point } }) => point).sort((a, b) => distance(a, start) - distance(b, start))
   await travel(player, [at![0], at![1] + 1.4])
-  await expect(page.locator('[data-prompt]')).toContainText('Gather ' + name)
+  await expect(page.getByLabel('Nearby interaction').getByRole('listitem').first()).toContainText('Gather ' + name)
   await page.keyboard.press('e')
   await expect(page.getByRole('progressbar', { name: 'Next item' })).toBeVisible()
   await expect.poll(() => carried(player, itemId)).toBeGreaterThanOrEqual(count)

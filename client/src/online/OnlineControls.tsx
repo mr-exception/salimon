@@ -1,8 +1,10 @@
-import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { GATHERING_TOOL_ID } from '../../../core/src/crafting/scoutFabricator.ts'
 import { acceptsFlightShortcut } from '../input.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { menuText, onlineText } from '../ui/interfaceText.ts'
+import { HelpIcon, LeaveIcon, MenuIcon, PodIcon, SettingsIcon } from '../ui/icons.tsx'
+import { releaseClick } from '../ui/interaction.ts'
 import { Button, KeyHint } from '../ui/primitives.tsx'
 import { FirstUseTip } from '../FirstUseGuide.tsx'
 import { itemName } from './cargo.ts'
@@ -13,7 +15,7 @@ import { OnlineCockpitPanel, OnlineFlightStatus } from './OnlineCockpitPanel.tsx
 import { OnlineCorePanel } from './OnlineCorePanel.tsx'
 import { OnlineEquipmentPanel } from './OnlineEquipmentPanel.tsx'
 import { OnlineFabricatorPanel } from './OnlineFabricatorPanel.tsx'
-import { OnlineGathering, OnlineInventory, OnlineVitals } from './OnlineHud.tsx'
+import { HudFold, HudIcon, OnlineGathering, OnlineInventory, OnlineVitals } from './OnlineHud.tsx'
 import { OnlineHelp, useOnlineGuide } from './OnlineHelp.tsx'
 import { OnlineLockerPanel } from './OnlineLockerPanel.tsx'
 import { OnlineLootPanel } from './OnlineLootPanel.tsx'
@@ -52,6 +54,8 @@ function describe(use: Use): readonly [name: string, action: string] {
     case 'outcrop': return [itemName(use.itemId), `Gather ${itemName(use.itemId)}`]
   }
 }
+
+const hints = [['Right-click · W A S D', 'Walk'], ['E', 'Use'], ['I', 'Equipment'], ['M', 'Notebook'], ['F1', 'Help'], ['Esc', 'Stop']] as const
 
 /** Everything that the player does besides walking. */
 export function OnlineControls({ online, requests, notebook, chart, frame, live, quiet, showTips, showHints, onCue, onStop, onSettings, onLeave }: {
@@ -120,38 +124,46 @@ export function OnlineControls({ online, requests, notebook, chart, frame, live,
   }, [])
 
   const Panel = open && panels[open]
-  const nearest = uses[0] && describe(uses[0])
   const situation = self?.route === 'failed' ? onlineText.routeFailed : atEdge(frame.own.spot, frame.view.chart) ? onlineText.edge : ''
   // A quick answer needs no notice that it is awaited.
   const answer = open || state.phase === 'waiting' ? '' : state.message
+  /** A choice in the menu. With the keyboard, the focus goes back to the menu button first, so that the window returns it there. */
+  const choice = (close: () => void, action: () => void) => (event: MouseEvent<HTMLButtonElement>) => { releaseClick(event); close(); action() }
   return <>
-    {live && <>
+    {live && <div className="online-hud">
       <OnlineVitals self={self} darkCockpit={cockpitDark(self, frame.own.posture)} />
-      <OnlineInventory state={state} requests={requests} onEquipment={() => show('equipment')}>
-        {self?.trade && <Button onClick={() => show('trade')}>{self.trade.state === 'invited' ? 'Someone wants to trade' : 'Go on trading'}</Button>}
-        <Button variant={self?.transferRequest ? 'primary' : 'secondary'} onClick={() => show('transfer')}>{self?.transferRequest ? 'Someone offers you a pod' : 'Stasis transfer'}</Button>
-        <Button variant="secondary" onClick={() => show('notebook')}>Field notebook <KeyHint>M</KeyHint></Button>
-        <Button variant="secondary" onClick={askHelp}>{onlineText.help} <KeyHint>F1</KeyHint></Button>
-        <Button variant="secondary" onClick={onSettings}>{menuText.settings}</Button>
-        <Button variant="secondary" onClick={onLeave}>{onlineText.leave}</Button>
-      </OnlineInventory>
-      <OnlineGuidance notebook={notebook} guidance={self?.guidance} />
-      <div className="top-down-bottom">
-        {tip && <FirstUseTip topic={onlineGuide.topics[tip]} onDismiss={() => guide.dismiss(tip)} />}
-        <aside className="top-down-interaction" aria-label="Nearby interaction">
-          <div>{self?.wreck && <Lifetime of={self.wreck} name="Wreck" state={state} />}<p data-prompt="" hidden={!nearest}>{nearest && `${nearest[0]} · ${nearest[1]} [E]`}</p>
-            <StatusMessage priority={state.phase === 'refused' || state.phase === 'unanswered' ? 'error' : 'status'}>{answer || situation}</StatusMessage></div>
-          {uses.map(use => {
-            const [name, action] = describe(use)
-            return <button key={use.kind === 'outcrop' ? use.id : name} onClick={event => { event.currentTarget.blur(); void act(use) }}>{action}</button>
-          })}
+      <div className="online-hud__side">
+        <OnlineInventory state={state} requests={requests} onEquipment={() => show('equipment')}>
+          <Button variant="secondary" aria-keyshortcuts="M" onClick={event => { releaseClick(event); show('notebook') }}>Notebook <KeyHint>M</KeyHint></Button>
+          <HudFold label={onlineText.menu} title={onlineText.menu} icon={<MenuIcon />}>{close => <>
+            <Button variant="secondary" aria-keyshortcuts="F1" onClick={choice(close, askHelp)}><HudIcon><HelpIcon /></HudIcon>{onlineText.help} <KeyHint>F1</KeyHint></Button>
+            <Button variant="secondary" onClick={choice(close, () => show('transfer'))}><HudIcon><PodIcon /></HudIcon>Stasis transfer</Button>
+            <Button variant="secondary" onClick={choice(close, onSettings)}><HudIcon><SettingsIcon /></HudIcon>{menuText.settings}</Button>
+            <Button variant="danger" onClick={choice(close, onLeave)}><HudIcon><LeaveIcon /></HudIcon>{onlineText.leave}</Button>
+          </>}</HudFold>
+          {self?.trade && <Button onClick={event => { releaseClick(event); show('trade') }}>{self.trade.state === 'invited' ? 'Someone wants to trade' : 'Go on trading'}</Button>}
+          {self?.transferRequest && <Button onClick={event => { releaseClick(event); show('transfer') }}>Someone offers you a pod</Button>}
+        </OnlineInventory>
+        <OnlineGuidance notebook={notebook} guidance={self?.guidance} />
+      </div>
+      {tip && <div className="ui-context online-hud__tip" data-long={onlineGuide.topics[tip].text.length > 600 || undefined}><FirstUseTip topic={onlineGuide.topics[tip]} onDismiss={() => guide.dismiss(tip)} /></div>}
+      <div className="online-hud__actions">
+        {state.scout?.flight && <OnlineFlightStatus scout={state.scout} flight={state.scout.flight} held={state.scout.owned && !!self?.ship?.autopilot?.held} />}
+        <OnlineGathering gathering={self?.gathering} itemId={working && frame.view.objects.get(working)?.deposit?.itemId} onStop={targetId => requests.send({ kind: 'interact', action: 'stop-gathering', targetId }, '')} />
+        <aside className="ui-context online-hud__nearby" aria-label="Nearby interaction">
+          {self?.wreck && <Lifetime of={self.wreck} name="Wreck" state={state} />}
+          <StatusMessage priority={state.phase === 'refused' || state.phase === 'unanswered' ? 'error' : 'status'}>{answer || situation}</StatusMessage>
+          {/* The first one answers to E. */}
+          {uses.length > 0 && <ul aria-label="In reach">{uses.map((use, i) => {
+            const [name, action] = describe(use), key = use.kind === 'outcrop' ? use.id : name
+            return <li key={key}><Button variant={i ? 'secondary' : 'primary'} aria-label={action} aria-keyshortcuts={i ? undefined : 'E'} title={name}
+              onClick={event => { releaseClick(event); void act(use) }}>{!i && <KeyHint>E</KeyHint>} {action}{!action.includes(name) && <small>{name}</small>}</Button></li>
+          })}</ul>}
           {!open && <RetryAction requests={requests} state={state} />}
         </aside>
-        {state.scout?.flight && <OnlineFlightStatus scout={state.scout} flight={state.scout.flight} held={state.scout.owned && !!self?.ship?.autopilot?.held} />}
-        <OnlineGathering gathering={self?.gathering} onStop={targetId => requests.send({ kind: 'interact', action: 'stop-gathering', targetId }, '')} />
-        {showHints && <footer><p>Right-click ground to walk · <strong>W A S D</strong> Walk · <strong>E</strong> Use · <strong>I</strong> Equipment · <strong>M</strong> Notebook · <strong>F1</strong> Help · <strong>Esc</strong> Stop</p></footer>}
+        {showHints && <footer className="ui-context">{hints.map(([keys, action]) => <span key={action}><strong>{keys}</strong> {action}</span>)}</footer>}
       </div>
-    </>}
+    </div>}
     {help && <OnlineHelp progress={guide.progress} onReset={guide.reset} onClose={() => setHelp(false)} />}
     {Panel && <Panel requests={requests} notebook={notebook} chart={chart} onClose={close} onCue={onCue} />}
   </>

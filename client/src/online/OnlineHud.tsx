@@ -1,25 +1,46 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { WHOLE_ITEM_CATALOG } from '../../../core/src/crafting/catalog.ts'
-import { RATION_ID } from '../../../core/src/crafting/scoutFabricator.ts'
+import { GATHERING_TOOL_ID, RATION_ID } from '../../../core/src/crafting/scoutFabricator.ts'
 import { MAX_HEALTH } from '../../../core/src/survival/survival.ts'
+import type { WarningLevel } from '../audio/interfaceAudio.ts'
 import { formatCargoKilograms } from '../metricFormat.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
-import { Button, KeyHint, Meter, Progress } from '../ui/primitives.tsx'
+import { BoxIcon, ConditionIcon, HungerIcon, RestIcon, SlotIcon, TemperatureIcon, ToolIcon, WarningIcon } from '../ui/icons.tsx'
+import { releaseClick, useDismissLayer } from '../ui/interaction.ts'
+import { Button, KeyHint, Progress } from '../ui/primitives.tsx'
+import { meterValue } from '../ui/values.ts'
 import { gearName, itemName, wholeHp } from './cargo.ts'
 import { conditionsOf, protectionOutside, wornModules } from './condition.ts'
 import type { OwnState } from './panelServer.ts'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
 
+export const HudIcon = ({ children }: { children: ReactNode }) => <span className="hud-icon" aria-hidden="true">{children}</span>
+
+/** One reading with a thin bar below it. `note` says in words what its color says. */
+function Reading({ icon, label, value, max, text, note, level }: {
+  icon: ReactNode; label: string; value: number; max: number; text: string; note?: string | false | undefined; level?: WarningLevel | undefined
+}) {
+  const reading = meterValue(value, max)
+  return <div className="hud-reading" data-level={level}>
+    <HudIcon>{icon}</HudIcon>
+    <span className="hud-reading__label">{label}{note && <strong> · {note}</strong>}</span>
+    <span className="hud-reading__value">{text}</span>
+    <meter aria-label={label} min={0} max={reading.max} value={reading.value} aria-valuetext={note ? `${text}, ${note}` : text} />
+  </div>
+}
+
 /** Conditions outside, and what the worn suit does against them. */
 function Surroundings({ climate, exposure, cargo }: Pick<OwnState, 'climate' | 'exposure' | 'cargo'>) {
   const rows = protectionOutside({ climate, cargo })
   return <>
-    {climate && <p>Outside: {climate.temperatureC}°C{climate.radiation > 0 && ` · Radiation ${climate.radiation} HP/s`}{climate.toxicity > 0 && ` · Poison ${climate.toxicity} HP/s`}</p>}
+    {climate && <p className="hud-line"><HudIcon><TemperatureIcon /></HudIcon>
+      <span>Outside: {climate.temperatureC}°C{climate.radiation > 0 && ` · Radiation ${climate.radiation} HP/s`}{climate.toxicity > 0 && ` · Poison ${climate.toxicity} HP/s`}</span></p>}
     {rows.length > 0 && <ul className="suit-exposure" aria-label="Suit protection outside">
       {rows.map(({ label, status }) => <li key={label} data-protection-state={status}>{label} · {status}</li>)}
     </ul>}
     {exposure && (['radiation', 'poison'] as const).filter(type => exposure[type] > 0).map(type =>
-      <Meter key={type} label={type === 'radiation' ? 'Radiation exposure' : 'Poison exposure'} value={Math.ceil(exposure[type])} max={100} unit="" />)}
+      <Reading key={type} icon={<WarningIcon />} label={type === 'radiation' ? 'Radiation exposure' : 'Poison exposure'} value={Math.ceil(exposure[type])} max={100} text={`${Math.ceil(exposure[type])} / 100`}
+        {...exposure.harm?.includes(type) && { level: 'warning', note: 'Harmful' }} />)}
   </>
 }
 
@@ -42,38 +63,81 @@ function LostModules({ self }: { self: OwnState }) {
   return <StatusMessage priority="critical">{lost}</StatusMessage>
 }
 
+const levelNames = { advisory: 'Low', warning: 'Critical', critical: 'Critical' } as const
+
 /** Health, hunger, tiredness and exposure as Core last reported them. */
 export function OnlineVitals({ self, darkCockpit }: { self: OwnState | undefined; darkCockpit: boolean }) {
   if (!self?.vitals) return null
-  const { vitals } = self
-  const percent = (share: number) => Math.ceil(share * 100)
-  return <aside className="survival-hud" aria-label="Survival condition">
-    <StatusMessage priority="critical">{conditionsOf(self, darkCockpit).map(({ text }) => text).join(' ')}</StatusMessage>
-    <div className="vital-meters">
-      <Meter label="Health" value={Math.ceil(vitals.health)} max={MAX_HEALTH} unit="HP" />
-      <Meter label="Hunger" value={percent(vitals.hunger)} max={100} unit="" />
-      <Meter label="Fatigue" value={percent(vitals.fatigue)} max={100} unit="" />
-    </div>
-    <Surroundings {...self} />
+  const { health, hunger, fatigue } = self.vitals
+  const conditions = conditionsOf(self, darkCockpit)
+  const levelOf = (vital: string) => conditions.find(({ id }) => id === vital)?.level
+  const say = (urgent: boolean) => conditions.filter(({ level }) => (level !== 'advisory') === urgent).map(({ text }) => text).join(' ')
+  const vital = (id: string, label: string, icon: ReactNode, value: number, max: number, unit = '') => {
+    const level = levelOf(id)
+    return <Reading icon={icon} label={label} value={value} max={max} text={`${value} / ${max}${unit}`} level={level} note={level && levelNames[level]} />
+  }
+  return <aside className="ui-context online-hud__vitals" aria-label="Survival condition">
+    {vital('health', 'Health', <ConditionIcon />, Math.ceil(health), MAX_HEALTH, ' HP')}
+    {vital('hunger', 'Hunger', <HungerIcon />, Math.ceil(hunger * 100), 100)}
+    {vital('fatigue', 'Fatigue', <RestIcon />, Math.ceil(fatigue * 100), 100)}
+    <StatusMessage priority="critical">{say(true)}</StatusMessage>
     <LostModules self={self} />
+    <StatusMessage tone="caution">{say(false)}</StatusMessage>
+    <Surroundings {...self} />
   </aside>
 }
 
-/** What the character carries, with the actions that work anywhere. */
+/** A button with a small surface that opens below its group. It blocks nothing beside it, and Escape or a click elsewhere closes it. */
+export function HudFold({ label, title, icon, children }: { label: string; title: string; icon: ReactNode; children: (close: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null)
+  const close = () => {
+    if (panel.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true })
+    setOpen(false)
+  }
+  useDismissLayer(open, close)
+  useEffect(() => {
+    if (!open) return
+    const outside = ({ target }: PointerEvent) => { if (!root.current?.contains(target as Node)) setOpen(false) }
+    window.addEventListener('pointerdown', outside)
+    return () => window.removeEventListener('pointerdown', outside)
+  }, [open])
+  return <div className="hud-fold" ref={root}>
+    <Button ref={trigger} variant="secondary" aria-expanded={open} onClick={event => { releaseClick(event); setOpen(!open) }}>
+      <HudIcon>{icon}</HudIcon>{label}</Button>
+    <div ref={panel} className="hud-fold__panel" role="group" aria-label={title} data-ui-utility hidden={!open}>{children(close)}</div>
+  </div>
+}
+
+/** Weight, slots and the tool that the character carries, with the actions that work anywhere. */
 export function OnlineInventory({ state: { self, closed }, requests, onEquipment, children }: {
   state: PanelState; requests: ShipRequests; onEquipment: () => void; children: ReactNode
 }) {
-  const cargo = self?.cargo
-  return <aside className="resource-hud online-inventory" aria-label="Inventory">
+  const cargo = self?.cargo, tool = self?.gathering ? 'In hand' : cargo?.items[GATHERING_TOOL_ID] ? 'Carried' : undefined
+  const items = Object.entries(cargo?.items ?? {}).filter(([id]) => Object.hasOwn(WHOLE_ITEM_CATALOG, id))
+  const full = (used: number, limit: number) => used >= limit && { level: 'advisory', note: 'Full' } as const
+  return <aside className="ui-context online-inventory" aria-label="Inventory">
     {cargo && <>
-      <p><strong>{formatCargoKilograms(cargo.grams)}</strong> / {formatCargoKilograms(cargo.capacityGrams)} kg · <strong>{cargo.slots}</strong> / {cargo.capacitySlots} slots</p>
-      <ul aria-label="Carried items">{Object.entries(cargo.items).filter(([id]) => Object.hasOwn(WHOLE_ITEM_CATALOG, id)).map(([id, count]) =>
-        <li key={id} data-item={id}><span>{itemName(id)} × {count}</span>
-          {id === RATION_ID && <Button variant="secondary" unavailable={!!closed}
-            onClick={() => requests.send({ kind: 'eat', itemId: id, carriedRevision: cargo.revision }, 'You ate a ration.')}>Eat</Button>}</li>)}</ul>
-      <Button variant="secondary" onClick={onEquipment}>Equipment <KeyHint>I</KeyHint></Button>
+      <Reading icon={<BoxIcon />} label="Weight" value={cargo.grams / 1000} max={cargo.capacityGrams / 1000} {...full(cargo.grams, cargo.capacityGrams)}
+        text={`${formatCargoKilograms(cargo.grams)} / ${formatCargoKilograms(cargo.capacityGrams)} kg`} />
+      <Reading icon={<SlotIcon />} label="Slots" value={cargo.slots} max={cargo.capacitySlots} text={`${cargo.slots} / ${cargo.capacitySlots}`} {...full(cargo.slots, cargo.capacitySlots)} />
+      <p className="hud-line" data-tool={tool ? 'ready' : 'missing'}><HudIcon><ToolIcon /></HudIcon>
+        <span>Gathering tool</span><strong>{tool ?? 'None'}</strong></p>
     </>}
-    {children}
+    <div className="hud-actions">
+      {cargo && <>
+        <HudFold label="Items" title="Carried items" icon={<BoxIcon />}>{() => items.length
+          ? <ul aria-label="Carried items">{items.map(([id, count]) =>
+            <li key={id} data-item={id}><span>{itemName(id)} × {count}</span>
+              {id === RATION_ID && <Button variant="secondary" unavailable={!!closed} onClick={event => {
+                releaseClick(event)
+                requests.send({ kind: 'eat', itemId: id, carriedRevision: cargo.revision }, 'You ate a ration.')
+              }}>Eat</Button>}</li>)}</ul>
+          : <p>You carry no items.</p>}</HudFold>
+        <Button variant="secondary" aria-keyshortcuts="I" onClick={event => { releaseClick(event); onEquipment() }}>Equipment <KeyHint>I</KeyHint></Button>
+      </>}
+      {children}
+    </div>
   </aside>
 }
 
@@ -84,11 +148,14 @@ const endings = {
 } as const
 
 /** Core works the outcrop and hands over each whole item. */
-export function OnlineGathering({ gathering, onStop }: { gathering: OwnState['gathering']; onStop: (targetId: string) => void }) {
+export function OnlineGathering({ gathering, itemId, onStop }: { gathering: OwnState['gathering']; /** What the outcrop gives, while the page sees it. */ itemId: string | undefined; onStop: (targetId: string) => void }) {
   const { targetId, progress = 0, stopped } = gathering ?? {}
-  if (targetId === undefined) return stopped && endings[stopped] ? <p className="gathering-status">{endings[stopped]}</p> : null
-  return <div className="gathering-status">
-    <Progress label="Next item" value={Math.floor(progress * 100)} max={100} unit="%" />
+  if (targetId === undefined) return stopped && endings[stopped] ? <p className="ui-context gathering-ended">{endings[stopped]}</p> : null
+  return <section className="ui-context gathering-work" aria-label="Gathering">
+    <div>
+      <p className="hud-line"><HudIcon><ToolIcon /></HudIcon><strong>Gathering{itemId && ` ${itemName(itemId)}`}</strong></p>
+      <Progress label="Next item" value={Math.floor(progress * 100)} max={100} unit="%" />
+    </div>
     <Button variant="secondary" onClick={() => onStop(targetId)}>Stop gathering</Button>
-  </div>
+  </section>
 }

@@ -9,22 +9,125 @@
 }
 .online-notice__actions { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-top: var(--ui-space-3); }
 .expedition-ui .online-notice { zoom: var(--expedition-scale, 1); }
-.online-inventory { display: grid; gap: 6px; }
-.expedition-ui .online-inventory ul { margin: 0; }
-.online-inventory li { align-items: center; min-height: 24px; }
-.expedition-ui .online-inventory li .ui-button { min-height: 28px; padding: 2px 10px; }
-.expedition-ui .online-inventory .ui-control { display: flex; }
-.top-down-bottom .flight-status { margin: 0; padding: 0 10px 6px; }
-.gathering-status:has(button) { padding-top: 6px; display: flex; align-items: center; gap: 12px; }
-.gathering-status .ui-meter { flex: 1; }
-/* The tip belongs to the bottom panel, which already follows the interface scale. A wide window has room for it at the top. */
-.top-down-bottom .first-use-tip { zoom: 1; }
-@media (max-width: 900px) {
-  .top-down-bottom .first-use-tip { position: static; width: auto; max-width: 340px; transform: none; border-width: 0 0 1px; border-radius: 0; }
+.expedition-ui .online-notice.ui-panel--equipment { --ui-accent: var(--ui-active); }
+
+/* The HUD lies over the whole world, which it never moves or shrinks. Its corners share one grid, so they cannot cover each other,
+ * and only the surfaces themselves take the pointer. The grid follows the interface scale, and so do its breakpoints. */
+.online-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  display: grid;
+  grid-template: "vitals tip side" minmax(0, 1fr) "actions actions side" auto / 236px minmax(0, 1fr) 236px;
+  column-gap: 12px;
+  align-items: start;
+  padding: 12px;
+  container-type: size;
+  overflow: hidden;
+  pointer-events: none;
+  zoom: var(--expedition-scale, 1);
 }
+.expedition-ui .online-hud .ui-context {
+  max-width: 100%;
+  padding: 8px 10px;
+  color: var(--ui-text);
+  font-size: var(--ui-small);
+  line-height: 1.4;
+  pointer-events: auto;
+}
+.expedition-ui .online-hud .ui-button { --ui-cut: 7px; min-height: 36px; padding: 5px 10px; font-size: inherit; line-height: 1.3; }
+.online-hud .ui-key { padding: 0 5px; font-size: .6875rem; line-height: 1.5; }
+.online-hud .ui-status { margin: 6px 0 0; }
+.online-hud .ui-status--status.ui-notification { padding: 0 0 0 8px; font-weight: inherit; }
+.online-hud ul { margin: 0; padding: 0; list-style: none; }
+.hud-icon { display: inline-grid; flex: none; width: 16px; height: 16px; color: var(--ui-muted); vertical-align: -3px; }
+.hud-icon > svg { width: 100%; height: 100%; }
+.ui-button > .hud-icon { margin-right: 6px; color: inherit; }
+.expedition-ui .online-hud .hud-line { display: flex; align-items: center; gap: 6px; margin: 0; }
+.hud-line > span + strong { margin-left: auto; }
+.gathering-work .hud-line > strong { margin-left: 0; }
+
+/* Upper left. More than fits scrolls, and what is urgent stands first. */
+.expedition-ui .online-hud__vitals { grid-area: vitals; width: 100%; max-height: 100%; overflow: auto; }
+.hud-reading { --level: var(--ui-active); display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 2px 6px; margin-bottom: 7px; }
+.hud-reading[data-level] { --level: var(--ui-mechanical); }
+.hud-reading:is([data-level=warning], [data-level=critical]) { --level: var(--ui-danger); font-weight: 600; }
+.hud-reading[data-level] :is(.hud-icon, strong) { color: var(--level); }
+.hud-reading > meter { grid-column: 1 / -1; width: 100%; height: 6px; }
+.expedition-ui .hud-reading > meter::-webkit-meter-bar { height: 6px; border: 0; border-radius: 0; background: var(--ui-surface); }
+.expedition-ui .hud-reading > meter::-webkit-meter-optimum-value { border-radius: 0; background: var(--level); }
+.expedition-ui .hud-reading > meter::-moz-meter-bar { background: var(--level); }
+.expedition-ui .online-hud__vitals > .hud-line { margin-top: 8px; }
+.online-hud__vitals > .hud-reading:last-child, .online-hud__vitals > .hud-reading:has(+ .ui-status) { margin-bottom: 2px; }
+
+/* The right side: the load above, and the way to a marker below. */
+.online-hud__side { grid-area: side; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; height: 100%; min-height: 0; }
+.expedition-ui .online-inventory { display: flex; flex-direction: column; box-sizing: border-box; min-height: 0; overflow: hidden; }
+.online-inventory > .hud-reading, .online-inventory > .hud-line { flex: none; }
+[data-tool=missing] :is(.hud-icon, strong) { color: var(--ui-mechanical); }
+/* What opens stands below all buttons, and scrolls when the window is low. */
+.hud-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; min-height: 0; margin: 5px -4px -4px; padding: 4px; overflow: auto; }
+.hud-fold { display: contents; }
+.hud-actions .ui-control { display: grid; }
+.expedition-ui .hud-actions > :is(.ui-control, .hud-fold > .ui-control) > .ui-button { padding-inline: 4px; }
+.expedition-ui .hud-actions .ui-button[aria-expanded=true] { --ui-line: var(--ui-active); --ui-base: 3px; }
+.hud-actions > .ui-control:has(.ui-button--primary) { grid-column: 1 / -1; }
+.hud-fold__panel { order: 1; grid-column: 1 / -1; display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--ui-edge); }
+.hud-fold__panel[hidden] { display: none; }
+.hud-fold__panel .ui-button { text-align: left; }
+.expedition-ui .hud-fold__panel p { margin: 0; color: var(--ui-muted); }
+.hud-fold__panel li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.hud-fold__panel li + li { border-top: 1px solid var(--ui-surface); }
+
+/* Lower left: from the state of the flight down to the keys. */
+.online-hud__actions { grid-area: actions; display: flex; flex-direction: column; align-items: start; gap: 6px; min-width: 0; max-height: 45cqh; margin-top: 12px; }
+.expedition-ui .online-hud__nearby { max-width: 100%; overflow: auto; }
+.online-hud__nearby:not(:has(button, .lifetime, .ui-status:not(:empty))) { display: none; }
+.online-hud__nearby > ul { display: flex; flex-wrap: wrap; gap: 6px; }
+.online-hud__nearby > * + ul, .online-hud__nearby > .ui-control { margin-top: 6px; }
+.online-hud__nearby > .ui-status:empty:first-child + ul { margin-top: 0; }
+.online-hud__nearby > .ui-status:first-child { margin-top: 0; }
+.online-hud__nearby .ui-button small { display: block; color: var(--ui-muted); }
+.expedition-ui .online-hud .gathering-work { display: flex; align-items: center; gap: 12px; width: 340px; }
+.gathering-work > div { flex: 1; }
+.online-hud .gathering-work .ui-meter { gap: 2px; margin: 4px 0 0; }
+.expedition-ui .online-hud p:is(.flight-status, .gathering-ended) { margin: 0; }
+.expedition-ui .online-hud footer.ui-context { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 4px 10px; color: var(--ui-muted); font-size: .75rem; pointer-events: none; }
+.online-hud footer strong { color: var(--ui-text); }
+
+.expedition-ui .online-hud__guidance { flex: none; align-self: end; }
+
 /* It floats over the ground, so a click beside its button still walks there. */
-.top-down-bottom .first-use-tip { pointer-events: none; }
-.top-down-bottom .first-use-tip .ui-button { pointer-events: auto; }
+.expedition-ui .online-hud .online-hud__tip { grid-area: tip; justify-self: center; width: min(340px, 100%); pointer-events: none; }
+.online-hud__tip > .first-use-tip { position: static; width: auto; transform: none; zoom: 1; padding: 0; border: 0; background: none; font-size: inherit; }
+.online-hud__tip .ui-button { pointer-events: auto; }
+/* A tip stays above the character. Only one whose text may have to scroll takes the pointer there. */
+.online-hud__tip [role=status] { max-height: calc(50cqh - 110px); overflow: auto; }
+.online-hud__tip[data-long] [role=status] { pointer-events: auto; }
+@container (max-height: 520px) {
+  .online-hud__tip [role=status] { pointer-events: auto; }
+}
+
+/* A window narrower than any supported one still shows everything. */
+@media (max-width: 640px) {
+  .online-hud { grid-template: "vitals side" minmax(0, 1fr) "tip tip" auto "actions actions" auto / minmax(0, 1fr) minmax(0, 1fr); }
+  .hud-actions { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Help, settings and leaving. */
+.expedition-ui .overlay-note { margin: 0; color: var(--ui-muted); font-size: var(--ui-small); }
+.help-keys { display: inline-flex; gap: 4px; }
+.help-topics h4 { margin: var(--ui-space-4) 0 var(--ui-space-1); color: var(--ui-mechanical); font-size: 1rem; font-weight: 600; }
+.help-topics summary { padding-block: 6px; cursor: pointer; }
+.help-topics summary small { color: var(--ui-muted); }
+.help-topics details + details { border-top: 1px solid var(--ui-surface); }
+.expedition-ui .help-topics details > p { margin: 0 0 var(--ui-space-3); color: var(--ui-muted); }
+.help-topics ~ .ui-control { margin-top: var(--ui-space-4); }
+.expedition-ui .ui-dialog.ui-dialog--wide.online-settings { width: min(860px, calc(100vw - 32px)); }
+.expedition-ui .online-settings .menu-sections > .ui-panel { --ui-cut: 12px; --ui-fill: var(--ui-panel); --ui-line: var(--ui-edge); min-height: 20rem; }
+.expedition-ui .online-settings .menu-sections > nav .ui-button[aria-current] { --ui-fill: var(--ui-surface); --ui-line: var(--ui-active); --ui-base: 3px; }
+.expedition-ui .ui-dialog--overlay .ui-dialog-identity { padding-bottom: var(--ui-space-3); }
 /* A burnt and broken hull. */
 .online-wreck { filter: brightness(.42) saturate(.5); }
 .online-wreck > path { fill: none; stroke: #0b0d0e; stroke-width: .22; stroke-linejoin: bevel; }

@@ -4,7 +4,7 @@ import { outOf } from '../../core/src/movement/step.ts'
 import { onlineGuide } from '../src/online/guide.ts'
 import { homePlanet, spotOf, station } from '../src/online/world.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
-import { agrees, canonical, carried, clickGround, distance, free, freshWorld, gather, join, live, localSave, ownId, server, time, travel, type Player } from './online-world/players.ts'
+import { agrees, canonical, carried, clickGround, distance, free, freshWorld, gather, join, live, localSave, openFromMenu, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
 const self = (player: Player) => player.view().self!
 const dialog = ({ page }: Player, name: string) => page.getByRole('dialog', { name, exact: true })
@@ -75,6 +75,7 @@ test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core',
     const { hunger } = self(player).vitals!
     expect(await player.heard()).toEqual(expect.arrayContaining(['step-deck', 'scout-core', 'scout-cockpit', 'scout-ventilation', 'scout-fabricator',
       'ui-deposit', 'ui-complete', 'ui-withdraw']))
+    await page.getByRole('button', { name: 'Items', exact: true }).click()
     await page.getByRole('button', { name: 'Eat' }).click()
     await expect(page.getByText('You ate a ration.')).toBeVisible()
     expect(carried(player, 'ration:v1')).toBe(0)
@@ -122,7 +123,7 @@ test('a new player gets tips, completes them by playing and finds them again in 
     await page.setViewportSize(viewport)
     const { x, y, width, height } = (await tip.boundingBox())!
     expect(Math.min(x, y, viewport.width - x - width, viewport.height - y - height)).toBeGreaterThanOrEqual(0)
-    for (const other of ['.survival-hud', '.online-inventory', '.top-down-bottom > footer']) {
+    for (const other of ['.online-hud__vitals', '.online-inventory', '.online-hud__actions > footer']) {
       const box = (await page.locator(other).boundingBox())!
       expect(x < box.x + box.width && box.x < x + width && y < box.y + box.height && box.y < y + height, `tip covers ${other} at ${viewport.width}`).toBe(false)
     }
@@ -174,7 +175,7 @@ test('a new player gets tips, completes them by playing and finds them again in 
   await expect(tip).toContainText('Movement')
 
   // The setting hides every tip, also after a reload.
-  await page.getByRole('button', { name: 'Settings' }).click()
+  await openFromMenu(player, 'Settings')
   const settings = dialog(player, 'Settings')
   await expect(tip).toHaveCount(0)
   await settings.getByText('General', { exact: true }).click()
@@ -182,9 +183,9 @@ test('a new player gets tips, completes them by playing and finds them again in 
   await page.reload()
   await page.getByRole('button', { name: 'Enter the world' }).click()
   await live(player)
-  await expect(page.getByRole('button', { name: 'Help' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible()
   await expect(tip).toHaveCount(0)
-  await page.getByRole('button', { name: 'Help' }).click()
+  await openFromMenu(player, 'Help')
   await expect(help).toBeVisible()
   // A lost connection closes the help, so its notice can be read.
   await server(player, false)
@@ -236,7 +237,7 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   const [loser, finder] = await Promise.all([join(browser, 'Loser', { width: 1280, height: 800 }), join(browser, 'Finder', { width: 900, height: 600 })])
   await gather(loser, 'mineral', 'Banded mineral', 2)
   const dropped = carried(loser, 'mineral'), spot = canonical(loser, ownId(loser))
-  await loser.page.getByRole('button', { name: 'Leave world' }).click()
+  await openFromMenu(loser, 'Leave world')
   await dialog(loser, 'Leave the world?').getByRole('button', { name: 'Leave world' }).click()
   await expect(loser.page.locator('.online-notice')).toContainText('You left the world')
   // Some places lie near the edge of the starting zone, so step towards its middle.
@@ -983,7 +984,7 @@ test('AC-1 AC-2 a traveler moves into the pod of another Scout and logs out ther
   const [host, guest] = await Promise.all([join(browser, 'Host', { width: 1280, height: 800 }), join(browser, 'Guest', { width: 900, height: 700 })])
   const transfer = dialog(guest, 'Stasis transfer'), pod = dialog(host, 'Stasis pod'), own = dialog(guest, 'Stasis pod')
   const moved = transfer.getByLabel('Server feedback'), offered = pod.getByLabel('Server feedback')
-  await guest.page.getByRole('button', { name: 'Stasis transfer' }).click()
+  await openFromMenu(guest, 'Stasis transfer')
   await transfer.getByRole('button', { name: 'Create a code' }).click()
   const code = (await transfer.locator('.transfer-code strong').textContent())!
   await travel(host, home(host)([-1.2, .5]))
@@ -1021,7 +1022,7 @@ test('AC-1 AC-2 a traveler moves into the pod of another Scout and logs out ther
 
   // The host gave its only pod away.
   await pod.getByRole('button', { name: 'Close Stasis pod' }).click()
-  await host.page.getByRole('button', { name: 'Leave world' }).click()
+  await openFromMenu(host, 'Leave world')
   const leave = dialog(host, 'Leave the world?')
   await expect(leave).toContainText('You have no pod. Your character dies for good if you leave.')
   await leave.getByRole('button', { name: 'Leave world' }).click()

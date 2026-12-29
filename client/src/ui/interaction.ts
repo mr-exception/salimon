@@ -25,6 +25,8 @@ export function useDismissLayer(open: boolean, onDismiss: () => void, modal = fa
     }
   }, [open, modal])
 }
+/** After a click the keys belong to the world again. Someone who came with the keyboard keeps the place. */
+export function releaseClick({ detail, currentTarget }: { readonly detail: number; readonly currentTarget: HTMLElement }) { if (detail) currentTarget.blur() }
 export function restoreFocus(element: Element | null) {
   if ((element instanceof HTMLElement || element instanceof SVGElement) && element.isConnected && element.getClientRects().length && !element.closest('[inert], [hidden]') && !element.matches(':disabled')) element.focus({ preventScroll: true })
 }

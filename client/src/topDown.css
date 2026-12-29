@@ -80,7 +80,7 @@ body:has(.panoramic) .vital-meters { gap:6px }
 .exploration-hud > button:focus-visible { outline: 2px solid var(--ui-active); outline-offset: 3px; }
 /* Guidance shares the bottom edge with interaction and command feedback.
    Keep the full right-hand column clear, including panel borders and a gap. */
-.expedition-ui:has(.exploration-hud > :is(p, .ui-context)) .top-down-bottom {
+.expedition-ui:has(.exploration-hud > p) .top-down-bottom {
   box-sizing: border-box;
   max-width: calc((100vw - 260px) / var(--expedition-scale, 1));
   min-width: min(280px, calc((100vw - 260px) / var(--expedition-scale, 1)));

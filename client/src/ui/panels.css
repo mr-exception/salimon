@@ -12,7 +12,7 @@
 /* A chamfer is painted, never clipped: hit areas, focus rings and scroll regions keep the whole box.
  * The transparent border appears when the system forces its own colors, which drops the paint. */
 .expedition-ui :is(
-  .ui-dialog--equipment:not(.ui-dialog--equipment-transfer), .ui-transfer-surface, .ui-panel--equipment, .ui-section, .ui-context,
+  .ui-dialog--equipment:not(.ui-dialog--equipment-transfer), .ui-transfer-surface, .ui-panel--equipment, .ui-section, .ui-context, .ui-dialog--overlay .ui-panel,
   :is(.ui-dialog--equipment, .ui-panel--equipment, .ui-context) .ui-button
 ) {
   --corner: calc(var(--ui-cut) * .7071);
@@ -41,8 +41,9 @@
   border-radius: var(--ui-cut);
 }
 .expedition-ui .ui-transfer-surface--inventory { --ui-accent: var(--ui-active); }
+.expedition-ui .ui-dialog--overlay.ui-dialog--equipment { --ui-accent: var(--ui-active); }
 /* What is inside a shell has its own edges, without the accent of the shell. */
-.expedition-ui :is(.ui-section, .ui-context), .expedition-ui :is(.ui-dialog--equipment, .ui-panel--equipment, .ui-context) .ui-button {
+.expedition-ui :is(.ui-section, .ui-context, .ui-dialog--overlay .ui-panel), .expedition-ui :is(.ui-dialog--equipment, .ui-panel--equipment, .ui-context) .ui-button {
   --ui-accent: initial;
   --ui-accent-length: 0px;
 }
@@ -86,6 +87,7 @@
 .expedition-ui .ui-dialog--wide > * { flex: none; }
 /* The padding leaves room for the focus rings at the edges of the scroll region. */
 .expedition-ui .ui-dialog--wide > .ui-dialog-content { flex: 0 1 auto; min-height: 0; overflow: auto; margin: -6px; padding: 6px; }
+.expedition-ui .ui-dialog--wide > .ui-warning-summary { margin-bottom: var(--ui-space-4); }
 .expedition-ui .ui-dialog--wide .ui-dialog-feedback { position: static; padding: 0; background: none; }
 .expedition-ui .ui-dialog--wide .ui-dialog-feedback > * { margin: var(--ui-space-4) 0 0; }
 .expedition-ui .ui-dialog-actions:empty { display: none; }
@@ -197,7 +199,7 @@
 
 .expedition-ui .ui-tabs { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-bottom: 10px; }
 
-/* A short prompt over the world or the cockpit. It is no dialog and takes no focus. */
+/* A short prompt or reading over the world or the cockpit. It is no dialog and takes no focus. */
 .expedition-ui .ui-context {
   --ui-cut: 10px;
   --ui-fill: var(--ui-void);

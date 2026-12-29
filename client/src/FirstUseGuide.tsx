@@ -42,29 +42,31 @@ export function FirstUseTip({ topic: { title, text }, onDismiss }: { topic: Guid
 
 const categories = ['Surface', 'Survival', 'Scout', 'Flight'] as const
 
-export function FieldManual<Topic extends string>({ guide, progress, open, onReset }: { guide: Guide<Topic>; progress: GuideProgress<Topic>; open?: boolean; onReset: () => void }) {
-  const [query, setQuery] = useState('')
+/** The topics that contain every word of the query, by category. */
+export function searchManual<Topic extends string>(guide: Guide<Topic>, query: string) {
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const matches = guideOrder(guide).filter(id => {
     const { category, title, text } = guide.topics[id]
     const haystack = `${category} ${title} ${text}`.toLowerCase()
     return terms.every(term => haystack.includes(term))
   })
+  return categories.map(category => ({ category, topics: matches.filter(id => guide.topics[id].category === category) })).filter(({ topics }) => topics.length)
+}
+
+export function FieldManual<Topic extends string>({ guide, progress, open, onReset }: { guide: Guide<Topic>; progress: GuideProgress<Topic>; open?: boolean; onReset: () => void }) {
+  const [query, setQuery] = useState('')
+  const groups = searchManual(guide, query)
   return <details className="field-manual" open={open}>
     <summary>Field manual</summary>
     <label>Search help <input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>
-    {categories.map(category => {
-      const topics = matches.filter(id => guide.topics[id].category === category)
-      if (!topics.length) return null
-      return <section key={category} aria-label={category}>
-        <h3>{category}</h3>
-        <dl>{topics.map(id => <div key={id}>
-          <dt>{guide.topics[id].title}{progress[id] === 'complete' && <small> · Completed</small>}</dt>
-          <dd>{guide.topics[id].text}</dd>
-        </div>)}</dl>
-      </section>
-    })}
-    {!matches.length && <p role="status">No help topics match this search.</p>}
+    {groups.map(({ category, topics }) => <section key={category} aria-label={category}>
+      <h3>{category}</h3>
+      <dl>{topics.map(id => <div key={id}>
+        <dt>{guide.topics[id].title}{progress[id] === 'complete' && <small> · Completed</small>}</dt>
+        <dd>{guide.topics[id].text}</dd>
+      </div>)}</dl>
+    </section>)}
+    {!groups.length && <p role="status">No help topics match this search.</p>}
     <Button variant="secondary" onClick={onReset}>Reset first-use guide</Button>
   </details>
 }

@@ -1,6 +1,7 @@
 import { MAX_HEALTH } from '../../../core/src/survival/survival.ts'
 import type { WarningEvent } from '../audio/interfaceAudio.ts'
 import { assessHazardProtection, temperatureHazardRate } from '../hazardProtection.ts'
+import type { FeedbackMessage } from '../ui/feedback.ts'
 import { gearName, inventoryOf, wholeHp } from './cargo.ts'
 import type { OwnState } from './panelServer.ts'
 import type { OnlineCharacter } from './world.ts'
@@ -49,6 +50,10 @@ export function conditionsOf(self: OwnState, darkCockpit = false): readonly Cond
     ...health <= MAX_HEALTH / 4 ? [{ id: 'health', level: 'critical', text: 'Low health.' } as const] : [],
   ]
 }
+
+/** What an open window must not hide. */
+export const dangersOf = (self: OwnState | undefined, darkCockpit = false): readonly FeedbackMessage[] =>
+  (self ? conditionsOf(self, darkCockpit) : []).filter(({ level }) => level !== 'advisory').map(({ text }) => ({ id: text, text, priority: 'critical' }))
 
 /** A pilot who sits in a Scout without energy sees nothing outside. */
 export const cockpitDark = (self: OwnState | undefined, posture: OnlineCharacter['posture'] | undefined) =>

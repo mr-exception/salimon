@@ -138,6 +138,30 @@ be restricted by the deployment. Core will accept forwarded IPs only from a
 listed immediate peer and rejects insecure auth requests. Authentication startup checks the writable replica and
 required account index definitions without applying changes.
 
+### Overload limits (#1465)
+
+Core admits an authentication request before it reads the body or asks the database, and runs only a few costly operations at once.
+Every limit is optional, and an unset or empty variable means the default. The defaults are a starting point, not a measured capacity.
+
+| Variable | Default | What it bounds |
+| --- | --- | --- |
+| `AUTH_REQUESTS_PER_CLIENT_PER_MINUTE` | 120 | Requests to `/api/v1/auth` from one client |
+| `AUTH_CONCURRENT_REQUESTS` | 24 | Such requests in progress, of all clients |
+| `AUTH_CONCURRENT_REQUESTS_PER_CLIENT` | 4 | The same for one client. Not above the total |
+| `AUTH_PASSWORD_OPERATIONS` | 2 | Argon2 operations at once. Each takes a core and 19 MiB |
+| `AUTH_QUEUED_PASSWORD_OPERATIONS` | 8 | Operations that wait for one of these places |
+| `AUTH_PASSWORD_QUEUE_MS` | 3000 | The longest wait for a place |
+| `AUTH_PROVIDER_REQUESTS` | 4 | Requests at once to Google, Turnstile and the password screening together |
+
+- One client is an IPv4 address or an IPv6 /64, as the [trusted ingress](../docs/architecture/backend/backend-architecture.md#internal-gameplay-websocket) names it.
+- A client over its own limit gets 429, and everybody gets 503 while Core is full, both with `Retry-After` and the generic message.
+  `core.auth_refused` and `core.auth_overloaded` log the cause at most once a minute, without an address.
+- A place stays taken until its work has ended, also when the client left. A request that is not complete after 10 seconds is dropped.
+- The [persistent counters](../docs/architecture/backend/backend-authentication.md#abuse-and-auditing), the CAPTCHA and the hashing parameters are unchanged. Health and gameplay have
+  their own budgets. A restart resets these limits.
+
+An earlier Core ignores the variables, so no order of deployment matters.
+
 Start staging in health-only mode. After verifying the private ingress and
 preparing the isolated providers, activate auth only for the test audience
 during the [owner qualification](#owner-staging-qualification-1202).

@@ -88,7 +88,7 @@ export function openPreviewSession(apiOrigin: string, request: typeof fetch = fe
       const response = await send(route, { ...options, headers })
       if (response.ok) return 'accepted'
       if (authorized && response.status === 401) return 'anonymous'
-      return response.status < 500 ? 'rejected' : 'unavailable'
+      return response.status < 500 && response.status !== 429 ? 'rejected' : 'unavailable'
     } catch {
       return 'unavailable'
     }

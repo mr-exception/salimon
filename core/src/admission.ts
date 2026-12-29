@@ -78,3 +78,47 @@ export function workSlots(total: number, perKey: number) {
     used: () => used,
   }
 }
+
+/** Core has no room for this work now. The request may come again later. */
+export class Overloaded extends Error {
+  constructor(readonly retryAfterS: number, message = 'Too much work in progress') { super(message) }
+}
+
+/** The overload behind an error that a controller or a service wrapped. */
+export function overloadCause(error: unknown): Overloaded | undefined {
+  for (let depth = 0; error instanceof Error && depth < 8; depth++, error = error.cause) {
+    if (error instanceof Overloaded) return error
+  }
+}
+
+/** Runs a bounded amount of work at once, and lets a bounded amount wait for a bounded time. */
+export function workQueue(limits: { readonly running: number; readonly waiting: number; readonly waitMs: number }) {
+  const waiting: (() => void)[] = []
+  let running = 0
+  const refuse = () => new Overloaded(Math.ceil(limits.waitMs / 1000))
+  function admit() {
+    if (running < limits.running) { running++; return Promise.resolve() }
+    if (waiting.length >= limits.waiting) return Promise.reject(refuse())
+    return new Promise<void>((resolve, reject) => {
+      const start = () => { clearTimeout(timer); resolve() }
+      const timer = setTimeout(() => {
+        waiting.splice(waiting.indexOf(start), 1)
+        reject(refuse())
+      }, limits.waitMs)
+      waiting.push(start)
+    })
+  }
+  return {
+    /** The place is taken until the work has settled, also when nobody waits for its result any more. */
+    async run<T>(work: () => Promise<T>) {
+      await admit()
+      try { return await work() } finally {
+        // The next one inherits the place, so nobody can slip in between.
+        const next = waiting.shift()
+        if (next) next()
+        else running--
+      }
+    },
+    load: () => ({ running, waiting: waiting.length }),
+  }
+}

@@ -1,5 +1,6 @@
 import { isIP } from 'node:net'
 import { utcClock, type Clock } from '../accounts/lifecycle'
+import { overloadCause } from '../admission'
 import { log, occasionalLog } from '../log'
 
 type Siteverify = (token: string, ip?: string) => Promise<unknown>
@@ -47,6 +48,8 @@ export function turnstileValidator(
       if (!Number.isFinite(issued) || issued > now || issued + lifetime <= now) return refuse('time')
       return await claim(token, new Date(issued + lifetime))
     } catch (error) {
+      // Nobody checked the answer, so it is neither right nor wrong.
+      if (overloadCause(error)) throw error
       log('error', 'core.captcha_check_failed', { action }, error)
       return false
     }

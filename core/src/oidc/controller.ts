@@ -2,6 +2,7 @@ import {
   BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, HttpCode,
   Inject, Post, Query, Req, Res, ServiceUnavailableException,
 } from '@nestjs/common'
+import { overloadCause } from '../admission'
 import { genericAuthFailure } from '../auth/abuse'
 import {
   ACCOUNT_SESSIONS, SESSION_ORIGINS, accessCookie, cookie, header, writeCookies, type Request, type Response,
@@ -52,7 +53,10 @@ export class OidcController {
   }
 
   private async safe<T>(run: () => Promise<T>) {
-    try { return await run() } catch (cause) { throw new BadRequestException(genericAuthFailure, { cause }) }
+    try { return await run() } catch (cause) {
+      if (overloadCause(cause)) throw new ServiceUnavailableException(genericAuthFailure, { cause })
+      throw new BadRequestException(genericAuthFailure, { cause })
+    }
   }
 
   private async begin(mode: 'login' | 'link', body: unknown, req: Request, res: Response) {

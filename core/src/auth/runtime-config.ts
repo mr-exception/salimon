@@ -1,6 +1,7 @@
 import { isIP } from 'node:net'
 import { ConfigError, type CoreConfig } from '../config'
 import { accessTokens } from './access-token'
+import { authLoadSettings, type AuthLoadLimits } from './load'
 import { resolveMailRegion } from '../mail/region'
 
 const policies = /^[A-Za-z0-9._-]{1,64}$/
@@ -75,6 +76,14 @@ export function loadAuthRuntimeConfig(env: NodeJS.ProcessEnv, core: CoreConfig) 
     throw new ConfigError('AUTH_TRUSTED_PROXY_IPS')
   }
 
-  return { keyring, secrets, googleClientId, googleClientSecret, callbackUrl, turnstileSecret, termsVersion, privacyVersion,
+  const load = Object.fromEntries(Object.entries(authLoadSettings).map(([name, [variable, fallback, most]]) => {
+    // A deployment template can supply an empty value for a variable that is not set.
+    const value = env[variable] || String(fallback)
+    if (!/^[1-9]\d{0,8}$/.test(value) || Number(value) > most) throw new ConfigError(variable)
+    return [name, Number(value)]
+  })) as AuthLoadLimits
+  if (load.concurrentRequestsPerClient > load.concurrentRequests) throw new ConfigError('AUTH_CONCURRENT_REQUESTS_PER_CLIENT')
+
+  return { load, keyring, secrets, googleClientId, googleClientSecret, callbackUrl, turnstileSecret, termsVersion, privacyVersion,
     turnstileHostname: new URL(core.clientPublicUrl).hostname, trustedProxyIps }
 }

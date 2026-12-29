@@ -1,10 +1,17 @@
 import { createHash } from 'node:crypto'
 import { Algorithm, hash, verify } from '@node-rs/argon2'
+import { Overloaded, workQueue } from '../admission'
 import { log } from '../log'
 
 export const passwordHashOptions = {
   algorithm: Algorithm.Argon2id, memoryCost: 19_456, timeCost: 2, parallelism: 1, outputLen: 32,
 }
+
+/** Hashing takes a core and 19 MiB, so all of this process shares one small budget. */
+export const passwordWork = { running: 2, waiting: 8, waitMs: 3000 }
+let work = workQueue(passwordWork)
+/** Set the budget of this process, before it serves requests. */
+export function limitPasswordWork(limits: typeof passwordWork) { work = workQueue(limits) }
 
 export class PasswordPolicyError extends Error {
   constructor() { super('Password does not meet policy') }
@@ -42,12 +49,14 @@ export async function hashNewPassword(password: string, range: PasswordRange) {
   if (lines.some(line => line.slice(0, 35) === digest.slice(5) && Number(line.slice(36)) > 0)) {
     throw new PasswordPolicyError()
   }
-  return hash(password, passwordHashOptions)
+  // Only now, so that nobody holds a place while waiting for the screening.
+  return work.run(() => hash(password, passwordHashOptions))
 }
 
 export async function verifyPassword(encoded: string, password: string) {
   if (!validPassword(password) || !encoded.startsWith('$argon2id$')) return false
-  try { return await verify(encoded, password) } catch (error) {
+  try { return await work.run(() => verify(encoded, password)) } catch (error) {
+    if (error instanceof Overloaded) throw error
     // The player only sees a wrong password.
     log('error', 'core.password_check_failed', {}, error)
     return false

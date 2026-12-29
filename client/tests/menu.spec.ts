@@ -578,3 +578,15 @@ test('BRAND-1433 every window shows the approved logo and heading font without a
   }
   expect(broken).toEqual([])
 })
+
+test('BRAND-1433 the logo stands over the middle of the sign-in box in every window', async ({ page }) => {
+  await answerAsCore(page)
+  for (const [width, height] of [[1280, 720], [1366, 768], [1920, 1080], [768, 1024], [390, 844]] as const) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
+    const [logo, box] = await Promise.all([page.locator('.logo img'), page.locator('.account-authentication')].map(async part => (await part.boundingBox())!))
+    expect(Math.abs(logo.x + logo.width / 2 - box.x - box.width / 2), `${width}x${height}`).toBeLessThanOrEqual(1)
+    expect(logo.width).toBeLessThanOrEqual(box.width)
+  }
+})

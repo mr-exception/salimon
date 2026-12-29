@@ -75,11 +75,11 @@ export function createOutbox(models: Models, key: Buffer, suppressionKey: Buffer
         attempts: { $lt: maxAttempts }, ...available,
       }, {
         $inc: { attempts: 1 }, $set: { leaseId, leaseUntil: new Date(+now + leaseTime) },
-      }, { sort: { nextAttemptAt: 1, _id: 1 }, new: true }).lean()
+      }, { sort: { nextAttemptAt: 1, _id: 1 }, returnDocument: 'after' }).lean()
       if (!job) return false
 
       const mail = { mailId: job._id, kind: job.kind, attempt: job.attempts }
-      const owned = { _id: job._id, status: 'pending', leaseId }
+      const owned = { _id: job._id, status: 'pending' as const, leaseId }
       const finish = (status: 'sent' | 'failed', outcome: string, providerMessageId?: string) =>
         models.outbox.updateOne(owned, { $set: { status, outcome, providerMessageId }, $unset: unsetPayload })
       let payload: Payload

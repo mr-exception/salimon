@@ -176,6 +176,11 @@ With configuration already supplied in the environment, use
 The additive v1 migration can be rerun and never drops indexes. Core startup
 does not perform schema changes.
 
+Core uses the MongoDB driver 7.10 and Mongoose 9, which brings its own driver 7.9. Both need
+Node.js 20.19 or newer and are tested here against MongoDB 8.0 and 9.0. Keep both drivers at
+patched versions: `npm ls mongodb mongoose --all` shows them. Mongoose accepts an update
+pipeline only with `updatePipeline: true`, which the rate counters set.
+
 `openAccountRepository` exposes the Mongoose models and an explicit replica-set
 transaction boundary. Pass the transaction session to each write in a
 multi-document operation. Keep callbacks free of external side effects because

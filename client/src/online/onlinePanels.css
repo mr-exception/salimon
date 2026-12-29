@@ -20,9 +20,8 @@
 .expedition-ui .module-service-row label { display: grid; gap: 4px; color: var(--ui-muted); }
 /* A titled section below other content that has no columns yet. */
 .online-panel :not(.ui-column) > .ui-section { margin-top: 12px; }
-/* How long dropped things and wrecks stay. */
+/* How long a wreck stays, in the nearby interaction. */
 .expedition-ui .lifetime { margin-block: 4px; }
-.expedition-ui .lifetime-note { margin-block: 4px; color: var(--ui-muted); font-size: var(--ui-small); }
 /* The server's answer stays in view while a long panel scrolls. */
 .online-panel .ui-dialog-feedback {
   position: sticky;

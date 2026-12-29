@@ -365,7 +365,7 @@ test('a full load keeps the worn suit on, and the equipment panel fits every des
 test('dropped belongings can be taken as far as they fit, and never twice', async ({ page }, info) => {
   await open(page, 'loot')
   const dialog = page.getByRole('dialog', { name: 'Dropped belongings' })
-  await expect(dialog).toContainText('out of reach')
+  await expect(dialog).toContainText('Nothing lies within reach.')
   await page.evaluate(() => {
     const { server } = window
     server.loot = [{ id: 'loot:1', revision: '0', grade: 'uncommon', expiresAtTick: String(server.clock.tick + 6 * 86_400 * 60), items: { mineral: 5, biomass: 1 }, grams: 9500, gear: [
@@ -375,12 +375,19 @@ test('dropped belongings can be taken as far as they fit, and never twice', asyn
   })
   // 7.5 of 10 kg are carried already.
   await expect(dialog.getByLabel('Banded mineral quantity').locator('option')).toHaveCount(2)
-  await expect(dialog.getByRole('button', { name: 'Take Basic spacesuit' })).toHaveAttribute('aria-disabled', 'true')
+  const pile = dialog.getByRole('region', { name: 'Container' }), load = dialog.getByRole('region', { name: 'You carry' })
+  await expect(pile).toContainText('Banded mineral × 51 kg each · 5 kg · room for 2')
+  await expect(load).toContainText('Carried weight: 7.5 / 10 kg')
+  const suit = dialog.getByRole('button', { name: 'Take Basic spacesuit' })
+  await expect(suit).toHaveAccessibleDescription('This does not fit. There is too little weight or too few slots left.')
+  await suit.press('Enter')
+  expect(await requests(page)).toEqual([])
   await expect(dialog).toContainText('with Poison module · Tier 1')
   await page.screenshot({ path: info.outputPath('loot.png') })
   await dialog.getByRole('button', { name: 'Take 2 Banded mineral' }).click()
   await expect(feedback(page)).toHaveText('You took 2 Banded mineral.')
-  await expect(dialog).toContainText('Banded mineral × 3')
+  await expect(pile).toContainText('Banded mineral × 3')
+  await expect(load).toContainText('Banded mineral × 5')
   // Someone else takes the biomass just before this request arrives.
   await page.evaluate(() => {
     const { server } = window
@@ -396,7 +403,8 @@ test('dropped belongings can be taken as far as they fit, and never twice', asyn
 
 test('dropped belongings and a wreck say their grade and how long they stay, by the time of the server', async ({ page }, info) => {
   await open(page, 'loot')
-  const dialog = page.getByRole('dialog', { name: 'Dropped belongings' }), pile = dialog.getByRole('region', { name: 'Container' })
+  const dialog = page.getByRole('dialog', { name: 'Dropped belongings' }), pile = dialog.getByRole('region', { name: 'Container' }), wreck = dialog.getByRole('region', { name: 'Wreck' })
+  const reads = (part: typeof pile, grade: string, left: string) => expect(part.getByRole('list', { name: 'Grade and lifetime' }).locator('.ui-row-value')).toHaveText([grade, left])
   const show = (change: { grade?: 'common' | 'rare' | 'exceptional' | null; seconds?: number | null; wreck?: boolean }) => page.evaluate(({ grade = 'common', seconds = null, wreck }) => {
     const { server } = window, lifetime = { grade, expiresAtTick: seconds === null ? null : String(server.clock.tick + seconds * 60) }
     server.loot = [{ id: 'loot:1', revision: '0', items: { mineral: 5 }, grams: 5000, ...lifetime }]
@@ -404,26 +412,95 @@ test('dropped belongings and a wreck say their grade and how long they stay, by 
     server.publish()
   }, change)
   await show({ grade: 'rare', seconds: 29 * 86_400 + 5 * 3600 })
-  await expect(pile).toContainText('Grade: Rare · 29 d 5 h left')
-  await expect(dialog).toContainText('Everything stays for as long as anyone is within 100 m.')
+  await reads(pile, 'Rare', '29 d 5 h left')
+  await expect(pile).toContainText('It stays for as long as anyone is within 100 m')
   await page.screenshot({ path: info.outputPath('loot-lifetime-1280x800.png') })
   // Time passes on the server only.
   await page.evaluate(() => { const { server } = window; server.clock = { ...server.clock, tick: server.clock.tick + 6 * 3600 * 60 }; server.publish() })
-  await expect(pile).toContainText('28 d 23 h left')
+  await reads(pile, 'Rare', '28 d 23 h left')
   // Taking the best things out lowers the grade, and the age still counts.
   await show({ seconds: -5 })
-  await expect(pile).toContainText('Grade: Common · Time is up. It disappears once nobody is within 100 m')
+  await reads(pile, 'Common', 'Time is up')
+  await expect(pile).toContainText('It disappears once nobody is within 100 m')
   await show({ grade: 'exceptional' })
-  await expect(pile).toContainText('Grade: Exceptional · Never disappears by itself')
+  await reads(pile, 'Exceptional', 'Never disappears by itself')
+  await expect(pile).not.toContainText('100 m')
   await show({ grade: null })
-  await expect(pile).toContainText('Grade: No grade · Never disappears by itself')
+  await reads(pile, 'No grade', 'Never disappears by itself')
   await page.setViewportSize({ width: 420, height: 800 })
   await show({ grade: 'rare', seconds: 90 * 60, wreck: true })
-  await expect(dialog.getByText('This wreck and everything in it · Grade: Rare · 1 h 30 min left')).toBeVisible()
+  await reads(wreck, 'Rare', '1 h 30 min left')
   await expect(pile).not.toContainText('Grade')
   await page.screenshot({ path: info.outputPath('wreck-lifetime-420x800.png') })
   await page.evaluate(() => window.server.disconnect())
-  await expect(dialog).toContainText('1 h 30 min left (as last seen)')
+  await reads(wreck, 'Rare', '1 h 30 min left (as last seen)')
+})
+
+test('a container keeps its number and the focus stays in the panel while others take things, and an open request settles once', async ({ page }) => {
+  await open(page, 'loot')
+  const dialog = page.getByRole('dialog', { name: 'Dropped belongings' }), part = (name: string) => dialog.getByRole('region', { name })
+  const lying = (...piles: [string, object][]) => page.evaluate(piles => {
+    const { server } = window
+    server.loot = piles.map(([id, items]) => ({ id, revision: '0', grade: 'common', expiresAtTick: String(server.clock.tick + 86_400 * 60), items: items as Record<string, number>, grams: 1000 }))
+    server.publish()
+  }, piles)
+  await lying(['loot:a', { mineral: 1 }], ['loot:b', { biomass: 1 }])
+  await expect(part('Container 1')).toContainText('Banded mineral × 1')
+  // The first one is taken by someone else while its button has the focus.
+  await part('Container 1').getByRole('button', { name: 'Take 1 Banded mineral' }).focus()
+  await lying(['loot:b', { biomass: 1 }])
+  await expect(part('Container 1')).toHaveCount(0)
+  await expect(part('Container 2')).toContainText('Plate biomass × 1')
+  await expect(dialog).toBeFocused()
+  // The connection breaks after the server gave out the last item.
+  await page.evaluate(() => { window.server.network = 'lose' })
+  await part('Container 2').getByRole('button', { name: 'Take 1 Plate biomass' }).press('Enter')
+  await expect(feedback(page)).toHaveText(/may or may not have happened/)
+  await page.evaluate(() => { window.server.reconnect() })
+  await expect(feedback(page)).toHaveText('You took 1 Plate biomass.')
+  await expect(dialog).toContainText('Nothing is left here.')
+  await expect(part('You carry')).toContainText('Plate biomass × 3')
+  expect(new Set(await page.evaluate(() => window.server.requests.map(({ operationId }) => operationId))).size).toBe(1)
+  // What disappears by itself is not told as taken.
+  await lying(['loot:c', { mineral: 1 }])
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Open loot' }).click()
+  await lying()
+  await expect(dialog).toContainText('Someone may have taken it, its time may have run out, or you are too far away.')
+})
+
+test('the loot panel fits every desktop size, with everything in reach of the keyboard', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) for (const wreck of [false, true]) {
+    await page.setViewportSize({ width, height })
+    await open(page, 'loot')
+    await page.evaluate(([scale, wreck]) => {
+      document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale
+      const { server } = window, lifetime = { grade: 'rare', expiresAtTick: String(server.clock.tick + (29 * 86_400 + 5 * 3600) * 60) } as const
+      const gear = (id: string, definitionId: string, location: object, remaining = '1000/1') => ({ id: 'gear:0:' + id, definitionId, remaining, location }) as never
+      server.loot = [{ id: 'loot:1', revision: '0', ...lifetime, items: { mineral: 5, biomass: 1, 'gathering-tool': 1 }, grams: 9500, gear: [
+        gear('theirs', 'suit:basic', { kind: 'equipped' }, '500/1'), gear('mask', 'module:poison:t1', { kind: 'installed', suitId: 'gear:0:theirs', slot: 0 })] },
+      { id: 'loot:2', revision: '0', ...lifetime, grade: 'uncommon', items: { mineral: 1 }, grams: 1000, gear: [gear('shield', 'module:radiation:t2', { kind: 'inventory' })] }]
+      server.wreck = wreck ? { id: 'wreck-1', ...lifetime } : undefined
+      server.publish()
+    }, [scale, wreck] as const)
+    const dialog = page.getByRole('dialog', { name: 'Dropped belongings' }), where = `${width} at ${scale}${wreck ? ' in a wreck' : ''}`
+    await expect(dialog.getByRole('region', { name: 'Container 2' })).toBeAttached()
+    await expect(dialog.getByRole('region', { name: 'Wreck' })).toHaveCount(wreck ? 1 : 0)
+    const fit = await dialog.evaluate(el => {
+      const { x, y, right, bottom } = el.getBoundingClientRect()
+      return { inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight, sideways: [el, ...el.querySelectorAll('*')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible').length,
+        columns: new Set([...el.querySelectorAll('.ui-column')].map(column => column.getBoundingClientRect().x)).size }
+    })
+    expect(fit, where).toEqual({ inside: true, sideways: 0, columns: width === 960 && scale === '125' ? 1 : 2 })
+    await page.screenshot({ path: info.outputPath(`${wreck ? 'wreck' : 'loot'}-${width}-${scale}.png`) })
+    const last = dialog.getByRole('button', { name: 'Take Radiation module · Tier 2' })
+    await last.focus()
+    await expect(last, where).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    expect(await requests(page)).toEqual([])
+  }
 })
 
 test('carried items and loose gear can be dropped, and then lie there for anyone', async ({ page }, info) => {

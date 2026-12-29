@@ -13,7 +13,6 @@ import { usePlayerPreferences } from '../../src/PlayerSettings.tsx'
 import { useWorldGraphics } from '../../src/rendering/WorldGraphicsSettings.tsx'
 import type { SampleServer } from './sampleServer.ts'
 import '../../src/online/online.css'
-import '../assets/fonts.css'
 
 const chart = ground.chartAt([0, ground.radiusM, 0])
 

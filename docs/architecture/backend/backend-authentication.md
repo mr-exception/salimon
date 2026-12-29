@@ -77,13 +77,37 @@ documents a second at five seconds. External changes closed the access after 4 t
 Verify the built-client same-tab journey with a synthetic provider and isolated Core: existing linked identity, first-time completion, matching-email collision, username/policy rejection, expired/replayed/malformed callback, forged return hint, cancellation, reload/back, server unavailable, challenge/retry, and explicit link/unlink regression. Check accessible responsive layout, keyboard focus, loading and error states. Live Google/provider qualification remains owner-run; no external provider secrets are needed for implementation.
 
 ## Action tokens and account lifecycle
-Verification 24h; reset 30m; email change 1h; reactivation 1h; freeing an address 1h; Google registration completion 15m; provider linking 10m; recent authentication 10m. Single-use, purpose-bound, cryptographically random, hashed at rest, explicit expiry, atomic consumption; new issue invalidates previous token of same purpose. Bind sensitive tokens to intended account/address/session as applicable. TTL cleanup is not authorization. Outbox may temporarily require encrypted token-bearing payloads; redact logs and delete sensitive payloads after dispatch/expiry.
+Verification 24h; reset 30m; email change 1h; reactivation 1h; freeing an address 1h; Google registration completion 15m; provider linking 10m; recent authentication 10m. Single-use, purpose-bound, cryptographically random, hashed at rest, explicit expiry, atomic consumption; new issue invalidates previous token of same purpose, except for [password resets](#password-reset-links-and-the-recovery-queue-1472). Bind sensitive tokens to intended account/address/session as applicable. TTL cleanup is not authorization. Outbox may temporarily require encrypted token-bearing payloads; redact logs and delete sensitive payloads after dispatch/expiry.
 
 Email change requires recent authentication; retain old address until new one verified, enforce uniqueness atomically, notify old address, revoke other sessions; no grace-period extension. Notify on suspicious login, password/email changes, provider link/unlink, deletion/recovery (not every login).
 
 Deletion requires recent authentication and explicit confirmation; soft-delete for exactly 28 days, revoke all sessions, notify by email. A [provisional account](#provisional-accounts-owner-approved-1467-2026-12-29) ends at its verification deadline instead. Reserve email, username and provider identities during recovery. Login/register/reset attempts for deleted account offer recovery via rate-limited generic responses; same email registration sends reactivation link rather than creating duplicate. Recovery verifies email, restores original account ID and identities, does not auto-login or extend deletion window. Reject recovery at/after deadline regardless of cleanup timing. Atomic recovery versus purge; scheduled idempotent purge removes/anonymizes personal data, releases email/provider identity, retains minimal username reservation of accounts that were verified. Unverified email must not be treated as proof of ownership of an account with an attacker-selected credential; recovery must safely handle pre-verification credentials and revoke compromised methods. Account data export and legal retention policy before public launch.
 
 Later gameplay modules: deletion makes character offline; ship and inventory remain physical, continue normal simulation during 28 days. On permanent deletion remove character, ship becomes unowned, inventory stays aboard; no resurrection of destroyed ship/run on recovery. No automatic deletion of inactive verified accounts; abandoned ship cleanup separate policy. B1 exposes lifecycle/admission contracts only, no game entity creation or cleanup implementation.
+
+### Password reset links and the recovery queue (#1472)
+
+Nobody can end a player's reset link by asking for another one:
+
+- An account has at most **three valid reset links**, each for 30 minutes. A newer link leaves the others alone. While there are three, no further one is sent.
+- The limit of three requests an hour for each account stays.
+- The first successful reset uses its link, ends all others and revokes every session, in one transaction. Of several links used at once, one succeeds.
+  A mail that still waits in the outbox is dropped when its link has ended. A change of the password or the address ends every link, too.
+- The other action tokens keep one valid token for each purpose.
+
+Requests for a reset or a reactivation wait in a [durable queue](../../../core/src/accounts/recovery-ingress.ts) for the worker:
+
+| Limit, for each of the two kinds | Value | When it is reached |
+| --- | --- | --- |
+| Waiting requests | 32 | The request is dropped, and the log says `core.recovery_queue_full` |
+| For one client address, or one IPv6 /64 | 2 | The request is dropped |
+| For one address or username | 1 | The waiting request serves both |
+| Failed attempts of the worker | 5, after 5, 15, 45 and 135 seconds | The request ends with `core.recovery_request_dropped`. Others go first meanwhile |
+| Age | 30 minutes for a reset, 60 for a reactivation | The request ends |
+
+Unique indexes enforce the limits, so they hold for requests that arrive together and for several processes. The public answer is the same in every case, and nothing
+looks for the account before the worker does. Only a request that enters the queue counts against the hourly limit of its address, so repeated ones cannot use
+up the owner's attempts. The queue stores the identifier encrypted, and identifiers and client addresses for the limits as keyed digests under `AUTH_ABUSE_KEY`.
 
 ## Abuse and auditing
 Configurable MongoDB counters with atomic increments, explicit expiry and TTL cleanup; enforce per-account/identifier and per-IP limits with trusted proxy configuration. Manual registration Turnstile required; Google registration and login challenge on suspicious activity. Registration 5/hour/IP; failed login 5/15min/account then progressive delays; verification resend 60s and 5/hour; freeing an address 3/hour/address; reset and recovery 3/hour/account; email change 3/day/account; refresh 30/min/session. Bound anonymous/unknown identifier abuse and email bombing; generic sensitive responses, no permanent automatic lock. Validate Turnstile server-side and prevent replay. Before all this, Core bounds requests, password operations and provider requests [in memory](../../../core/B1-validation.md#overload-limits-1465); an overload answers a generic 429 or 503 with `Retry-After` and is never reported as a wrong password or CAPTCHA. Administrative suspension supported via restricted backend capability; dashboard deferred. Security events structured and redacted, 90-day initial retention, limited IP retention, never credentials/raw tokens. Production secret handling and key rotation required.

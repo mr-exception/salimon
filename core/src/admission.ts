@@ -15,7 +15,7 @@ export function clientAddress(request: IncomingMessage, trustProxy: (address: st
 }
 
 /** One home or phone holds a whole IPv6 /64, so its addresses share a budget. */
-function network(address: string) {
+export function network(address: string) {
   const plain = address.split('%')[0]!.toLowerCase()
   if (!isIPv6(plain)) return plain
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(plain)

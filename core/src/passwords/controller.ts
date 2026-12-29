@@ -119,7 +119,7 @@ export class PasswordController {
     await this.run(async () => {
       const address = await this.passwords.admitReset(email, req.ip)
       if (!address) return
-      await this.passwords.enqueueReset(address)
+      await this.passwords.enqueueReset(address, req.ip)
       await this.offerRecovery?.({ identifier: address, ip: req.ip })
     })
     return { message: genericAuthAccepted }

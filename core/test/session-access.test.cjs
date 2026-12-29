@@ -115,7 +115,7 @@ test('every change by this process stops the access before its caller continues'
   await check('suspension', ({ id }) => suspendAccount(repository, id, clock))
   await check('password change', ({ id }, { claims }) => passwords.update(claims, 'another synthetic password', password, '192.0.2.1'), { own: 'allowed' })
   await check('password reset', async ({ email }) => {
-    await passwords.enqueueReset(await passwords.admitReset(email, '192.0.2.1'))
+    await passwords.enqueueReset(await passwords.admitReset(email, '192.0.2.1'), '192.0.2.1')
     await passwords.waitForResetRequests()
     return passwords.reset(secretOf('reset'), 'another synthetic password', '192.0.2.1')
   })

@@ -212,8 +212,8 @@ Follow the steps below to prepare the services for [owner qualification](#owner-
    [queue consumer](#automatic-bounce-and-complaint-intake-1237) instead and
    keep this command for diagnosing a single envelope.
 5. The recovery routes commit account-independent admission before their
-   generic response. IP and identifier limits and the 32 pending slots per
-   kind also give generic responses when filtered or full. A storage error
+   generic response. The [limits of the queue](../docs/architecture/backend/backend-authentication.md#password-reset-links-and-the-recovery-queue-1472)
+   also give generic responses when a request is filtered or the queue is full. A storage error
    on an explicit recovery request returns a generic 503. The worker
    atomically removes a request and commits any account rate limit, token
    and encrypted outbox effects. It retains pending work across restarts

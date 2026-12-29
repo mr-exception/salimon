@@ -30,14 +30,27 @@ function scope(binding: Binding) {
     (['email-change', 'provider-link', 'recent-auth', 'google-registration'].includes(binding.purpose) && !sessionId)) {
     throw new Error('Invalid action token binding')
   }
-  const slot = hashToken(JSON.stringify([binding.purpose, accountId, accountId ? null : sessionId]))
-  return { slot, purpose: binding.purpose, accountId, addressKey, sessionId }
+  return { purpose: binding.purpose, accountId, addressKey, sessionId }
+}
+
+/** The places where the tokens of a purpose are kept. A new token takes the only one, except for a password reset:
+ * its links stay valid beside each other, so that nobody can end a link by asking for another. */
+function places({ purpose, accountId, sessionId }: ReturnType<typeof scope>) {
+  const first = [purpose, accountId, accountId ? null : sessionId]
+  return [first, ...purpose === 'reset' ? [[...first, 1], [...first, 2]] : []].map(place => hashToken(JSON.stringify(place)))
 }
 
 export function actionTokens(models: Models, clock: Clock = utcClock) {
   return {
-    async issue(binding: Binding, session?: ClientSession) {
-      const { slot, ...keys } = scope(binding)
+    /** Whether one more reset link can be issued. The transaction must hold the write lock of the account until then. */
+    async resetPlace(binding: Binding & { purpose: 'reset' }, session: ClientSession) {
+      const all = places(scope(binding))
+      const taken = await models.tokens.find({ slot: { $in: all }, consumedAt: null, expiresAt: { $gt: clock.now() } })
+        .select('slot').session(session).lean()
+      return all.find(slot => !taken.some(token => token.slot === slot))
+    },
+    async issue(binding: Binding, session?: ClientSession, slot = places(scope(binding))[0]!) {
+      const keys = scope(binding)
       const token = randomToken()
       const tokenHash = hashToken(token)
       const createdAt = clock.now()
@@ -51,7 +64,7 @@ export function actionTokens(models: Models, clock: Clock = utcClock) {
       if (!/^[a-zA-Z0-9_-]{43}$/.test(token)) return false
       const now = clock.now()
       const result = await models.tokens.updateOne({
-        ...scope(binding), tokenHash: hashToken(token), consumedAt: null, expiresAt: { $gt: now },
+        ...scope(binding), slot: { $in: places(scope(binding)) }, tokenHash: hashToken(token), consumedAt: null, expiresAt: { $gt: now },
       }, { $set: { consumedAt: now } }, { session })
       return result.modifiedCount === 1
     },

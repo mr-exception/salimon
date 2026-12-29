@@ -44,20 +44,23 @@ export function accountPasswords(
       passwordHash: { $exists: true }, createdAt: { $lte: createdAt },
     }
     const account = await accounts.findOne(eligible).select('_id').session(session).lean()
-    if (!account || !(await abuse.take('reset', 'account', account._id, undefined, session)).allowed) return
-    // Serialize issue/replacement with credential and address mutations.
+    if (!account) return
+    // Serialize issuing with other links of the account and with credential and address mutations.
     const locked = await accounts.updateOne({ _id: account._id, ...eligible },
       { $inc: { sessionRevision: 1 } }, { session })
     if (!locked.matchedCount) return
     const binding = { purpose: 'reset' as const, accountId: account._id, addressKey: emailKey }
-    const issued = await actions.issue(binding, session)
+    // At most three links are valid. A fourth is not sent, because it would have to end one that someone may be using.
+    const place = await actions.resetPlace(binding, session)
+    if (!place || !(await abuse.take('reset', 'account', account._id, undefined, session)).allowed) return
+    const issued = await actions.issue(binding, session, place)
     const url = new URL('/api/v1/auth/reset-password', apiOrigin)
     url.hash = new URLSearchParams({ token: issued.token }).toString()
     await outbox.enqueue({ accountId: account._id, to: emailKey, kind: 'reset', url: url.href,
       tokenHash: issued.tokenHash, expiresAt: issued.expiresAt }, session)
   }
 
-  const ingress = options.ingressKey && recoveryIngress<string>(repository, options.ingressKey, 'reset', clock)
+  const ingress = options.ingressKey && recoveryIngress<string>(repository, options.ingressKey, abuseKey, 'reset', clock)
   const local = ingress ? undefined : resetRequestQueue<string>(
     email => repository.transaction(session => issueReset(email, clock.now(), session)), logResetRequestFailure)
 
@@ -105,10 +108,12 @@ export function accountPasswords(
       if (!(await abuse.take('reset', 'ip', ip, [30, hour])).allowed) return
       let emailKey: string
       try { emailKey = normalizeMailRecipient(address) } catch { return }
-      if ((await abuse.take('reset', 'identifier', emailKey)).allowed) return emailKey
+      return emailKey
     },
-    async enqueueReset(address: string) {
-      return ingress ? ingress.submit(address) : local!.submit(address)
+    /** Only a request that enters the queue counts for its address, so repeated ones cannot use up the owner's attempts. */
+    async enqueueReset(address: string, ip: string) {
+      const allowed = async (session?: ClientSession) => (await abuse.take('reset', 'identifier', address, undefined, session)).allowed
+      return ingress ? ingress.submit(address, ip, allowed) : await allowed() && local!.submit(address)
     },
     async processNextReset() { return ingress?.processNext(issueReset) ?? false },
     async waitForResetRequests() { await local?.idle() },
@@ -129,6 +134,8 @@ export function accountPasswords(
         if (!account || !await actions.consume(token, binding, session)) return false
         changesAccess(account._id, session)
         await accounts.updateOne(eligible, { $set: { passwordHash }, $inc: { sessionRevision: 1 } }, { session })
+        // One link was enough. The others end with it.
+        await tokens.deleteMany({ accountId: account._id, purpose: 'reset', consumedAt: null }, { session })
         await sessions.updateMany({ accountId: account._id, revokedAt: null },
           { $set: { revokedAt: clock.now() } }, { session })
         await notify(account, session)

@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29 and is not yet a shipped redesign. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship; the redesigned layouts of the single panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -201,6 +201,26 @@ units, reduced motion, viewport bounds and byte-identical repeated originals.
 Run `cd client && npm test && npm run build && npm run test:browser`; focused
 iteration uses `npx playwright test --project=ui`. Captures are **candidates for
 human review**, not approved visual baselines. See the [#826 report](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/reports/issue-826/README.md).
+
+## Industrial panel primitives (#1436)
+
+`client/src/ui/panels.css` and `panels.tsx` extend the shared foundation with the chamfered look. It applies inside
+`EquipmentDialog`, `EquipmentPanel`, `EquipmentTransferDialog` and `ContextSurface` only. The menu, the account pages,
+the plain `Dialog` and the HUD keep the plain controls until their own issues change them.
+
+- A chamfer is painted with background gradients, never clipped. Hit areas, focus rings and scroll regions keep the whole box,
+  and forced system colors show an ordinary border. Set `--ui-cut`, `--ui-fill` and `--ui-line` on a frame, not a border or background color.
+- `EquipmentDialog wide` has room for two columns. Its title, corner dismiss button, warnings and feedback stay in view while
+  only the content scrolls. `icon` shows an equipment icon beside the title.
+- `PanelColumns` and `PanelColumn` put independent groups side by side and stack them when either would be narrower than 340 px
+  at the current interface scale. `PanelSection` is the titled frame of a group or pane, with an optional icon and status.
+- `PanelRows` and `PanelRow` show items, readings and services. `Capacity` shows weight and slots. `Field` labels an input or select.
+- `Tabs` switches between parts where there is no room for all, with arrow keys, Home and End. The transfer dialog uses it too.
+- `ContextSurface` is the compact opaque frame for prompts over the world and the cockpit.
+- The `mechanical` button variant is the amber main physical action. A dialog has at most one.
+
+Layouts and values stay with each panel. `/tests/ui-panels.html` is the development gallery over real ground and space
+captures (`?scene=space`, `?scale=125`), and `tests/ui.spec.ts` checks it at every desktop size and at the largest scale.
 
 ## Equipment transfer implementation
 

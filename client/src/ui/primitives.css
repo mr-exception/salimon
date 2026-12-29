@@ -19,7 +19,6 @@
   box-sizing: border-box; padding: var(--ui-space-4); border: 1px solid var(--ui-muted);
   border-radius: var(--ui-radius); background: var(--ui-panel); color: var(--ui-text);
 }
-.expedition-ui .ui-panel--equipment { border-top: 2px solid var(--ui-mechanical); }
 .expedition-ui .ui-panel--utility { background: var(--ui-void); border-top: 2px solid var(--ui-active); }
 .expedition-ui .ui-panel h2, .expedition-ui .ui-dialog h2 { font-size: var(--ui-readout); margin: 0 0 var(--ui-space-3); }
 .expedition-ui .ui-eyebrow { color: var(--ui-mechanical); font-size: var(--ui-small); letter-spacing: .08em; text-transform: uppercase; margin: 0; }
@@ -27,7 +26,7 @@
 .expedition-ui .ui-dialog[open] { opacity: 1; animation: ui-dialog-enter var(--ui-dialog-time, var(--ui-panel-time)) ease-out; }
 .expedition-ui .ui-dialog:not([open]) { pointer-events: none; }
 .expedition-ui[data-interface-motion="reduced"] { --ui-dialog-time: 100ms; }
-.expedition-ui[data-interface-motion="off"] { --ui-dialog-time: 0ms; }
+.expedition-ui[data-interface-motion="off"] { --ui-dialog-time: 0ms; --ui-press-time: 0ms; --ui-hover-time: 0ms; }
 @supports (transition-behavior: allow-discrete) {
   .expedition-ui .ui-dialog {
     transition: opacity var(--ui-dialog-time, var(--ui-panel-time)) ease-out,
@@ -49,7 +48,7 @@
 .expedition-ui .ui-meter meter::-webkit-meter-even-less-good-value { background: var(--ui-active); }
 .expedition-ui .ui-meter meter::-moz-meter-bar { background: var(--ui-active); }
 /* Industrial shell regions carry no machine-specific state or mechanics. */
-.expedition-ui .ui-dialog--equipment { border-top: 3px solid var(--ui-mechanical); padding: var(--ui-space-6); }
+.expedition-ui .ui-dialog--equipment { padding: var(--ui-space-6); }
 .expedition-ui .ui-dialog--equipment .ui-dialog-identity { border-bottom: 1px solid var(--ui-surface); margin-bottom: var(--ui-space-4); }
 .expedition-ui .ui-dialog--equipment .ui-dialog-identity h2 { margin-block: var(--ui-space-1); }
 .expedition-ui .ui-dialog-actions { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-top: var(--ui-space-4); }
@@ -110,13 +109,8 @@
 .expedition-ui .ui-transfer-surface {
   min-width:0;
   padding:var(--ui-space-6);
-  border-top:3px solid var(--ui-mechanical);
 }
-.expedition-ui .ui-transfer-surface--inventory { border-top-color:var(--ui-active); }
 .expedition-ui .ui-transfer-surface--inventory .ui-eyebrow { color:var(--ui-active); }
-.expedition-ui .ui-transfer-tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
-.expedition-ui .ui-transfer-tabs button { min-height:44px; }
-.expedition-ui .ui-transfer-tabs button[aria-selected=true] { border-color:var(--ui-active); color:var(--ui-active); }
 @media (max-width:680px) {
   .expedition-ui .ui-transfer-surfaces { grid-template-columns:minmax(0, 1fr); gap:12px; }
   .expedition-ui .ui-transfer-surface--inventory { grid-row:1; }

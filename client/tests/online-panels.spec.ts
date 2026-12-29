@@ -178,7 +178,7 @@ test('storage recovers a lost answer once, and a busy server can be asked again'
 
 test('Core fuel, repair and upgrade follow the server', async ({ page }, info) => {
   await open(page, 'core')
-  const core = page.getByRole('region', { name: 'Energy Core', exact: true })
+  const core = page.getByRole('dialog', { name: 'Energy Core' })
   await expect(core).toContainText('Energy reserve: 45 GJ / 60 GJ')
   await core.getByRole('button', { name: 'Load position 2' }).click()
   await expect(feedback(page)).toHaveText('Banded mineral loaded.')
@@ -206,6 +206,119 @@ test('Core fuel, repair and upgrade follow the server', async ({ page }, info) =
   await expect(core.getByRole('button', { name: 'Upgrade generation' })).toHaveAttribute('aria-disabled', 'true')
   await page.screenshot({ path: info.outputPath('core.png'), fullPage: true })
   expect((await requests(page)).map(({ kind }) => kind)).toEqual(['load-fuel', 'take-fuel', 'load-fuel', 'repair-module', 'upgrade-module'])
+})
+
+/** Sets what the Core holds. `left` is the share of its energy that an item still has. */
+const fillCore = (page: Page, fill: { fuel?: readonly (readonly [itemId: 'mineral' | 'biomass', left: number] | null)[]; charge?: 'full' | 'empty'; broken?: boolean; items?: Record<string, number> }) => page.evaluate(({ fuel, charge, broken, items }) => {
+  const { server } = window, { inventory, machines } = server.goods, { power } = machines, yields = { mineral: 500_000_000, biomass: 1_000_000_000 }
+  server.goods = { ...server.goods, inventory: { ...inventory, ...(items && { items }) }, machines: { ...machines,
+    ...(fuel && { fuel: { ...machines.fuel, queue: fuel.map(item => item && { itemId: item[0], generatedJ60: String(Math.round((1 - item[1]) * yields[item[0]]) * 60) }) } }),
+    ...(charge && { power: { ...power, freeQ: charge === 'full' ? power.capacityQ - power.safetyQ : 0, ...(charge === 'empty' && { safetyQ: 0 }) } }),
+    ...(broken && { modules: { ...machines.modules, core: { ...machines.modules.core, durability: '0/1' } } }) } }
+  server.carriedRevision++
+  server.shipRevision++
+  server.publish()
+}, fill)
+
+test('the Energy Core shows each fuel position, and says what it does with the fuel', async ({ page }) => {
+  await open(page, 'core')
+  const dialog = page.getByRole('dialog', { name: 'Energy Core' }), status = dialog.getByRole('status', { name: 'Core operating status' })
+  const positions = dialog.getByRole('list', { name: 'Core fuel positions' }).getByRole('listitem'), load = (position: number) => dialog.getByRole('button', { name: `Load position ${position}` })
+  await expect(positions).toHaveCount(5)
+  await expect(status).toHaveText('No fuel loaded')
+  await expect(dialog.getByRole('radio', { name: 'Banded mineral' })).toHaveAccessibleDescription('500 MJ and 1 kg each 3 carried')
+  // The arrow keys choose the fuel, and the focus never leaves the dialog when a button goes.
+  await dialog.getByRole('radio', { name: 'Banded mineral' }).focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(dialog.getByRole('radio', { name: 'Plate biomass' })).toBeChecked()
+  await load(3).press('Enter')
+  await expect(positions.nth(2)).toContainText('Position 3 · Plate biomass1 GJ · 0.5 kgWaiting')
+  await expect(dialog).toBeFocused()
+  await expect(dialog.getByRole('region', { name: 'Fuel' })).toContainText('1 / 5 positions · 0.5 kg')
+  await load(1).press('Enter')
+  await expect(feedback(page)).toHaveText('Plate biomass loaded.')
+  // Nothing is left of the chosen fuel, and the panel says so before asking.
+  await expect(load(2)).toHaveAccessibleDescription('You carry no Plate biomass.')
+  await load(2).press('Enter')
+  expect(await requests(page)).toHaveLength(2)
+  // The item in use keeps its place and its whole mass, and cannot be taken.
+  await fillCore(page, { fuel: [['mineral', .625], ['biomass', 1], null, ['mineral', 1], ['mineral', 1]] })
+  await expect(status).toHaveText('Converting fuel')
+  await expect(positions.nth(0)).toContainText('312.5 MJ of 500 MJ left · 1 kgIn use')
+  await expect(positions.nth(0)).toContainText('Position 1 left: 63 / 100 %')
+  await expect(positions.nth(0).getByRole('button')).toHaveCount(0)
+  await expect(dialog).toContainText('The item in use cannot be withdrawn, and keeps its whole mass until it is used up.')
+  await expect(positions.nth(1)).toContainText('Waiting')
+  await expect(dialog.getByRole('region', { name: 'Fuel' })).toContainText('4 / 5 positions · 3.5 kg')
+  await fillCore(page, { charge: 'full' })
+  await expect(status).toHaveText('Reserve full · conversion waits for energy use')
+  await expect(positions.nth(0)).toContainText('Waits for energy use')
+  await fillCore(page, { charge: 'empty', fuel: [null, null, null, null, null] })
+  await expect(status).toHaveText('Error: Reserve empty · no fuel loaded')
+  await expect(dialog).toContainText('Energy reserve: 0 J / 60 GJ')
+  await fillCore(page, { fuel: [['mineral', .5], null, null, null, null], broken: true })
+  await expect(status).toHaveText('Error: Worn out · fuel is not converted. Repair the Core.')
+  await expect(positions.nth(0)).toContainText('Stopped')
+  await expect(dialog).toContainText('Worn out. It does not work until it is repaired.')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+})
+
+test('the Energy Core keeps fuel and inventory as they are when a load or a withdrawal fails', async ({ page }) => {
+  await open(page, 'core')
+  const dialog = page.getByRole('dialog', { name: 'Energy Core' }), positions = dialog.getByRole('list', { name: 'Core fuel positions' }).getByRole('listitem')
+  const load = dialog.getByRole('button', { name: 'Load position 1' }), take = dialog.getByRole('button', { name: 'Withdraw position 2' })
+  // Someone else fills the position while the request is on its way.
+  await page.evaluate(() => { window.server.network = 'hold' })
+  await load.press('Enter')
+  await expect(feedback(page)).toHaveText('Waiting for the server.')
+  await expect(positions.nth(0)).toContainText('Empty')
+  await expect(dialog.getByRole('button', { name: 'Load position 2' })).toHaveAttribute('aria-disabled', 'true')
+  await fillCore(page, { fuel: [['biomass', 1], ['mineral', 1], null, null, null] })
+  await page.evaluate(() => window.server.release())
+  await expect(feedback(page)).toHaveText(/because the contents changed first/)
+  await expect(positions.nth(0)).toContainText('Plate biomass')
+  // A full inventory leaves the fuel where it is.
+  await fillCore(page, { items: { mineral: 6 } })
+  await expect(take).toHaveAccessibleDescription('This does not fit. There is too little weight or too few slots left.')
+  await take.press('Enter')
+  expect(await requests(page)).toHaveLength(1)
+  // A lost answer is asked again with the same operation, and moves the item once.
+  await fillCore(page, { items: { mineral: 1 } })
+  await page.evaluate(() => { window.server.network = 'lose' })
+  await take.press('Enter')
+  await expect(feedback(page)).toContainText('Connection lost.')
+  await expect(positions.nth(1)).toContainText('Waiting')
+  await page.evaluate(() => window.server.reconnect())
+  await expect(feedback(page)).toHaveText('Banded mineral moved to your inventory.')
+  await expect(positions.nth(1)).toContainText('Empty')
+  await expect(page.getByRole('region', { name: 'Your Inventory' })).toContainText('Banded mineral×2')
+  const sent = await page.evaluate(() => window.server.requests.slice(1))
+  expect(new Set(sent.map(({ operationId }) => operationId)).size).toBe(1)
+  expect(sent.every(({ intent }) => intent.kind === 'take-fuel' && intent.slot === 1)).toBe(true)
+})
+
+test('the Energy Core panel fits every desktop size, with the reserve and the way out in view', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) {
+    await page.setViewportSize({ width, height })
+    await open(page, 'core')
+    await page.evaluate(scale => { document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale }, scale)
+    await fillCore(page, { fuel: [['mineral', .625], ['biomass', 1], ['mineral', 1], null, null] })
+    const dialog = page.getByRole('dialog', { name: 'Energy Core' }), where = `${width} at ${scale}`
+    await expect(dialog.getByRole('button', { name: 'Close Energy Core' }), where).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('progressbar', { name: 'Energy reserve' }), where).toBeInViewport({ ratio: 1 })
+    const fit = await dialog.evaluate(el => {
+      const { x, y, right, bottom } = el.getBoundingClientRect(), panes = [...el.querySelectorAll('.ui-column')].map(pane => pane.getBoundingClientRect())
+      return { inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight, paired: panes[0]!.right <= panes[1]!.x && panes[0]!.y === panes[1]!.y,
+        clipped: [el, ...el.querySelectorAll('*')].filter(node => getComputedStyle(node).overflowX !== 'visible' && node.scrollWidth > node.clientWidth).length, still: el.scrollHeight <= el.clientHeight }
+    })
+    // The columns stack only where neither has room for its rows.
+    expect(fit, where).toEqual({ inside: true, paired: width > 960 || scale === '100', clipped: 0, still: true })
+    await page.screenshot({ path: info.outputPath(`core-${width}-${scale}.png`) })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
 })
 
 test('a storage upgrade closes the storage until the ship has paid for it', async ({ page }) => {

@@ -85,6 +85,7 @@ test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core',
     const core = await use('Energy Core', spots.core)
     await core.getByRole('button', { name: 'Load position 1' }).click()
     await expect(core.getByLabel('Server feedback')).toHaveText('Banded mineral loaded.')
+    await page.screenshot({ path: info.outputPath('core-1280x800.png') })
     await close('Energy Core')
     const bench = await use('Gear Crafting Bench', spots.bench)
     await bench.getByRole('button', { name: 'Upgrade gathering tool' }).click()

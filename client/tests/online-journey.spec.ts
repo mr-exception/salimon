@@ -699,7 +699,9 @@ test('AC-1 AC-2 a pilot flies freely, lets the queue fly on alone, and lands, wh
     await sits(watcher)
     await time(watcher, { advanceS: 30 })
     await expect.poll(speed).toBeGreaterThan(before + 10)
-    await expect(dialog(watcher, 'Scout cockpit').getByRole('region', { name: 'In view' }).getByRole('button', { name: /^Flying Scout/ })).toBeVisible()
+    // The small window of this player shows one side of the cockpit at a time.
+    await dialog(watcher, 'Scout cockpit').getByRole('tab', { name: 'In view' }).click()
+    await expect(dialog(watcher, 'Scout cockpit').getByRole('tabpanel', { name: 'In view' }).getByRole('button', { name: /^Flying Scout/ })).toBeVisible()
     // More than a minute away, the pilot falls asleep in the pod. The Scout flies on.
     await time(watcher, { advanceS: 45 })
     // The other player has only the own Scout to fly.

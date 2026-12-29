@@ -1,6 +1,7 @@
 import type { CargoView, GearView, TradeSideView, TradeView } from '../../../core/src/gameplay-network/protocol.ts'
 import { useEffect, type ReactNode } from 'react'
 import { StatusMessage } from '../ui/Feedback.tsx'
+import { PanelRows } from '../ui/panels.tsx'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
 import { itemName, looseGear } from './cargo.ts'
 import { CarriedCargo } from './CarriedCargo.tsx'
@@ -72,8 +73,8 @@ function Terms({ trade: { tradeId, revision, own, other }, cargo, state: { block
     <section aria-label="Your inventory"><h3>What you could offer</h3>
       <CarriedCargo cargo={cargo} summary />
       {!left.length && !spare.length && <p>You carry nothing else that you could offer. Take off worn gear first.</p>}
-      <ul className="online-stock">{left.map(([itemId, count]) => <ItemQuantity key={itemId} itemId={itemId} count={count} most={count} verb="Offer" blocked={blocked}
-        onChoose={more => offer({ ...own.items, [itemId]: (own.items[itemId] ?? 0) + more }, pieces, `You offer ${more} more ${itemName(itemId)}.`)} />)}</ul>
+      <PanelRows label="Items to offer">{left.map(([itemId, count]) => <ItemQuantity key={itemId} itemId={itemId} count={count} most={count} verb="Offer" blocked={blocked}
+        onChoose={more => offer({ ...own.items, [itemId]: (own.items[itemId] ?? 0) + more }, pieces, `You offer ${more} more ${itemName(itemId)}.`)} />)}</PanelRows>
       <LooseGear gear={[...spare, ...modules]}>{({ id }, _, label) => <Button unavailable={!!blocked}
         onClick={() => offer(own.items, [...pieces, id], `You offer the ${label}.`)}>Offer {label}</Button>}</LooseGear>
     </section>

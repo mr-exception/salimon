@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { SampleServer } from './online-panels/sampleServer.ts'
+import motion from '../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
 
 const url = '/tests/online-panels.html'
 const feedback = (page: Page) => page.getByRole('status', { name: 'Server feedback' })
@@ -309,9 +310,13 @@ test('gear is worn, fitted and switched only as the server allows', async ({ pag
   const suit = dialog.locator('[data-gear-id="gear:0:spare-suit"]'), module = dialog.locator('[data-gear-id="gear:0:spare-module"]')
   await expect(dialog).toContainText('No spacesuit worn')
   await suit.getByRole('button', { name: 'Wear suit' }).click()
-  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Slot 1: Poison module · Tier 1')
+  const worn = dialog.getByRole('region', { name: 'Worn suit' }), slot = (number: number) => worn.getByRole('listitem').filter({ hasText: new RegExp(`Slot ${number}`) })
+  await expect(slot(1)).toContainText('Poison module · Tier 1')
+  // The focus follows the gear to where it is now.
+  await expect(suit.getByRole('button', { name: 'Take off' })).toBeFocused()
   await module.getByRole('button', { name: 'Install in slot 2' }).click()
-  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Slot 1: Empty')
+  await expect(slot(1)).toHaveText('EmptySlot 1')
+  await expect(slot(2)).toContainText('2 HP/s protection')
   await page.evaluate(() => {
     const { server } = window, { inventory } = server.goods, equipment = inventory.equipment!
     server.goods = { ...server.goods, inventory: { ...inventory, equipment: { ...equipment, instances: [...equipment.instances,
@@ -323,15 +328,118 @@ test('gear is worn, fitted and switched only as the server allows', async ({ pag
   const loose = dialog.locator('[data-gear-id="gear:0:loose"]')
   await expect(loose).toContainText('That slot is occupied')
   await dialog.locator('[data-gear-id="gear:0:second-suit"]').getByRole('button', { name: 'Switch to this suit' }).click()
-  await expect(dialog.getByRole('region', { name: 'Worn suit' })).toContainText('Suit 2 · 999 / 1000 HP')
+  await expect(worn).toContainText('Suit 2')
+  await expect(worn.locator('[data-gear-id="gear:0:second-suit"]')).toContainText('Condition: 999 / 1000 HP')
+  // The other suit keeps its module, and both are carried now.
+  await expect(dialog.getByRole('region', { name: 'Carried gear' }).locator('[data-gear-id="gear:0:spare-module"]')).toContainText('Slot 2 of Suit 1')
   await loose.getByRole('button', { name: 'Install in slot 1' }).click()
   await expect(feedback(page)).toHaveText('Radiation module · Tier 2 installed in slot 1.')
-  await dialog.evaluate(element => { element.scrollTop = 0 })
   await page.screenshot({ path: info.outputPath('equipment.png') })
   await page.evaluate(() => { window.server.fatigue = 0; window.server.publish() })
   await expect(feedback(page)).toHaveText(/too exhausted/)
   await expect(suit.getByRole('button').first()).toHaveAttribute('aria-disabled', 'true')
   expect((await requests(page)).map(({ kind }) => kind)).toEqual(['place-gear', 'place-gear', 'switch-suit', 'place-gear'])
+})
+
+test('the equipment panel tells an empty load, a destroyed suit and the conditions outside as they are', async ({ page }, info) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), worn = dialog.getByRole('region', { name: 'Worn suit' }), outside = dialog.getByRole('region', { name: 'Conditions outside' })
+  const show = (remaining: string | null, climate?: { temperatureC: number; radiation: number; toxicity: number }) => page.evaluate(([remaining, climate]) => {
+    const { server } = window, { inventory } = server.goods
+    const suit = { id: 'gear:0:worn', definitionId: 'suit:basic', remaining: remaining ?? '', location: { kind: 'equipped' } } as const
+    const shield = { id: 'gear:0:shield', definitionId: 'module:radiation:t1', remaining: '1000/3', location: { kind: 'installed', suitId: suit.id, slot: 1 } } as const
+    server.surroundings = climate ? { climate } : {}
+    server.goods = { ...server.goods, inventory: { ...inventory, items: {}, equipment: { version: 1, generation: 0, instances: remaining === null ? [] : [suit, shield] } } }
+    server.carriedRevision++
+    server.publish()
+  }, [remaining, climate] as const)
+  await show(null)
+  await expect(worn).toContainText('No spacesuit worn · no protection')
+  await expect(worn.getByRole('listitem')).toHaveCount(0)
+  await expect(dialog).toContainText('You carry no gear.')
+  await expect(dialog).toContainText('You carry no items.')
+  await expect(dialog).toContainText('0 / 12 slots · 10 kg free')
+  await expect(outside).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('equipment-empty.png') })
+
+  const cold = { temperatureC: -26, radiation: 1, toxicity: 0 }
+  await show('1000/1', cold)
+  await expect(worn.locator('[data-gear-id="gear:0:shield"]')).toContainText('Condition: 333 / 1000 HP')
+  await expect(outside.getByRole('listitem')).toHaveText([/^Temperature5 HP\/s outside · .* up to 0 HP\/sMissing protection$/, /^Radiation1 HP\/s outside · .* up to 2 HP\/sProtection sufficient$/])
+  await show('1/2', cold)
+  await expect(worn).toContainText('less than 1 HP left')
+  await expect(worn).not.toContainText('destroyed')
+  await show('0/1', cold)
+  await expect(worn).toContainText('This suit is destroyed, so its modules do not protect you.')
+  await expect(worn).toContainText('2 HP/s protection once the suit is repaired')
+  await expect(outside.getByRole('listitem').last()).toContainText('Missing protection')
+  await page.screenshot({ path: info.outputPath('equipment-destroyed.png') })
+  await show('1000/1', { temperatureC: 24, radiation: 0, toxicity: 0 })
+  await expect(outside).toContainText('Nothing outside harms you')
+  expect(await requests(page)).toEqual([])
+})
+
+test('a refused, changed or unanswered gear change moves nothing by itself', async ({ page }) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), suit = dialog.locator('[data-gear-id="gear:0:spare-suit"]'), wear = suit.getByRole('button', { name: 'Wear suit' })
+  const worn = dialog.getByRole('region', { name: 'Worn suit' })
+  // The load changes on the server while the request is on its way.
+  await page.evaluate(() => { window.server.network = 'hold' })
+  await wear.click()
+  await expect(feedback(page)).toHaveText('Waiting for the server.')
+  await expect(worn).toContainText('No spacesuit worn')
+  await expect(wear).toHaveAttribute('aria-disabled', 'true')
+  await page.evaluate(() => { const { server } = window; server.carriedRevision++; server.publish(); server.release() })
+  await expect(feedback(page)).toHaveText(/Refused, because the contents changed first/)
+  await expect(worn).toContainText('No spacesuit worn')
+  // The answer gets lost after the change. The same request settles once.
+  await page.evaluate(() => { window.server.network = 'lose' })
+  await wear.click()
+  await expect(feedback(page)).toHaveText(/Connection lost/)
+  await expect(worn).toContainText('No spacesuit worn')
+  await page.evaluate(() => window.server.reconnect())
+  await expect(feedback(page)).toHaveText('Basic spacesuit on.')
+  await expect(worn.locator('[data-gear-id="gear:0:spare-suit"]')).toHaveCount(1)
+  await expect(worn.locator('[data-gear-id="gear:0:spare-module"]')).toHaveCount(1)
+  const operations = await page.evaluate(() => window.server.requests.map(({ operationId }) => operationId))
+  expect([operations.length, new Set(operations).size]).toEqual([3, 2])
+})
+
+test('a full load keeps the worn suit on, and the equipment panel fits every desktop size', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) {
+    await page.setViewportSize({ width, height })
+    await open(page, 'equipment')
+    await page.evaluate(scale => {
+      document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale
+      const { server } = window, { inventory } = server.goods, at = { kind: 'inventory' } as const
+      const gear = (id: string, definitionId: string, location: object, remaining = '1000/1') => ({ id: 'gear:0:' + id, definitionId, remaining, location })
+      server.surroundings = { climate: { temperatureC: -26, radiation: 1, toxicity: 0 } }
+      server.goods = { ...server.goods, inventory: { ...inventory, items: { mineral: 3, biomass: 2, 'gathering-tool': 1 }, equipment: { version: 1, generation: 0, instances: [
+        gear('worn', 'suit:basic', { kind: 'equipped' }, '850/1'), gear('warm', 'module:temperature:t2', { kind: 'installed', suitId: 'gear:0:worn', slot: 0 }, '640/1'),
+        gear('spare', 'suit:basic', at), gear('shield', 'module:radiation:t1', { kind: 'installed', suitId: 'gear:0:spare', slot: 0 }), gear('mask', 'module:poison:t3', at)] as never } } }
+      server.carriedRevision++
+      server.publish()
+    }, scale)
+    const dialog = page.getByRole('dialog', { name: 'Equipment' }), where = `${width} at ${scale}`
+    await expect(dialog).toContainText('Carried weight: 10 / 10 kg')
+    const fit = await dialog.evaluate(el => {
+      const { x, y, right, bottom } = el.getBoundingClientRect()
+      return { inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight, sideways: [el, ...el.querySelectorAll('*')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible').length,
+        columns: new Set([...el.querySelectorAll('.ui-column')].map(column => column.getBoundingClientRect().x)).size }
+    })
+    expect(fit, where).toEqual({ inside: true, sideways: 0, columns: width === 960 && scale === '125' ? 1 : 2 })
+    await page.screenshot({ path: info.outputPath(`equipment-${width}-${scale}.png`) })
+    const off = dialog.getByRole('button', { name: 'Take off' })
+    await expect(off).toHaveAccessibleDescription('This does not fit. There is too little weight or too few slots left.')
+    await off.press('Enter')
+    const drop = dialog.getByRole('button', { name: 'Drop 1 Gathering tool' })
+    await drop.focus()
+    await expect(drop, where).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    expect(await requests(page)).toEqual([])
+  }
 })
 
 test('dropped belongings can be taken as far as they fit, and never twice', async ({ page }, info) => {
@@ -1293,7 +1401,7 @@ test('a pod offer that ended disappears on both sides by itself, and an open one
   await button('Accept the offer').click()
   await expect(feedback(page)).toHaveText(/You accepted/)
   await offers({})
-  await expect(transfer.getByRole('region', { name: 'Offered pod' })).toHaveCount(0)
+  await expect(transfer.getByRole('button', { name: 'Move now and leave everything behind' })).toHaveCount(0)
   await expect(transfer).toContainText('The offer has ended. You did not move.')
   await expect(transfer).not.toContainText('You accepted')
   await page.screenshot({ path: info.outputPath('transfer-offer-ended.png') })
@@ -1303,6 +1411,153 @@ test('a pod offer that ended disappears on both sides by itself, and an open one
   await button('Reject').click()
   await expect(feedback(page)).toHaveText('You rejected the offer.')
   await expect(transfer).not.toContainText('The offer has ended')
+})
+
+test('a transfer code is shown with its expiry by the time of the server, and is replaced, cancelled and lost as Core says', async ({ page }) => {
+  await open(page, 'transfer')
+  const dialog = page.getByRole('dialog', { name: 'Stasis transfer' }), own = dialog.getByRole('region', { name: 'Your transfer code' }), button = (name: string) => own.getByRole('button', { name })
+  // The page learns the code from the answer. Core's time comes with every snapshot.
+  const issued = (text: string) => page.evaluate(([text, start]) => {
+    const { server } = window, expiresAt = new Date((start + server.clock.epochS + 3600) * 1000).toISOString()
+    server.told = [{ kind: 'transfer-code', code: text, expiresAt }]
+    server.binding = { podId: 'pod-1', code: { text, expiresAt } }
+    server.release()
+  }, [text, motion.reference_unix_seconds] as const)
+  const later = (seconds: number) => page.evaluate(seconds => { const { server } = window; server.clock = { ...server.clock, epochS: server.clock.epochS + seconds }; server.publish() }, seconds)
+  await expect(own).toContainText('No code shown')
+  await page.evaluate(() => { window.server.network = 'hold' })
+  await button('Create a code').press('Enter')
+  await expect(feedback(page)).toHaveText('Waiting for the server.')
+  await expect(own.locator('.transfer-code')).toHaveCount(0)
+  await expect(button('Cancel my code')).toHaveAttribute('aria-disabled', 'true')
+  await issued('AbCd1234')
+  await expect(feedback(page)).toHaveText('Your new code is ready. Earlier codes no longer work.')
+  await expect(own.locator('.transfer-code strong')).toHaveText('AbCd1234')
+  await expect(own).toContainText('1 h left')
+  await later(3000)
+  await expect(own).toContainText('10 min left')
+  await later(600)
+  await expect(own).toContainText('Your code expired at')
+  await expect(own.locator('.transfer-code')).toHaveCount(0)
+  // A new code replaces the expired one, and cancelling removes it.
+  await page.evaluate(() => { window.server.network = 'hold' })
+  await button('Create a new code').click()
+  await issued('EfGh5678')
+  await expect(own.locator('.transfer-code strong')).toHaveText('EfGh5678')
+  await page.evaluate(() => { const { server } = window; server.told = [{ revoked: true }]; server.binding = { podId: 'pod-1' } })
+  await button('Cancel my code').click()
+  await expect(feedback(page)).toHaveText('No code of yours works now.')
+  await expect(own).toContainText('No code shown')
+  // Core tells a code once, so the answer after a reconnect has none.
+  await page.evaluate(() => { const { server } = window; server.told = [{ kind: 'transfer-code', expiresAt: '2026-01-01T00:00:00.000Z' }]; server.network = 'lose' })
+  await button('Create a code').click()
+  await expect(feedback(page)).toHaveText(/Connection lost/)
+  await page.evaluate(() => window.server.reconnect())
+  await expect(feedback(page)).toHaveText(/Your new code got lost with the connection/)
+  expect((await requests(page)).map(({ kind }) => kind)).toEqual(['issue-transfer-code', 'issue-transfer-code', 'revoke-transfer-code', 'issue-transfer-code', 'issue-transfer-code'])
+})
+
+test('a received pod offer is read, accepted and confirmed step by step, and nothing is shown before Core says it', async ({ page }) => {
+  await open(page, 'transfer')
+  const dialog = page.getByRole('dialog', { name: 'Stasis transfer' }), offer = dialog.getByRole('region', { name: 'Pod offer' }), button = (name: string) => offer.getByRole('button', { name })
+  const expiresAt = '2026-01-01T00:00:00.000Z', move = 'Move now and leave everything behind', prompt = { kind: 'prompt', proposalId: 'p', expiresAt, hostName: 'Ada', shipName: 'Ada’s Scout' }
+  const serve = (change: Partial<Pick<SampleServer, 'told' | 'offers' | 'binding' | 'network'>>) => page.evaluate(change => { Object.assign(window.server, change); window.server.publish() }, change)
+  await expect(offer).toContainText('No open offer')
+  await expect(offer.getByRole('button')).toHaveCount(0)
+  // Something changed since the offer was made. The next snapshot no longer has it.
+  await serve({ offers: { transferRequest: { proposalId: 'old', expiresAt } }, told: [{ kind: 'unavailable' }] })
+  await button('Read the offer').click()
+  await expect(feedback(page)).toHaveText(/This offer has ended or something changed. Nothing moved./)
+  await expect(button('Accept the offer')).toHaveCount(0)
+  await serve({ offers: {} })
+  await serve({ offers: { transferRequest: { proposalId: 'p', expiresAt } }, told: [prompt] })
+  await expect(offer).not.toContainText('Ada')
+  await button('Read the offer').press('Enter')
+  const choice = offer.getByRole('group', { name: /Everything that your character carries and wears stays behind/ })
+  await expect(choice).toBeFocused()
+  for (const text of ['Ada’s Scout', 'You give it up', 'Every Scout stays with its owner.']) await expect(offer).toContainText(text)
+  await expect(button(move)).toHaveCount(0)
+  // The terms stay readable while the answer is open.
+  await serve({ network: 'hold', told: [{ kind: 'approved' }] })
+  await button('Accept the offer').press('Enter')
+  await expect(feedback(page)).toHaveText('Waiting for the server.')
+  await expect(offer).toContainText('Ada’s Scout')
+  await expect(button(move)).toHaveCount(0)
+  await page.evaluate(() => { window.server.binding = { podId: 'pod-1', approvedId: 'p' }; window.server.release() })
+  await expect(feedback(page)).toHaveText('You accepted. Nothing has moved yet.')
+  await expect(choice).toBeFocused()
+  await expect(offer).toContainText('Ada’s Scout')
+  // A panel that opens again asks for the names again. The offer stays accepted.
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await page.getByRole('button', { name: 'Open transfer' }).click()
+  await expect(button(move)).toBeVisible()
+  await serve({ told: [prompt] })
+  await button('Read the offer again').click()
+  await expect(offer).toContainText('Ada’s Scout')
+  // Core refuses after recent damage, and the client offers no way around it.
+  await button(move).click()
+  await expect(feedback(page)).toHaveText(/You did not move.*lost health in the last minute/)
+  await expect(button(move)).toBeVisible()
+  // The answer to the move gets lost. It is asked again once, with the same operation.
+  await serve({ told: [{ kind: 'transferred', podId: 'pod-2' }], network: 'lose' })
+  await button(move).click()
+  await expect(feedback(page)).toHaveText(/Connection lost/)
+  await expect(button(move)).toHaveAttribute('aria-disabled', 'true')
+  await page.evaluate(() => {
+    const { server } = window
+    server.offers = {}; server.binding = { podId: 'pod-2' }; server.scout = { ...server.scout, posture: 'in-pod' }
+    server.reconnect()
+  })
+  await expect(feedback(page)).toHaveText('You moved. This pod is yours now.')
+  await expect(offer).toContainText('No open offer')
+  await expect(offer).not.toContainText('The offer has ended')
+  const moves = await page.evaluate(() => window.server.requests.filter(({ intent }) => intent.kind === 'commit-transfer').map(({ operationId }) => operationId))
+  expect([moves.length, new Set(moves).size]).toEqual([3, 2])
+})
+
+test('the transfer panel fits every desktop size with long names, and the last step stays in view', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const expiresAt = new Date((motion.reference_unix_seconds + 3000) * 1000).toISOString()
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) for (const hostName of ['Ada', 'W'.repeat(80)]) {
+    await page.setViewportSize({ width, height })
+    await open(page, 'transfer')
+    const dialog = page.getByRole('dialog', { name: 'Stasis transfer' }), where = `${width} at ${scale} for ${hostName}`
+    const shot = async (name: string) => { if (hostName === 'Ada') await page.screenshot({ path: info.outputPath(`${name}-${width}-${scale}.png`) }) }
+    const fits = async () => expect(await dialog.evaluate(el => {
+      const { x, y, right, bottom } = el.getBoundingClientRect()
+      return { inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight, sideways: [el, ...el.querySelectorAll('*')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible').length,
+        columns: new Set([...el.querySelectorAll('.ui-column')].map(column => column.getBoundingClientRect().x)).size }
+    }), where).toEqual({ inside: true, sideways: 0, columns: width === 960 && scale === '125' ? 1 : 2 })
+    await page.evaluate(([scale, hostName, expiresAt]) => {
+      const { server } = window
+      document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale
+      server.binding = { podId: 'pod-1', code: { text: 'AbCd1234', expiresAt } }
+      server.told = [{ kind: 'prompt', proposalId: 'p', expiresAt, hostName, shipName: `${hostName}’s Scout`.slice(-80) }]
+      server.publish()
+    }, [scale, hostName, expiresAt] as const)
+    await fits()
+    await shot('code')
+    await page.evaluate(expiresAt => { window.server.offers = { transferRequest: { proposalId: 'p', expiresAt } }; window.server.publish() }, expiresAt)
+    await expect(dialog.getByRole('button', { name: 'Read the offer' }), where).toBeInViewport({ ratio: 1 })
+    await shot('received')
+    await dialog.getByRole('button', { name: 'Read the offer' }).press('Enter')
+    const choice = dialog.getByRole('group', { name: /stays behind where it stands now/ })
+    await expect(choice).toBeFocused()
+    await expect(choice, where).toBeInViewport({ ratio: 1 })
+    await fits()
+    await shot('read')
+    await page.evaluate(() => { window.server.binding = { ...window.server.binding, approvedId: 'p' }; window.server.publish() })
+    await expect(choice).toBeFocused()
+    await expect(choice, where).toBeInViewport({ ratio: 1 })
+    await fits()
+    await shot('accepted')
+    await page.keyboard.press('Tab')
+    await expect(choice.getByRole('button', { name: 'Move now and leave everything behind' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    expect((await requests(page)).map(({ kind }) => kind)).toEqual(['review-transfer'])
+  }
 })
 
 test('a pod of someone else says what taking it means, and asks again before a sleeper dies', async ({ page }, info) => {

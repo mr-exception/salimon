@@ -18,3 +18,6 @@ export const PersonIcon = () => <Icon><circle cx="12" cy="8" r="4" /><path d="M5
 export const BoxIcon = () => <Icon><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8" /></Icon>
 export const BiomassIcon = () => <Icon><path d="M5 19C4 10 9 4 20 4c0 11-6 16-15 15zM5 19l8-8" /></Icon>
 export const SuitIcon = () => <Icon><path d="M8 7a4 4 0 018 0v2a4 4 0 01-8 0zM8 9l-4 3v6h3v3h10v-3h3v-6l-4-3M10 7h4" /></Icon>
+export const SlotIcon = () => <Icon><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /></Icon>
+export const KeyIcon = () => <Icon><circle cx="8" cy="15" r="4.5" /><path d="M11.2 11.8L20 3M16 7l3 3M13.5 9.5l2 2" /></Icon>
+export const ClockIcon = () => <Icon><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></Icon>

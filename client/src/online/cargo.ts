@@ -13,6 +13,8 @@ export const isSuit = ({ definitionId }: Pick<GearView, 'definitionId'>) => GEAR
 export const isStabilizer = ({ definitionId }: Pick<GearView, 'definitionId'>) => GEAR_DEFINITIONS[definitionId]?.kind === 'stabilizer'
 /** Rounded down, so only undamaged gear shows full condition. */
 export const wholeHp = (remaining: string) => Math.floor(q.number(q.decode(remaining)))
+/** Less than one HP is left of a suit that shows none and is not destroyed yet. */
+export const isDestroyed = ({ remaining }: Pick<GearView, 'remaining'>) => q.cmp(q.decode(remaining), q.ZERO) === 0
 export const durabilityText = (remaining: string) => `${wholeHp(remaining)} / 1000 HP`
 
 /** A shown load as the shared rules read it. Panels only use it to explain a refusal before asking. */

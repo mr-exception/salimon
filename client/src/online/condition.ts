@@ -1,6 +1,7 @@
 import { MAX_HEALTH } from '../../../core/src/survival/survival.ts'
 import type { WarningEvent } from '../audio/interfaceAudio.ts'
-import { gearName, wholeHp } from './cargo.ts'
+import { assessHazardProtection, temperatureHazardRate } from '../hazardProtection.ts'
+import { gearName, inventoryOf, wholeHp } from './cargo.ts'
 import type { OwnState } from './panelServer.ts'
 import type { OnlineCharacter } from './world.ts'
 
@@ -11,6 +12,11 @@ export function wornModules({ cargo }: Pick<OwnState, 'cargo'>) {
   const suit = cargo?.gear?.find(({ location }) => location.kind === 'equipped')
   return cargo?.gear?.filter(({ location }) => location.kind === 'installed' && location.suitId === suit?.id) ?? []
 }
+
+/** What the worn suit does against each condition outside that does harm. */
+export const protectionOutside = ({ climate, cargo }: Pick<OwnState, 'climate' | 'cargo'>) =>
+  climate ? assessHazardProtection({ temperature: temperatureHazardRate(climate.temperatureC), radiation: climate.radiation, poison: climate.toxicity },
+    cargo && inventoryOf(cargo).equipment).filter(({ incoming }) => incoming) : []
 
 const harms = { temperature: 'The temperature', radiation: 'Radiation', poison: 'Poison' } as const
 function exposureOf(self: OwnState): readonly Condition[] {

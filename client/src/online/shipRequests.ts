@@ -135,6 +135,10 @@ const outcomes: Readonly<Record<string, string>> = {
   traded: 'The trade is complete. Both of you have what you agreed on.',
 }
 
+/** Core tells a new code once. An answer that was asked for again no longer has it. */
+const messageOf = ({ kind, code }: GameplayResult, done: string) => kind === 'transfer-code' && typeof code !== 'string'
+  ? 'Your new code got lost with the connection, and earlier codes no longer work. Create another one.' : outcomes[String(kind)] ?? done
+
 /** Where these answers put the character. They name no revision, and older snapshots can still follow them. */
 const places: Readonly<Record<string, AboardScout['posture']>> = { seated: 'seated', 'in-pod': 'in-pod', transferred: 'in-pod' }
 const arrived = (scout: AboardScout | undefined, { kind }: GameplayResult) =>
@@ -248,7 +252,7 @@ export class ShipRequests {
       const { answer } = pending
       // A restart ends every trade, so a new connection may never show it.
       if (answer && shows(self.cargo, answer.carriedRevision) && shows(self.ship, answer.shipRevision) && shows(queueOf(self), answer.queueRevision) && noted(self, answer) && (resumed || traded(self, answer)) && arrived(this.#server.scout, answer)) {
-        this.#finish({ phase: 'done', message: outcomes[String(answer.kind)] ?? pending.done, answer, intent: pending.intent })
+        this.#finish({ phase: 'done', message: messageOf(answer, pending.done), answer, intent: pending.intent })
         return
       }
       if (resumed && this.#progress.phase === 'unanswered') {

@@ -1,5 +1,7 @@
-import { useId, useRef, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { formatCargoKilograms } from '../metricFormat.ts'
+import type { FeedbackPriority } from './feedback.ts'
+import { StatusMessage } from './Feedback.tsx'
 import { Progress } from './primitives.tsx'
 
 // Presentation only: these frames hold no game state, and every value in them comes from its owner.
@@ -23,9 +25,9 @@ export function PanelSection({ title, icon, status, children }: { title: string;
 
 export const PanelRows = ({ label, children }: { label: string; children: ReactNode }) => <ul className="ui-rows" aria-label={label}>{children}</ul>
 
-/** One item, reading or service. `children` are its controls. */
-export function PanelRow({ icon, name, detail, value, children }: { icon?: ReactNode; name: ReactNode; detail?: ReactNode; value?: ReactNode; children?: ReactNode }) {
-  return <li className="ui-row">
+/** One item, reading or service. `children` are its controls. `stacked` puts them below a longer text. */
+export function PanelRow({ icon, name, detail, value, stacked = false, children }: { icon?: ReactNode; name: ReactNode; detail?: ReactNode; value?: ReactNode; stacked?: boolean; children?: ReactNode }) {
+  return <li className={`ui-row${stacked ? ' ui-row--stacked' : ''}`}>
     {icon && <span className="ui-row-icon" aria-hidden="true">{icon}</span>}
     <span className="ui-row-name">{name}{detail && <small>{detail}</small>}</span>
     {value !== undefined && <span className="ui-row-value">{value}</span>}
@@ -44,6 +46,24 @@ export function Capacity({ label, grams, capacityGrams, slots, capacitySlots }: 
 }
 
 export const Field = ({ label, children }: { label: string; children: ReactNode }) => <label className="ui-field">{label}{children}</label>
+
+/** A consequence together with the buttons that answer it. It takes the focus and comes into view when it appears,
+ * and hands the focus back to its dialog when it goes. `detail` stands between the two. */
+export function Decision({ warning, priority = 'critical', detail, children }: { warning: string; priority?: FeedbackPriority; detail?: ReactNode; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const warningId = useId()
+  useLayoutEffect(() => {
+    const decision = ref.current!, dialog = decision.closest('dialog')
+    // The dialog itself takes the focus when it opens with a decision in it.
+    if (dialog?.open) { decision.focus({ preventScroll: true }); decision.scrollIntoView({ block: 'nearest' }) }
+    return () => { if (decision.contains(document.activeElement)) dialog?.focus({ preventScroll: true }) }
+  }, [])
+  return <div ref={ref} className="ui-decision" role="group" aria-labelledby={warningId} tabIndex={-1}>
+    <div id={warningId}><StatusMessage priority={priority}>{warning}</StatusMessage></div>
+    {detail}
+    <div className="ui-row-actions">{children}</div>
+  </div>
+}
 
 /** Ids that connect each tab with the element that it shows. */
 export const tabIds = (id: string, index: number) => ({ tab: `${id}-tab-${index}`, panel: `${id}-side-${index}` })

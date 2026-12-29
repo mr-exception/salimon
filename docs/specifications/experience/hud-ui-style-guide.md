@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship; the redesigned layouts of the single panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so does the [Stasis Pod layout](#stasis-pod-layout-1437); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -215,12 +215,26 @@ the plain `Dialog` and the HUD keep the plain controls until their own issues ch
 - `PanelColumns` and `PanelColumn` put independent groups side by side and stack them when either would be narrower than 340 px
   at the current interface scale. `PanelSection` is the titled frame of a group or pane, with an optional icon and status.
 - `PanelRows` and `PanelRow` show items, readings and services. `Capacity` shows weight and slots. `Field` labels an input or select.
+  A `stacked` row puts its controls below a longer text.
+- `Decision` holds an irreversible consequence and its answers. It takes the focus and comes into view when it appears, also
+  when the server asks, and gives the focus back to the dialog when it goes.
+- `ui/icons.tsx` has the outline icons of section headers and rows. They only accompany a text.
 - `Tabs` switches between parts where there is no room for all, with arrow keys, Home and End. The transfer dialog uses it too.
 - `ContextSurface` is the compact opaque frame for prompts over the world and the cockpit.
 - The `mechanical` button variant is the amber main physical action. A dialog has at most one.
 
 Layouts and values stay with each panel. `/tests/ui-panels.html` is the development gallery over real ground and space
 captures (`?scene=space`, `?scale=125`), and `tests/ui.spec.ts` checks it at every desktop size and at the largest scale.
+
+## Stasis Pod layout (#1437)
+
+The live pod panel is the reference for later panels. Left: access, the end of the assignment and the transfer, or the logout
+while the character is inside. Right: the pod status (condition, state, assignment, durability level and carried mineral), then
+maintenance and upgrades. Every reading comes from the last snapshot. The concept's header picture and its example values are left out.
+Offering a pod stays coral, unlike in the concept, because the owner gives no second confirmation when nobody sleeps in it.
+
+`online/ModuleService.tsx` is the shared repair and upgrade section, also of the Energy Core, the thrusters and Scout Storage.
+`ModuleCondition` shows the wear, and each panel puts it beside its other readings.
 
 ## Equipment transfer implementation
 

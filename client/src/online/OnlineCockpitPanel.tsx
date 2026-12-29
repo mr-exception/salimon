@@ -10,7 +10,7 @@ import { freshDraft, plannedPaths, startsNow, type FreeDraft } from './freeFligh
 import { LandingSites } from './LandingSites.tsx'
 import { choiceAt, coordinatesOf, directionAt, noChoice, siteOf, type SiteChoice } from './landingSite.ts'
 import { meetable, MeetingTargets } from './MeetingTargets.tsx'
-import { ModuleService } from './ModuleService.tsx'
+import { ModuleCondition, ModuleService } from './ModuleService.tsx'
 import { loadViewport, OnlineCockpitView } from './OnlineCockpitView.tsx'
 import type { PanelState } from './shipRequests.ts'
 import { StabilizerControls } from './StabilizerControls.tsx'
@@ -134,7 +134,7 @@ export function OnlineCockpitPanel({ requests, chart, onClose, onCue }: OnlinePa
         {programs}
       </section>
       {!seated && (programmed(flight) ? <p>The thrusters are in use. They can be repaired after the flight program ends.</p>
-        : <ModuleService module="thruster" view={thruster} requests={requests} state={state} upgradeDenial={flight && 'The thrusters are needed until the Scout has landed.'} />)}
+        : <><ModuleCondition view={thruster} /><ModuleService module="thruster" view={thruster} requests={requests} state={state} upgradeDenial={flight && 'The thrusters are needed until the Scout has landed.'} /></>)}
     </EquipmentDialog>}
   </div>
 }

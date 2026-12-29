@@ -18,6 +18,7 @@ import { OnlineTradePanel } from '../../src/online/OnlineTradePanel.tsx'
 import { ShipRequests } from '../../src/online/shipRequests.ts'
 import { SampleServer } from './sampleServer.ts'
 import '../../src/styles.css'
+import '../../src/topDown.css'
 
 const freshSuit = { id: 'gear:0:spare-suit', definitionId: 'suit:basic', remaining: '1000/1', location: { kind: 'inventory' } } as const
 const spare = [freshSuit, { id: 'gear:0:spare-module', definitionId: 'module:poison:t1', remaining: '1000/1', location: { kind: 'installed', suitId: freshSuit.id, slot: 0 } }] as const

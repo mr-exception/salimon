@@ -127,6 +127,9 @@
 .expedition-ui .ui-section-body > :first-child { margin-top: 0; }
 .expedition-ui .ui-section-body > :last-child { margin-bottom: 0; }
 
+/* The main physical action of a device takes the whole width of its section. */
+.expedition-ui .ui-section-body > .ui-control:has(> .ui-button--mechanical) { display: grid; }
+
 /* Items, readings and services share one row: what it is, its value and what can be done. */
 .expedition-ui .ui-rows { margin: var(--ui-space-2) 0; padding: 0; list-style: none; }
 .expedition-ui .ui-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2) var(--ui-space-3); padding-block: var(--ui-space-2); }
@@ -137,6 +140,12 @@
 .expedition-ui .ui-row-name small { display: block; color: var(--ui-muted); font-size: var(--ui-small); }
 .expedition-ui .ui-row-value { margin-left: auto; text-align: right; }
 .expedition-ui .ui-row-actions { display: flex; flex-wrap: wrap; align-items: start; gap: var(--ui-space-2); }
+/* A button beside a labelled field stands in line with the field, not with its label. */
+.expedition-ui .ui-row-actions > .ui-field ~ .ui-control { margin-top: calc(1.5 * var(--ui-small) + var(--ui-space-1)); }
+
+/* The controls stand below the name, in line with it. */
+.expedition-ui .ui-row--stacked { align-items: start; }
+.expedition-ui .ui-row--stacked > .ui-row-actions { flex: 1 0 100%; box-sizing: border-box; padding-left: calc(28px + var(--ui-space-3)); }
 
 .expedition-ui .ui-capacity > .ui-meter { margin-bottom: var(--ui-space-1); }
 .expedition-ui .ui-capacity > small { color: var(--ui-muted); font-size: var(--ui-small); }
@@ -171,3 +180,11 @@
 }
 .expedition-ui .ui-context h3 { margin: 0; color: var(--ui-text); font-size: 1rem; font-weight: 600; }
 .expedition-ui .ui-context :is(p, .ui-rows) { margin-block: var(--ui-space-1); }
+
+/* A warning belongs to its section. It would hide the text below it if it stuck to the dialog. */
+.expedition-ui .ui-dialog .ui-section .ui-status--critical { position: static; }
+
+/* A consequence and its answers. It takes the focus when it appears. */
+.expedition-ui .ui-decision { scroll-margin: var(--ui-space-3); }
+.expedition-ui .ui-decision .ui-status { margin-top: 0; }
+.expedition-ui .ui-decision:focus-visible { outline: 2px solid var(--ui-active); outline-offset: 4px; }

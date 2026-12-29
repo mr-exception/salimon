@@ -228,6 +228,8 @@ async function main() {
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeDisabled()
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
     if (process.env.CHALLENGE_CAPTURE_PATH) await page.screenshot({ path: process.env.CHALLENGE_CAPTURE_PATH })
+    // The fixture fails its second widget, so the first one has to be there before it is canceled.
+    await page.getByRole('button', { name: 'Fixture verification' }).waitFor()
     const cancel = page.getByRole('button', { name: 'Cancel verification' })
     await cancel.focus()
     await page.keyboard.press('Enter')

@@ -1,0 +1,6 @@
+.expedition-ui .lobby h2 { margin: 0 0 var(--ui-space-4); font-size: 2rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.lobby > p:not(.ui-eyebrow) { max-width: 26rem; margin: 0 0 var(--ui-space-4); }
+.lobby__blocked { width: min(100%, 27rem); margin-bottom: var(--ui-space-4); }
+.lobby__blocked > p:first-child { margin-top: 0; }
+.lobby__blocked summary { min-height: 44px; margin-top: var(--ui-space-2); align-content: center; cursor: pointer; }
+.lobby .ui-button.lobby__enter { min-height: 60px; font-size: 1.25rem; }

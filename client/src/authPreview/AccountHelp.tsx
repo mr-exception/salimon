@@ -4,11 +4,12 @@ import type { AccountTransport } from './session.ts'
 const passwordReset: Action = { label: 'Request password reset', fields: [email], accepted: emailMessage,
   make: fields => ({ route: 'forgot-password', body: { email: value(fields, 'email') }, protected: false }) }
 
+export const resendVerification: Action = { label: 'Resend verification email', fields: [email], accepted: emailMessage,
+  make: fields => ({ route: 'resend-verification', body: { email: value(fields, 'email') }, protected: false }) }
+
 /** Everything else that a player can ask for without signing in. */
 const requests: readonly { title: string; text: string; action: Action }[] = [
-  { title: 'Verify your email', text: 'Get a new verification email for an account that is not verified yet.',
-    action: { label: 'Resend verification email', fields: [email], accepted: emailMessage,
-      make: fields => ({ route: 'resend-verification', body: { email: value(fields, 'email') }, protected: false }) } },
+  { title: 'Verify your email', text: 'Get a new verification email for an account that is not verified yet.', action: resendVerification },
   { title: 'Correct your email address', text: 'Change a mistyped address before it is verified.',
     action: { label: 'Correct unverified email', fields: [email, { ...email, name: 'newEmail', label: 'New email' }, password], accepted: emailMessage,
       make: fields => ({ route: 'correct-unverified-email', protected: false,

@@ -215,7 +215,7 @@ test('AC-2 an outage, a replaced session, a stale catalog and a sign-out block p
     await expect(notice).toContainText('Signed out')
     await frozen()
     expect(await status(player)).toBe('ended')
-    await notice.getByRole('button', { name: 'Account' }).click()
+    await notice.getByRole('button', { name: 'Main menu' }).click()
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   })
   expect(await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)).toBe(localSave)

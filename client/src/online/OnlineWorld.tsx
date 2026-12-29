@@ -23,7 +23,7 @@ interface WorldProps {
   /** Exact HTTPS origin of Core. */
   readonly origin: string
   readonly session: () => Promise<SessionState>
-  readonly onAccount: () => void
+  readonly onMenu: () => void
 }
 
 interface Shown { readonly frame?: OnlineFrame; readonly sound?: ReturnType<OnlineSound['hear']>; readonly nowMs: number }
@@ -33,7 +33,7 @@ function heading({ controls }: NavigationInput): Point2 {
 }
 
 /** The shared world of one signed-in player. Nothing here can continue without Core. */
-export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
+export function OnlineWorld({ origin, session, onMenu }: WorldProps) {
   const [client, setClient] = useState<{ readonly online: OnlineSession; readonly requests: ShipRequests; readonly notebook: Notebook; readonly chart: NavigationChart }>()
   const online = client?.online
   const input = useRef(new NavigationInput()).current
@@ -131,7 +131,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
       </section>
       {client && frame && playing && <OnlineControls online={client.online} requests={client.requests} notebook={client.notebook} chart={client.chart} frame={frame} live={live} onCue={audio.playInterface}
         quiet={settings || leaving} showTips={player.preferences.showContextualGuidance} showHints={player.preferences.showControlHints} onStop={stop} onSettings={() => { stop(); setSettings(true) }} onLeave={() => { stop(); setRefused(false); setLeaving(true) }} />}
-      {!live && online && <Notice status={status} connection={online.connection} onAccount={onAccount} />}
+      {!live && online && <Notice status={status} connection={online.connection} onMenu={onMenu} />}
     </main>
     {settings && <Dialog open title={menuText.settings} initialFocus="heading" onDismiss={() => setSettings(false)}>
       <PlayerSettings online audio={audio} graphics={graphics} player={player} />
@@ -148,7 +148,7 @@ export function OnlineWorld({ origin, session, onAccount }: WorldProps) {
 /** A receipt that never came says nothing. The next snapshot shows what happened. */
 function ignoreLoss(error: unknown) { if (!(error instanceof ConnectionLost)) throw error }
 
-function Notice({ status, connection, onAccount }: { status: OnlineStatus; connection: OnlineConnection; onAccount: () => void }) {
+function Notice({ status, connection, onMenu }: { status: OnlineStatus; connection: OnlineConnection; onMenu: () => void }) {
   const [refused, setRefused] = useState(false)
   const [creating, setCreating] = useState(false)
   const show = (title: string, message: string, actions?: ReactNode) =>
@@ -157,7 +157,7 @@ function Notice({ status, connection, onAccount }: { status: OnlineStatus; conne
       <StatusMessage>{message}</StatusMessage>
       {actions && <div className="online-notice__actions">{actions}</div>}
     </section>
-  const account = <Button variant="secondary" onClick={onAccount}>{onlineText.account}</Button>
+  const account = <Button variant="secondary" onClick={onMenu}>{onlineText.mainMenu}</Button>
   const again = (label: string) => <Button onClick={() => connection.connect()}>{label}</Button>
 
   switch (status.kind) {

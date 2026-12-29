@@ -45,6 +45,7 @@
 .expedition-ui.menu-page .menu-section h2 { font-size: 1.5rem; font-weight: 600; margin-bottom: var(--ui-space-4); }
 .menu-page h2 { color: var(--ui-text); letter-spacing: 0; text-transform: none; }
 .menu-page :is(h1, h2):focus { outline: none; }
+.menu-page a.ui-button { display: inline-block; text-decoration: none; }
 .menu-page a:not(.ui-button) { color: var(--ui-active); }
 .menu-page :is(label, small) { color: var(--ui-muted); font-size: .875rem; }
 
@@ -64,7 +65,6 @@
 .menu-nav .ui-button { width: 100%; text-align: left; }
 .menu-nav--row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2) var(--ui-space-3); width: auto; }
 .menu-nav--row .ui-button { width: auto; }
-.menu-nav > a { justify-self: start; min-height: 44px; align-content: center; }
 
 .expedition-ui.menu-page[data-interface-motion="off"] { --ui-press-time: 0ms; --ui-hover-time: 0ms; }
 
@@ -76,3 +76,4 @@
 @media (forced-colors: active) {
   .menu-page__picture { display: none; }
 }
+.expedition-ui.menu-page .ui-control:has(> .menu-back) { margin-bottom: var(--ui-space-3); }

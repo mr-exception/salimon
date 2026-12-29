@@ -21,7 +21,7 @@ function Page({ background }: { background: MenuBackground }) {
     <MenuNav label="Entries">
       <Button variant="secondary" onClick={() => setOpen(true)}>Open dialog</Button>
       <Button variant="secondary" disabledReason="Not available here.">Disabled</Button>
-      <a href="#about">About</a>
+      <a className="ui-button ui-button--secondary" href="#about">About</a>
     </MenuNav>
     <Dialog open={open} title="Example" initialFocus="heading" onDismiss={() => setOpen(false)}><p>Words in a dialog.</p></Dialog>
   </MenuLayout>

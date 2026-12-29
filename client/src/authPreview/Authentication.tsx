@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import { MenuSection } from '../menu/MenuLayout.tsx'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button } from '../ui/primitives.tsx'
@@ -14,18 +15,18 @@ const headings: Readonly<Record<AuthenticationScreen, string>> = {
 }
 
 /** Everything before a session: asking Core, sign-in, registration and recovery. It holds nothing of a signed-in account. */
-export function Authentication({ account }: { account: AccountState }) {
+export function Authentication({ account, headingRef }: { account: AccountState; headingRef: Ref<HTMLHeadingElement> }) {
   const { session, screen, notice, transport, entry, open } = account
   if (session?.kind === 'account') return null
   const section = 'account-preview__panel account-authentication'
-  if (session?.kind !== 'anonymous') return <MenuSection title="Account" headingRef={account.heading} className={section}>
+  if (session?.kind !== 'anonymous') return <MenuSection title="Account" headingRef={headingRef} className={section}>
     {!session ? <StatusMessage>Checking session…</StatusMessage> : <>
       <StatusMessage>The account service is unavailable.</StatusMessage>
       <Button pending={account.checking} onClick={() => { void account.recheck() }}>Try again</Button>
     </>}
   </MenuSection>
   // A new key per screen drops everything that was typed on the one before.
-  return <MenuSection key={screen} title={headings[screen]} headingRef={account.heading} className={section}>
+  return <MenuSection key={screen} title={headings[screen]} headingRef={headingRef} className={section}>
     {notice && <StatusMessage priority={notice.error ? 'error' : 'status'}>{notice.text}</StatusMessage>}
     {screen === 'sign-in' && <SignIn transport={transport} onSession={account.signedIn}
       onForgotten={() => open('password-reset')} onHelp={() => open('help')} />}

@@ -22,7 +22,9 @@ own entry in [`tests/offline`](../../client/tests/offline/main.tsx).
 [`backgrounds.ts`](../../client/src/menu/backgrounds.ts) is the one owner of the three approved pictures. A page loads only its own picture
 and keeps working on a dark color without it. Before Core has answered, a page loads none. [`Authentication.tsx`](../../client/src/authPreview/Authentication.tsx)
 has the screens without a session (#1416) for the game and the account preview, and [`useAccount.ts`](../../client/src/authPreview/useAccount.ts) their state.
-The separate lobby, account and settings screens are not built yet. The local test game keeps its own menu (`MenuScreen.tsx`).
+After the sign-in, [`OnlinePlay.tsx`](../../client/src/online/OnlinePlay.tsx) opens the lobby (#1417). Only **Enter the world** opens a
+connection. A player without access reads the reason there and can check again or ask for the verification email. Every way out of the
+world leads back to the lobby, which asks Core for the session again. The separate account sections and settings pages are not built yet. The local test game keeps its own menu (`MenuScreen.tsx`).
 Hosting keeps files below `/assets/` for a year, so a changed picture needs a new name. `npm run test:browser:menu` checks
 the built menu without Core, with answers that the [test](../../client/tests/menu/core.ts) gives itself.
 

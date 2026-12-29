@@ -912,7 +912,7 @@ test('MENU-970 starts, pauses, returns and continues through the production menu
  await page.clock.pauseAt(new Date(epoch.getTime() + 1000))
  await page.goto(origin)
  const menu = page.getByRole('navigation', { name: 'Main menu' })
- const heading = page.getByRole('heading', { name: 'Salimon', exact: true })
+ const heading = page.getByRole('heading', { name: 'Salimon: Echoes of Absenat', exact: true })
  await expect(heading).toBeVisible()
  await expect(menu.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled()
  const planet = page.locator('.menu-planet')
@@ -1259,11 +1259,11 @@ test('BRAND-974 built identity, truthful About page and keyboard game entry', as
  await page.clock.install({ time: epoch })
  await page.clock.pauseAt(new Date(epoch.getTime() + 1000))
  await page.goto(origin)
- await expect(page.getByRole('heading', { name: 'Salimon', exact: true })).toBeVisible()
- await expect(page.getByRole('img', { name: 'Salimon', exact: true })).toBeVisible()
+ await expect(page.getByRole('heading', { name: 'Salimon: Echoes of Absenat', exact: true })).toBeVisible()
+ await expect(page.getByRole('img', { name: 'Salimon: Echoes of Absenat', exact: true })).toBeVisible()
  await page.getByRole('link', { name: 'About Salimon' }).press('Enter')
- await expect(page).toHaveTitle('About Salimon')
- await expect(page.getByRole('heading', { name: 'Salimon', exact: true })).toBeVisible()
+ await expect(page).toHaveTitle('About Salimon: Echoes of Absenat')
+ await expect(page.getByRole('heading', { name: 'Salimon: Echoes of Absenat', exact: true })).toBeVisible()
  await expect(page.locator('[data-build-version]')).toHaveText('Browser build ' + version)
  await expect(page.getByText('Gameplay screenshot from the Salimon browser build')).toBeVisible()
  const game = page.getByRole('img', { name: /pilot stands outside the Scout/ })
@@ -1272,11 +1272,11 @@ test('BRAND-974 built identity, truthful About page and keyboard game entry', as
    await picture.decode()
    return [picture.naturalWidth, picture.naturalHeight]
  })).toEqual([1280, 800])
- const logo = page.getByRole('img', { name: 'Salimon', exact: true })
+ const logo = page.getByRole('img', { name: 'Salimon: Echoes of Absenat', exact: true })
  await logo.evaluate(el => (el as HTMLImageElement).decode())
  for (const [file, type] of [
    ['favicon.svg', 'image/svg+xml'], ['app-icon.svg', 'image/svg+xml'],
-   ['wordmark-mono.svg', 'image/svg+xml'], ['apple-touch-icon.png', 'image/png'], ['social.png', 'image/png'],
+   ['logo-mono.svg', 'image/svg+xml'], ['symbol.svg', 'image/svg+xml'], ['apple-touch-icon.png', 'image/png'], ['social.png', 'image/png'],
  ]) {
    const result = await page.request.get(origin + '/branding/' + file)
    expect(result.ok(), file).toBe(true)

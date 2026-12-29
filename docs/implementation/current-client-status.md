@@ -29,6 +29,7 @@ the parts Profile, Security, Connected accounts and Delete account, for the game
 email address nor whether a password or Google is linked, so the page says that instead of guessing.
 Settings and Credits (#1419) are pages too, open to everyone. [`OnlineSettings`](../../client/src/PlayerSettings.tsx) has the parts
 Graphics, Audio, Controls, Accessibility and General, and the world shows the same parts in a dialog. The local test game keeps its own menu (`MenuScreen.tsx`).
+Both show the approved [logo](../../art/references/branding.md) (#1433) through [`Logo.tsx`](../../client/src/ui/Logo.tsx): the whole one, or the wide one in a window that is less than 900 px high.
 Hosting keeps files below `/assets/` for a year, so a changed picture needs a new name. `npm run test:browser:menu` checks
 the built menu without Core, with answers that the [test](../../client/tests/menu/core.ts) gives itself. Its
 [list of pages](../../client/tests/menu/screens.ts) holds every page and the errors that a player can meet (#1420). Each one is checked from

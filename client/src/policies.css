@@ -13,7 +13,7 @@
 .policy-site footer { border-block-start: 1px solid var(--ui-surface); margin-block-start: var(--ui-space-6); }
 .policy-site nav { display: flex; flex-wrap: wrap; gap: 0 var(--ui-space-6); }
 .policy-site :is(nav, footer) a { display: inline-flex; align-items: center; min-block-size: 44px; }
-.policy-home img { display: block; block-size: 32px; inline-size: auto; }
+.policy-home img { display: block; block-size: 40px; inline-size: auto; }
 .policy-site a { color: var(--ui-active); }
 .policy-site a:focus-visible { outline: 2px solid var(--ui-active); outline-offset: 3px; border-radius: 2px; }
 .policy-site main { line-height: 1.65; overflow-wrap: anywhere; }

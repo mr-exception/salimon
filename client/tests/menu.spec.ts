@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { menuBackgrounds, type MenuBackground } from '../src/menu/backgrounds.ts'
 import { textContrast } from './menu/contrast.ts'
-import { answerAsCore, answerAsTurnstile, csrf, signedIn, type Reply } from './menu/core.ts'
+import { answerAsCore, answerAsTurnstile, api, csrf, signedIn, type Reply } from './menu/core.ts'
 
 const names = Object.keys(menuBackgrounds) as MenuBackground[]
 
@@ -540,4 +540,41 @@ test('AUTH-1416 a check that does not load can be tried again and holds back the
   await expect(page.getByText('Check passed')).toBeVisible()
   await expect(button(page, 'Create account')).toBeEnabled()
   expect(asked).not.toContain('POST register')
+})
+
+test('BRAND-1433 every window shows the approved logo and heading font without a broken file', async ({ page }) => {
+  const broken: string[] = []
+  page.on('requestfailed', request => broken.push(request.url()))
+  page.on('response', response => { if (response.status() >= 400 && !response.url().startsWith(api)) broken.push(response.url()) })
+  await answerAsCore(page)
+  for (const [width, height, file] of [[1280, 720, 'logo-wide.svg'], [1920, 1080, 'logo.svg'], [390, 844, 'logo.svg']] as const) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/')
+    await expect(page).toHaveTitle('Salimon: Echoes of Absenat')
+    const logo = page.getByRole('heading', { level: 1 }).getByRole('img', { name: 'Salimon: Echoes of Absenat', exact: true })
+    await expect(logo).toBeVisible()
+    const seen = await logo.evaluate(async (element: HTMLImageElement) => {
+      await element.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 8
+      const context = canvas.getContext('2d')!
+      context.drawImage(element, 0, 0, element.naturalWidth, element.naturalHeight, 0, 0, 400, 400)
+      return { file: element.currentSrc, corner: context.getImageData(0, 0, 1, 1).data[3], width: element.width }
+    })
+    expect(seen.file).toContain('/branding/' + file)
+    expect(seen.corner, 'no background').toBe(0)
+    expect(seen.width).toBeGreaterThanOrEqual(340)
+    expect(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('600 24px Orbitron') })).toBe(true)
+  }
+  const icons = page.locator('link[rel="icon"], link[rel="apple-touch-icon"]')
+  await expect(icons).toHaveCount(3)
+  for (const href of await icons.evaluateAll(links => links.map(link => (link as HTMLLinkElement).href))) {
+    // Playwright answers the page's own requests for /favicon.ico itself.
+    const file = await page.request.get(href)
+    const data = `data:${file.headers()['content-type']};base64,${(await file.body()).toString('base64')}`
+    const [width, height] = await page.evaluate(async url => { const image = new Image(); image.src = url; await image.decode(); return [image.naturalWidth, image.naturalHeight] }, data)
+    expect(width, href).toBeGreaterThanOrEqual(48)
+    expect(height, href).toBe(width)
+  }
+  expect(broken).toEqual([])
 })

@@ -1,5 +1,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
+import { FeedbackScope } from '../../src/ui/Feedback.tsx'
+import { cockpitDark, dangersOf } from '../../src/online/condition.ts'
 import { OnlineBenchPanel } from '../../src/online/OnlineBenchPanel.tsx'
 import { OnlineCockpitPanel } from '../../src/online/OnlineCockpitPanel.tsx'
 import { OnlineCorePanel } from '../../src/online/OnlineCorePanel.tsx'
@@ -36,11 +38,11 @@ function Page() {
   const [open, setOpen] = useState<Name | null>(null)
   const self = useSyncExternalStore(listener => server.subscribe(listener), () => server.self)
   const Panel = open && panels[open]
-  return <main className="expedition-ui">
+  return <main className="expedition-ui"><FeedbackScope messages={self ? dangersOf(self, cockpitDark(self, server.scout.posture)) : []}>
     {(Object.keys(panels) as Name[]).map(name => <button key={name} onClick={() => setOpen(name)}>Open {name}</button>)}
     {Panel && <Panel requests={requests} notebook={notebook} chart={chart} onClose={() => setOpen(null)} onCue={cue => window.cues.push(cue)} />}
     {self?.climate && <div className="top-down-hud"><OnlineVitals self={self} darkCockpit={false} /></div>}
-  </main>
+  </FeedbackScope></main>
 }
 
 const query = new URLSearchParams(location.search), scene = query.get('scene')

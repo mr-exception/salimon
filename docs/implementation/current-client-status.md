@@ -212,7 +212,7 @@ never commands the Scout. The scanner or chart stands on its left and the flight
   [scanner](../architecture/backend/backend-architecture.md#live-scanner) found. The planet and the star appear after their first pulse and move as published.
   Ships and wrecks stay where the latest pulse found them, with the time since then. A flying Scout
   within sight is shown as it is now, with its heading. Far ones are unknown objects without a speed. Where labels would cover each
-  other, the picture keeps one of them and the list keeps all. The star, the planet and the station stand
+  other, the picture keeps one of them and the list keeps all: the selected object first, then the own Scout, then planets, stars and the station. The star, the planet and the station stand
   where Core's own time puts them. Every snapshot carries it, so a wrong clock of the computer changes nothing.
 - **Navigation chart:** a switch goes from the live scanner to the [chart](../architecture/backend/backend-architecture.md#navigation-chart)
   and back. The chart lists only the planets and stars that Core sends, draws them where they were measured and says how old that is. A body that was never measured is listed and
@@ -248,7 +248,8 @@ before a sleeper dies. A player whose character died in either way learns why on
 
 The [browser checks](../../client/tests/online-panels.spec.ts) run with `npm run test:browser:panels`. They use a
 [sample server](../../client/tests/online-panels/sampleServer.ts) that settles requests with Core's own rules and the
-shared codec. It has no reach checks, other players or database. The
+shared codec. It has no reach checks, other players or database. One check opens all twelve panels at every desktop size, at 100% and 125%, with a
+critical warning: everything in them can be reached, frames side by side start at one height, and the focus returns. The
 [journeys](../../client/tests/online-journey.spec.ts) play the built page against the compiled Core with
 `npm run test:browser:online`.
 

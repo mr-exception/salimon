@@ -226,6 +226,7 @@ the plain `Dialog` and the HUD of the local test game keep the plain controls.
 
 Layouts and values stay with each panel. `/tests/ui-panels.html` is the development gallery over real ground and space
 captures (`?scene=space`, `?scale=125`), and `tests/ui.spec.ts` checks it at every desktop size and at the largest scale.
+`tests/online-panels.spec.ts` holds the twelve live panels together to these rules at 100% and 125%.
 
 ## Stasis Pod layout (#1437)
 

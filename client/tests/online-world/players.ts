@@ -145,8 +145,10 @@ const reachedM = .12
 /** Walk any distance over the ground with routes that fit on the screen. */
 export async function travel(player: Player, goal: Point2) {
   const id = ownId(player)
-  const { scouts } = player.view()
-  for (let leg = 0; leg < 25; leg++) {
+  const { scouts } = player.view(), legs: string[] = []
+  let last: Point2 | undefined, stuck = 0
+  // In a small window the HUD leaves room for legs of 4 m only, and a landing zone is more than 100 m wide.
+  for (let leg = 0; leg < 60; leg++) {
     const from = canonical(player, id)
     const left = distance(from, goal)
     if (left < reachedM) return
@@ -161,8 +163,16 @@ export async function travel(player: Player, goal: Point2) {
       if (!free(player, to)) to = [[2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].map(([x, y]): Point2 => [to[0] + x!, to[1] + y!]).find(spot => free(player, spot)) ?? to
     }
     to = aroundPeople(player, from, to)
+    // People have square outlines. Whoever stands against one steps back a little and passes it along one axis first.
+    stuck = last && distance(last, from) < .02 ? stuck + 1 : 0
+    const back = (axis: 0 | 1) => from[axis] + (from[axis] < goal[axis] ? -.3 : .3)
+    if (stuck) to = stuck % 2 ? [goal[0], back(1)] : [back(0), goal[1]]
+    last = from
     // In a small window the help at the bottom covers part of the ground.
     while (distance(from, to) > 2 && !(await onScreen(player, to)).open) to = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]
+    const round = (spot: Point2) => spot.map(value => value.toFixed(2)).join()
+    const people = [...player.view().characters.values()].filter(other => other.id !== id).map(({ place }) => spotOf(place, scouts)).map(spot => spot && round(spot.point)).join(' ')
+    legs.push(`from ${round(from)} to ${round(to)}, others at ${people}`)
     const before = player.sent.length
     await clickGround(player, to)
     // Somebody in the way ends a route early. The next leg starts from there.
@@ -174,7 +184,7 @@ export async function travel(player: Player, goal: Point2) {
         : `${away} m left, ${self.route}, asked for ${JSON.stringify(walk)}`
     }, { intervals: [50] }).toMatch(/^(arrived|stopped)$/)
   }
-  throw Error('Destination was not reached')
+  throw Error(`${player.name} did not reach ${goal}: ${legs.join('; ')}`)
 }
 
 /** How many of these items Core lets a character carry now. */

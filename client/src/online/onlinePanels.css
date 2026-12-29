@@ -1,5 +1,5 @@
 /* A titled section below other content that has no columns yet. */
-.online-panel :not(.ui-column) > .ui-section { margin-top: 12px; }
+.online-panel :not(.ui-column, .ui-column *) > .ui-section { margin-top: 12px; }
 /* How long a wreck stays, in the nearby interaction. */
 .expedition-ui .lifetime { margin-block: 4px; }
 /* The server's answer stays in view while a long panel scrolls. */

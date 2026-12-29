@@ -95,6 +95,14 @@ async function charge({ shipId, freeJ }) {
   }) })
 }
 
+/** While Core is down, leave a piece of carried or worn gear with this much durability. */
+async function wearGear({ gearId, remaining }) {
+  const { db } = await env
+  const { matchedCount } = await db.collection('characters').updateOne({ 'carried.inventory.equipment.instances.id': gearId },
+    { $set: { 'carried.inventory.equipment.instances.$.remaining': remaining } })
+  if (matchedCount !== 1) throw Error('Unknown gear')
+}
+
 /** While Core is down, stop the turn of the wreck in orbit, as stabilizers do. */
 async function steadyWreck() {
   const { db } = await env
@@ -106,11 +114,12 @@ async function steadyWreck() {
   }) })
 }
 
-/** Stop or start Core, open a `fresh` world, let a ship fall, set its energy, steady the wreck, or move the clock: `advanceS` while Core runs, `skipS` while it is down. */
-async function setServer({ online, advanceS, skipS, dropShip, charge: energy, steadyWreck: steady, fresh }) {
+/** Stop or start Core, open a `fresh` world, let a ship fall, set its energy, wear gear, steady the wreck, or move the clock: `advanceS` while Core runs, `skipS` while it is down. */
+async function setServer({ online, advanceS, skipS, dropShip, charge: energy, wearGear: gear, steadyWreck: steady, fresh }) {
   if (fresh) return freshWorld()
   if (dropShip) return drop(dropShip)
   if (energy) return charge(energy)
+  if (gear) return wearGear(gear)
   if (steady) return steadyWreck()
   if (skipS) skip(skipS)
   if (advanceS) return void await (await running).advance(advanceS)

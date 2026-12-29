@@ -1635,6 +1635,9 @@ test('the cockpit keeps the picture large and its panels in reach at every deskt
     await button('Flying Scout B01').click()
     await expect(dialog.getByRole('region', { name: 'Selected object' })).toContainText('Relative speed10 m/s')
     expect(await sideways(dialog), where).toEqual([])
+    // Beside each other the two ships are one point here. Only the label of the selected one stays.
+    await expect(button('Select Flying Scout B01 in view'), where).toBeVisible()
+    await expect(button('Select Your Scout in view'), where).toHaveCount(0)
     await shot('cockpit-view')
     // The forecast survives a look at the other side.
     if (!together) await dialog.getByRole('tab', { name: 'In view' }).press('Home')
@@ -2695,3 +2698,63 @@ test('dialogs of the game open without motion when the player asks for less', as
   await page.keyboard.press('F1')
   expect(await page.getByRole('dialog').evaluate(element => getComputedStyle(element).animationName)).toBe('none')
 })
+
+const panelTitles = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench', equipment: 'Equipment', loot: 'Dropped belongings', cockpit: 'Scout cockpit', pod: 'Stasis pod', transfer: 'Stasis transfer', trade: 'Trade', notebook: 'Field notebook', locker: 'Utility locker' }
+
+/** What is wrong with the layout of an open window, whatever it shows. */
+const flaws = (dialog: Locator) => dialog.evaluate(el => {
+  const found: string[] = [], { x, y, right, bottom } = el.getBoundingClientRect()
+  if (x < 0 || y < 0 || right > innerWidth || bottom > innerHeight) found.push('The window is larger than the screen')
+  for (const node of [el, ...el.querySelectorAll('*')]) {
+    if (node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible') found.push(`Scrolls sideways: ${node.className}`)
+  }
+  for (const columns of el.querySelectorAll('.ui-columns')) {
+    const tops = new Map<number, number[]>()
+    for (const column of columns.children) {
+      const frame = column.querySelector('.ui-section')?.getBoundingClientRect(), row = Math.round(column.getBoundingClientRect().top)
+      if (frame) tops.set(row, [...tops.get(row) ?? [], Math.round(frame.top)])
+    }
+    for (const row of tops.values()) if (new Set(row).size > 1) found.push(`Frames side by side start at ${row.join(' and ')}`)
+  }
+  if ([...el.querySelectorAll('.ui-button--mechanical')].filter(button => button.checkVisibility()).length > 1) found.push('More than one main action')
+  const warning = el.querySelector('.ui-warning-summary')?.getBoundingClientRect()
+  if (!warning || warning.top < 0 || warning.bottom > innerHeight || !warning.height) found.push('The critical warning is out of sight')
+  const next = el.querySelector('.ui-warning-summary')?.nextElementSibling?.getBoundingClientRect()
+  if (warning && next && next.top - warning.bottom < 8) found.push('The critical warning touches what follows')
+  // Everything that can be used can be scrolled into sight, and nothing covers it there.
+  for (const control of el.querySelectorAll('button, input, select, textarea')) {
+    if (!control.checkVisibility()) continue
+    control.scrollIntoView({ block: 'nearest' })
+    const box = control.getBoundingClientRect(), hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    const whole = box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth
+    if (!whole || !hit || !(control.contains(hit) || control.closest('label')?.contains(hit))) found.push(`Cannot be reached: ${control.getAttribute('aria-label') ?? control.textContent}`)
+  }
+  return found
+})
+
+for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) {
+  test(`all twelve panels keep to one frame, warning and way out at ${width}×${height} and ${scale}%`, async ({ page }, info) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width, height })
+    await page.goto(url)
+    await page.evaluate(scale => {
+      document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale
+      const { server } = window
+      server.health = 40
+      server.offers = { transferRequest: { proposalId: 'p', expiresAt: '2100-01-01T00:00:00.000Z' } }
+      server.publish()
+    }, scale)
+    for (const [name, title] of Object.entries(panelTitles)) {
+      const opener = page.getByRole('button', { name: 'Open ' + name }), dialog = page.getByRole('dialog', { name: title, exact: true })
+      await opener.press('Enter')
+      await expect(dialog).toBeVisible()
+      expect(await dialog.evaluate(el => el.contains(document.activeElement)), name).toBe(true)
+      await page.screenshot({ path: info.outputPath(`${name}.png`) })
+      expect.soft(await flaws(dialog), name).toEqual([])
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await expect(opener).toBeFocused()
+    }
+    expect(await requests(page)).toEqual([])
+  })
+}

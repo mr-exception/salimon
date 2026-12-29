@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { menuBackgrounds, type MenuBackground } from '../src/menu/backgrounds.ts'
 import { textContrast } from './menu/contrast.ts'
-import { answerAsCore } from './menu/core.ts'
+import { answerAsCore, answerAsTurnstile, csrf, signedIn, type Reply } from './menu/core.ts'
 
 const names = Object.keys(menuBackgrounds) as MenuBackground[]
 
@@ -60,7 +60,7 @@ test('MENU-1415 the start page works from the keyboard on its picture', async ({
     if (name === 'About Salimon') break
     await page.keyboard.press('Tab')
   }
-  expect(reached).toEqual(['identifier', 'password', 'Sign in', 'Forgot password?', 'Continue with Google', 'Other account help', 'Settings', 'Credits', 'About Salimon'])
+  expect(reached).toEqual(['identifier', 'password', 'Sign in', 'Forgot password?', 'Other account help', 'Continue with Google', 'Create account', 'Settings', 'Credits', 'About Salimon'])
   await page.getByRole('button', { name: 'Settings', exact: true }).press('Enter')
   await expect(page.getByRole('dialog', { name: 'Settings' }).getByRole('heading')).toBeFocused()
   await page.keyboard.press('Escape')
@@ -92,4 +92,140 @@ test('MENU-1415 nothing on the page moves by itself, with or without reduced mot
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
     await expect(page.locator('canvas')).toHaveCount(0)
   }
+})
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
+
+for (const [path, home] of [['/', 'game'], ['/account-preview', 'preview']]) {
+  test(`AUTH-1416 every screen of the ${home} sign-in fits, and only the open one keeps what was typed`, async ({ page }, info) => {
+    await answerAsTurnstile(page)
+    const asked = await answerAsCore(page, { register: { status: 503 }, 'forgot-password': { status: 202 }, 'correct-unverified-email': { status: 400 } })
+    const images = pictures(page)
+    await page.goto(path)
+    async function capture(name: string) {
+      for (const [width, height] of [[390, 844], [1920, 1080], [1280, 720]]) {
+        await page.setViewportSize({ width, height })
+        expect(await fits(page), `${name} at ${width}x${height}`).toBe(true)
+        await page.screenshot({ path: info.outputPath(`${name}-${width}x${height}.png`) })
+      }
+      // An anonymous player gets nothing of a signed-in account and no way into the world.
+      await expect(page.getByRole('button', { name: /Enter the world|Sign out|sessions|Delete|Link Google|Change password/ })).toHaveCount(0)
+      await expect(page.getByText('Manage account')).toHaveCount(0)
+    }
+    await expect(heading(page, 'Sign in')).toBeVisible()
+    await capture('sign-in')
+    // The whole sign-in is on the smallest supported desktop window without scrolling.
+    expect((await button(page, 'Create account').boundingBox())!.y).toBeLessThan(676)
+    await page.getByLabel('Username or email').fill('Someone')
+    await page.getByLabel('Password', { exact: true }).fill('typed before')
+    await button(page, 'Sign in').click()
+    await expect(page.getByText('Unable to sign in.')).toBeVisible()
+    await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
+    await capture('sign-in-refused')
+
+    await button(page, 'Create account').click()
+    await expect(heading(page, 'Create account')).toBeFocused()
+    await expect(button(page, 'Continue with Google')).toHaveCount(1)
+    await page.getByLabel('Username').fill('NewPilot')
+    await page.getByLabel('Email').fill('new@example.test')
+    await page.getByLabel('Password').fill('a long fixture passphrase')
+    await button(page, 'Create account').click()
+    expect(asked).not.toContain('POST register') // The browser holds the form back without consent.
+    await page.getByRole('checkbox').check()
+    await button(page, 'Create account').click()
+    await expect(page.getByText('The account service is unavailable. Try again.')).toBeVisible()
+    await expect(page.getByLabel('Username')).toHaveValue('NewPilot')
+    await expect(page.getByLabel('Password')).toHaveValue('')
+    await capture('create-account-outage')
+    await button(page, 'Back to sign in').click()
+    await button(page, 'Create account').click()
+    await expect(page.getByLabel('Username')).toHaveValue('')
+    await button(page, 'Back to sign in').click()
+
+    await button(page, 'Forgot password?').click()
+    await expect(heading(page, 'Reset your password')).toBeFocused()
+    await page.getByLabel('Email').fill('someone@example.test')
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('If the request can be completed, further instructions will be sent.')).toBeVisible()
+    await capture('reset-password')
+    await button(page, 'Back to sign in').click()
+
+    await button(page, 'Other account help').click()
+    await expect(heading(page, 'Account help')).toBeFocused()
+    await page.getByText('Correct your email address').press('Enter')
+    await page.getByRole('textbox', { name: 'Email', exact: true }).fill('old@example.test')
+    await page.getByLabel('New email').fill('new@example.test')
+    await page.getByLabel('Password').fill('a long fixture passphrase')
+    await button(page, 'Correct unverified email').click()
+    await expect(page.getByText('Error: Unable to complete the request.')).toBeVisible()
+    await expect(page.getByLabel('Password')).toHaveValue('')
+    await capture('account-help')
+    await page.getByText('Reactivate your account').click()
+    await expect(button(page, 'Correct unverified email')).toBeHidden()
+    await button(page, 'Back to sign in').click()
+    await expect(heading(page, 'Sign in')).toBeFocused()
+    expect(new Set(images)).toEqual(new Set([menuBackgrounds.authentication.image]))
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path)
+    expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, ''])
+  })
+}
+
+test('AUTH-1416 a new Google player finishes with a name and consent, and lands signed in', async ({ page }, info) => {
+  let me: Reply = { status: 401, body: {} }
+  let answer!: (reply: Reply) => void
+  const asked = await answerAsCore(page, { me: () => me, 'google/pending': { status: 200, body: { pending: true } }, csrf: { status: 401 },
+    'complete-registration': () => new Promise<Reply>(resolve => { answer = resolve }) })
+  const images = pictures(page)
+  await page.goto('/auth/google/return?google=registration')
+  await expect(heading(page, 'Finish your account')).toBeVisible()
+  expect(new URL(page.url()).search).toBe('')
+  await expect(page.getByLabel(/password|email/i)).toHaveCount(0)
+  await page.getByLabel('Username').fill('NewPilot')
+  await page.getByRole('checkbox').check()
+  await page.screenshot({ path: info.outputPath('google-completion.png') })
+  await button(page, 'Create account').dblclick()
+  await expect(page.getByRole('button', { name: 'Create account' })).toHaveAttribute('aria-busy', 'true')
+  await page.screenshot({ path: info.outputPath('google-completion-pending.png') })
+  me = signedIn({ username: 'NewPilot' })
+  answer({ status: 201, body: {} })
+  await expect(heading(page, 'NewPilot')).toBeFocused()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  expect(asked.filter(name => name === 'POST complete-registration')).toHaveLength(1)
+  expect(new URL(page.url()).pathname).toBe('/')
+  expect([...new Set(images)]).toEqual([menuBackgrounds.authentication.image, menuBackgrounds.lobby.image])
+})
+
+test('AUTH-1416 the page waits for Core without a picture, and an outage offers another try', async ({ page }, info) => {
+  let answer!: (reply: Reply) => void
+  let me: Reply | (() => Promise<Reply>) = () => new Promise<Reply>(resolve => { answer = resolve })
+  await answerAsCore(page, { me: () => typeof me === 'function' ? me() : me, csrf })
+  const images = pictures(page)
+  await page.goto('/')
+  await expect(page.getByText('Checking session…')).toBeVisible()
+  await expect(button(page, 'Settings')).toBeVisible()
+  expect(images).toEqual([])
+  await page.screenshot({ path: info.outputPath('checking.png') })
+  answer({ status: 503 })
+  await expect(page.getByText('The account service is unavailable.')).toBeVisible()
+  await expect(button(page, 'Sign in')).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('unavailable.png') })
+  me = signedIn()
+  await button(page, 'Try again').click()
+  await expect(heading(page, 'FixturePilot')).toBeFocused()
+})
+
+test('AUTH-1416 a check that does not load can be tried again and holds back the form', async ({ page }) => {
+  await answerAsTurnstile(page, false)
+  const asked = await answerAsCore(page)
+  await page.goto('/')
+  await button(page, 'Create account').click()
+  await expect(page.getByText('The check is unavailable.')).toBeVisible()
+  await expect(button(page, 'Create account')).toBeDisabled()
+  await page.unrouteAll()
+  await answerAsTurnstile(page)
+  await button(page, 'Retry the check').click()
+  await expect(page.getByText('Check passed')).toBeVisible()
+  await expect(button(page, 'Create account')).toBeEnabled()
+  expect(asked).not.toContain('POST register')
 })

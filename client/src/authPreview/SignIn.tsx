@@ -5,8 +5,8 @@ import type { AccountTransport, PreviewSession } from './session.ts'
 import { turnstileSiteKey, useTurnstile } from './turnstile.ts'
 import { useTask } from './useTask.ts'
 
-export function SignIn({ transport, onSession, onForgotten }: {
-  transport: AccountTransport; onSession(session: PreviewSession): void; onForgotten(): void
+export function SignIn({ transport, onSession, onForgotten, onHelp }: {
+  transport: AccountTransport; onSession(session: PreviewSession): void; onForgotten(): void; onHelp(): void
 }) {
   const [rejected, setRejected] = useState(false)
   const [verification, setVerification] = useState(false)
@@ -52,6 +52,9 @@ export function SignIn({ transport, onSession, onForgotten }: {
     <Button type="submit" className="account-wide" pending={busy} unavailable={verification && !token}>Sign in</Button>
     {rejected && !verification && turnstileSiteKey &&
       <Button variant="secondary" pending={busy} onClick={() => { reset(); setVerification(true) }}>Try with verification</Button>}
-    <button type="button" className="account-link" onClick={onForgotten}>Forgot password?</button>
+    <div className="account-links">
+      <button type="button" className="account-link" onClick={onForgotten}>Forgot password?</button>
+      <button type="button" className="account-link" onClick={onHelp}>Other account help</button>
+    </div>
   </form>
 }

@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so does the [Stasis Pod layout](#stasis-pod-layout-1437); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the layouts of the [Stasis Pod](#stasis-pod-layout-1437) and of [Scout Storage and the Utility Locker](#storage-and-locker-layout-1439); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -235,6 +235,22 @@ Offering a pod stays coral, unlike in the concept, because the owner gives no se
 
 `online/ModuleService.tsx` is the shared repair and upgrade section, also of the Energy Core, the thrusters and Scout Storage.
 `ModuleCondition` shows the wear, and each panel puts it beside its other readings.
+
+## Storage and Locker layout (#1439)
+
+Both panels put the container on the left and the player's inventory on the right, in one modal. Each side has its title, weight and
+slots, and one row for each stack or piece of gear. Its list scrolls by itself. The review, the server's answer and the way out stay in
+view below the container. Below 680 px the sides become tabs.
+
+- A stack row shows the count, the mass of one item and of the stack, a whole-item amount, **Max** and the action. **Max** is what the
+  other side still takes by weight and slots. A row says why an amount cannot move.
+- A row of gear shows its condition, its mass with what is installed in it, and the names of those modules, so two suits can be told apart.
+- The review names both sides, the amount and what the destination holds then. Escape drops the review first and closes the dialog after that.
+- Scout Storage has its upgrades below the stored items.
+- Until the Utility Locker stands, its side shows the plan, the materials in place or the assembly, and never a container.
+
+`EquipmentTransferDialog wide` gives two equal sides that scroll separately. `ui/itemIcons.tsx` has the icon of each item and piece of
+gear. `ui/WholeItemStorageDialog.tsx` owns the rows and the review, also in the local development game.
 
 ## Equipment transfer implementation
 

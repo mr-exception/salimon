@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { usage, type ItemCatalog, type Location, type Selection } from '../itemInventory/ledger.ts'
+import { formatCargoKilograms } from '../metricFormat.ts'
+import { durabilityText } from '../online/cargo.ts'
 import { EquipmentTransferDialog, useEquipmentTransferNarrow } from './EquipmentTransferDialog.tsx'
-import { Dialog } from './primitives.tsx'
+import { StatusMessage } from './Feedback.tsx'
+import { useDismissLayer } from './interaction.ts'
+import { itemIcon } from './itemIcons.tsx'
+import { Capacity, PanelRow, PanelRows } from './panels.tsx'
+import { Button, Dialog } from './primitives.tsx'
 import './wholeItemStorage.css'
 
 interface Props {
@@ -11,8 +17,11 @@ interface Props {
   catalog: ItemCatalog
   player: Location
   cabinet: Location
+  /** The whole load of a side, where it holds more than the listed items: worn gear or installed modules. */
   playerUsage?: { grams: number; slots: number }
-  cabinetAttachedGrams?: number
+  cabinetUsage?: { grams: number; slots: number }
+  /** What is installed in a listed piece of gear, and moves with it. */
+  gearParts?(id: string): readonly string[]
   confirmTransfers?: boolean
   /** Why nothing can move now. The contents stay readable. */
   blockedReason?: string
@@ -28,50 +37,83 @@ const dragType = 'application/x-salimon-whole-stock'
 type StockDrag = { source: string; itemId: string; nonce: string }
 type Draft = { source: string; destination: string; selection: Selection; observed: string }
 
-function WholeItemStock({ catalog, side, other, verb, blocked, shownUsage, attachedGrams = 0, onDragStock, onEndDrag, onTransfer }: {
+type Load = NonNullable<Props['playerUsage']>
+const loadOf = (catalog: ItemCatalog, side: Location, shown?: Load): Load => {
+  if (shown) return shown
+  const { grams, slots } = usage(catalog, side)
+  return { grams: Number(grams), slots: Number(slots) }
+}
+
+const nameOf = (catalog: ItemCatalog, id: string) => catalog.get(id).name ?? id
+const countOf = (side: Location, itemId: string) => side.counts.find(entry => entry.itemId === itemId)?.count ?? 0
+
+/** What a side holds after it gets a selection. */
+function loadAfter(catalog: ItemCatalog, to: Location, load: Load, itemId: string, count: number, parts: readonly string[] = []): Load {
+  const { unitGrams, stackLimit, unique } = catalog.get(itemId), held = countOf(to, itemId)
+  return { grams: load.grams + count * unitGrams + parts.reduce((sum, id) => sum + catalog.get(id).unitGrams, 0),
+    slots: load.slots + (unique ? count : Math.ceil((held + count) / stackLimit) - Math.ceil(held / stackLimit)) }
+}
+
+/** How many whole items of one kind a side still takes. */
+function roomFor(catalog: ItemCatalog, to: Location, load: Load, itemId: string) {
+  const { unitGrams, stackLimit } = catalog.get(itemId), held = countOf(to, itemId)
+  const slotRoom = (to.capacity.slots - load.slots + Math.ceil(held / stackLimit)) * stackLimit - held
+  return Math.max(0, Math.min(slotRoom, Math.floor((to.capacity.grams - load.grams) / unitGrams)))
+}
+const fits = ({ capacity }: Location, { grams, slots }: Load) => grams <= capacity.grams && slots <= capacity.slots
+
+function WholeItemStock({ catalog, side, load, label, other, otherLoad, verb, blocked, gearParts, onDragStock, onEndDrag, onTransfer }: {
   catalog: ItemCatalog
   side: Location
+  load: Load
+  label: string
   other?: Location
+  otherLoad?: Load
   verb?: 'Store' | 'Take'
   blocked?: boolean
-  shownUsage?: Props['playerUsage']
-  attachedGrams?: number
+  gearParts?: Props['gearParts']
   onDragStock?(event: DragEvent, id: string): void
   onEndDrag?(): void
   onTransfer?: Props['onTransfer']
 }) {
   const [amounts, setAmounts] = useState<Record<string, string>>({})
-  const balance = shownUsage ?? usage(catalog, side)
   const move = (selection: Selection) => { if (other) onTransfer?.(side.id, other.id, selection) }
   return <>
-    <p className="whole-item-meters">{String(BigInt(balance.grams) + BigInt(attachedGrams))} / {side.capacity.grams} g · {String(balance.slots)} / {side.capacity.slots} slots</p>
-    {!side.counts.length && !side.instances.length && <p>No items.</p>}
-    <ul className="whole-item-stock">
-      {side.counts.map(item => {
-        const label = catalog.get(item.itemId).name ?? item.itemId
-        const amount = amounts[item.itemId] ?? '1'
-        const count = Number(amount)
-        const valid = /^[1-9][0-9]*$/.test(amount) && Number.isSafeInteger(count) && count <= item.count
-        return <li key={item.itemId} draggable={!!onDragStock} onDragStart={event => onDragStock?.(event, item.itemId)} onDragEnd={onEndDrag}>
-          <span>{label} × {item.count}</span>
+    <Capacity label={`${label} weight`} {...load} capacityGrams={side.capacity.grams} capacitySlots={side.capacity.slots} />
+    {!side.counts.length && !side.instances.length ? <p>No items.</p> : <PanelRows label={`${label} items`}>
+      {side.counts.map(({ itemId, count: held }) => {
+        const name = nameOf(catalog, itemId), { unitGrams } = catalog.get(itemId)
+        const amount = amounts[itemId] ?? '1', count = Number(amount)
+        const setAmount = (value: string) => setAmounts({ ...amounts, [itemId]: value })
+        const room = other && otherLoad ? roomFor(catalog, other, otherLoad, itemId) : 0, most = Math.min(held, room)
+        const valid = /^[1-9][0-9]*$/.test(amount) && count <= held
+        const denial = !valid ? `Enter a whole number from 1 to ${held}.` : !room ? 'There is no room for this.' : count > room ? `Only ${room} fit.` : undefined
+        return <PanelRow key={itemId} icon={itemIcon(itemId)} name={name} value={`×${held}`}
+          detail={`${formatCargoKilograms(unitGrams)} kg each · ${formatCargoKilograms(held * unitGrams)} kg`}
+          drag={{ draggable: !!onDragStock, onDragStart: event => onDragStock?.(event, itemId), onDragEnd: onEndDrag }}>
           {other && <>
-            <label>{label} quantity <input type="text" inputMode="numeric" value={amount}
-              onChange={event => setAmounts({ ...amounts, [item.itemId]: event.target.value })} /></label>
-            <button className="ui-button" disabled={!valid || blocked} onClick={() => move({ itemId: item.itemId, count })}>
-              {verb} {valid ? count : ''} {label}
-            </button>
+            <input className="whole-item-amount" type="text" inputMode="numeric" aria-label={`${name} quantity`} value={amount} onChange={event => setAmount(event.target.value)} />
+            <Button variant="secondary" aria-label={`Max ${name}`} unavailable={blocked || !most} onClick={() => setAmount(String(most))}>Max</Button>
+            <Button aria-label={[verb, valid && count, name].filter(Boolean).join(' ')} unavailable={blocked} disabledReason={denial}
+              onClick={() => move({ itemId, count })}>{verb}{valid && ` ${count}`}</Button>
           </>}
-        </li>
+        </PanelRow>
       })}
-      {side.instances.map(item => <li key={item.id}>
-        <span>{catalog.get(item.itemId).name ?? item.itemId} · condition {item.condition}</span>
-        {other && <button className="ui-button" disabled={blocked} onClick={() => move({ instanceId: item.id })}>{verb} {catalog.get(item.itemId).name ?? item.itemId}</button>}
-      </li>)}
-    </ul>
+      {side.instances.map(item => {
+        const name = nameOf(catalog, item.itemId), parts = gearParts?.(item.id) ?? []
+        const { grams } = loadAfter(catalog, side, { grams: 0, slots: 0 }, item.itemId, 1, parts)
+        const full = other && otherLoad && !fits(other, loadAfter(catalog, other, otherLoad, item.itemId, 1, parts))
+        return <PanelRow key={item.id} icon={itemIcon(item.itemId)} name={name}
+          detail={<>Condition {durabilityText(item.condition)} · {formatCargoKilograms(grams)} kg{parts.length > 0 && <><br />With {parts.map(id => nameOf(catalog, id)).join(' and ')}</>}</>}>
+          {other && <Button aria-label={`${verb} ${name}`} unavailable={blocked} disabledReason={full ? 'There is no room for this.' : undefined}
+            onClick={() => move({ instanceId: item.id })}>{verb}</Button>}
+        </PanelRow>
+      })}
+    </PanelRows>}
   </>
 }
 
-export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, cabinet, playerUsage, cabinetAttachedGrams = 0,
+export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, cabinet, playerUsage, cabinetUsage, gearParts,
   confirmTransfers, blockedReason, feedback, actions, cabinetDetails, onDismiss, onTransfer }: Props) {
   const narrow = useEquipmentTransferNarrow()
   const blocked = blockedReason !== undefined
@@ -81,11 +123,17 @@ export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, 
   const confirm = useRef<HTMLButtonElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
   const [message, setMessage] = useState('')
-  const observed = JSON.stringify([player, cabinet, playerUsage, cabinetAttachedGrams])
+  const root = useRef<HTMLDivElement>(null)
+  const observed = JSON.stringify([player, cabinet, playerUsage, cabinetUsage])
   useEffect(() => { if (draft) confirm.current?.focus() }, [draft])
+  useEffect(() => setMessage(''), [observed])
+  // The row that had the focus is gone once its last item moved.
+  useEffect(() => { if (document.activeElement === document.body) root.current?.querySelector<HTMLElement>('dialog[open]')?.focus() }, [observed])
 
   const clearDrag = () => { gesture.current = null; setDrag(null) }
   const cancelDraft = () => { setDraft(null); trigger.current?.focus() }
+  // Escape drops a draft or a drag first, and closes the dialog after that.
+  useDismissLayer(!!draft || !!drag, () => { clearDrag(); if (draft) cancelDraft() }, true)
   const close = () => { clearDrag(); setDraft(null); setMessage(''); onDismiss() }
   const review: Props['onTransfer'] = (source, destination, selection) => {
     setMessage('')
@@ -97,21 +145,9 @@ export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, 
   const source = activeDrag?.source === player.id ? player : cabinet
   const target = source === player ? cabinet : player
   const sourceStack = activeDrag ? source.counts.find(entry => entry.itemId === activeDrag.itemId) : undefined
-  const destUsage = target === player && playerUsage ? playerUsage : usage(catalog, target)
-  const freeGrams = BigInt(target.capacity.grams) - BigInt(destUsage.grams) - BigInt(target === cabinet ? cabinetAttachedGrams : 0)
-  let offered = 0
-  let massAfter = freeGrams
-  if (sourceStack) {
-    const item = catalog.get(sourceStack.itemId)
-    const limit = BigInt(item.stackLimit), unit = BigInt(item.unitGrams)
-    const present = BigInt(target.counts.find(entry => entry.itemId === sourceStack.itemId)?.count ?? 0)
-    const freeSlots = BigInt(target.capacity.slots) - BigInt(destUsage.slots)
-    const slotRoom = (freeSlots + (present + limit - 1n) / limit) * limit - present
-    const weightRoom = freeGrams / unit
-    // The offer is no larger than the already-validated source count.
-    offered = Number([BigInt(sourceStack.count), slotRoom, weightRoom].reduce((a, b) => a < b ? a : b))
-    massAfter -= BigInt(Math.max(0, offered)) * unit
-  }
+  const loads = { player: loadOf(catalog, player, playerUsage), cabinet: loadOf(catalog, cabinet, cabinetUsage) }
+  const targetLoad = target === player ? loads.player : loads.cabinet
+  const offered = sourceStack ? Math.min(sourceStack.count, roomFor(catalog, target, targetLoad, sourceStack.itemId)) : 0
   const start = (side: Location) => (event: DragEvent, itemId: string) => {
     if (narrow || blocked || draft || mode !== 'transfer') { event.preventDefault(); return }
     const current = { source: side.id, itemId, nonce: crypto.randomUUID() }
@@ -139,40 +175,46 @@ export function WholeItemStorageDialog({ mode, title, eyebrow, catalog, player, 
     }
   }
   const label = (id: string) => id === player.id ? 'Your Inventory' : title
-  const draftItem = draft && ('itemId' in draft.selection ? draft.selection.itemId
-    : (draft.source === player.id ? player : cabinet).instances.find(item => 'instanceId' in draft.selection && item.id === draft.selection.instanceId)?.itemId)
-  const draftName = draftItem ? catalog.get(draftItem).name ?? draftItem : 'item'
-  return <div onKeyDownCapture={event => {
-    if (event.key !== 'Escape' || !draft && !gesture.current) return
-    event.preventDefault()
-    event.stopPropagation()
-    clearDrag()
-    if (draft) cancelDraft()
-  }}>
+  /** What moves, and what the other side holds then. */
+  const summary = (from: string, itemId: string, count: number, parts: readonly string[] = []) => {
+    const [to, load] = from === player.id ? [cabinet, loads.cabinet] : [player, loads.player]
+    const after = loadAfter(catalog, to, load, itemId, count, parts)
+    return <>
+      <p><strong>{label(from)} → {label(to.id)}</strong></p>
+      <p>{count} × {nameOf(catalog, itemId)} · {formatCargoKilograms(after.grams - load.grams)} kg</p>
+      <p className="transfer-after">{label(to.id)} then holds {formatCargoKilograms(after.grams)} / {formatCargoKilograms(to.capacity.grams)} kg in {after.slots} / {to.capacity.slots} slots.</p>
+    </>
+  }
+  function draftSummary({ source: from, selection }: Draft) {
+    if ('itemId' in selection) return summary(from, selection.itemId, selection.count)
+    const gear = (from === player.id ? player : cabinet).instances.find(({ id }) => id === selection.instanceId)
+    return gear ? summary(from, gear.itemId, 1, gearParts?.(gear.id)) : <p>This item is not here any more.</p>
+  }
+  const draggable = confirmTransfers && !narrow && !blocked && !draft
+  return <div ref={root}>
     <Dialog open={mode === 'inspect'} title={title} onDismiss={close}>
-      <WholeItemStock catalog={catalog} side={cabinet} attachedGrams={cabinetAttachedGrams} />
+      <WholeItemStock catalog={catalog} side={cabinet} load={loads.cabinet} label="Stored" gearParts={gearParts} />
     </Dialog>
-    <EquipmentTransferDialog open={mode === 'transfer'} title={title} eyebrow={eyebrow}
-      onDismiss={close} actions={actions} feedback={message || typeof feedback === 'string' ? <span role="status">{message || feedback}</span> : feedback}
+    <EquipmentTransferDialog wide open={mode === 'transfer'} title={title} eyebrow={eyebrow}
+      onDismiss={close} actions={actions} feedback={<>{message && <StatusMessage>{message}</StatusMessage>}{typeof feedback === 'string' ? feedback && <span role="status">{feedback}</span> : feedback}</>}
       moduleDropTarget={drop(cabinet)} inventoryDropTarget={drop(player)}
-      moduleContent={<><WholeItemStock catalog={catalog} side={cabinet} attachedGrams={cabinetAttachedGrams} other={player} verb="Take" blocked={blocked} onTransfer={review}
-        onDragStock={confirmTransfers && !narrow && !blocked && !draft ? start(cabinet) : undefined} onEndDrag={clearDrag} />{cabinetDetails}</>}
-      inventoryContent={<WholeItemStock catalog={catalog} side={player} shownUsage={playerUsage} other={cabinet} verb="Store" blocked={blocked} onTransfer={review}
-        onDragStock={confirmTransfers && !narrow && !blocked && !draft ? start(player) : undefined} onEndDrag={clearDrag} />}>
-      {activeDrag && sourceStack && <p className="storage-drag-preview">
-        <strong>{label(source.id)} → {label(target.id)}</strong>
-        <span>{sourceStack.count} × {catalog.get(sourceStack.itemId).name ?? sourceStack.itemId}</span>
-        <span>{offered > 0 ? `${source === player ? 'Store' : 'Take'}${offered < sourceStack.count ? ' up to' : ''} ${offered} · ${massAfter} g free after transfer` : 'Destination has no room for a whole item.'}</span>
-      </p>}
-      {draft && <div className="container-confirm">
-        <p><strong>{label(draft.source)} → {label(draft.destination)}</strong></p>
-        <p>{'count' in draft.selection ? draft.selection.count : 1} × {draftName}. Confirm to move this amount.</p>
-        <button className="ui-button" ref={confirm} disabled={blocked} onClick={() => {
-          cancelDraft()
-          if (draft.observed !== observed) { setMessage('Cargo changed. Review a new transfer.'); return }
-          onTransfer(draft.source, draft.destination, draft.selection)
-        }}>{draft.source === player.id ? 'Confirm store' : 'Confirm take'}</button>
-        <button className="ui-button" onClick={cancelDraft}>Cancel transfer</button>
+      moduleContent={<><WholeItemStock catalog={catalog} side={cabinet} load={loads.cabinet} label="Stored" other={player} otherLoad={loads.player} verb="Take" blocked={blocked}
+        gearParts={gearParts} onTransfer={review} onDragStock={draggable ? start(cabinet) : undefined} onEndDrag={clearDrag} />{cabinetDetails}</>}
+      inventoryContent={<WholeItemStock catalog={catalog} side={player} load={loads.player} label="Carried" other={cabinet} otherLoad={loads.cabinet} verb="Store" blocked={blocked}
+        gearParts={gearParts} onTransfer={review} onDragStock={draggable ? start(player) : undefined} onEndDrag={clearDrag} />}>
+      {activeDrag && sourceStack && <div className="transfer-review">
+        {offered > 0 ? summary(source.id, sourceStack.itemId, offered) : <p>{label(target.id)} has no room for a whole item.</p>}
+      </div>}
+      {draft && <div className="transfer-review" role="group" aria-label="Review the transfer">
+        {draftSummary(draft)}
+        <div className="ui-row-actions">
+          <Button variant="mechanical" ref={confirm} unavailable={blocked} onClick={() => {
+            cancelDraft()
+            if (draft.observed !== observed) { setMessage('Cargo changed. Review a new transfer.'); return }
+            onTransfer(draft.source, draft.destination, draft.selection)
+          }}>{draft.source === player.id ? 'Confirm store' : 'Confirm take'}</Button>
+          <Button variant="secondary" onClick={cancelDraft}>Cancel transfer</Button>
+        </div>
       </div>}
     </EquipmentTransferDialog>
   </div>

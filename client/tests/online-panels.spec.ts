@@ -1,8 +1,10 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { SampleServer } from './online-panels/sampleServer.ts'
 
 const url = '/tests/online-panels.html'
 const feedback = (page: Page) => page.getByRole('status', { name: 'Server feedback' })
+/** The row of an item in one list. */
+const row = (side: Locator, name: string) => side.getByRole('list', { name: /items$/ }).getByRole('listitem').filter({ hasText: name })
 const requests = (page: Page) => page.evaluate(() => window.server.requests.map(({ intent }) => intent))
 
 async function open(page: Page, name: string) {
@@ -13,25 +15,25 @@ async function open(page: Page, name: string) {
 test('storage moves items and gear only after the server commits', async ({ page }, info) => {
   await open(page, 'storage')
   const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
-  await expect(player).toContainText('7500 / 10000 g · 3 / 12 slots')
+  await expect(player).toContainText('7.5 / 10 kg3 / 12 slots · 2.5 kg free')
   await player.getByLabel('Banded mineral quantity').fill('2')
   await player.getByRole('button', { name: 'Store 2 Banded mineral' }).click()
   expect(await requests(page)).toHaveLength(0)
   await page.evaluate(() => { window.server.network = 'hold' })
   await page.getByRole('button', { name: 'Confirm store' }).click()
   await expect(feedback(page)).toHaveText('Waiting for the server.')
-  await expect(cabinet.getByText('Banded mineral × 9')).toBeVisible()
+  await expect(row(cabinet, 'Banded mineral')).toContainText('×9')
   await expect(player.getByRole('button', { name: /Store .* Plate biomass/ })).toBeDisabled()
   expect(await page.evaluate(() => window.cues)).toEqual([])
   await page.evaluate(() => window.server.release())
   await expect(feedback(page)).toHaveText('Stored in Scout Storage.')
-  await expect(cabinet.getByText('Banded mineral × 11')).toBeVisible()
+  await expect(row(cabinet, 'Banded mineral')).toContainText('×11')
   expect(await page.evaluate(() => window.cues)).toEqual(['uiDeposit'])
   await player.getByRole('button', { name: 'Store Basic spacesuit' }).click()
   await page.getByRole('button', { name: 'Confirm store' }).click()
-  await expect(cabinet.getByText(/Basic spacesuit · condition/)).toBeVisible()
+  await expect(row(cabinet, 'Basic spacesuit')).toContainText(/Condition 1000 \/ 1000 HP · 3.5 kg\s*With /)
   // The stored suit keeps its module, and both count towards the weight.
-  await expect(cabinet).toContainText('16500 / 50000 g')
+  await expect(cabinet).toContainText('16.5 / 50 kg')
   await page.screenshot({ path: info.outputPath('storage.png') })
   expect((await requests(page)).map(({ kind }) => kind)).toEqual(['move-items', 'move-gear'])
 })
@@ -47,17 +49,20 @@ test('storage takes a gathering tool and a ration, which only the online game ha
   await page.getByRole('button', { name: 'Store 1 Gathering tool' }).click()
   await page.getByRole('button', { name: 'Confirm store' }).click()
   await expect(feedback(page)).toHaveText('Stored in Scout Storage.')
-  await expect(page.getByRole('region', { name: 'Scout Storage', exact: true }).getByText('Gathering tool × 1')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Your Inventory' }).getByText('Ration × 2')).toBeVisible()
+  await expect(row(page.getByRole('region', { name: 'Scout Storage', exact: true }), 'Gathering tool')).toContainText('×1')
+  await expect(row(page.getByRole('region', { name: 'Your Inventory' }), 'Ration')).toContainText('×2')
 })
 
 test('storage refuses what does not fit without asking, and shows changes by others', async ({ page }) => {
   await open(page, 'storage')
   const cabinet = page.getByRole('region', { name: 'Scout Storage', exact: true })
   await cabinet.getByLabel('Banded mineral quantity').fill('9')
-  await cabinet.getByRole('button', { name: 'Take 9 Banded mineral' }).click()
-  await page.getByRole('button', { name: 'Confirm take' }).click()
-  await expect(feedback(page)).toHaveText(/This does not fit/)
+  await expect(cabinet.getByRole('button', { name: 'Take 9 Banded mineral' })).toBeDisabled()
+  await expect(cabinet.getByRole('button', { name: 'Take 9 Banded mineral' })).toHaveAccessibleDescription('Only 2 fit.')
+  await cabinet.getByRole('button', { name: 'Max Banded mineral' }).click()
+  await expect(cabinet.getByRole('button', { name: 'Take 2 Banded mineral' })).toBeEnabled()
+  await cabinet.getByLabel('Banded mineral quantity').fill('1.5')
+  await expect(cabinet.getByRole('button', { name: 'Take Banded mineral' })).toHaveAccessibleDescription('Enter a whole number from 1 to 9.')
   expect(await requests(page)).toHaveLength(0)
   await cabinet.getByRole('button', { name: /Take .* Plate biomass/ }).click()
   await page.evaluate(() => {
@@ -73,6 +78,81 @@ test('storage refuses what does not fit without asking, and shows changes by oth
   await expect(page.getByText(/Scout Storage is out of reach/)).toBeVisible()
 })
 
+test('storage and locker keep both sides, the review and the way out in view at every desktop size', async ({ page }) => {
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) for (const name of ['storage', 'locker']) {
+    await page.setViewportSize({ width, height })
+    await page.goto(url)
+    await page.locator('main').evaluate((main, value) => { main.dataset.uiScale = value }, scale)
+    await page.evaluate(() => {
+      const { server } = window, store = server.goods.stores['cargo:scout-1']!
+      server.goods = { ...server.goods, stores: { 'cargo:scout-1': { ...store, items: { ...store.items, 'gathering-tool': 3, 'ration:v1': 5 } } } }
+      server.publish()
+    })
+    await page.getByRole('button', { name: 'Open ' + name }).click()
+    const dialog = page.getByRole('dialog'), where = `${name} ${width} at ${scale}`
+    if (name === 'storage') await dialog.getByRole('button', { name: 'Store 1 Banded mineral' }).click()
+    else await dialog.getByRole('button', { name: 'Plan the locker' }).click()
+    const pinned = name === 'storage' ? ['Confirm store', 'Cancel transfer', 'Close Scout Storage'] : ['Close Utility locker']
+    for (const button of pinned) await expect(dialog.getByRole('button', { name: button }), where).toBeInViewport({ ratio: 1 })
+    const fit = await dialog.evaluate(el => {
+      const { x, y, right, bottom } = el.getBoundingClientRect(), panes = [...el.querySelectorAll('.ui-transfer-surface')].map(pane => pane.getBoundingClientRect())
+      return { inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight, paired: panes[0]!.right <= panes[1]!.x && panes[0]!.y === panes[1]!.y,
+        clipped: [el, ...el.querySelectorAll('*')].filter(node => getComputedStyle(node).overflowX !== 'visible' && node.scrollWidth > node.clientWidth).length, still: el.scrollHeight <= el.clientHeight }
+    })
+    expect(fit, where).toEqual({ inside: true, paired: true, clipped: 0, still: true })
+  }
+})
+
+test('a transfer is reviewed with the keyboard, and Escape only drops the draft', async ({ page }) => {
+  await open(page, 'storage')
+  const dialog = page.getByRole('dialog', { name: 'Scout Storage' }), player = page.getByRole('region', { name: 'Your Inventory' })
+  const review = dialog.getByRole('group', { name: 'Review the transfer' }), store = player.getByRole('button', { name: /^Store .*Banded mineral/ })
+  await player.getByRole('button', { name: 'Max Banded mineral' }).press('Enter')
+  await store.press('Enter')
+  await expect(review).toContainText('3 × Banded mineral · 3 kg')
+  await expect(review).toContainText('Scout Storage then holds 14 / 50 kg in 4 / 12 slots.')
+  await expect(review.getByRole('button', { name: 'Confirm store' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(review).toHaveCount(0)
+  await expect(store).toBeFocused()
+  expect(await requests(page)).toHaveLength(0)
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect(feedback(page)).toHaveText('Stored in Scout Storage.')
+  // The row went with its last item, so the dialog has the focus.
+  await expect(store).toHaveCount(0)
+  await expect(dialog).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(await requests(page)).toHaveLength(1)
+})
+
+test('full slots stop items and gear before anything is asked, and a lost connection stops the locker plan', async ({ page }) => {
+  await page.goto(url)
+  await page.evaluate(() => {
+    const { server } = window, store = server.goods.stores['cargo:scout-1']!
+    server.goods = { ...server.goods, stores: { 'cargo:scout-1': { ...store, items: { 'gathering-tool': 11, mineral: 4 } } } }
+    server.publish()
+  })
+  await page.getByRole('button', { name: 'Open storage' }).click()
+  const player = page.getByRole('region', { name: 'Your Inventory' })
+  for (const name of ['Store 1 Plate biomass', 'Store Basic spacesuit']) {
+    await expect(player.getByRole('button', { name })).toBeDisabled()
+    await expect(player.getByRole('button', { name })).toHaveAccessibleDescription('There is no room for this.')
+  }
+  // The last stack of mineral has room for one more.
+  await player.getByRole('button', { name: 'Max Banded mineral' }).click()
+  await player.getByRole('button', { name: 'Store 1 Banded mineral' }).click()
+  await page.getByRole('button', { name: 'Confirm store' }).click()
+  await expect(feedback(page)).toHaveText('Stored in Scout Storage.')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Open locker' }).click()
+  await page.evaluate(() => { const { server } = window; server.disconnect() })
+  await expect(page.getByRole('button', { name: 'Plan the locker' })).toBeDisabled()
+  await expect(feedback(page)).toHaveText(/Connection lost/)
+  expect(await requests(page)).toHaveLength(1)
+})
+
 test('storage recovers a lost answer once, and a busy server can be asked again', async ({ page }, info) => {
   await page.setViewportSize({ width: 420, height: 800 })
   await open(page, 'storage')
@@ -86,13 +166,13 @@ test('storage recovers a lost answer once, and a busy server can be asked again'
   await page.screenshot({ path: info.outputPath('storage-lost-connection.png') })
   await page.evaluate(() => window.server.reconnect())
   await expect(feedback(page)).toHaveText('Moved to your inventory.')
-  await expect(cabinet.getByText('Plate biomass × 3')).toBeVisible()
+  await expect(row(cabinet, 'Plate biomass')).toContainText('×3')
   await page.evaluate(() => { window.server.network = 'busy' })
   await cabinet.getByRole('button', { name: 'Take 1 Plate biomass' }).click()
   await page.getByRole('button', { name: 'Confirm take' }).click()
   await page.evaluate(() => { window.server.network = 'up' })
   await page.getByRole('button', { name: 'Ask the server again' }).click()
-  await expect(cabinet.getByText('Plate biomass × 2')).toBeVisible()
+  await expect(row(cabinet, 'Plate biomass')).toContainText('×2')
 })
 
 test('Core fuel, repair and upgrade follow the server', async ({ page }, info) => {
@@ -136,7 +216,7 @@ test('a storage upgrade closes the storage until the ship has paid for it', asyn
   await expect(feedback(page)).toHaveText(/out of use until its upgrade is done/)
   await expect(cabinet.getByRole('button', { name: 'Take 1 Banded mineral' })).toBeDisabled()
   await page.evaluate(() => window.server.step(3600))
-  await expect(cabinet).toContainText('/ 75000 g')
+  await expect(cabinet).toContainText('/ 75 kg')
   await expect(cabinet.getByRole('button', { name: 'Take 1 Banded mineral' })).toBeEnabled()
 })
 

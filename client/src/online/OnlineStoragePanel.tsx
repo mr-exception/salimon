@@ -4,7 +4,7 @@ import { moveItems } from '../../../core/src/crafting/resourceGathering.ts'
 import { resourceInventoryUsage } from '../../../core/src/crafting/resourceInventory.ts'
 import type { CargoView, StorageView } from '../../../core/src/gameplay-network/protocol.ts'
 import type { ReactNode } from 'react'
-import { usage, type Location, type Selection } from '../itemInventory/ledger.ts'
+import type { Location, Selection } from '../itemInventory/ledger.ts'
 import { shipItemCatalog } from '../itemInventory/shipCatalog.ts'
 import { WholeItemStorageDialog } from '../ui/WholeItemStorageDialog.tsx'
 import { denialOf, inventoryOf, looseGear } from './cargo.ts'
@@ -45,7 +45,9 @@ export function StorageTransfer({ title, eyebrow, cargo, store, blocked, request
 }) {
   const player = side(playerId, cargo), cabinet = side(store.id, store)
   return <div className="online-panel"><WholeItemStorageDialog mode="transfer" title={title} eyebrow={eyebrow} catalog={shipItemCatalog} player={player} cabinet={cabinet}
-    playerUsage={cargo} cabinetAttachedGrams={store.grams - Number(usage(shipItemCatalog, cabinet).grams)} confirmTransfers blockedReason={blocked}
+    playerUsage={cargo} cabinetUsage={{ grams: store.grams, slots: store.slots }}
+    gearParts={id => [...cargo.gear ?? [], ...store.gear ?? []].flatMap(({ definitionId, location }) => location.kind === 'installed' && location.suitId === id ? [definitionId] : [])}
+    confirmTransfers blockedReason={blocked}
     feedback={<PanelFeedback state={{ ...state, blocked }} />} actions={<RetryAction requests={requests} state={state} />} onDismiss={onClose}
     cabinetDetails={details}
     onTransfer={(source, _destination, selection) => {

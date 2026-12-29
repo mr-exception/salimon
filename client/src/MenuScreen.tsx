@@ -5,7 +5,7 @@ import { Button, Dialog } from './ui/primitives.tsx'
 import { menuText } from './ui/interfaceText.ts'
 import './expedition-menu.css'
 
-/** The screen before play: wordmark, settings, credits and the About page around what the game offers first. */
+/** The screen before play of the local test game: wordmark, settings, credits and the About page around what the game offers first. */
 export function MenuScreen({ graphics, player, settings, headingRef, children, entries, after, dialogs, busy = false }: {
   graphics: ReturnType<typeof useWorldGraphics>
   player: ReturnType<typeof usePlayerPreferences>
@@ -41,9 +41,15 @@ export function MenuScreen({ graphics, player, settings, headingRef, children, e
         {settings}
       </Dialog>}
       {dialog === 'credits' && <Dialog open title={menuText.credits} initialFocus="heading" onDismiss={() => setDialog(undefined)}>
-        <p>Salimon is developed by the Salimon project contributors.</p>
-        <p><a href="https://github.com/mr-exception/salimon">Source code and contributors</a></p>
+        <Credits />
       </Dialog>}
       {dialogs}
     </main>
+}
+
+export function Credits() {
+  return <>
+    <p>Salimon is developed by the Salimon project contributors.</p>
+    <p><a href="https://github.com/mr-exception/salimon">Source code and contributors</a></p>
+  </>
 }

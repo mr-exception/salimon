@@ -12,12 +12,18 @@ For the current cross-project capability and integration summary, start with [de
 
 **Shipped client (#1219):** every address opens the online game, which requires a sign-in and a Core
 [set in the build](../architecture/backend/backend-b1-configuration.md#client-build-for-online-play). The start screen
-(`MenuScreen.tsx`) also has Settings, Credits and the About page. The [sign-in screens](../architecture/backend/client-migration-contract.md#sign-in-screens-1402)
-are in `client/src/authPreview`, and the draft policies at `/terms` and `/privacy` in `client/policies`. The [Deep Space redesign](../specifications/experience/player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28)
-is approved, with static artwork supplied, but the dedicated authentication/lobby/account/settings
-layouts are not implemented by the documentation/assets change. The build fails if the local game gets into it. The local
+([`OnlinePlay.tsx`](../../client/src/online/OnlinePlay.tsx)) also has Settings, Credits and the About page. The [sign-in screens](../architecture/backend/client-migration-contract.md#sign-in-screens-1402)
+are in `client/src/authPreview`, and the draft policies at `/terms` and `/privacy` in `client/policies`. The build fails if the local game gets into it. The local
 game that the rest of this page calls the default, normal or production route is a development and test build with its
 own entry in [`tests/offline`](../../client/tests/offline/main.tsx).
+
+**Menu look (#1415):** [`client/src/menu`](../../client/src/menu/MenuLayout.tsx) holds the layout, sections and entries of the
+[Deep Space menu](../specifications/experience/player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28).
+[`backgrounds.ts`](../../client/src/menu/backgrounds.ts) is the one owner of the three approved pictures. A page loads only its own picture
+and keeps working on a dark color without it. The start screen uses the look with the authentication picture. The separate
+sign-in, lobby, account and settings screens are not built yet. The local test game keeps its own menu (`MenuScreen.tsx`).
+Hosting keeps files below `/assets/` for a year, so a changed picture needs a new name. `npm run test:browser:menu` checks
+the built menu without Core, with answers that the [test](../../client/tests/menu/core.ts) gives itself.
 
 **Online client (#1217):** `client/src/online` owns the shared world.
 It uses the shared [message codec](../../core/src/gameplay-network/protocol.ts) and [walking step](../../core/src/movement/step.ts)

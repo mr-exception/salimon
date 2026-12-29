@@ -1,0 +1,74 @@
+/* The Deep Space look of the online menu. Everything is scoped to .menu-page: the game and the local test menu keep theirs. */
+.expedition-ui.menu-page {
+  --ui-void: #080e19;
+  --ui-panel: #15253b;
+  --ui-surface: #1d3650;
+  --ui-text: #e6edf5;
+  --ui-muted: #a9bccf;
+  --ui-active: #5cc8e8;
+  --menu-line: #5cc8e840;
+  --menu-edge: clamp(24px, 7vw, 150px);
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  align-items: safe center;
+  overflow: auto;
+  isolation: isolate;
+  background: var(--ui-void);
+}
+.menu-page__picture {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+/* Keeps text readable on the picture. Both layers disappear into the page color when the picture is missing. */
+.menu-page__picture::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #080e19e0, #080e19a6 34rem, transparent 60rem);
+}
+.menu-page__content {
+  box-sizing: border-box;
+  width: min(calc((100vw - var(--menu-edge)) / var(--expedition-scale, 1)), 33rem);
+  margin-left: var(--menu-edge);
+  padding: 32px 32px 32px 0;
+  zoom: var(--expedition-scale, 1);
+}
+.menu-page h1 { margin: 0 0 28px; }
+.menu-page h1 img { display: block; inline-size: min(100%, 400px); block-size: auto; }
+.menu-page h2 { color: var(--ui-text); letter-spacing: 0; text-transform: none; }
+.menu-page :is(h1, h2):focus { outline: none; }
+.menu-page a:not(.ui-button) { color: var(--ui-active); }
+.menu-page :is(label, small) { color: var(--ui-muted); }
+
+.expedition-ui.menu-page :is(.ui-panel, .ui-dialog) { border-color: var(--menu-line); }
+.expedition-ui.menu-page .ui-panel { padding: var(--ui-space-6); background: color-mix(in srgb, var(--ui-panel) 90%, transparent); }
+.expedition-ui.menu-page .ui-panel + .menu-nav { margin-top: var(--ui-space-6); }
+.expedition-ui.menu-page .ui-dialog::backdrop { background: #080e19cc; }
+.expedition-ui.menu-page .ui-eyebrow { color: var(--ui-active); }
+
+.expedition-ui.menu-page .ui-button--primary:not([aria-disabled=true], :disabled) { background: var(--ui-active); color: var(--ui-void); font-weight: 600; }
+.expedition-ui.menu-page .ui-button--primary:hover:not([aria-disabled=true], :disabled) { background: #92dcf1; }
+.expedition-ui.menu-page .ui-button--secondary { border-color: #5cc8e880; background: #15253bd9; }
+.expedition-ui.menu-page .ui-button--secondary:hover:not([aria-disabled=true], :disabled) { border-color: var(--ui-active); background: var(--ui-surface); }
+.expedition-ui.menu-page .ui-button:is([aria-disabled=true], :disabled) { border-color: var(--ui-muted); background: var(--ui-void); }
+
+.menu-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-2); width: min(100%, 17rem); }
+.menu-nav .ui-button { width: 100%; text-align: left; }
+.menu-nav > a { justify-self: start; min-height: 44px; align-content: center; }
+
+.expedition-ui.menu-page[data-interface-motion="off"] { --ui-press-time: 0ms; --ui-hover-time: 0ms; }
+
+/* On a narrow window the form matters more than the picture. */
+@media (max-width: 760px) {
+  .menu-page__picture::after { background: #080e19c7; }
+  .menu-page__content { width: calc(100vw / var(--expedition-scale, 1)); margin: 0; padding: 24px 16px; }
+}
+@media (forced-colors: active) {
+  .menu-page__picture { display: none; }
+}

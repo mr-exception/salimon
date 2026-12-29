@@ -33,3 +33,6 @@
 @media (prefers-reduced-motion: reduce) {
   .expedition-ui { --ui-press-time: 0ms; --ui-hover-time: 0ms; --ui-panel-time: 0ms; }
 }
+/* The player's interface scale. Each screen applies it where it can zoom. */
+.expedition-ui[data-ui-scale="115"] { --expedition-scale: 1.15; }
+.expedition-ui[data-ui-scale="125"] { --expedition-scale: 1.25; }

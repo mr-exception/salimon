@@ -239,7 +239,7 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   await travel(finder, [spot[0] + (spot[0] > 0 ? -1 : 1), spot[1]])
   await finder.page.getByRole('button', { name: 'Search dropped belongings' }).click()
   const loot = dialog(finder, 'Dropped belongings'), answer = loot.getByLabel('Server feedback')
-  await expect(loot).toContainText(/Grade: Uncommon · 6 d 23 h left/)
+  await expect(loot.getByRole('list', { name: 'Grade and lifetime' })).toHaveText(/Grade\s*Uncommon.*6 d 23 h left/)
   await loot.getByRole('button', { name: `Take ${dropped} Banded mineral` }).click()
   await expect(answer).toHaveText(`You took ${dropped} Banded mineral.`)
   await finder.page.screenshot({ path: info.outputPath('loot-900x600.png') })
@@ -259,7 +259,7 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   await equipment.getByRole('button', { name: 'Close Equipment' }).click()
   await finder.page.getByRole('button', { name: 'Search dropped belongings' }).click()
   await expect(loot).toContainText('Banded mineral × 1')
-  await expect(loot).toContainText(/Grade: Common · 23 h 5\d min left/)
+  await expect(loot.getByRole('list', { name: 'Grade and lifetime' })).toHaveText(/Grade\s*Common.*23 h 5\d min left/)
   expect(carried(finder, 'mineral')).toBe(dropped - 1)
 
   // The loser comes back in its pod with nothing.

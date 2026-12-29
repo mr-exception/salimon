@@ -255,6 +255,17 @@ weight and slots, then carried items. It stacks into one column like the pod pan
 - `online/ItemQuantity.tsx` is the shared row to drop, take or offer some of one kind of item. Use it inside `PanelRows`.
 - Set `--ui-row-icon` where the art of gear stands in place of an outline icon.
 
+## Dropped belongings layout (#1441)
+
+Left: each container within reach with its mass, grade and lifetime, then its items and gear. Right: the carried weight, slots,
+items and gear, only to read. Inside a wreck the wreck comes first with the one grade and lifetime that everything in it shares.
+
+- The lifetime follows Core's time from the last snapshot (`online/lifetime.ts`). `LifetimeRows` shows it in a panel, and
+  `Lifetime` in one line of the nearby interaction. Without a connection both say that it is what was last seen.
+- A container keeps its number while the panel is open. When everything is gone, the panel lists the possible causes, because Core does not name one.
+- Items that fit only in part say for how many there is room. The focus returns to the dialog when what it was on is taken.
+- `online/LooseGear.tsx` and `ItemRow` in `online/ItemQuantity.tsx` are the shared rows of gear and items that can change hands, also for the trade.
+
 ## Stasis Transfer layout (#1446)
 
 Left: the character's own code with its expiry, and the actions to replace or cancel it. The time left and the expired state follow

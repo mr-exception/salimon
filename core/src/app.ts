@@ -15,11 +15,14 @@ import { authAbuse } from './auth/abuse'
 import { AuthWork, authAdmission, providerBudget, type AuthLoadLimits } from './auth/load'
 import { limitPasswordWork, pwnedPasswordsRange } from './auth/password'
 import { turnstileSiteverify, turnstileValidator } from './auth/turnstile'
+import { utcClock } from './accounts/lifecycle'
 import { openAccountRepository } from './accounts/repository'
 import { googleProvider } from './oidc/provider'
 import { embeddedMail, loadEmbeddedMailConfig, type EmbeddedMail } from './mail/embedded'
 import { createOutbox } from './mail/outbox'
 import { ACCOUNT_SESSIONS, RECOVERY_SINK, SESSION_ORIGINS, SessionController } from './sessions/controller'
+import { databaseAccess } from './sessions/access-feed'
+import { liveAccess } from './sessions/live-access'
 import { accountSessions, type SessionOptions } from './sessions/service'
 import { ACCOUNT_PASSWORDS, PASSWORD_API_ORIGIN, PasswordController } from './passwords/controller'
 import { accountPasswords, type PasswordOptions } from './passwords/service'
@@ -196,6 +199,7 @@ async function assembleApp(
     throw new Error('OIDC requires the local session repository')
   }
   let gameplayGateway: ReturnType<typeof attachGameplayGateway> | undefined
+  let access: ReturnType<typeof liveAccess> | undefined
   const module: DynamicModule = {
     module: CoreModule,
     controllers: [HealthController],
@@ -212,7 +216,10 @@ async function assembleApp(
     }),
   } })
   if (gameplay) module.providers!.push({ provide: Symbol('Gameplay transport'), useValue: {
-    beforeApplicationShutdown: () => gameplayGateway?.close(),
+    beforeApplicationShutdown: async () => {
+      gameplayGateway?.close()
+      await access?.close()
+    },
   } })
   if (runtime) module.providers!.push({ provide: RUNTIME_AUTH, useValue: { onApplicationShutdown: runtime.close } })
   // This phase of the shutdown ends before the one that closes the accounts.
@@ -297,13 +304,19 @@ async function assembleApp(
       useGlobalPrefix: true, raw: ['json'], swaggerOptions: { supportedSubmitMethods: [] },
     })
   }
-  if (gameplay && simulation) {
+  if (gameplay && simulation && sessions) {
     const authority = gameplay.authority
     const sessionService = app.get<Awaited<ReturnType<typeof accountSessions>>>(ACCOUNT_SESSIONS)
     try {
+      const { repository, clock = utcClock } = sessions, { revalidateMs, ownerRequestMs } = gameplay.limits
+      const live = access = liveAccess({ source: databaseAccess(repository.database, clock), clock, listen: repository.onAccessChange,
+        revalidateMs, timeoutMs: ownerRequestMs })
       gameplayGateway = attachGameplayGateway(app.getHttpServer(), {
         limits: gameplay.limits, origins: config.corsOrigins,
-        authenticate: sessionService.context,
+        authenticate: async token => {
+          const claims = sessionService.claims(token)
+          return claims && live.open(claims)
+        },
         // Traefik forwards an upgrade over TLS as `wss`.
         secure: request => (request.socket instanceof TLSSocket && request.socket.encrypted) ||
           (['https', 'wss'].includes(String(request.headers['x-forwarded-proto'])) &&

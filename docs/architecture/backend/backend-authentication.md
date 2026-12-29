@@ -35,6 +35,33 @@ JWT access lifetime 6h; random opaque hashed refresh token rolling 7d from rotat
 
 Google uses authorization-code OIDC with state, nonce, PKCE, verified issuer/audience/subject/expiry, minimal openid/email/profile scopes. No Google access/refresh token retention or profile photo import. Generic provider interface, unique issuer/provider subject. Explicit link/unlink with recent authentication; never remove last login method; Google email changes do not alter Salimon email. No automatic matching-email linking. Do not expose OAuth codes/tokens in logs or redirects.
 
+### Live access of connected players (#1470)
+
+A connected player gets up to 30 snapshots a second. Core therefore reads the session and the account once at the connection and then keeps
+[their access](../../../core/src/sessions/live-access.ts) in memory: the two IDs, the end of the access token, of the session and of the verification period.
+It keeps no token. Snapshots and commands ask this record, and it answers `allowed`, `denied` or `uncertain`.
+
+| What can change access | How Core learns it | How soon |
+| --- | --- | --- |
+| Logout, logout everywhere, suspension, password or address change, reset, unlinking, deletion, verification, the end of an unverified account, a replayed refresh token | The transaction [announces the account](../../../core/src/accounts/access-changes.ts) before it writes | Before the change is visible. Access is `uncertain` until the transaction has ended and a new reading has answered |
+| A change by another process or by an operator | [Change streams](../../../core/src/sessions/access-feed.ts) on `accounts` and `sessions` | Asynchronously, usually within milliseconds, and at the latest with the next batch |
+| The end of the token, the session or the verification period | The time in the record | At once. A reading can confirm a session that was refreshed, but it never extends the token |
+
+- **One batch reads everybody** every `revalidateMs` (5 seconds): two queries by `_id` for up to 256 connections. The number of snapshots does not matter.
+  Readings never overlap, and everything that becomes due meanwhile shares the next one.
+- **A reading counts only when nothing changed since it began.** A connection is registered before its first reading, and the streams are open before any reading counts.
+- **Uncertain means closed.** Nothing goes out and no command goes in while a transaction holds the account, after a failed reading, while a change stream is lost or silent,
+  or when the last answer is older than two intervals plus `ownerRequestMs` (20 seconds with the example settings). The player waits for at most `ownerRequestMs` and then loses the connection with code 1013, which D1
+  treats as an outage of Core. A new connection gets 503. Access returns only with a fresh reading after the streams are open.
+- **Durable gameplay does not use this record.** `lockGameplaySession` still checks the session and the account inside each transaction.
+- **New code that takes access away** must call `changesAccess` in its repository transaction before it writes.
+
+The streams select only `status`, `emailVerifiedAt`, `verificationDeadline`, `revokedAt`, `expiresAt`, deletions and replacements. The revisions that each gameplay write
+raises never reach Core. MongoDB needs `find` and `changeStream` on these two collections. The role `readWrite` on the database includes both.
+
+Measured on one machine with 32 connections and an interval of one second: 960 snapshots a second caused 2 queries and 64 documents each second, so 0.4 queries and 12.8
+documents a second at five seconds. External changes closed the access after 4 to 8 ms.
+
 ## Browser sign-in and Google continuation (owner-approved target, 2026-12-28)
 
 **Delivery boundary:** this changed the online client and account-preview experience after B8. It is implemented and not yet qualified with the real Google. Core offers the [same-tab return and the pending status](../../../core/B1-validation.md#same-tab-google-return-1400) and [signs a new account in](../../../core/B1-validation.md#session-after-google-registration-1401), and the client has the [screens](client-migration-contract.md#sign-in-screens-1402). The normal sign-in screen and the optional account preview share the following flow.

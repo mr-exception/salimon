@@ -82,14 +82,18 @@ async function reject(url, token, options, status) {
   ws.terminate()
 }
 
+/** Access that lasts until the test takes it away. */
+function grant(accountId, sessionId, gone = () => false) {
+  return { accountId, sessionId, access: () => gone() ? 'denied' : 'allowed', settled: async () => {}, onDenied() {}, release() {} }
+}
+
 async function localGateway(t, settings = {}, { authenticate, trustProxy } = {}) {
   const server = createServer()
   const owner = ownerFixture()
   const revoked = new Set()
   const gateway = attachGameplayGateway(server, {
     origins: [origin], limits: { ...limits, ...settings }, authority: owner.authority,
-    authenticate: authenticate ?? (async token => token.startsWith('session:') && !revoked.has(token)
-      ? { accountId: 'account', sessionId: token, gameplayAccess: true } : null),
+    authenticate: authenticate ?? (async token => token.startsWith('session:') && !revoked.has(token) ? grant('account', token, () => revoked.has(token)) : null),
     ...(trustProxy && { clientAddress: request => clientAddress(request, trustProxy) }),
   })
   t.after(() => new Promise(resolve => {
@@ -176,6 +180,42 @@ test('reconnect replaces pending work, revocation closes idle sockets and outage
   await reject(fixture.url, 'session:five', {}, 503)
 })
 
+test('uncertain access holds everything back, and ends the connection only when it lasts', async t => {
+  let access = 'allowed', opened = 0, settle = Promise.withResolvers(), denied
+  const released = new Set()
+  const { url, inputs, gateway } = await localGateway(t, { ownerRequestMs: 150 }, { authenticate: async (_, id = ++opened) => ({ accountId: 'account', sessionId: 'session',
+    access: () => access, settled: () => settle.promise, onDenied(listener) { denied = listener }, release() { released.add(id) } }) })
+  const player = open(url)
+  await connected(player)
+  access = 'uncertain'
+  const before = player.messages.length
+  gateway.publish()
+  player.ws.send(command('1'))
+  await delay(60)
+  assert.equal(player.messages.length, before)
+  assert.equal(inputs.length, 0)
+  access = 'allowed'
+  settle.resolve()
+  await until(() => player.messages.some(message => message.kind === 'receipt'))
+  assert.equal(inputs.length, 1)
+
+  // An idle player whose access ends hears it at once.
+  access = 'denied'
+  denied()
+  assert.equal(await player.closed, 1008)
+  access = 'allowed'
+  const last = open(url)
+  await connected(last)
+  access = 'uncertain'
+  settle = Promise.withResolvers()
+  assert.equal(await last.closed, 1013)
+  assert.equal(released.size, 2)
+  // Access that a refused connection had opened is given back too.
+  access = 'allowed'
+  open(url, 'session:one', { protocol: 'salimon.gameplay.v1' })
+  await until(() => released.size === 3)
+})
+
 test('a page of another version is told so without replacing the current one', { timeout: 10_000 }, async t => {
   const { url, inputs } = await localGateway(t)
   await reject(url, 'invalid', { protocol: 'salimon.gameplay.v1' }, 401)
@@ -236,7 +276,7 @@ function accounts() {
     seen.push(token)
     await held.get(token)?.promise
     const [accountId, sessionId] = token.split(':')
-    return sessionId ? { accountId, sessionId, gameplayAccess: true } : null
+    return sessionId ? grant(accountId, sessionId) : null
   } }
 }
 const connected = client => until(() => client.messages.some(message => message.kind === 'snapshot'))

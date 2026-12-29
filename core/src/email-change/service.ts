@@ -1,3 +1,4 @@
+import { changesAccess } from '../accounts/access-changes'
 import { accessibleAccount, utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
@@ -72,6 +73,7 @@ export function accountEmailChanges(
           if (!await actions.consume(token, { ...context, purpose: 'email-change', addressKey: pending.addressKey }, session)) {
             return false
           }
+          changesAccess(context.accountId, session)
           await accounts.updateOne(activeAccount(context), {
             $set: { emailKey: pending.addressKey, emailVerifiedAt: now },
             $unset: { nextVerificationReminderAt: 1, verificationMailRequestedAt: 1 },

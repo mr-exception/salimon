@@ -42,7 +42,9 @@ test('access tokens use the current key, accept retired verification keys and en
   const options = { issuer, audience, activeKeyId: 'next', privateKey: next.privateKey, publicKeys }
   const rotated = accessTokens(options)
   const previous = initial.sign('account-id', 'session-id')
-  assert.deepEqual(rotated.verify(previous), { accountId: 'account-id', sessionId: 'session-id' })
+  const { expiresAt, ...claims } = rotated.verify(previous)
+  assert.deepEqual(claims, { accountId: 'account-id', sessionId: 'session-id' })
+  assert.ok(Math.abs(expiresAt - Date.now() - 6 * 3_600_000) < 5000)
   assert.equal(accessTokens({ ...options, publicKeys: new Map([['next', next.publicKey]]) }).verify(previous), null)
   assert.equal(accessTokens({ ...options, audience: 'wrong' }).verify(previous), null)
   assert.equal(accessTokens({ ...options, issuer: issuer + '/wrong' }).verify(previous), null)

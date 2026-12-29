@@ -1,4 +1,5 @@
 import type { ClientSession } from 'mongoose'
+import { changesAccess } from './access-changes'
 import { unverifiedAccount, utcClock, type Clock } from './lifecycle'
 import type { openAccountRepository } from './repository'
 
@@ -24,6 +25,7 @@ export async function eraseAccountRecords({ identities, oidcFlows, sessions, ref
 
 /** End one unverified account and free its name and address. False if it is verified, suspended or gone by now. */
 export async function endUnverifiedAccount(models: Models, filter: { _id: string; emailKey?: string }, session: ClientSession) {
+  changesAccess(filter._id, session)
   const account = await models.accounts.findOneAndDelete({ ...filter, ...unverifiedAccount }, { session }).lean()
   if (!account) return false
   await models.reservations.deleteOne({ _id: account.usernameKey }, { session })

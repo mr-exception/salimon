@@ -42,7 +42,7 @@ export function accessTokens(config: {
         })
         if (typeof payload === 'string' || typeof payload.exp !== 'number' || typeof payload.sub !== 'string' ||
           !validId(payload.sub) || typeof payload.sid !== 'string' || !validId(payload.sid)) return null
-        return { accountId: payload.sub, sessionId: payload.sid }
+        return { accountId: payload.sub, sessionId: payload.sid, expiresAt: payload.exp * 1000 }
       } catch { return null }
     },
   }

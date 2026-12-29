@@ -1,5 +1,6 @@
 import { createHash, createHmac } from 'node:crypto'
 import type { ClientSession } from 'mongoose'
+import { changesAccess } from '../accounts/access-changes'
 import { accessibleAccount, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
 import { endIfExpired } from '../accounts/provisional'
 import type { openAccountRepository } from '../accounts/repository'
@@ -253,6 +254,7 @@ export function localOidc(
         }).session(session)
         if (!hasAnotherEnabledIdentity) return false
         await identities.deleteOne({ _id: identity._id, accountId: context.accountId }, { session })
+        changesAccess(context.accountId, session)
         await sessionRows.updateMany({ accountId: context.accountId, identityId: identity._id, revokedAt: null }, {
           $set: { revokedAt: clock.now() },
         }, { session })

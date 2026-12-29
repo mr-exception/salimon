@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import type { ClientSession } from 'mongoose'
 import { recoveryIngress } from '../accounts/recovery-ingress'
+import { changesAccess } from '../accounts/access-changes'
 import { accessibleAccount, normalizeEmail, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
@@ -109,6 +110,7 @@ export function accountLifecycle(
         // For an unverified address, email possession alone cannot reactivate a
         // previously claimed account. Issue separate proof to the recent session.
         const recoveryProof = account.emailVerifiedAt ? undefined : randomToken()
+        changesAccess(context.accountId, session)
         await accounts.updateOne(active, {
           $set: { status: 'deleted', deletionDeadline, ...(recoveryProof && { deletionProofHash: hashToken(recoveryProof) }) },
           $unset: { nextVerificationReminderAt: 1, verificationMailRequestedAt: 1, ...(!recoveryProof && { deletionProofHash: 1 }) },
@@ -146,6 +148,7 @@ export function accountLifecycle(
         const eligible = { ...filter, ...recoverable(now), emailVerifiedAt: snapshot.emailVerifiedAt ?? null,
           deletionProofHash: snapshot.deletionProofHash ?? null, deletionDeadline: { $gt: now, $eq: snapshot.deletionDeadline } }
         if (!await accounts.exists(eligible).session(session) || !await actions.consume(token, binding, session)) return false
+        changesAccess(binding.accountId, session)
         await accounts.updateOne(eligible, {
           $set: { status: 'active', emailVerifiedAt: snapshot.emailVerifiedAt ?? now, ...(passwordHash && { passwordHash }) },
           $unset: { deletionDeadline: 1, deletionProofHash: 1 }, $inc: { sessionRevision: 1 },

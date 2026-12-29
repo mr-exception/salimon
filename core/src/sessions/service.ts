@@ -1,6 +1,7 @@
 import type { ClientSession } from 'mongoose'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { hash } from '@node-rs/argon2'
+import { changesAccess } from '../accounts/access-changes'
 import { accessibleAccount, accountEligibility, normalizeEmail, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
@@ -49,15 +50,16 @@ export async function accountSessions(options: SessionOptions) {
   async function context(access: string) {
     const claims = jwt.verify(access)
     if (!claims) return null
+    const { accountId, sessionId } = claims
     const now = clock.now()
-    const session = await sessions.findOne({ _id: claims.sessionId, accountId: claims.accountId, ...liveSession(now) })
+    const session = await sessions.findOne({ _id: sessionId, accountId, ...liveSession(now) })
       .select('createdAt').lean()
     if (!session) return null
-    const account = await accounts.findOne(activeAccount(claims.accountId)).lean()
+    const account = await accounts.findOne(activeAccount(accountId)).lean()
     if (!account) return null
     const { verificationDeadline, emailVerifiedAt, username } = account
     return {
-      ...claims, authenticatedAt: session.createdAt, csrf: csrfFor(claims.sessionId), username, verificationDeadline, emailVerified: !!emailVerifiedAt,
+      accountId, sessionId, authenticatedAt: session.createdAt, csrf: csrfFor(sessionId), username, verificationDeadline, emailVerified: !!emailVerifiedAt,
       ...accountEligibility({ verificationDeadline, emailVerifiedAt, status: 'active' }, now),
     }
   }
@@ -75,6 +77,8 @@ export async function accountSessions(options: SessionOptions) {
 
   return {
     context,
+    /** What a signed access token says. It proves nothing about the session or the account now. */
+    claims: jwt.verify,
     /** The first session of an account that the same transaction creates. Nothing else can hold that account yet. */
     openRegistered(accountId: string, identityId: string, session: ClientSession) {
       return createSession(accountId, session, identityId)
@@ -158,6 +162,7 @@ export async function accountSessions(options: SessionOptions) {
         if (receipt.requestHash === requestHash && +now - +receipt.consumedAt < duplicateGrace) {
           return { kind: 'conflict' } as const
         }
+        changesAccess(receipt.accountId, session)
         const revoked = await sessions.updateMany({
           accountId: receipt.accountId, familyId: receipt.familyId, revokedAt: null,
         }, { $set: { revokedAt: now } }, { session })
@@ -177,11 +182,15 @@ export async function accountSessions(options: SessionOptions) {
     },
 
     async revoke(accountId: string, sessionId: string) {
-      await sessions.updateOne({ _id: sessionId, accountId, revokedAt: null }, { $set: { revokedAt: clock.now() } })
+      await repository.transaction(async session => {
+        changesAccess(accountId, session)
+        await sessions.updateOne({ _id: sessionId, accountId, revokedAt: null }, { $set: { revokedAt: clock.now() } }, { session })
+      })
     },
 
     async revokeAll(accountId: string) {
       await repository.transaction(async session => {
+        changesAccess(accountId, session)
         const locked = await accounts.updateOne(activeAccount(accountId), { $inc: { sessionRevision: 1 } }, { session })
         if (locked.matchedCount) await sessions.updateMany({ accountId, revokedAt: null }, { $set: { revokedAt: clock.now() } }, { session })
       })
@@ -192,6 +201,7 @@ export async function accountSessions(options: SessionOptions) {
 // Internal administrative capability. The local HTTP composition does not expose it.
 export function suspendAccount(repository: Repository, accountId: string, clock: Clock = utcClock) {
   return repository.transaction(async session => {
+    changesAccess(accountId, session)
     const changed = await repository.models.accounts.updateOne({ _id: accountId, status: 'active' }, {
       $set: { status: 'suspended' },
     }, { session })

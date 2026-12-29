@@ -108,7 +108,8 @@ SNS consumer and explicit account migration. Use separate database
 identities for each process against the same isolated staging database.
 Give the migration identity index-management privileges and keep it out of
 the running services. Restrict the SNS consumer to index metadata reads and
-suppression/outbox writes. Give SES permissions only to the mail worker.
+suppression/outbox writes. The live Core needs `find` and `changeStream` on
+`accounts` and `sessions` for [live access](backend-authentication.md#live-access-of-connected-players-1470). `readWrite` includes both. Give SES permissions only to the mail worker.
 Provision shared mail and abuse keys where the runbook requires them.
 
 For the private launch the owner chose one Core application that also runs the

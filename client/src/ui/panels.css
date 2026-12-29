@@ -40,7 +40,8 @@
   --ui-accent-length: 56px;
   border-radius: var(--ui-cut);
 }
-.expedition-ui :is(.ui-transfer-surface--inventory, .ui-dialog--overlay.ui-dialog--equipment) { --ui-accent: var(--ui-active); }
+.expedition-ui .ui-transfer-surface--inventory { --ui-accent: var(--ui-active); }
+.expedition-ui .ui-dialog--overlay.ui-dialog--equipment { --ui-accent: var(--ui-active); }
 /* What is inside a shell has its own edges, without the accent of the shell. */
 .expedition-ui :is(.ui-section, .ui-context, .ui-dialog--overlay .ui-panel), .expedition-ui :is(.ui-dialog--equipment, .ui-panel--equipment, .ui-context) .ui-button {
   --ui-accent: initial;

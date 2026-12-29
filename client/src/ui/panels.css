@@ -87,7 +87,7 @@
 .expedition-ui .ui-dialog--wide > * { flex: none; }
 /* The padding leaves room for the focus rings at the edges of the scroll region. */
 .expedition-ui .ui-dialog--wide > .ui-dialog-content { flex: 0 1 auto; min-height: 0; overflow: auto; margin: -6px; padding: 6px; }
-.expedition-ui .ui-dialog--wide > .ui-warning-summary { margin-bottom: var(--ui-space-4); }
+.expedition-ui :is(.ui-dialog--wide, .ui-dialog--transfer-wide .ui-transfer-surface) > .ui-warning-summary { margin-bottom: var(--ui-space-4); }
 .expedition-ui .ui-dialog--wide .ui-dialog-feedback { position: static; padding: 0; background: none; }
 .expedition-ui .ui-dialog--wide .ui-dialog-feedback > * { margin: var(--ui-space-4) 0 0; }
 .expedition-ui .ui-dialog-actions:empty { display: none; }

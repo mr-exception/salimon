@@ -279,11 +279,11 @@ export function createScene(canvas: HTMLCanvasElement) {
         if (foreground && foreground.object.id !== object.id) return []
         return [{ id: object.id, label: object.label, ...projected, object }]
       })
-      // Of ships and wrecks that would write over each other, only one keeps its label. The selected one goes first.
+      // Of labels that would write over each other, only one stays: the selected object, then the own ship, then planets, stars and stations.
       const markers: Marker[] = []
-      const rank = ({ object }: { object: VisibleObject }) => object.id === world.ship.id || object.kind !== 'ship' ? 0 : object.id === view.selectedId ? 1 : 2
-      for (const { object, ...marker } of [...inFront].sort((a, b) => rank(a) - rank(b))) {
-        if (rank({ object }) < 2 || !markers.some(({ left, top }) =>
+      const rank = ({ object }: { object: VisibleObject }) => object.id === view.selectedId ? 0 : object.id === world.ship.id ? 1 : object.kind !== 'ship' ? 2 : 3
+      for (const { object: _, ...marker } of [...inFront].sort((a, b) => rank(a) - rank(b))) {
+        if (!markers.some(({ left, top }) =>
           Math.abs(left - marker.left) / 100 * width < 150 && Math.abs(top - marker.top) / 100 * height < 18)) markers.push(marker)
       }
       const body = siteBody(world, site)

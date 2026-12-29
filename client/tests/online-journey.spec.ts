@@ -112,6 +112,61 @@ test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core',
   expect(await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)).toBe(localSave)
 })
 
+test('a player crafts gear and repairs a worn suit at the bench, through an outage and without energy for a while', async ({ browser }, info) => {
+  const player = await join(browser, 'Tailor', { width: 1280, height: 720 })
+  const { page } = player, aboard = home(player), bench = dialog(player, 'Gear Crafting Bench'), answer = bench.getByLabel('Server feedback')
+  const claim = bench.getByRole('button', { name: 'Claim output' }), machine = bench.getByRole('status', { name: 'Machine status' })
+  const gear = () => self(player).cargo!.gear ?? [], suit = gear().find(({ definitionId }) => definitionId === 'suit:basic')!
+  /** Change the stored world while Core is down. */
+  const meanwhile = async (...changes: object[]) => {
+    await server(player, false)
+    for (const data of changes) expect((await page.request.post('/server/core', { data })).ok()).toBe(true)
+    await server(player, true)
+    await live(player)
+  }
+  const free = (freeJ: number) => ({ charge: { shipId: self(player).ship!.id, freeJ } })
+  await gather(player, 'mineral', 'Banded mineral', 2)
+  const mined = carried(player, 'mineral')
+  await meanwhile({ wearGear: { gearId: suit.id, remaining: '700/1' } })
+  await travel(player, aboard(spots.bench))
+  await page.keyboard.press('i')
+  await dialog(player, 'Equipment').getByRole('button', { name: 'Take off' }).click()
+  await expect(dialog(player, 'Equipment').getByLabel('Server feedback')).toHaveText(/moved to your inventory/)
+  await dialog(player, 'Equipment').getByRole('button', { name: 'Close Equipment' }).click()
+  await page.getByRole('button', { name: 'Open Gear Crafting Bench' }).click()
+
+  await test.step('craft a module, which pauses without energy and goes on after it', async () => {
+    await bench.getByRole('radio', { name: 'Radiation module · Tier 1' }).check()
+    await bench.getByRole('button', { name: 'Start gear crafting' }).click()
+    await expect(answer).toHaveText('Radiation module · Tier 1 started.')
+    expect(carried(player, 'mineral')).toBe(mined - 1)
+    await meanwhile(free(0))
+    await expect(machine).toHaveText('Error: Paused · not enough energy')
+    await page.screenshot({ path: info.outputPath('bench-paused-1280x720.png') })
+    await expect(claim).toHaveCount(0)
+    await meanwhile(free(3e10))
+    await expect(claim).toBeEnabled({ timeout: 40_000 })
+    await claim.click()
+    await expect.poll(() => gear().filter(({ definitionId }) => definitionId === 'module:radiation:t1').length).toBe(1)
+  })
+
+  await test.step('repair the suit by a chosen amount', async () => {
+    await bench.getByRole('tab', { name: 'Repair' }).click()
+    await bench.getByLabel('HP to restore').fill('200')
+    await expect(bench).toContainText('restores 200 HP, to 900 / 1000 HP')
+    await page.screenshot({ path: info.outputPath('bench-repair-1280x720.png') })
+    await bench.getByRole('button', { name: 'Start repair' }).click()
+    await expect(answer).toHaveText('Repair started.')
+    // The bench holds the suit with the module in it.
+    expect(gear().map(({ definitionId }) => definitionId)).toEqual(['module:radiation:t1'])
+    expect(carried(player, 'mineral')).toBe(mined - 2)
+    await expect(claim).toBeEnabled({ timeout: 40_000 })
+    await claim.click()
+    await expect(answer).toHaveText('Repaired gear moved to your inventory.')
+    expect(gear().find(({ id }) => id === suit.id)).toMatchObject({ remaining: '900/1', location: { kind: 'inventory' } })
+  })
+})
+
 test('a new player gets tips, completes them by playing and finds them again in the help', async ({ browser }, info) => {
   const player = await join(browser, 'Learner', { width: 1280, height: 800 })
   const { page } = player

@@ -180,6 +180,10 @@ and `topDownFrames.walkingFrames` own physical chart handoff and Scout projectio
 putting baseline caches into saves. `tests/streaming.spec.ts` owns built keyboard
 out/back/reopen evidence; see [surface contracts](browser-planet-surface.md#continuous-regional-walking-and-cache-849).
 
+Industrial panel frames and controls (#1436): `ui/panels.tsx` and `ui/panels.css` own the chamfered look, columns, sections,
+rows, capacity, tabs and context surfaces. `tests/ui-panels.html` is their gallery. See the
+[style guide](../specifications/experience/hud-ui-style-guide.md#industrial-panel-primitives-1436).
+
 Browser cross-view interaction/feedback (#830): `ui/interaction.ts` owns utility
 and modal Escape ordering and safe focus return; `ui/Feedback.tsx` and
 `ui/feedback.ts` own accessible priority/deduplication and modal warning mirrors.

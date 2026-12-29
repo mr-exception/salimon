@@ -292,12 +292,12 @@ for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]]) {
       const box = el.getBoundingClientRect(), style = getComputedStyle(el)
       const input = el.querySelector('input')!
       // WCAG relative luminance, using opaque shared token inks/surfaces.
-      const luminance = (rgb: string) => rgb.match(/[\d.]+/g)!.slice(0, 3).map(Number).map(n => n / 255).map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4).reduce((sum, n, i) => sum + n * [.2126, .7152, .0722][i]!, 0)
+      const luminance = (rgb: string) => rgb.match(/[\d.]+/g)!.slice(0, 3).map(Number).map(n => rgb.startsWith('color(') ? n : n / 255).map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4).reduce((sum, n, i) => sum + n * [.2126, .7152, .0722][i]!, 0)
       const contrast: Record<string, number> = {}
       for (const token of ['--ui-text', '--ui-muted', '--ui-active', '--ui-mechanical', '--ui-danger']) {
         const probe = document.createElement('span'); probe.style.color = `var(${token})`; el.append(probe)
         const ink = luminance(getComputedStyle(probe).color); probe.remove()
-        const background = luminance(getComputedStyle(input.closest('.ui-transfer-surface')!).backgroundColor)
+        const background = luminance(getComputedStyle(input.closest('.ui-transfer-surface')!).getPropertyValue('--ui-fill'))
         contrast[token] = (Math.max(ink, background) + .05) / (Math.min(ink, background) + .05)
       }
       return { box: { x:box.x, y:box.y, width:box.width, height:box.height }, scrollHeight:el.scrollHeight, clientHeight:el.clientHeight,

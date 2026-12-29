@@ -687,6 +687,8 @@ and feedback components. `?context=planet` or `?context=space` isolates a deskto
 state board: idle/active/hover/focus, disabled-with-reason, pending, confirmation,
 error, warning, terminal and empty/full inventory. The query-free overview remains
 scrollable. Fixture readings are illustrative; they cannot issue gameplay commands.
+`/tests/ui-panels.html` shows the [industrial panel frames](../docs/specifications/experience/hud-ui-style-guide.md#industrial-panel-primitives-1436)
+over captures of the ground and of space (`?scene=space`, `?scale=125`). `npm run test:browser -- --project=ui` checks it.
 
 `npm run test:ui` uses the existing Playwright configuration, vendored fonts,
 fixed clock, DPR 1 and strict unmasked pixel comparator at **960×600, 1280×720 and

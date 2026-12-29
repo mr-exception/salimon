@@ -1,0 +1,173 @@
+/* The chamfered industrial look of in-game equipment. It reaches only equipment dialogs, equipment panels,
+ * transfer surfaces and context surfaces: the menu and the account pages share the plain controls and keep theirs. */
+@property --ui-fill { syntax: '<color>'; inherits: false; initial-value: transparent; }
+@property --ui-line { syntax: '<color>'; inherits: false; initial-value: transparent; }
+
+.expedition-ui {
+  --ui-shell: color-mix(in srgb, var(--ui-void) 60%, var(--ui-panel));
+  --ui-band: color-mix(in srgb, var(--ui-panel) 65%, var(--ui-surface));
+  --ui-edge: color-mix(in srgb, var(--ui-active) 45%, var(--ui-surface));
+}
+
+/* A chamfer is painted, never clipped: hit areas, focus rings and scroll regions keep the whole box.
+ * The transparent border appears when the system forces its own colors, which drops the paint. */
+.expedition-ui :is(
+  .ui-dialog--equipment:not(.ui-dialog--equipment-transfer), .ui-transfer-surface, .ui-panel--equipment, .ui-section, .ui-context,
+  :is(.ui-dialog--equipment, .ui-panel--equipment, .ui-context) .ui-button
+) {
+  --corner: calc(var(--ui-cut) * .7071);
+  --side: calc(100% - 2 * var(--ui-cut));
+  border: 1px solid transparent;
+  background:
+    linear-gradient(90deg, var(--ui-accent, var(--ui-line)) var(--ui-accent-length, 0px), var(--ui-line) 0) var(--ui-cut) 0 / var(--side) 1px,
+    linear-gradient(270deg, var(--ui-accent, var(--ui-line)) var(--ui-accent-length, 0px), var(--ui-line) 0) var(--ui-cut) 100% / var(--side) var(--ui-base, 1px),
+    linear-gradient(var(--ui-line) 0 0) 0 var(--ui-cut) / 1px var(--side),
+    linear-gradient(var(--ui-line) 0 0) 100% var(--ui-cut) / 1px var(--side),
+    linear-gradient(135deg, #0000 calc(var(--corner) - 1px), var(--ui-accent, var(--ui-line)) calc(var(--corner) - .5px) calc(var(--corner) + .75px), var(--ui-fill) calc(var(--corner) + 1.25px)) 0 0 / 51% 51%,
+    linear-gradient(225deg, #0000 calc(var(--corner) - 1px), var(--ui-line) calc(var(--corner) - .5px) calc(var(--corner) + .75px), var(--ui-fill) calc(var(--corner) + 1.25px)) 100% 0 / 51% 51%,
+    linear-gradient(315deg, #0000 calc(var(--corner) - 1px), var(--ui-accent, var(--ui-line)) calc(var(--corner) - .5px) calc(var(--corner) + .75px), var(--ui-fill) calc(var(--corner) + 1.25px)) 100% 100% / 51% 51%,
+    linear-gradient(45deg, #0000 calc(var(--corner) - 1px), var(--ui-line) calc(var(--corner) - .5px) calc(var(--corner) + .75px), var(--ui-fill) calc(var(--corner) + 1.25px)) 0 100% / 51% 51%;
+  background-origin: border-box;
+  background-repeat: no-repeat;
+}
+
+/* Shells: the outer frame, with a short amber accent on two opposite corners. */
+.expedition-ui :is(.ui-dialog--equipment:not(.ui-dialog--equipment-transfer), .ui-transfer-surface, .ui-panel--equipment) {
+  --ui-cut: 18px;
+  --ui-fill: var(--ui-shell);
+  --ui-line: var(--ui-edge);
+  --ui-accent: var(--ui-mechanical);
+  --ui-accent-length: 56px;
+  border-radius: var(--ui-cut);
+}
+.expedition-ui .ui-transfer-surface--inventory { --ui-accent: var(--ui-active); }
+/* What is inside a shell has its own edges, without the accent of the shell. */
+.expedition-ui :is(.ui-section, .ui-context), .expedition-ui :is(.ui-dialog--equipment, .ui-panel--equipment, .ui-context) .ui-button {
+  --ui-accent: initial;
+  --ui-accent-length: 0px;
+}
+
+/* Major controls. */
+.expedition-ui :is(.ui-dialog--equipment, .ui-panel--equipment, .ui-context) .ui-button {
+  --ui-cut: 9px;
+  --ui-base: 1px;
+  --ui-fill: var(--ui-surface);
+  --ui-line: var(--ui-active);
+  transition: --ui-fill var(--ui-hover-time), transform var(--ui-press-time);
+}
+.expedition-ui :is(.ui-dialog--equipment, .ui-panel--equipment, .ui-context) {
+  .ui-button--secondary { --ui-fill: var(--ui-panel); --ui-line: var(--ui-muted); }
+  .ui-button--danger { --ui-fill: color-mix(in srgb, var(--ui-void) 88%, var(--ui-danger)); --ui-line: var(--ui-danger); }
+  .ui-button--mechanical { --ui-fill: var(--ui-mechanical); --ui-line: var(--ui-mechanical); color: var(--ui-void); font-weight: 600; }
+  .ui-button:hover { --ui-fill: var(--ui-void); }
+  .ui-button--mechanical:hover { --ui-fill: color-mix(in srgb, var(--ui-mechanical) 75%, var(--ui-text)); }
+  .ui-button:is([aria-pressed=true], [aria-selected=true]) { --ui-line: var(--ui-active); --ui-base: 3px; box-shadow: none; }
+  .ui-button:is([aria-disabled=true], :disabled) { --ui-fill: var(--ui-void); --ui-line: color-mix(in srgb, var(--ui-muted) 55%, var(--ui-void)); color: var(--ui-muted); font-weight: inherit; }
+}
+
+/* Feedback that sticks to the edge of a scrolling dialog hides what passes below it. */
+.expedition-ui .ui-dialog--equipment .ui-dialog-feedback { background: var(--ui-shell); }
+
+@media (forced-colors: active) {
+  .expedition-ui :is(.ui-dialog--equipment:not(.ui-dialog--equipment-transfer), .ui-transfer-surface, .ui-panel--equipment, .ui-context) { background: Canvas !important; }
+  .expedition-ui :is(.ui-dialog--equipment, .ui-panel--equipment, .ui-context) .ui-button:is([aria-pressed=true], [aria-selected=true]) { border-bottom-width: 3px; }
+}
+
+/* Dialog identity: an icon, the names and, in a wide dialog, the way out. */
+.expedition-ui .ui-dialog-identity:has(> .ui-dialog-names) { display: flex; align-items: center; gap: var(--ui-space-4); padding-bottom: var(--ui-space-3); }
+.expedition-ui .ui-dialog-names { flex: 1; min-width: 0; }
+.expedition-ui .ui-dialog-names .ui-status { margin: 0; }
+.expedition-ui .ui-dialog-icon { flex: none; display: grid; place-items: center; width: 48px; height: 48px; color: var(--ui-text); }
+.expedition-ui .ui-dialog-icon > svg { width: 100%; height: 100%; }
+
+/* Wide control panels: the identity, warnings and feedback stay in view, and only the content between them scrolls. */
+.expedition-ui .ui-dialog.ui-dialog--wide { width: min(1080px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
+.expedition-ui .ui-dialog--wide[open] { display: flex; flex-direction: column; overflow: hidden; }
+.expedition-ui .ui-dialog--wide > * { flex: none; }
+/* The padding leaves room for the focus rings at the edges of the scroll region. */
+.expedition-ui .ui-dialog--wide > .ui-dialog-content { flex: 0 1 auto; min-height: 0; overflow: auto; margin: -6px; padding: 6px; }
+.expedition-ui .ui-dialog--wide .ui-dialog-feedback { position: static; padding: 0; background: none; }
+.expedition-ui .ui-dialog--wide .ui-dialog-feedback > * { margin: var(--ui-space-4) 0 0; }
+.expedition-ui .ui-dialog-actions:empty { display: none; }
+@media (max-height: 480px) {
+  .expedition-ui .ui-dialog--wide[open] { display: block; overflow: auto; }
+  .expedition-ui .ui-dialog--wide > .ui-dialog-content { overflow: visible; }
+}
+
+/* Columns appear when both have room, at any window size and interface scale. */
+.expedition-ui .ui-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--ui-space-4); align-items: start; }
+.expedition-ui .ui-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ui-space-4); }
+
+/* Titled inner frame. */
+.expedition-ui .ui-section {
+  --ui-cut: 12px;
+  --ui-fill: var(--ui-panel);
+  --ui-line: var(--ui-edge);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.expedition-ui .ui-section-header {
+  --corner: calc(12px * .7071 + 1px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-3);
+  padding: var(--ui-space-2) var(--ui-space-4);
+  border-bottom: 1px solid var(--ui-edge);
+  background:
+    linear-gradient(135deg, #0000 var(--corner), var(--ui-band) 0) 0 0 / 51% 100% no-repeat,
+    linear-gradient(225deg, #0000 var(--corner), var(--ui-band) 0) 100% 0 / 51% 100% no-repeat;
+}
+.expedition-ui .ui-section-header h3 { flex: 1 1 auto; margin: 0; color: var(--ui-text); font-size: 1rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.expedition-ui .ui-section-icon { display: inline-grid; flex: none; width: 1.5em; height: 1.5em; place-items: center; color: var(--ui-mechanical); }
+.expedition-ui .ui-section-icon > svg { width: 100%; height: 100%; }
+.expedition-ui .ui-section-status { color: var(--ui-muted); font-size: var(--ui-small); }
+.expedition-ui .ui-section-body { padding: var(--ui-space-3) var(--ui-space-4) var(--ui-space-4); }
+.expedition-ui .ui-section-body > :first-child { margin-top: 0; }
+.expedition-ui .ui-section-body > :last-child { margin-bottom: 0; }
+
+/* Items, readings and services share one row: what it is, its value and what can be done. */
+.expedition-ui .ui-rows { margin: var(--ui-space-2) 0; padding: 0; list-style: none; }
+.expedition-ui .ui-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2) var(--ui-space-3); padding-block: var(--ui-space-2); }
+.expedition-ui .ui-row + .ui-row { border-top: 1px solid var(--ui-surface); }
+.expedition-ui .ui-row-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--ui-muted); }
+.expedition-ui .ui-row-icon > :is(svg, img) { width: 100%; height: 100%; }
+.expedition-ui .ui-row-name { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+.expedition-ui .ui-row-name small { display: block; color: var(--ui-muted); font-size: var(--ui-small); }
+.expedition-ui .ui-row-value { margin-left: auto; text-align: right; }
+.expedition-ui .ui-row-actions { display: flex; flex-wrap: wrap; align-items: start; gap: var(--ui-space-2); }
+
+.expedition-ui .ui-capacity > .ui-meter { margin-bottom: var(--ui-space-1); }
+.expedition-ui .ui-capacity > small { color: var(--ui-muted); font-size: var(--ui-small); }
+
+.expedition-ui .ui-field { display: grid; gap: var(--ui-space-1); margin: 0; color: var(--ui-muted); font-size: var(--ui-small); }
+.expedition-ui .ui-field :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--ui-space-3);
+  border: 1px solid var(--ui-muted);
+  border-radius: 4px;
+  background: var(--ui-void);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: var(--ui-body);
+}
+
+.expedition-ui .ui-tabs { display: flex; flex-wrap: wrap; gap: var(--ui-space-2); margin-bottom: 10px; }
+
+/* A short prompt over the world or the cockpit. It is no dialog and takes no focus. */
+.expedition-ui .ui-context {
+  --ui-cut: 10px;
+  --ui-fill: var(--ui-void);
+  --ui-line: var(--ui-edge);
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(100%, 22rem);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  overflow-wrap: anywhere;
+}
+.expedition-ui .ui-context h3 { margin: 0; color: var(--ui-text); font-size: 1rem; font-weight: 600; }
+.expedition-ui .ui-context :is(p, .ui-rows) { margin-block: var(--ui-space-1); }

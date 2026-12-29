@@ -18,6 +18,9 @@ remain unchanged. Dialog frames also retain the updated HUD visible behind their
 backdrop. Candidate generation still requires subsequent strict comparisons,
 repeat captures and the visual/focus negative checks.
 
+The #1436 refresh changes only the gallery and storage frames, which show the chamfered equipment shell and
+controls. All other frames, the environment bindings and the pixel policy are unchanged.
+
 See the [client workflow](../../README.md#cross-view-expedition-interface-visual-regression-831)
 for candidate generation, review, comparisons, repeat/negative checks and evidence
 storage. Proposals go to ignored `client/test-results/`, never directly here.

@@ -1,0 +1,7 @@
+/* Development fixture only: real captures of the bright ground and of dark space lie behind the panels. */
+body { margin: 0; }
+.scene { box-sizing: border-box; min-height: 100vh; padding: 16px; background: center / cover; }
+.scene--ground { background-image: url('./expedition-baselines/surface-return-1920.png'); }
+.scene--space { background-image: url('./expedition-baselines/cockpit-selected-dark-1920.png'); }
+.scene > .fixture-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: start; margin-bottom: 16px; }
+.scene .fixture-context { display: grid; gap: 16px; margin-top: 45vh; justify-items: start; }

@@ -5,7 +5,7 @@ import { MAX_HEALTH } from '../../../core/src/survival/survival.ts'
 import type { WarningLevel } from '../audio/interfaceAudio.ts'
 import { formatCargoKilograms } from '../metricFormat.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
-import { BoxIcon, ConditionIcon, FoodIcon, RestIcon, SlotIcon, TemperatureIcon, ToolIcon, WarningIcon } from '../ui/icons.tsx'
+import { BoxIcon, ConditionIcon, HungerIcon, RestIcon, SlotIcon, TemperatureIcon, ToolIcon, WarningIcon } from '../ui/icons.tsx'
 import { releaseClick, useDismissLayer } from '../ui/interaction.ts'
 import { Button, KeyHint, Progress } from '../ui/primitives.tsx'
 import { meterValue } from '../ui/values.ts'
@@ -78,7 +78,7 @@ export function OnlineVitals({ self, darkCockpit }: { self: OwnState | undefined
   }
   return <aside className="ui-context online-hud__vitals" aria-label="Survival condition">
     {vital('health', 'Health', <ConditionIcon />, Math.ceil(health), MAX_HEALTH, ' HP')}
-    {vital('hunger', 'Hunger', <FoodIcon />, Math.ceil(hunger * 100), 100)}
+    {vital('hunger', 'Hunger', <HungerIcon />, Math.ceil(hunger * 100), 100)}
     {vital('fatigue', 'Fatigue', <RestIcon />, Math.ceil(fatigue * 100), 100)}
     <StatusMessage priority="critical">{say(true)}</StatusMessage>
     <LostModules self={self} />

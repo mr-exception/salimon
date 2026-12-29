@@ -96,7 +96,7 @@ test('an owner without a pod gives the one in its Scout to a friend, and the sle
   await choose('Accept the offer')
   await expect(transfer.getByRole('button', { name: 'Move now and leave everything behind' })).toBeVisible()
   await time(host!, { advanceS: 61 })
-  await expect(transfer.getByRole('region', { name: 'Offered pod' })).toHaveCount(0)
+  await expect(transfer.getByRole('button', { name: 'Move now and leave everything behind' })).toHaveCount(0)
   await expect(transfer).toContainText('The offer has ended. You did not move.')
   await expect(pod(host!)).toContainText('Your offer has ended')
   await expect(pod(host!).getByRole('button', { name: 'Let the sleeping character die' })).toHaveCount(0)

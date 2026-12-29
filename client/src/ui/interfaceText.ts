@@ -54,7 +54,6 @@ export const artworkText = {
 export const cockpitText = {
   leave: 'Leave the pilot chair',
   open: 'Look outside',
-  inView: 'In view',
   live: 'Live scanner',
   known: 'Navigation chart',
   chart: 'The chart keeps where your scanner last measured planets and stars. These places are from the past, and the bodies have moved since. Ships and wrecks are only in the live scanner.',

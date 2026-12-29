@@ -157,7 +157,7 @@ The Trade window opens next to another character that Core lets the player trade
 Characters have no public name, so the window tells them apart by their direction on the screen. It shows both offers as Core has them, who
 confirmed them, and whose load would be too full. A present is named as one. Closing the window keeps the trade open.
 
-The Field notebook (**M**) holds the character's notes, visited regions and field markers.
+The Field notebook (**M**) holds the character's notes, visited regions and field markers. Each has its own list with a search over the entries that Core gave to this character.
 [`online/notebook.ts`](../../client/src/online/notebook.ts) reads each part again when a snapshot names a newer revision, and
 asks for marker guidance again after a reconnect. Deploying a marker needs a confirmation. A step, a changed load, **Esc** and
 a lost connection end that review without a request. Everyone nearby sees a deployed marker as "Field marker". Its name, the

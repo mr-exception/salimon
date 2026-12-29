@@ -105,13 +105,58 @@ Example: deposit/source -> player's 10 kg / 12-slot inventory. [R1](../../specif
 `processed_operations` records scoped unique ID, operation kind, initiator, affected stable IDs, causal tick, result, revisions, server owner fence and committed sequence. Its retry retention must cover the supported reconnection/retry window. **Owner-approved receipt retention (2026-12-21):** successful operation receipts are retained for seven days after settlement; definitive failed/rejected receipts for 24 hours. Unreconciled or ambiguous transactions must remain until safely resolved and cannot be expired as definitive failures. Death, ship destruction and immutable ownership history remain permanent gameplay facts independently of receipt cleanup; account privacy obligations still apply. Keep any required underlying durable history until every retained recovery candidate that depends on it can be safely reconciled. After the supported retry window, reject expired operation identities rather than execute them as new operations. Enforce expiry using authoritative admission identity/sequence and server time, not a mutable client timestamp or absence of a receipt. The owner approved a single committed-outcome sequence per region for B5.1. The
 owner increments it in the transaction that changes canonical state and commits
 the recovery record, receipt and operation marker. Checkpoints may cover only
-the last contiguous sequence already applied to physical state. A permanent
-marker keyed by region, authenticated scope and operation ID binds the
-normalized intent and settlement. Receipt cleanup never makes that ID eligible
-for execution again. Definitive rejection leaves canonical gameplay state and
+the last contiguous sequence already applied to physical state. A marker keyed
+by region, authenticated scope and operation ID binds the normalized intent and
+settlement for as long as its receipt. Cleanup never makes that ID eligible for
+execution again, because of the [operation window](#operation-windows-and-history-cleanup-1468)
+that is part of it. Definitive rejection leaves canonical gameplay state and
 the committed sequence untouched.
 
 **Event versus snapshot:** the transaction updates *canonical materialized critical state* and commits a compact durable event/receipt together. The event is for causality, recovery and outbound retries; do not interpret an uncommitted in-memory event as permanent. No requirement to event-source every ordinary 60 Hz movement tick.
+
+### Operation windows and history cleanup (#1468)
+
+| Record | Kept |
+| --- | --- |
+| Receipt and marker of a committed operation, and the character's own receipt | 7 days after settlement |
+| Receipt and marker of a definitive refusal | 24 hours after settlement |
+| Markers from before operation windows | Always. They carry no removal time |
+| Recovery events | Until all twelve retained checkpoints cover them |
+| Checkpoint manifests and contents | Twelve generations, and every content that one of them names |
+| Death, ship destruction, ownership, loot and wreck outcomes | Always, in their own collections |
+
+**A name proves when it was made.** Core issues each account a [window](../../../core/src/online/operation-window.ts), and an operation ID is that window
+plus a name that the client chooses. The window holds the protocol version, the time of issue on Core's clock and an
+HMAC-SHA-256 over them, the region and the account, under `GAMEPLAY_TRANSFER_KEY` with its own domain. Nothing about it is stored.
+
+- For one hour an ID can name a new operation. A connection gets a new window every ten minutes.
+- After that, the same ID only finds the outcome that it already has. Without one the answer is `rejected`, and nothing is written.
+  The shortest retention is 24 hours, so an ID is closed at least 23 hours before its record can go. The clocks of Core and
+  MongoDB must therefore not differ by that much. Core's clock is qualified by Chrony.
+- A forged window, or one of another account or region, is refused before any durable work.
+- An ID without a window, or of another protocol version, only finds an outcome. So protocol 21 never executes a name from before
+  it, and the outcomes of older names stay readable for their time.
+- Changing the key ends pending retries, as before.
+
+Names that Core gives itself (a crash, an expiry, a disconnection, a gathered item) come from revisions and identities that never
+return. The canonical record that they changed refuses them again.
+
+**Cleanup.** MongoDB removes receipts and markers by their time. After each published checkpoint the region owner removes, in
+fenced transactions of their own, at most 500 of the oldest recovery events and looks at 256 checkpoint contents:
+
+- Events go up to the least watermark of the twelve retained manifests, and only while there are twelve and each one passes its
+  checksum. So every candidate of recovery still finds each event after its own watermark.
+- Contents go when no manifest names them. The transaction holds the owner row, so no manifest can appear meanwhile. An unpublished
+  manifest goes once a newer generation is published.
+- An interruption leaves whole records, and the next checkpoint goes on. A failure is logged as `core.history_maintenance_failed` and
+  does not fail the checkpoint.
+
+A test with 5 operations in each of 54 checkpoints left at most 55 events, 12 manifests and 15 contents. Records of operations
+are bounded by the [account limits](backend-architecture.md#internal-gameplay-websocket): 60 a minute for 7 days are at most about 600,000 for one account that never stops.
+
+**Moving from protocol 20.** Core adds the index for marker removal at its start. `migrate:characters` adds the one for the character's receipts. Neither touches a
+record from before. The first checkpoints then remove events and contents that have piled up, in the steps above. This is final, so
+take a backup first. Removing the old markers is safe for replay once protocol 20 is gone, but stays an owner decision.
 
 ### Internal counted-crafting commit boundary (#1138)
 
@@ -306,12 +351,12 @@ versioned JSON tuple of each chunk's metadata and base64 bytes and the ordered
 manifest tuple with SHA-256. A fenced transaction stages immutable records. A
 second fenced transaction verifies the staged records and replaces the head only
 if the previous head still matches. It retains twelve verified manifests and
-reuses identical chunks. Unreferenced chunk and orphan-candidate cleanup await
-an operational policy.
+reuses identical chunks. Unreferenced chunks and orphan candidates are
+[cleaned up](#operation-windows-and-history-cleanup-1468) after later checkpoints.
 
 The [critical operations journal](../../../core/src/simulation/critical-operations.ts)
-stores permanent recovery records and markers independently of TTL-managed
-receipts. The checkpoint entry point applies additive indexes and recognizes
+stores recovery records, markers and receipts, each with
+[its own retention](#operation-windows-and-history-cleanup-1468). The checkpoint entry point applies additive indexes and recognizes
 version 1 records. Unknown schemas, invalid state and incomplete sequence
 history fail closed unless another retained candidate can be verified and
 reconciled. Existing domain-specific custody and receipt collections remain
@@ -371,7 +416,7 @@ overlays them onto physical checkpoints. The repository has no checkpoint
 write path that can restore a dead run. Trusted region/session and frame
 providers must fence authority in the same journaled transaction. Retry
 receipts are scoped to account and operation ID and verify actor, region and
-intent before returning acknowledged results.
+intent before returning acknowledged results. Those that a region owner writes have [its retention](#operation-windows-and-history-cleanup-1468).
 
 Starter provisioning records the B3 site reservation and proof reference,
 the landed Scout and its counted cargo, the character's exterior frame and

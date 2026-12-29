@@ -7,6 +7,10 @@ import {
 import { criticalOperations, OperationRejected, type CriticalIdentity, type CriticalOutcome, type CriticalResult } from './critical-operations'
 import { verifyEffectEntities, type Epoch, type RegionDomain, type SimulationTick } from './scheduler'
 
+/** How much history one checkpoint may clean up. It is far more than what the world adds until the next one. */
+const compactedPerCheckpoint = 500
+const collectedPerCheckpoint = 256
+
 type OwnerTransaction = <T>(fence: number, action: (session: ClientSession) => Promise<T>) => Promise<T>
 
 interface RecoveryCheckpoint {
@@ -197,6 +201,19 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
         writeMs = elapsedMs(began)
       }
 
+      let maintenance: Promise<void> | undefined
+      let collectedThrough: string | null = null
+      /** Remove history that no recovery needs any more. A failure only leaves it for the next checkpoint. */
+      async function maintain({ regionId, fence, tick }: SimulationTick) {
+        try {
+          await transact(fence, async session => {
+            const covered = await store.coveredWatermark(regionId, fence, session)
+            if (covered !== null) await operations.compact(regionId, covered, compactedPerCheckpoint, session)
+          })
+          collectedThrough = (await transact(fence, session => store.collect(regionId, collectedThrough, collectedPerCheckpoint, session))).next
+        } catch (error) { log('warn', 'core.history_maintenance_failed', { regionId, tick, fence }, error) }
+      }
+
       return {
         state: recovered.state,
         commit(tick: SimulationTick, effect: Effect) {
@@ -234,7 +251,10 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
           const current = snapshot(attemptedTick + checkpointIntervalTicks)
           if (!current) return
           attemptedTick = BigInt(current.tick.tick)
-          pending = checkpoint(current.tick, current.state).catch(error => {
+          pending = checkpoint(current.tick, current.state).then(() => {
+            // The next checkpoint does not wait for it.
+            maintenance ??= maintain(current.tick).finally(() => { maintenance = undefined })
+          }).catch(error => {
             failedAttempts++
             // The world stops when no checkpoint succeeds for a while.
             log('warn', 'core.checkpoint_failed', { regionId: current.tick.regionId, tick: current.tick.tick, fence: current.tick.fence, failedAttempts,
@@ -243,6 +263,7 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
         },
         async close(snapshot: () => { tick: SimulationTick; state: State } | null) {
           await pending
+          await maintenance
           const current = snapshot()
           if (!current) throw Error('Final physical checkpoint cannot be verified')
           const state = definition.checkpoint.clearTransient(current.state)

@@ -105,7 +105,13 @@ interface Receipt<Intent extends Document, Result extends Document> {
   readonly version: 1
   readonly command: LifecycleCommand<Intent>
   readonly result: Result
+  /** MongoDB removes the receipt at this time. Its lasting facts have records of their own. Only receipts of a region owner
+   * have it: that owner never lets an operation name execute again after its retry period. */
+  readonly removeAt?: Date
 }
+
+/** How long a player can ask again for the outcome of a committed operation. */
+const receiptRetentionMs = 7 * 86_400_000
 
 interface ShipOwnership {
   readonly _id: string
@@ -144,6 +150,7 @@ export async function applyLifecycleIndexes(db: Db) {
     'presence_records', 'ship_terminal_outcomes', 'wreck_custody']) {
     await db.createCollection(name)
   }
+  await db.collection('character_operation_receipts').createIndex({ removeAt: 1 }, { name: 'v2_receipt_removal', expireAfterSeconds: 0 })
   await db.collection('safe_logout_confirmations').createIndex({ runId: 1 }, { name: 'v1_logout_run' })
   await db.collection('transfer_invitations').createIndexes([
     { key: { verifier: 1 }, name: 'v1_transfer_verifier', unique: true },
@@ -195,6 +202,7 @@ export class RunPersistence<Inventory extends Document> {
     requireLifecycleIds(command.accountId, command.actorId, command.regionId, command.operationId)
     verifyShipTick(command.tick)
     const id = shipKey(command.accountId, command.operationId)
+    const joined = this.authority.transaction?.()
     const commit = async (session: ClientSession) => {
       if (!await this.db.collection<{ _id: string }>('lifecycle_schema').findOne({ _id: schemaId }, { session })) {
         throw Object.assign(Error('Character lifecycle indexes require migration'), { code: 'SCHEMA_OUTDATED' })
@@ -210,10 +218,10 @@ export class RunPersistence<Inventory extends Document> {
       }
       const records = new RunTransaction(this.db, session, command, this.authority, this.validateInventory)
       const result = await work(records, command)
-      await receipts.insertOne({ _id: id, version: 1, command, result }, { session })
+      await receipts.insertOne({ _id: id, version: 1, command, result,
+        ...(joined && { removeAt: new Date(Date.now() + receiptRetentionMs) }) }, { session })
       return result
     }
-    const joined = this.authority.transaction?.()
     if (joined) {
       if (!joined.inTransaction()) throw Error('Joined lifecycle operation requires a transaction')
       return commit(joined)

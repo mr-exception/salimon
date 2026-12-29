@@ -47,6 +47,8 @@ export interface PanelServer {
   /** Known since the character entered. */
   readonly binding: PodBinding | undefined
   subscribe(listener: () => void): () => void
+  /** A new name for one operation. A repeated request keeps its name. */
+  newOperationId(): string
   /** Resolves with the receipt, and rejects when the connection ends before one arrives. */
   request(intent: PlayerIntent, operationId: string): Promise<{ readonly status: GameplayReceipt; readonly result?: GameplayResult }>
 }

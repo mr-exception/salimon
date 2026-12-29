@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { decodeGameplayCommand, encodeGameplayMessage, type GameplayMessage, type VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
+import { decodeGameplayCommand, encodeGameplayMessage, type GameplayMessage, type GameplayReceipt, type VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
 import { ConnectionLost, OnlineConnection, type SessionState } from './online/connection.ts'
 import { OnlineSession } from './online/session.ts'
 import { GROUND, onlineCatalog } from './online/world.ts'
@@ -20,9 +20,9 @@ class FakeSocket {
   send(text: string) { this.sent.push(decodeGameplayCommand(text)) }
   close() { this.closed = true }
   raw(data: string) { this.onmessage?.call(this as unknown as WebSocket, { data } as MessageEvent) }
-  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 20, ...message } as GameplayMessage)) }
+  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 21, ...message } as GameplayMessage)) }
   end(code: number, reason = '') { this.onclose?.call(this as unknown as WebSocket, { code, reason } as CloseEvent) }
-  async answer(status: 'accepted' | 'rejected' | 'unavailable', result?: Record<string, unknown>) {
+  async answer(status: GameplayReceipt, result?: Record<string, unknown>) {
     const { sequence, operationId } = this.sent.at(-1)!
     this.say({ kind: 'receipt', sequence, status, ...(operationId && { operationId }), ...(result && { result }) })
     await settled()
@@ -266,10 +266,35 @@ test('an exit whose answer was lost is settled before the character could enter 
   })
 })
 
+test('an operation is named in the latest window, and a limit does not settle an exit that may have happened', async t => {
+  const { connection, latest, pass } = await open(t)
+  latest().say({ kind: 'connected', connectionId: 'c1' })
+  latest().say({ kind: 'window', window: 'w21:one:proof' })
+  await latest().answer('accepted', { kind: 'reconnected', frame: {} })
+  latest().world(100)
+  assert.match(connection.newOperationId(), /^w21:one:proof:[0-9a-f-]{36}$/)
+  latest().say({ kind: 'window', window: 'w21:two:proof' })
+  assert.match(connection.newOperationId(), /^w21:two:proof:/)
+
+  const left = connection.leave(), { operationId } = latest().sent.at(-1)!
+  latest().end(1006)
+  await pass(500)
+  latest().say({ kind: 'connected', connectionId: 'c2' })
+  latest().say({ kind: 'window', window: 'w21:three:proof' })
+  await settled()
+  await latest().answer('limited')
+  assert.deepEqual(latest().sent.map(sent => sent.operationId), [operationId])
+  await pass(2000)
+  assert.deepEqual(latest().sent.map(sent => sent.operationId), [operationId, operationId])
+  await latest().answer('accepted', { kind: 'left' })
+  assert.equal((await left).status, 'accepted')
+  assert.deepEqual(connection.status, { kind: 'ended', reason: 'left' })
+})
+
 test('a character that leaves is not entered again, and dies without a pod', async t => {
   const { connection, latest } = await play(t)
   assert.deepEqual(connection.binding, { podId: null })
-  const leaving = connection.leave('bye')
+  const leaving = connection.leave()
   latest().world(200, null)
   assert.equal(latest().sent.at(-1)!.intent.kind, 'leave')
   await latest().answer('accepted', { kind: 'terminal', outcome: { cause: 'unsafe-logout' } })

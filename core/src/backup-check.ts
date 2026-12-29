@@ -79,7 +79,7 @@ export async function checkRestored(mongodbUri: string, mongodbDatabase: string)
       ['accounts without their reserved name', 'accounts', 'usernameKey', 'username_reservations', {}],
       ['ships without their character', 'character_ship_ownership', 'runId', 'characters', {}],
       ['characters without their pod', 'spawn_bindings', 'podId', 'stasis_pods', { active: true }],
-      ['receipts without their operation', 'simulation_critical_receipts', '_id', 'simulation_critical_operations', {}],
+      ['receipts without their operation', 'simulation_critical_receipts', '_id', 'simulation_critical_operations', { expiresAt: { $gt: new Date() } }],
       ['operations without their receipt', 'simulation_critical_operations', '_id', 'simulation_critical_receipts', { expiresAt: { $gt: new Date() } }],
     ] as const) {
       const count = await orphans(from, field, to, match)

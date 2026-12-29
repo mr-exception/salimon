@@ -114,7 +114,7 @@ export class SampleServer implements PanelServer, NotebookServer {
   /** Someone stands where the locker will be. */
   mountBlocked = false
   /** What happens to the next answers: `hold` keeps them, `lose` drops the connection after settling, `drop` before it. */
-  network: 'up' | 'hold' | 'lose' | 'drop' | 'busy' = 'up'
+  network: 'up' | 'hold' | 'lose' | 'drop' | 'busy' | 'limit' = 'up'
   readonly requests: { readonly intent: PlayerIntent; readonly operationId: string }[] = []
   carriedRevision = 4
   shipRevision = 7
@@ -146,19 +146,22 @@ export class SampleServer implements PanelServer, NotebookServer {
     return () => { this.#listeners.delete(listener) }
   }
 
+  newOperationId() { return crypto.randomUUID() }
+
   async request(intent: PlayerIntent, operationId: string): Promise<Answer> {
     const sequence = String(this.requests.length + 1)
-    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 20, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
+    const sent = decodeGameplayCommand(encodeGameplayCommand({ version: 21, kind: 'command', sequence, intent, operationId })).intent as PlayerIntent
     this.requests.push({ intent: sent, operationId })
     const { network } = this
     if (network === 'busy') return { status: 'unavailable' }
+    if (network === 'limit') return { status: 'limited' }
     if (network === 'drop') { this.disconnect(); throw Error('Connection lost') }
     if (network === 'hold') await new Promise<void>(resolve => { this.#held.push(resolve) })
     // A repeated operation reports its first outcome.
     const answer = this.#answers.get(operationId) ?? this.#settle(sent, operationId)
     this.#answers.set(operationId, answer)
     if (network === 'lose') { this.disconnect(); throw Error('Connection lost') }
-    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 20, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
+    const { status, result } = decodeGameplayMessage(encodeGameplayMessage({ version: 21, kind: 'receipt', sequence, operationId, ...answer })) as Receipt
     // Core sends the receipt first and the new snapshot right after it.
     setTimeout(() => this.publish())
     return { status, ...(result && { result }) }

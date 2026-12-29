@@ -89,7 +89,7 @@ export function OnlineWorld({ origin, session, onMenu }: WorldProps) {
   const leave = () => {
     setPending(true)
     setRefused(false)
-    online?.connection.leave(crypto.randomUUID())
+    online?.connection.leave()
       // The answer can come after a break, which closed the dialog.
       .then(({ status }) => { if (status !== 'accepted') { setRefused(true); setLeaving(true) } }, ignoreLoss)
       .finally(() => setPending(false))

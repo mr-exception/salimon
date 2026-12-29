@@ -7,8 +7,8 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 20
-export const gameplaySubprotocol = 'salimon.gameplay.v20'
+export const gameplayVersion = 21
+export const gameplaySubprotocol = 'salimon.gameplay.v21'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -275,6 +275,7 @@ export interface GameplayCommand {
   readonly kind: 'command'
   readonly sequence: string
   readonly intent: GameplayIntent
+  /** The latest window of this connection, a colon and a name that is new in it. A retry repeats all of it. */
   readonly operationId?: string
 }
 
@@ -543,11 +544,15 @@ export interface VisibleSnapshot {
   }
 }
 
-export type GameplayReceipt = 'accepted' | 'rejected' | 'unavailable'
+/** `limited` means that Core did not take the request, because this account asked for too much in a short time. */
+const receiptStatuses = ['accepted', 'rejected', 'unavailable', 'limited'] as const
+export type GameplayReceipt = typeof receiptStatuses[number]
 export type GameplayResult = Readonly<Record<string, unknown>>
 
 export type GameplayMessage =
   | { readonly version: typeof gameplayVersion; readonly kind: 'connected'; readonly connectionId: string }
+  /** New operations are named in the latest window. It replaces the one before, whose operations can still be asked for. */
+  | { readonly version: typeof gameplayVersion; readonly kind: 'window'; readonly window: string }
   | ({ readonly version: typeof gameplayVersion; readonly kind: 'snapshot' } & VisibleSnapshot)
   | { readonly version: typeof gameplayVersion; readonly kind: 'receipt'; readonly sequence: string;
       readonly status: GameplayReceipt; readonly operationId?: string; readonly result?: GameplayResult }
@@ -998,6 +1003,9 @@ export function decodeGameplayMessage(text: string): GameplayMessage {
         return value as unknown as GameplayMessage
       }
       break
+    case 'window':
+      if (exact(value, [...envelope, 'window']) && id(value.window)) return value as unknown as GameplayMessage
+      break
     case 'snapshot':
       if (exact(value, [...envelope, 'tick', 'epochS', 'catalogRevision', 'entities', ...(Object.hasOwn(value, 'self') ? ['self'] : [])]) &&
           (!Object.hasOwn(value, 'self') || validSelf(value.self)) && counter(value.tick) && Number.isFinite(value.epochS) &&
@@ -1011,7 +1019,7 @@ export function decodeGameplayMessage(text: string): GameplayMessage {
       if (Object.hasOwn(value, 'operationId')) expected.push('operationId')
       if (Object.hasOwn(value, 'result')) expected.push('result')
       if (exact(value, expected) && counter(value.sequence) && value.sequence !== '0' &&
-          ['accepted', 'rejected', 'unavailable'].includes(value.status as string) &&
+          receiptStatuses.includes(value.status as GameplayReceipt) &&
           (!expected.includes('operationId') || id(value.operationId)) &&
           (!expected.includes('result') || fields(value.result))) return value as unknown as GameplayMessage
       break

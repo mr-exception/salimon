@@ -52,6 +52,7 @@ const silenceMs = 5000
 const retryDelaysMs = [500, 1000, 2000, 4000, 8000, 15_000]
 const enterAttempts = 5
 const enterRetryMs = 500
+const exitRetryMs = 2000
 /** Quick key changes merge, so a burst never fills Core's command queue. */
 const moveSpacingMs = 50
 const maxUnanswered = 3
@@ -76,10 +77,12 @@ export class OnlineConnection {
   private routed = false
   private movedAtMs = -Infinity
   private provisionId: string | undefined
+  /** Core only takes new operations that are named in it. */
+  private window: string | undefined
   private lastSeen: OnlineView | undefined
   private shipId: string | undefined
   /** An exit without an answer. It is settled before anything enters the world again. */
-  private exiting: { readonly intent: ExitIntent; readonly operationId: string; resolve(receipt: Receipt): void; reject(error: Error): void } | undefined
+  private exiting: { readonly intent: ExitIntent; readonly operationId: string; asked?: true; resolve(receipt: Receipt): void; reject(error: Error): void } | undefined
   binding: PodBinding | undefined
   status: OnlineStatus = { kind: 'connecting', returning: false }
   /** The latest snapshot of the current connection. */
@@ -118,15 +121,18 @@ export class OnlineConnection {
   /** Create the account's new character and enter with it. An unanswered attempt is repeated, never doubled. */
   async begin() {
     if (this.status.kind !== 'no-character') return
-    this.provisionId ??= crypto.randomUUID()
+    this.provisionId ??= this.newOperationId()
     const { status } = await this.transmit({ kind: 'provision' }, this.provisionId)
-    if (status !== 'unavailable') this.provisionId = undefined
+    if (status !== 'unavailable' && status !== 'limited') this.provisionId = undefined
     if (status !== 'accepted') throw Error('Core refused to create a character')
     await this.enter(this.attempt)
   }
 
+  /** A new name for one operation. An operation that is repeated keeps its name, also after a reconnect. */
+  newOperationId() { return (this.window ? this.window + ':' : '') + crypto.randomUUID() }
+
   /** Leave the world at once. Core treats this as an unsafe logout wherever the character stands. */
-  leave(operationId: string) { return this.request({ kind: 'leave' }, operationId) }
+  leave() { return this.request({ kind: 'leave' }, this.newOperationId()) }
 
   /** Send one operation of the live character and wait for its receipt. Repeat an unanswered one with the same ID.
    * Leaving is the exception. Its promise outlasts a lost connection and settles once the outcome is known. */
@@ -145,12 +151,19 @@ export class OnlineConnection {
   ask(intent: QuickIntent): Promise<Receipt> { return this.live ? this.transmit(intent) : Promise.reject(new ConnectionLost()) }
 
   /** Ask for an exit, or for its outcome after a lost connection. Rejects when that connection ends as well. */
-  private async settleExit() {
+  private async settleExit(): Promise<void> {
     const { exiting } = this
     if (!exiting) return
-    const { intent, operationId, resolve } = exiting
+    const { intent, operationId, asked, resolve } = exiting
+    exiting.asked = true
+    const { attempt } = this
     const receipt = await this.transmit(intent, operationId)
     if (this.exiting !== exiting) return
+    if (receipt.status === 'limited' && asked) {
+      // The first attempt may have happened, so its outcome still counts.
+      await new Promise(resolve => setTimeout(resolve, exitRetryMs))
+      return attempt === this.attempt ? this.settleExit() : undefined
+    }
     this.exiting = undefined
     if (receipt.status === 'accepted') {
       const { kind, outcome } = (receipt.result ?? {}) as { kind?: unknown; outcome?: unknown }
@@ -249,6 +262,7 @@ export class OnlineConnection {
         report('info', 'connected', { connectionId: message.connectionId })
         this.resume(attempt).catch(ignoreLoss)
       }
+      else if (message.kind === 'window') this.window = message.window
       else if (message.kind === 'receipt') this.answered(message)
       else if (view) this.observed(view)
       else if (message.kind === 'unavailable') report('warn', 'Core is unavailable', { connectionId: this.connectionId })

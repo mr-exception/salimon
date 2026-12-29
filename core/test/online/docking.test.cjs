@@ -52,6 +52,7 @@ test('two ships dock by consent, people walk across through restarts, and one ow
   assert.equal(host.client.last().self.ship.docking, 'allowed')
   await elapse(quote.seconds / 2 + 20)
   await visitor.client.see(() => status(visitor) === 'docked')
+  await host.client.see(() => status(host) === 'docked')
   assert.deepEqual([entity(host.client, host.shipId).flight.dockedTo, entity(visitor.client, visitor.shipId).flight.dockedTo], [visitor.shipId, host.shipId])
   assert.ok(Math.abs(gap(visitor, visitor, host) - 11.3) < 1e-3)
   for (const program of ['landing', 'docking', 'takeoff']) assert.equal((await start(visitor, program)).status, 'rejected')

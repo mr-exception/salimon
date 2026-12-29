@@ -27,7 +27,9 @@ const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 20
 const transport = { connections: 8, handshakeMs: 2000, revalidateMs: 50, ownerRequestMs: 5000, inboundBytes: 1024,
   queuedCommands: 4, commandsPerSecond: 100, outboundBytes: 65_536,
   // Every player of a test shares the loopback address.
-  handshakesPerClient: 8, attemptsPerClientPerMinute: 10_000 }
+  handshakesPerClient: 8, attemptsPerClientPerMinute: 10_000,
+  // Tests act much faster than people.
+  operationsPerMinute: 100_000, operationBurst: 1000, forecastsPerMinute: 10_000 }
 const limits = { pulseMs: 5, leaseMs: 90_000, heartbeatMs: 45_000, ioTimeoutMs: 5000, clockGapMs: 40_000,
   regions: 1, catchUpSteps: 10_000, tickDebt: 100_000, queuedCommands: 8, pendingEffects: 8, snapshotEveryTicks: 2 }
 /** A lease that a restart outlasts quickly after its owner is killed. */
@@ -188,7 +190,7 @@ async function online(t, options = {}) {
     // The fixture stands in for the qualified UTC anchor on the same monotonic timeline.
     const monotonicNs = now()
     const liveTick = ((monotonicNs - began) * 60n / 1_000_000_000n).toString()
-    const { simulation, transport: gameplay } = await openOnlineGameplay(db, { transferKey, limits: transport, visibility: options.visibility ?? visibility }, region =>
+    const { simulation, transport: gameplay } = await openOnlineGameplay(db, { transferKey, limits: { ...transport, ...options.transport }, visibility: options.visibility ?? visibility }, region =>
       openCheckpointedSimulation(db, starterWorldPublication, { epoch, liveTick, monotonicNs }, limits, [region], now))
     let closeError
     // Record a refused final checkpoint so that Core still releases its other connections.
@@ -214,7 +216,7 @@ async function online(t, options = {}) {
   }
   /** Let time pass while Core is down. */
   const skip = seconds => { offset += BigInt(seconds) * 1_000_000_000n }
-  return { ...env, start, elapse, skip, collection: name => db.collection(name) }
+  return { ...env, transferKey, start, elapse, skip, collection: name => db.collection(name) }
 }
 
 /** Leave a stopped database with one checkpoint, as another version of Core would have written it.
@@ -242,6 +244,9 @@ const editEntries = (kind, edit) => chunks => chunks.map(chunk => {
   return { ...chunk, payload: Buffer.from(JSON.stringify({ ...rest, entries })).toString('base64') }
 })
 
+/** The full name of each operation. A retry repeats it, also on another connection. */
+const operationNames = new Map()
+
 async function connect(url, token, protocol = 'https') {
   const ws = new WebSocket(url, gameplaySubprotocol, { handshakeTimeout: 2500,
     headers: { Origin: origin, Cookie: '__Host-salimon-access=' + token, 'X-Forwarded-Proto': protocol } })
@@ -252,12 +257,17 @@ async function connect(url, token, protocol = 'https') {
   const closed = new Promise(resolve => ws.once('close', resolve))
   const last = () => messages.findLast(message => message.kind === 'snapshot')
   await until(() => last(), 'Gameplay connection was not accepted')
+  const named = operationId => {
+    if (/^w\d+:/.test(operationId)) return operationId
+    if (!operationNames.has(operationId)) operationNames.set(operationId, messages.findLast(({ kind }) => kind === 'window').window + ':' + operationId)
+    return operationNames.get(operationId)
+  }
   return {
-    ws, messages, closed, last,
+    ws, messages, closed, last, named,
     /** Send one intent and wait for its durable receipt. */
-    async ask(intent, operationId = ['enter', 'move', 'walk-to', 'read-notebook', 'read-chart', 'follow-marker'].includes(intent.kind) ? undefined : randomUUID()) {
+    async ask(intent, operationId = ['enter', 'move', 'walk-to', 'read-notebook', 'read-chart', 'follow-marker'].includes(intent.kind) ? undefined : randomUUID(), { exact = false } = {}) {
       const id = String(++sequence)
-      ws.send(JSON.stringify({ version: 20, kind: 'command', sequence: id, intent, ...(operationId && { operationId }) }))
+      ws.send(JSON.stringify({ version: 21, kind: 'command', sequence: id, intent, ...(operationId && { operationId: exact ? operationId : named(operationId) }) }))
       return until(() => messages.find(message => message.kind === 'receipt' && message.sequence === id),
         intent.kind + ' was not acknowledged')
     },

@@ -51,6 +51,27 @@ test('a lost answer is asked again with the same operation and settles once', as
   }
 })
 
+test('a limit refuses a new request, but leaves one open that may have happened', async () => {
+  const { server, requests } = open()
+  server.network = 'limit'
+  requests.send(store(server), 'Stored.')
+  await settle()
+  assert.deepEqual([requests.state().phase, stored(server)], ['refused', 0])
+  assert.match(requests.state().message, /too much in a short time/)
+  server.network = 'lose'
+  requests.send(store(server), 'Stored.')
+  await settle()
+  Object.assign(server, { network: 'limit', live: true })
+  server.publish()
+  await settle()
+  assert.equal(server.requests.length, 3)
+  assert.equal(requests.state().phase, 'unanswered')
+  server.network = 'up'
+  requests.retry()
+  await settle()
+  assert.deepEqual([requests.state().phase, stored(server)], ['done', 1])
+})
+
 test('a busy server keeps the request open until the player asks again', async () => {
   const { server, requests } = open()
   server.network = 'busy'

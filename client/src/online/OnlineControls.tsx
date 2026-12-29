@@ -99,7 +99,7 @@ export function OnlineControls({ online, requests, notebook, chart, frame, live,
     const denial = self?.cargo?.items[GATHERING_TOOL_ID] ? undefined : noTool
     // The tool is taken in hand first. That can be repeated without effect.
     if (!denial && !self?.gathering) {
-      try { await online.connection.request({ kind: 'interact', action: 'equip-tool', targetId: GATHERING_TOOL_ID }, crypto.randomUUID()) }
+      try { await online.connection.request({ kind: 'interact', action: 'equip-tool', targetId: GATHERING_TOOL_ID }, online.connection.newOperationId()) }
       catch (error) { if (error instanceof ConnectionLost) return; throw error }
     }
     requests.send({ kind: 'interact', action: 'gather', targetId: use.id }, '', denial)

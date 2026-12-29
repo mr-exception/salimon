@@ -14,6 +14,8 @@ export interface CriticalIdentity {
   readonly operationId: string
   /** Integrity digest of the server-normalized operation intent. */
   readonly intentDigest: string
+  /** The identity can no longer name a new operation. It only finds the outcome that it already has. */
+  readonly replayOnly?: boolean
 }
 
 export type CriticalOutcome =
@@ -37,6 +39,9 @@ interface Marker {
   readonly kind: CriticalOutcome['kind']
   readonly sequence?: string
   readonly expiresAt: Date
+  /** MongoDB removes the marker at this time. Markers from before operation windows do not have it. They have to stay,
+   * because only their presence keeps their identities from being used again. */
+  readonly removeAt?: Date
 }
 
 interface RetryReceipt {
@@ -63,6 +68,7 @@ function requireTransaction(session: ClientSession) {
 
 export async function migrateCriticalOperations(db: Db) {
   await db.collection('simulation_critical_receipts').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+  await db.collection('simulation_critical_operations').createIndex({ removeAt: 1 }, { expireAfterSeconds: 0 })
   await db.collection('simulation_critical_events').createIndex({ regionId: 1, sequenceKey: 1 }, { unique: true })
 }
 
@@ -100,7 +106,7 @@ export function criticalOperations(db: Db) {
     async settle(regionId: string, tick: string, identity: CriticalIdentity, session: ClientSession,
       execute: () => Promise<CriticalOutcome>): Promise<CriticalResult> {
       requireTransaction(session)
-      const { operationId, scope, intentDigest } = identity
+      const { operationId, scope, intentDigest, replayOnly } = identity
       if (!simulationId(regionId) || !checkpointSequence(tick) || !simulationId(operationId) ||
           !simulationId(scope) || typeof intentDigest !== 'string' || !/^[a-f0-9]{64}$/.test(intentDigest)) {
         throw Error('Invalid critical operation identity')
@@ -124,6 +130,9 @@ export function criticalOperations(db: Db) {
           : { kind: 'rejected', receipt: retry.receipt }
       }
 
+      // The record is gone or never existed. Both mean that nothing can happen under this name any more.
+      if (replayOnly) return { kind: 'expired' }
+
       const result = await execute()
       if (typeof result.receipt !== 'string' || (result.kind !== 'committed' && result.kind !== 'rejected') ||
           (result.kind === 'committed' && typeof result.recovery !== 'string')) {
@@ -131,7 +140,7 @@ export function criticalOperations(db: Db) {
       }
       const { now } = await clock(regionId, session)
       const expiresAt = new Date(now.getTime() + (result.kind === 'committed' ? committedWindowMs : dayMs))
-      const marker = { _id: key, version: operationVersion, intentDigest, kind: result.kind, expiresAt }
+      const marker = { _id: key, version: operationVersion, intentDigest, kind: result.kind, expiresAt, removeAt: expiresAt }
       await receipts.insertOne({ _id: key, receipt: result.receipt, expiresAt }, { session })
       if (result.kind === 'rejected') {
         await markers.insertOne(marker, { session })
@@ -158,6 +167,16 @@ export function criticalOperations(db: Db) {
         const next = change(recovery)
         if (next !== recovery) await events.updateOne({ _id }, { $set: { recovery: next } }, { session })
       }
+    },
+
+    /** Remove the oldest recovery records that every retained checkpoint already covers. A later call goes on from there. */
+    async compact(regionId: string, watermark: string, limit: number, session: ClientSession) {
+      requireTransaction(session)
+      if (!checkpointSequence(watermark)) throw Error('Invalid checkpoint operation barrier')
+      const covered = await events.find({ regionId, sequenceKey: { $lte: sequenceKey(watermark) } }, { session, projection: { _id: 1 } })
+        .sort({ sequenceKey: 1 }).limit(limit).toArray()
+      if (covered.length) await events.deleteMany({ _id: { $in: covered.map(({ _id }) => _id) } }, { session })
+      return covered.length
     },
 
     async reconcile<State>(regionId: string, watermark: string, checkpointTick: string, activationTick: string,

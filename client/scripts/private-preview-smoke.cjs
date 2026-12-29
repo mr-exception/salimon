@@ -40,6 +40,8 @@ async function main() {
       publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } })
     const port = await openPort()
     const env = { NODE_ENV: 'test', PORT: String(port), API_PUBLIC_URL: origin, CLIENT_PUBLIC_URL: origin, AUTH_ENABLED: 'true',
+      // One address plays all the players of a long journey here, and much faster than people do.
+      AUTH_REQUESTS_PER_CLIENT_PER_MINUTE: '1000',
       AUTH_TRUSTED_PROXY_IPS: '127.0.0.1', MONGODB_URI: uri, MONGODB_DATABASE: database,
       AUTH_JWT_KEY_ID: 'fixture-key', AUTH_JWT_PRIVATE_KEY: keys.privateKey,
       AUTH_JWT_PUBLIC_KEYS: JSON.stringify([['fixture-key', keys.publicKey]]), MAIL_PROVIDER: 'ses',

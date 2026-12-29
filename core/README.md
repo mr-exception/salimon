@@ -575,6 +575,7 @@ In Coolify, open **Logs** of the application and look for the last record with `
 | Progress at risk | `core.checkpoint_failed` | How old the last checkpoint is. The world stops at `staleAfterMs` |
 | A player lost the connection | `core.player_disconnected` | `reason` and, for a fault of Core, what it was doing. The browser console shows the same `connectionId` |
 | An action does nothing | `core.request_denied`, `core.request_unavailable` | The rule that refused it, or the state of the world that could not take it |
+| Sign-in answers 429 or 503 | `core.auth_refused`, `core.auth_overloaded` | `cause`, such as `client_rate` or `requests`. See the [overload limits](B1-validation.md#overload-limits-1465) |
 | Nobody can join | `core.gameplay_refused` | `cause`, such as `full`, `origin`, an untrusted proxy, or `client_rate` when one address tries too often |
 | Sign-in or registration fails | `core.request_failed`, `core.request_refused`, `core.captcha_refused`, `core.captcha_check_failed` | The failed dependency. `codes` are the error codes of Turnstile |
 | The mail application restarts | `core.mail_command_failed` | The `phase` that failed, the `category` and, for the configuration, the `variable` |

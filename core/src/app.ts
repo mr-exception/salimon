@@ -12,7 +12,8 @@ import { BlockList, isIP } from 'node:net'
 import { TLSSocket } from 'node:tls'
 import { loadAuthRuntimeConfig } from './auth/runtime-config'
 import { authAbuse } from './auth/abuse'
-import { pwnedPasswordsRange } from './auth/password'
+import { AuthWork, authAdmission, providerBudget, type AuthLoadLimits } from './auth/load'
+import { limitPasswordWork, pwnedPasswordsRange } from './auth/password'
 import { turnstileSiteverify, turnstileValidator } from './auth/turnstile'
 import { openAccountRepository } from './accounts/repository'
 import { googleProvider } from './oidc/provider'
@@ -153,13 +154,16 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
     const abuseKey = secrets.AUTH_ABUSE_KEY
     const outbox = createOutbox(repository.models, secrets.MAIL_PAYLOAD_KEY, secrets.MAIL_SUPPRESSION_KEY)
     const abuse = authAbuse(repository.models, abuseKey)
-    const validateCaptcha = turnstileValidator(turnstileSiteverify(auth.turnstileSecret), abuse.claimCaptcha, auth.turnstileHostname)
-    const screenPassword = pwnedPasswordsRange()
+    limitPasswordWork({ running: auth.load.passwordOperations, waiting: auth.load.queuedPasswordOperations, waitMs: auth.load.passwordQueueMs })
+    const external = providerBudget(auth.load)
+    const validateCaptcha = turnstileValidator(external(turnstileSiteverify(auth.turnstileSecret)), abuse.claimCaptcha, auth.turnstileHostname)
+    const screenPassword = external(pwnedPasswordsRange())
+    const google = googleProvider(auth.googleClientId, auth.googleClientSecret)
     const policy = { termsVersion: auth.termsVersion, privacyVersion: auth.privacyVersion }
     const registration = { repository, outbox, abuseKey, screenPassword, validateCaptcha, ...policy }
     const sessions = { repository, keyring: auth.keyring, abuseKey, csrfKey: secrets.AUTH_CSRF_KEY, validateCaptcha,
       securityOutbox: outbox }
-    const oidc = { repository, provider: googleProvider(auth.googleClientId, auth.googleClientSecret), callbackUrl: auth.callbackUrl,
+    const oidc = { repository, provider: { ...google, exchange: external(google.exchange), signingKey: external(google.signingKey) }, callbackUrl: auth.callbackUrl,
       flowKey: secrets.AUTH_OIDC_FLOW_KEY, outbox, ...policy }
     const lifecycle = { outbox, screenPassword, ingressKey: secrets.MAIL_PAYLOAD_KEY }
     const trusted = new BlockList()
@@ -170,7 +174,7 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
     const trustProxy = (address: string, hop: number) => hop === 0 &&
       trusted.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
     return await assembleApp(config, registration, sessions, oidc, lifecycle, { outbox }, lifecycle,
-      { close: repository.close, trustProxy, mail: embeddedMail(mailConfig, { repository, outbox, apiOrigin: config.apiPublicUrl }) }, simulation, gameplay)
+      { close: repository.close, trustProxy, load: auth.load, mail: embeddedMail(mailConfig, { repository, outbox, apiOrigin: config.apiPublicUrl }) }, simulation, gameplay)
   } catch (error) {
     await repository.close().catch(() => undefined)
     throw error
@@ -182,7 +186,7 @@ const RUNTIME_AUTH = Symbol('Core runtime auth lifecycle')
 async function assembleApp(
   config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions,
   passwords?: PasswordOptions, emailChange?: EmailChangeOptions, lifecycle?: LifecycleOptions,
-  runtime?: { close: () => Promise<void>; trustProxy: (address: string, hop: number) => boolean; mail: EmbeddedMail },
+  runtime?: { close: () => Promise<void>; trustProxy: (address: string, hop: number) => boolean; load: AuthLoadLimits; mail: EmbeddedMail },
   simulation?: CoreSimulation, gameplay?: GameplayTransport,
 ) {
   if (lifecycle && !sessions) throw new Error('Account lifecycle composition requires local account sessions')
@@ -273,8 +277,12 @@ async function assembleApp(
   const app = await NestFactory.create<NestExpressApplication>(module, { logger: false, abortOnError: false, bodyParser: false })
   app.useGlobalFilters(new RequestDiagnostics(app.getHttpAdapter()))
   app.getHttpAdapter().getInstance().disable('x-powered-by')
+  // First, so that a browser can read every refusal. A preflight ends here.
+  app.enableCors({ origin: config.corsOrigins, exposedHeaders: [requestIdHeader, 'Retry-After'], ...(sessions ? { credentials: true } : {}) })
   if (runtime) {
     app.set('trust proxy', runtime.trustProxy)
+    app.useGlobalInterceptors(new AuthWork())
+    app.use('/' + prefix + '/auth', authAdmission(runtime.load, runtime.trustProxy))
     app.use('/' + prefix + '/auth', (request: { secure: boolean },
       response: { status(code: number): { json(body: unknown): void } }, next: () => void) => {
       if (request.secure) next()
@@ -283,7 +291,6 @@ async function assembleApp(
   }
   if (registration || sessions) app.useBodyParser('json', { limit: '8kb' })
   app.setGlobalPrefix(prefix)
-  app.enableCors({ origin: config.corsOrigins, exposedHeaders: [requestIdHeader], ...(sessions ? { credentials: true } : {}) })
   if (config.openApi) {
     const description = new DocumentBuilder().setTitle('Salimon Core').setVersion('1').build()
     SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, description), {

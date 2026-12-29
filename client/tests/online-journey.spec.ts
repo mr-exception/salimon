@@ -988,7 +988,7 @@ test('AC-1 AC-2 a traveler moves into the pod of another Scout and logs out ther
   await expect(offered).toHaveText(/The offer was sent/)
 
   await transfer.getByRole('button', { name: 'Read the offer' }).click()
-  await expect(transfer).toContainText(`${host.name} offers you the pod`)
+  await expect(transfer.getByRole('listitem').filter({ hasText: 'Offered by' })).toContainText(host.name)
   await guest.page.screenshot({ path: info.outputPath('pod-offer-900x700.png') })
   await transfer.getByRole('button', { name: 'Accept the offer' }).click()
   await transfer.getByRole('button', { name: 'Move now and leave everything behind' }).click()

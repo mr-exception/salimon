@@ -265,7 +265,13 @@ async function main() {
     await mongo.db(database).collection('accounts').updateOne({ usernameKey: 'fixturepilot' },
       { $set: { verificationDeadline: new Date(Date.now() - 1000) } })
     await page.getByRole('button', { name: 'Check session' }).click()
-    await expect(page.getByText('Gameplay access is unavailable for this account.')).toBeVisible()
+    // An unverified account is over at its deadline, although no sweep has removed it yet.
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    await mongo.db(database).collection('accounts').updateOne({ usernameKey: 'fixturepilot' }, { $set: { emailVerifiedAt: new Date() } })
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'FixturePilot' })).toBeVisible()
     await openPart('Security')
     await page.getByRole('button', { name: 'View sessions' }).click()
     if (process.env.PREVIEW_CAPTURE_PATH) await page.screenshot({ path: process.env.PREVIEW_CAPTURE_PATH })
@@ -291,28 +297,64 @@ async function main() {
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
     await expectConsent('browserpilot')
 
-    let verificationLink
-    const mailRepository = await openAccountRepository({ mongodbUri: uri, mongodbDatabase: database })
-    try {
-      const outbox = createOutbox(mailRepository.models, Buffer.from(env.MAIL_PAYLOAD_KEY, 'base64'),
-        Buffer.from(env.MAIL_SUPPRESSION_KEY, 'base64'))
-      for (let i = 0; i < 10 && !verificationLink; i++) {
-        const processed = await outbox.deliverNext({ async send(message) {
-          if (message.to === 'browser@example.invalid') {
-            verificationLink = message.text.match(/https:[^\s]+verify-email#[^\s]+/)?.[0]
-          }
+    const outboxOf = repository => createOutbox(repository.models, Buffer.from(env.MAIL_PAYLOAD_KEY, 'base64'), Buffer.from(env.MAIL_SUPPRESSION_KEY, 'base64'))
+    /** Send what is queued and return the newest link of this kind to this address. */
+    async function mailedLink(kind, to) {
+      const mailRepository = await openAccountRepository({ mongodbUri: uri, mongodbDatabase: database })
+      let link
+      try {
+        while (await outboxOf(mailRepository).deliverNext({ async send(message) {
+          if (message.to === to) link = message.text.match(new RegExp(`https:[^\\s]+${kind}#[^\\s]+`))?.[0] ?? link
           return 'fixture-delivery'
-        } })
-        if (!processed) break
-      }
-    } finally { await mailRepository.close() }
-    assert.equal(new URL(verificationLink).origin, origin)
-    const verify = await context.newPage()
+        } }));
+      } finally { await mailRepository.close() }
+      assert.equal(new URL(link).origin, origin)
+      return link
+    }
+    // The mail is read on another device, where nobody is signed in yet. The link alone does nothing there.
+    const verificationLink = await mailedLink('verify-email', 'browser@example.invalid')
+    const verified = async () => !!(await mongo.db(database).collection('accounts').findOne({ usernameKey: 'browserpilot' })).emailVerifiedAt
+    const device = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 760 } })
+    device.setDefaultTimeout(10_000)
+    const verify = await device.newPage()
     await verify.goto(verificationLink)
+    assert.equal(new URL(verify.url()).hash, '')
     await verify.getByRole('button', { name: 'Verify email' }).click()
-    await expect.poll(async () => !!(await mongo.db(database).collection('accounts')
-      .findOne({ usernameKey: 'browserpilot' })).emailVerifiedAt).toBe(true)
-    await verify.close()
+    await expect(verify.getByRole('status')).toContainText('You are not signed in')
+    assert.equal(await verified(), false)
+    if (process.env.CAPTURE_DIR) await verify.screenshot({ path: join(process.env.CAPTURE_DIR, 'verify-email.png') })
+    const opened = device.waitForEvent('page')
+    await verify.getByRole('link', { name: 'Open Salimon to sign in' }).click()
+    const signIn = await opened
+    await signIn.getByLabel('Username or email').fill('BrowserPilot')
+    await signIn.getByLabel('Password', { exact: true }).fill(password)
+    await signIn.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(signIn.getByRole('heading', { name: 'BrowserPilot' })).toBeVisible()
+    await expect(signIn.getByText('Verify your email to keep your account.')).toBeVisible()
+    await verify.getByRole('button', { name: 'Verify email' }).click()
+    await expect(verify.getByRole('status')).toHaveText('Your Salimon email has been verified.')
+    assert.equal(await verified(), true)
+    await signIn.reload()
+    await expect(signIn.getByRole('heading', { name: 'BrowserPilot' })).toBeVisible()
+    await expect(signIn.getByText('Verify your email to keep your account.')).toHaveCount(0)
+
+    // Someone took an address that is not theirs. Its owner frees it and starts over.
+    const register = async username => {
+      await mongo.db(database).collection('rate_limits').deleteMany({})
+      const answer = await device.request.post(origin + '/api/v1/auth/register', { headers: { origin }, data: { username, email: 'owned@example.invalid', password,
+        captcha: 'fixture-captcha-seed', termsVersion: env.TERMS_VERSION, privacyVersion: env.PRIVACY_POLICY_VERSION } })
+      assert.equal(answer.status(), 202)
+      return mongo.db(database).collection('accounts').findOne({ usernameKey: username.toLowerCase() })
+    }
+    const squatter = await register('SquatterPilot')
+    assert.equal(await register('OwnerPilot'), null)
+    await verify.goto(await mailedLink('reclaim-email', 'owned@example.invalid'))
+    if (process.env.CAPTURE_DIR) await verify.screenshot({ path: join(process.env.CAPTURE_DIR, 'reclaim-email.png') })
+    await verify.getByRole('button', { name: 'End that account and free my address' }).click()
+    await expect(verify.getByRole('status')).toContainText('Your address is free.')
+    assert.equal(await mongo.db(database).collection('accounts').findOne({ _id: squatter._id }), null)
+    assert.ok(await register('OwnerPilot'))
+    await device.close()
 
     // The provider answers at once. Each step says what it answers with.
     let answer = {}

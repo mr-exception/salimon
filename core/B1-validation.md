@@ -18,12 +18,13 @@ standalone link pages remove those fragments and use no third-party assets.
 
 | Flow | Entry points and effects |
 | --- | --- |
-| Manual registration | POST `register`, `resend-verification`, `correct-unverified-email`, and GET/POST `verify-email`. Registration requires Turnstile. The original seven-day gameplay grace deadline stays fixed. Verification links last 24 hours. Account access remains available after grace expires. |
+| Manual registration | POST `register`, `resend-verification`, `correct-unverified-email`, and GET/POST `verify-email`. Registration requires Turnstile. The original seven-day deadline stays fixed. Verification links last 24 hours and need a live session of the same account with CSRF token. An unverified account ends at the deadline, and its name and address are free again. |
+| Address held by an unverified account | GET/POST `reclaim-email`. A registration with such an address mails it a one-hour link. The explicit confirmation (`{ token, confirm: true }`) ends the unverified account and frees the address. It gives no access to that account. See the [contract](../docs/architecture/backend/backend-authentication.md#provisional-accounts-owner-approved-1467-2026-12-29). |
 | Password and sessions | POST `login`, `refresh`, `logout`, `logout-all`, GET `csrf`, `me`, `sessions`, DELETE `sessions/:id`. Access JWTs last six hours and refresh secrets roll for seven days. Cookies are Secure, HttpOnly, SameSite=Strict and host-only. Refresh uses CSRF and `X-Refresh-Request`. A duplicate request ID during the grace period returns a conflict without issuing divergent cookies. A distinct replay revokes the affected family. |
-| Federated access | POST `google`, GET `google/callback`, GET `google/pending`, POST `complete-registration`, POST `google/link`, POST `google/link/complete`, DELETE `google/link`. Signed OIDC claims, state, nonce and PKCE are checked. Explicit linking requires recent authentication and unlink preserves a usable login method. Matching email alone never links accounts. |
+| Federated access | POST `google`, GET `google/callback`, GET `google/pending`, POST `complete-registration`, POST `google/link`, POST `google/link/complete`, DELETE `google/link`. Signed OIDC claims, state, nonce and PKCE are checked. Explicit linking requires a verified account and recent authentication, and unlink preserves a usable login method. Matching email alone never links accounts. |
 | Password lifecycle | POST `set-password`, `change-password`, `forgot-password`, GET/POST `reset-password`. Set-first requires recent linked-provider authentication. Change preserves the current session and revokes others. Reset requires the current verified address and an existing password, consumes a 30-minute link and revokes all sessions. Anonymous requests give generic acceptance. |
 | Email change | POST `request-email-change`, GET/POST `confirm-email-change`. Request requires recent authentication. Confirmation requires the initiating session and a one-hour link. The original address stays authoritative until the unique-address transaction commits. Other sessions are revoked and a notice goes to the prior address. |
-| Deletion and recovery | POST `delete-account`, POST `request-reactivation`, GET/POST `reactivate-account`. Explicit deletion with recent authentication revokes all sessions. Recovery requires a one-hour token and must complete before the exact 28-day deadline. For an unverified address, the separate deletion-time proof and a new screened password are required. Recovery issues no session. Purge releases email/provider identifiers and preserves the username reservation. |
+| Deletion and recovery | POST `delete-account`, POST `request-reactivation`, GET/POST `reactivate-account`. Explicit deletion with recent authentication revokes all sessions. Recovery requires a one-hour token and must complete before the exact 28-day deadline. For an unverified address, the separate deletion-time proof and a new screened password are required, and the deadline is the one for verification. Recovery issues no session. Purge releases email/provider identifiers and preserves the username reservation of verified accounts. |
 
 Treat generic rejection and acceptance responses as status only. An acceptance
 does not establish identity, delivery, or account state. Recent authentication
@@ -199,7 +200,7 @@ Follow the steps below to prepare the services for [owner qualification](#owner-
    restricted database identity. Give the worker the restricted SES
    sending identity. Share `MAIL_PAYLOAD_KEY`, `MAIL_SUPPRESSION_KEY`, and
    `AUTH_ABUSE_KEY` with Core. The worker processes durable recovery, day
-   3 and day 6 reminders, and due purges in bounded sweeps. Mail delivery
+   3 and day 6 reminders, and due purges and expired unverified accounts in bounded sweeps. Mail delivery
    retains its existing at-least-once semantics.
 4. Send original SNS envelopes from an authenticated staging relay to
    `docker compose -f compose.staging.yml run --rm -T mail-sns` on stdin.

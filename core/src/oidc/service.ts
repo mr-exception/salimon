@@ -1,11 +1,13 @@
 import { createHash, createHmac } from 'node:crypto'
 import type { ClientSession } from 'mongoose'
-import { normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
+import { accessibleAccount, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
+import { endIfExpired } from '../accounts/provisional'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
 import { hashToken, randomToken } from '../auth/tokens'
 import { normalizeMailRecipient, type createOutbox } from '../mail/outbox'
 import { accountSecurityNotices } from '../mail/security-notices'
+import { emailReclaim } from '../registration/reclaim'
 import { day, verificationMail } from '../registration/verification-mail'
 import type { accountSessions } from '../sessions/service'
 import { verifyIdentity, type OidcProvider } from './provider'
@@ -35,12 +37,12 @@ export interface OidcOptions {
 const minute = 60_000
 const opaque = /^[A-Za-z0-9_-]{43}$/
 const statePattern = /^[A-Za-z0-9_-]{43}(?:\.([gp]))?$/
-const active = { status: 'active' as const }
 /** Where a state asks to return, or undefined for a client that reads JSON. An unknown state proves nothing else. */
 export function returnEntry(state: string): ReturnEntry | undefined {
   const mark = statePattern.exec(state)?.[1]
   return (Object.keys(returnMarks) as ReturnEntry[]).find(entry => returnMarks[entry] === mark)
 }
+const verified = { status: 'active' as const, emailVerifiedAt: { $type: 'date' as const } }
 const duplicate = (error: unknown) => (error as { code?: number })?.code === 11000
 
 export function localOidc(
@@ -59,22 +61,24 @@ export function localOidc(
   const limiter = authAbuse(repository.models, abuseKey, clock)
   const security = accountSecurityNotices(repository.models, clock, outbox)
   const mail = verificationMail(repository, outbox, apiOrigin, clock)
+  const reclaim = emailReclaim(repository, outbox, apiOrigin, abuseKey, clock)
   const key = (purpose: string, state: string) => createHmac('sha256', flowKey)
     .update(JSON.stringify([purpose, provider.issuer, provider.clientId, callback, state])).digest('base64url')
   // Persist a non-secret fingerprint so stale or differently configured
   // processes cannot consume one another's state or completion tickets.
   const providerBinding = hashToken(JSON.stringify([provider.issuer, provider.clientId, callback]))
   const slot = (kind: string, browserHash: string) => hashToken(JSON.stringify([providerBinding, kind, browserHash]))
-  function recent(context: Context, now: Date) {
-    return sessionRows.exists({
+  /** A verified account with a recent sign-in. Only such an account can get another way to sign in. */
+  async function mayLink(context: Context, now: Date) {
+    return !!await accounts.exists({ _id: context.accountId, ...verified }) && !!await sessionRows.exists({
       _id: context.sessionId, accountId: context.accountId, revokedAt: null, expiresAt: { $gt: now },
       createdAt: { $gt: new Date(+now - 10 * minute), $lte: now },
     })
   }
-  async function lock(context: Context, session: ClientSession) {
+  async function lock(context: Context, session: ClientSession, only: object = {}) {
     const now = clock.now()
     // Serialize identity changes with login, logout-all and suspension.
-    const result = await accounts.updateOne({ _id: context.accountId, ...active }, {
+    const result = await accounts.updateOne({ _id: context.accountId, ...accessibleAccount(now), ...only }, {
       $inc: { sessionRevision: 1 },
     }, { session })
     if (!result.matchedCount) return false
@@ -101,7 +105,7 @@ export function localOidc(
       if (!(await limiter.take('oidc', 'ip', ip)).allowed) return null
       const challenged = !(await limiter.take('oidcChallenge', 'ip', ip)).allowed
       if (challenged && !await captcha(challenge, 'oidc', ip)) return null
-      if (mode === 'link' && (!context || !await recent(context, clock.now()))) return null
+      if (mode === 'link' && (!context || !await mayLink(context, clock.now()))) return null
       const browser = opaque.test(value) ? value : randomToken()
       const state = await saveFlow(browser, mode, new Date(+clock.now() + 10 * minute),
         { ...context, ...(mode === 'login' && challenged && { challengedLogin: true }), returnOrigin: returnTo?.origin },
@@ -159,7 +163,8 @@ export function localOidc(
         return { kind: 'link' as const, ticket }
       }
       const existing = await identities.findOne(identity).lean()
-      if (existing) {
+      // The identity of an expired account is free again, also before a sweep has removed that account.
+      if (existing && !await endIfExpired(repository, existing.accountId, clock.now())) {
         const credentials = await sessions.issueFederated(existing.accountId, existing._id, flow.challengedLogin === true)
         if (!credentials) await offerRecovery?.({ accountId: existing.accountId, ip })
         return credentials ? { kind: 'signed-in' as const, credentials } : null
@@ -203,8 +208,9 @@ export function localOidc(
           return sessions.openRegistered(account._id, identity._id, session)
         })
       } catch (error) {
-        if (duplicate(error)) return null
-        throw error
+        if (!duplicate(error)) throw error
+        if (address) await reclaim.offer(address)
+        return null
       } finally {
         if (address) await offerRecovery?.({ identifier: address, ip })
       }
@@ -214,7 +220,7 @@ export function localOidc(
       if (!opaque.test(ticket) || !opaque.test(browser)) return false
       try {
         return await repository.transaction(async session => {
-          if (!await lock(context, session)) return false
+          if (!await lock(context, session, verified)) return false
           const flow = await oidcFlows.findOneAndDelete({
             providerBinding, secretHash: hashToken(ticket), browserHash: hashToken(browser), kind: 'complete-link',
             accountId: context.accountId, sessionId: context.sessionId, expiresAt: { $gt: clock.now() },

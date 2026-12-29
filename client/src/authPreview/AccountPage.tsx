@@ -21,9 +21,9 @@ const setPassword: Action = { label: 'Set password', fields: [newPassword], acce
   make: fields => ({ route: 'set-password', body: { password: value(fields, 'password') }, protected: true }) }
 const signOutAll: Action = { label: 'Sign out all sessions', fields: [], signsOut: 'You are signed out everywhere.',
   make: () => ({ route: 'logout-all', body: {}, protected: true }) }
-const deleteAccount: Action = { label: 'Delete account', danger: true, fields: [{ name: 'confirm', label: 'I confirm account deletion', type: 'checkbox' }],
-  signsOut: 'Your account is deleted. For 28 days you can ask for it back under Other account help.',
-  make: () => ({ route: 'delete-account', body: { confirm: true }, protected: true }) }
+const deleteAccount = (verified: boolean): Action => ({ label: 'Delete account', danger: true, fields: [{ name: 'confirm', label: 'I confirm account deletion', type: 'checkbox' }],
+  signsOut: verified ? 'Your account is deleted. For 28 days you can ask for it back under Other account help.' : 'Your account is deleted.',
+  make: () => ({ route: 'delete-account', body: { confirm: true }, protected: true }) })
 
 /** The account of a signed-in player, in parts. It shows only what Core says and offers only what Core can do. */
 export function AccountPage({ account, details, headingRef, onBack }: {
@@ -52,12 +52,13 @@ export function AccountPage({ account, details, headingRef, onBack }: {
       </div> },
       { id: 'connected', title: 'Connected accounts', content: <div className="account-preview__panel account-parts">
         <div><h4>Google</h4>
+          {!details.emailVerified && <p><strong>Verify your email before you link Google.</strong></p>}
           <p>With a linked Google account you can also sign in with Google. This page cannot show whether one is linked.</p>
           <p>Unlinking ends the sessions that you started with Google. It is refused if you have no other way to sign in.</p>
           <Recent />
-          <GoogleLink transport={transport} onAnonymous={signedOut} /></div>
+          <GoogleLink transport={transport} canLink={details.emailVerified} onAnonymous={signedOut} /></div>
       </div> },
-      { id: 'delete', title: 'Delete account', content: <Deletion>{request(deleteAccount)}</Deletion> },
+      { id: 'delete', title: 'Delete account', content: <Deletion details={details}>{request(deleteAccount(details.emailVerified))}</Deletion> },
     ]} />
   </>
 }
@@ -65,12 +66,15 @@ export function AccountPage({ account, details, headingRef, onBack }: {
 /** Core refuses these requests later than that, and says it only in general words. */
 const Recent = () => <p><small>This works for 10 minutes after a sign-in. Later, sign out and in again first.</small></p>
 
+const Deadline = ({ of: { verificationDeadline } }: { of: PreviewAccount }) =>
+  <time dateTime={verificationDeadline}>{new Date(verificationDeadline).toLocaleString()}</time>
+
 function Profile({ account, details }: { account: AccountState; details: PreviewAccount }) {
-  const until = <time dateTime={details.verificationDeadline}>{new Date(details.verificationDeadline).toLocaleString()}</time>
   return <div>
     <dl className="account-facts">
       <dt>Username</dt><dd>{details.username}<small>It cannot be changed.</small></dd>
-      <dt>Email</dt><dd>{details.emailVerified ? 'Verified' : <>Not verified<small>{details.gameplayAccess ? 'You can play without it until ' : 'The time to play without it ended on '}{until}.</small></>}</dd>
+      <dt>Email</dt><dd>{details.emailVerified ? 'Verified' : <>Not verified<small>{details.gameplayAccess ? 'You can play without it until ' : 'The time to play without it ended on '}<Deadline of={details} />.{' '}
+        {details.gameplayAccess && 'Then the account ends, and its username and email address are free again.'}</small></>}</dd>
     </dl>
     <StatusMessage>{details.gameplayAccess ? 'Your account is eligible for gameplay.' : 'Gameplay access is unavailable for this account.'}</StatusMessage>
     <Button variant="secondary" pending={account.checking} onClick={() => { void account.recheck() }}>Check session</Button>
@@ -107,12 +111,13 @@ function Sessions({ account: { transport, signedOut } }: { account: AccountState
   </div>
 }
 
-function Deletion({ children }: { children: React.ReactNode }) {
+function Deletion({ details, children }: { details: PreviewAccount; children: React.ReactNode }) {
   const [asking, setAsking] = useState(false)
   return <div className="account-parts">
     <div>
       <p>Your account closes at once and every session ends.</p>
-      <p>For 28 days you can ask for it back under <strong>Other account help</strong> on the sign-in page. After that it is gone for good. Nobody can use your username again.</p>
+      {details.emailVerified ? <p>For 28 days you can ask for it back under <strong>Other account help</strong> on the sign-in page. After that it is gone for good. Nobody can use your username again.</p>
+        : <p>Your email is not verified, so you cannot ask for this account back here. Its username and email address are free again after <Deadline of={details} />.</p>}
       <Recent />
       <Button variant="danger" onClick={() => setAsking(true)}>Delete this account</Button>
     </div>

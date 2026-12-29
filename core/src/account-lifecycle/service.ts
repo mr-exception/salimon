@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import type { ClientSession } from 'mongoose'
 import { recoveryIngress } from '../accounts/recovery-ingress'
-import { normalizeEmail, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
+import { accessibleAccount, normalizeEmail, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
 import { hashNewPassword, type PasswordRange } from '../auth/password'
@@ -9,6 +9,7 @@ import { actionTokens, hashToken, randomToken } from '../auth/tokens'
 import { log } from '../log'
 import type { createOutbox } from '../mail/outbox'
 import { resetRequestQueue } from '../passwords/reset-queue'
+import { endExpiredAccounts } from '../accounts/provisional'
 import { purgeDueAccounts } from './purge'
 
 type Repository = Awaited<ReturnType<typeof openAccountRepository>>
@@ -28,7 +29,8 @@ export function accountLifecycle(
   const { outbox, screenPassword } = options
   const actions = actionTokens(repository.models, clock)
   const rate = authAbuse(repository.models, abuseKey, clock)
-  const recoverable = (now: Date) => ({ status: 'deleted' as const, deletionDeadline: { $gt: now } })
+  // An unverified account ends at its verification deadline, deleted or not.
+  const recoverable = (now: Date) => ({ ...accessibleAccount(now), status: 'deleted' as const, deletionDeadline: { $gt: now } })
   const logFailure = (error: unknown) => log('warn', 'core.reactivation_request_failed', {}, error)
   async function admitRecovery(hint: RecoveryHint): Promise<RecoveryTarget | undefined> {
     if (!(await rate.take('recovery', 'ip', hint.ip, [30, hour])).allowed) return
@@ -42,7 +44,7 @@ export function accountLifecycle(
   }
 
   async function issueRecovery(filter: RecoveryTarget, createdAt: Date, session: ClientSession) {
-    const eligible = { status: 'deleted' as const, deletionDeadline: {
+    const eligible = { ...recoverable(clock.now()), deletionDeadline: {
       $gt: clock.now(), $lte: new Date(+createdAt + deletionWindow),
     } }
     const account = await accounts.findOne({ ...filter, ...eligible }).session(session).lean()
@@ -79,7 +81,7 @@ export function accountLifecycle(
     onApplicationBootstrap() {
       if (ingress) return
       timer = setInterval(() => {
-        purging ??= purgeDueAccounts(repository, clock)
+        purging ??= purgeDueAccounts(repository, clock).then(() => endExpiredAccounts(repository, clock))
           .catch(error => log('warn', 'core.account_purge_failed', {}, error))
           .finally(() => { purging = undefined })
       }, 60_000)
@@ -96,14 +98,14 @@ export function accountLifecycle(
       return repository.transaction(async session => {
         const now = clock.now()
         const scope = { accountId: context.accountId }
-        const active = { _id: context.accountId, status: 'active' as const }
+        const active = { _id: context.accountId, ...accessibleAccount(now) }
         const account = await accounts.findOne(active).session(session).lean()
         if (!account) return null
         const locked = await sessions.updateOne({ ...scope, _id: context.sessionId, revokedAt: null,
           expiresAt: { $gt: now }, createdAt: { $gt: new Date(+now - 600_000), $lte: now } },
         { $inc: { credentialRevision: 1 } }, { session })
         if (!locked.matchedCount) return null
-        const deletionDeadline = new Date(+now + deletionWindow)
+        const deletionDeadline = new Date(Math.min(+now + deletionWindow, account.emailVerifiedAt ? Infinity : +account.verificationDeadline))
         // For an unverified address, email possession alone cannot reactivate a
         // previously claimed account. Issue separate proof to the recent session.
         const recoveryProof = account.emailVerifiedAt ? undefined : randomToken()

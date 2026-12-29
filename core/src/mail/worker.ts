@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { endExpiredAccounts } from '../accounts/provisional'
 import { purgeDueAccounts } from '../account-lifecycle/purge'
 import { accountLifecycle } from '../account-lifecycle/service'
 import type { openAccountRepository } from '../accounts/repository'
@@ -56,6 +57,7 @@ export async function runMailWorker({ repository, outbox, provider, apiOrigin, a
         if (!await step('reminders', () => verification.queueDueReminder())) break
       }
       await step('purge', () => purgeDueAccounts(repository))
+      await step('purge', () => endExpiredAccounts(repository))
       nextMaintenance = Date.now() + mailWorkerLimits.maintenanceMs
     }
     const reset = await step('password_resets', () => passwords.processNextReset())

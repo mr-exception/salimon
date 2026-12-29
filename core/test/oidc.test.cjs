@@ -213,6 +213,12 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   const otherJar = [cookies(otherSession), linkFlow.browser, cookies(linkResult)].join('; ')
   const otherCsrf = (await otherSession.json()).csrf
   assert.equal((await call('google/link/complete', { method: 'POST', jar: otherJar, csrf: otherCsrf })).status, 400)
+  // An account whose address is not verified gets no second way in, neither at the start nor at the end.
+  await accounts.updateOne({ _id: existing.id }, { $unset: { emailVerifiedAt: 1 } })
+  assert.equal((await call('google/link/complete', { method: 'POST', jar: linkJar, csrf })).status, 400)
+  assert.equal((await call('google/link', { method: 'POST', body: {}, ...linked })).status, 400)
+  assert.equal(await identities.countDocuments({ accountId: existing.id }), 0)
+  await accounts.updateOne({ _id: existing.id }, { $set: { emailVerifiedAt: now } })
   failKind = 'provider-linked'
   assert.equal((await call('google/link/complete', { method: 'POST', jar: linkJar, csrf })).status, 400)
   assert.equal(await identities.countDocuments({ accountId: existing.id }), 0)
@@ -233,6 +239,15 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   assert.equal((await register(unverified, unverifiedCallback, 'VerifyScout')).status, 201)
   assert.equal((await accounts.findOne({ usernameKey: 'verifyscout' })).emailVerifiedAt, undefined)
   assert.equal(await jobs.countDocuments({ kind: 'verification' }), 1)
+  // Google's identity is free again when that account ends, also before a sweep. The address of the account may be another one.
+  const scout = await accounts.findOne({ usernameKey: 'verifyscout' }).lean()
+  await accounts.updateOne({ _id: scout._id }, { $set: { verificationDeadline: now } }, { overwriteImmutable: true })
+  const anew = await start()
+  const anewCallback = await finish(anew, prepare(anew, 'another-subject', 'unverified@example.test'))
+  assert.equal(anewCallback.status, 200)
+  assert.equal(await accounts.exists({ _id: scout._id }), null)
+  assert.equal((await register(anew, anewCallback, 'VerifyScout')).status, 201)
+  assert.notEqual((await accounts.findOne({ usernameKey: 'verifyscout' }).lean())._id, scout._id)
   now = new Date(+now + 10 * 60_000)
   assert.equal((await call('google/link', { method: 'DELETE', ...linked })).status, 400)
   const reauth = await call('login', { method: 'POST', body: { identifier: 'LocalScout', password } })
@@ -368,4 +383,12 @@ test('local OIDC HTTP entry point with signed mock claims and isolated MongoDB',
   await app.get(ACCOUNT_LIFECYCLE).waitForRecovery()
   assert.equal(await accounts.countDocuments({ emailKey: 'new@verified.example.test' }), 1)
   assert.equal(await identities.countDocuments({ subject: 'reserved-email-subject' }), 0)
+  await repository.models.limits.deleteMany({})
+  // Google vouches for this address, but an unverified account holds it. The new player gets a mail, not that account.
+  await accounts.updateOne({ usernameKey: 'verifyscout' }, { $set: { emailKey: 'held@verified.example.test' } })
+  const held = await start()
+  const heldCallback = await finish(held, prepare(held, 'held-subject', 'held@verified.example.test'))
+  assert.equal((await register(held, heldCallback, 'HeldScout')).status, 400)
+  assert.equal(await jobs.countDocuments({ kind: 'email-reclaim' }), 1)
+  assert.equal(await identities.countDocuments({ subject: 'held-subject' }), 0)
 })

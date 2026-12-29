@@ -36,9 +36,15 @@ export function accountEligibility(account: {
   emailVerifiedAt?: Date | null
   verificationDeadline: Date
 }, now: Date) {
-  const accountAccess = account.status === 'active'
-  return {
-    accountAccess,
-    gameplayAccess: accountAccess && (!!account.emailVerifiedAt || isUnexpired(account.verificationDeadline, now)),
-  }
+  // An account that is still unverified at its deadline is over, whether or not a sweep has removed it yet.
+  const accountAccess = account.status === 'active' && (!!account.emailVerifiedAt || isUnexpired(account.verificationDeadline, now))
+  return { accountAccess, gameplayAccess: accountAccess }
 }
+
+/** The same rule as `accountEligibility`, for a query. */
+export const accessibleAccount = (now: Date) => ({
+  status: 'active' as const, $or: [{ emailVerifiedAt: { $type: 'date' as const } }, { verificationDeadline: { $gt: now } }],
+})
+
+/** An account whose address was never verified. A suspended one is left to the operator. */
+export const unverifiedAccount = { emailVerifiedAt: null, status: { $in: ['active' as const, 'deleted' as const] } }

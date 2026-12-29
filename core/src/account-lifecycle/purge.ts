@@ -1,11 +1,12 @@
 import { utcClock, type Clock } from '../accounts/lifecycle'
+import { eraseAccountRecords } from '../accounts/provisional'
 import type { openAccountRepository } from '../accounts/repository'
 
 type Repository = Awaited<ReturnType<typeof openAccountRepository>>
 
 // The worker schedules this bounded sweep. The transaction arbitrates against reactivation.
 export async function purgeDueAccounts(repository: Repository, clock: Clock = utcClock) {
-  const { accounts, reservations, identities, oidcFlows, sessions, refreshReceipts, tokens, outbox, events } = repository.models
+  const { accounts, reservations, oidcFlows } = repository.models
   const due = await accounts.find({ status: 'deleted', deletionDeadline: { $lte: clock.now() } })
     .sort({ deletionDeadline: 1 }).limit(20).select('_id').lean()
   let purged = 0
@@ -15,16 +16,13 @@ export async function purgeDueAccounts(repository: Repository, clock: Clock = ut
         _id: candidate._id, status: 'deleted', deletionDeadline: { $lte: clock.now() },
       }).session(session).lean()
       if (!account) return false
-      await reservations.updateOne({ _id: account.usernameKey }, { $setOnInsert: { _id: account.usernameKey } },
-        { session, upsert: true })
-      const scope = { accountId: account._id }
-      await identities.deleteMany(scope, { session })
-      await oidcFlows.deleteMany({ $or: [scope, { email: account.emailKey }] }, { session })
-      await sessions.deleteMany(scope, { session })
-      await refreshReceipts.deleteMany(scope, { session })
-      await tokens.deleteMany(scope, { session })
-      await outbox.deleteMany(scope, { session })
-      await events.deleteMany(scope, { session })
+      // Only a name that belonged to a verified account stays taken.
+      if (account.emailVerifiedAt) {
+        await reservations.updateOne({ _id: account.usernameKey }, { $setOnInsert: { _id: account.usernameKey } },
+          { session, upsert: true })
+      } else await reservations.deleteOne({ _id: account.usernameKey }, { session })
+      await oidcFlows.deleteMany({ email: account.emailKey }, { session })
+      await eraseAccountRecords(repository.models, account._id, session)
       return true
     })
     if (removed) purged++

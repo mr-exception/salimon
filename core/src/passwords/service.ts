@@ -1,5 +1,5 @@
 import type { ClientSession } from 'mongoose'
-import { utcClock, type Clock } from '../accounts/lifecycle'
+import { accessibleAccount, utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
 import { hashNewPassword, verifyPassword, type PasswordRange } from '../auth/password'
@@ -65,7 +65,7 @@ export function accountPasswords(
       if (!(await abuse.take('passwordUpdate', 'ip', ip, [60, hour])).allowed ||
           !(await abuse.take('passwordUpdate', 'account', context.accountId)).allowed) return false
       const first = oldPassword === undefined
-      const account = await accounts.findOne({ _id: context.accountId, status: 'active' }).select('+passwordHash').lean()
+      const account = await accounts.findOne({ _id: context.accountId, ...accessibleAccount(clock.now()) }).select('+passwordHash').lean()
       if (!account) return false
       const passwordFilter = first ? { $exists: false } : account.passwordHash
       if (first ? account.passwordHash !== undefined
@@ -73,7 +73,7 @@ export function accountPasswords(
       const passwordHash = await hashNewPassword(password, screenPassword)
       return repository.transaction(async session => {
         const now = clock.now()
-        const eligible = { _id: account._id, status: 'active' as const, emailKey: account.emailKey, passwordHash: passwordFilter }
+        const eligible = { _id: account._id, ...accessibleAccount(now), emailKey: account.emailKey, passwordHash: passwordFilter }
         const currentAccount = await accounts.findOne(eligible).session(session).lean()
         if (!currentAccount) return false
         const live = { _id: context.sessionId, accountId: account._id, revokedAt: null, expiresAt: { $gt: now } }

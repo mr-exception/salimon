@@ -2,7 +2,7 @@ import 'reflect-metadata'
 import { Controller, DynamicModule, Get, Inject, Module, OnApplicationShutdown, Optional } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
 import type { NestExpressApplication } from '@nestjs/platform-express'
-import { REGISTRATION, RegistrationController } from './registration/controller'
+import { REGISTRATION, REGISTRATION_ORIGINS, RegistrationController } from './registration/controller'
 import { manualRegistration, type RegistrationOptions } from './registration/service'
 import { ApiOkResponse, ApiServiceUnavailableResponse, DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
 import { MongoClient } from 'mongodb'
@@ -227,7 +227,7 @@ async function assembleApp(
     module.controllers!.push(RegistrationController)
     module.providers!.push({
       provide: REGISTRATION, useFactory: () => manualRegistration({ ...registration, apiOrigin: config.apiPublicUrl }),
-    })
+    }, { provide: REGISTRATION_ORIGINS, useValue: { api: config.apiPublicUrl, client: config.clientPublicUrl } })
   }
   if (sessions) {
     module.controllers!.push(SessionController)

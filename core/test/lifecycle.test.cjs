@@ -16,7 +16,7 @@ test('verification and eligibility use the UTC deadline even without cleanup', (
   assert.equal(deadline.toISOString(), '2026-12-16T12:00:00.000Z')
   const active = { status: 'active', verificationDeadline: deadline }
   assert.deepEqual(accountEligibility(active, new Date(+deadline - 1)), { accountAccess: true, gameplayAccess: true })
-  assert.deepEqual(accountEligibility(active, deadline), { accountAccess: true, gameplayAccess: false })
+  assert.deepEqual(accountEligibility(active, deadline), { accountAccess: false, gameplayAccess: false })
   assert.deepEqual(accountEligibility({ ...active, emailVerifiedAt: deadline }, deadline), { accountAccess: true, gameplayAccess: true })
   for (const status of ['suspended', 'deleted']) {
     assert.deepEqual(accountEligibility({ ...active, status, emailVerifiedAt: start }, start), { accountAccess: false, gameplayAccess: false })

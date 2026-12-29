@@ -188,13 +188,13 @@ pipeline only with `updatePipeline: true`, which the rate counters set.
 transaction boundary. Pass the transaction session to each write in a
 multi-document operation. Keep callbacks free of external side effects because
 MongoDB can retry them. Account insertion writes the permanent username
-reservation and account together. Provider identity creation can join that
+reservation and account together, and frees what expired unverified accounts still hold of both. Provider identity creation can join that
 transaction. The reservation only stores the normalized username and survives
-account removal.
+the removal of an account that was verified.
 
 The UTC clock is injectable. Session and token lookups check expiry explicitly.
-The lifecycle helper distinguishes account access from gameplay admission
-after the verification deadline. The repository foundations are not themselves HTTP handlers and do not create gameplay entities.
+The lifecycle helper ends account access and gameplay admission of an
+unverified account at the verification deadline. The repository foundations are not themselves HTTP handlers and do not create gameplay entities.
 
 ## Durable mail
 
@@ -292,8 +292,22 @@ terms and privacy versions and queues an initial verification message in the
 account transaction. Duplicate submissions, resend and correction use generic
 acknowledgements. Verification links use the configured API origin and carry
 the token in the fragment. The confirmation page submits it only after the
-user activates the button. Unverified accounts retain account access after day
-seven and recover gameplay eligibility on successful verification.
+user activates the button, and only with a live session of the same account. An
+unverified account ends on day seven. See [provisional accounts](../docs/architecture/backend/backend-authentication.md#provisional-accounts-owner-approved-1467-2026-12-29).
+
+The v7 index finds expired accounts. Apply the account index migration before
+starting this version, because Core refuses to start without the index. Nothing
+else is migrated. The first sweeps end every account that is older than seven
+days and was never verified, 20 a minute. Count them before the rollout, and
+take a backup, because this is final:
+
+```js
+db.accounts.countDocuments({ emailVerifiedAt: null, status: { $in: ['active', 'deleted'] }, verificationDeadline: { $lte: new Date() } })
+```
+
+Accounts with a verified address are never part of that count. An older Core
+runs with the index, but gives expired accounts that are not swept yet account
+access again.
 
 Apply the account index migration before using the composition. The v4
 reminder index is additive. The mail worker queues reminders on day three and
@@ -437,12 +451,14 @@ local sessions, an outbox and a password screening adapter. Actual account maint
 - If the address was unverified at deletion, save the recovery proof returned
   once to the deleting session. Recovery then requires both the mail token and
   this proof, plus a new screened password. The previous password and provider
-  links are retired on success. Losing the proof leaves no automated recovery
+  links are retired on success. All of this ends at the verification deadline of
+  that account, which can be earlier than 28 days. Losing the proof leaves no automated recovery
   route for that unverified account.
 - Local composition sweeps up to 20 due accounts per minute using the existing
   status/deadline index. Purge removes account-scoped records atomically,
   releases the email and provider identifiers, and retains only the permanent
-  username reservation. Independent short-lived abuse keys and provider
+  username reservation of a verified account. The same timer ends up to 20
+  unverified accounts that are past their deadline. Independent short-lived abuse keys and provider
   suppression records follow their existing policies. No new index migration
   is required.
 

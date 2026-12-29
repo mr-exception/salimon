@@ -54,7 +54,7 @@ test('the mail worker runs on what it is given and stops when told', { timeout: 
     assert.deepEqual(worker.sent.toSorted(), ids.toSorted())
     // The mail that was on its way when the stop came is recorded as sent.
     assert.deepEqual(await Promise.all(ids.map(status)), ['sent', 'sent'])
-    assert.deepEqual(worker.phases, ['reminders', 'purge', 'password_resets', 'account_recovery', 'delivery', 'password_resets', 'account_recovery', 'delivery'])
+    assert.deepEqual(worker.phases, ['reminders', 'purge', 'purge', 'password_resets', 'account_recovery', 'delivery', 'password_resets', 'account_recovery', 'delivery'])
     assert.equal(await repository.models.accounts.exists({ _id: due._id }), null)
     assert.equal(worker.closed(), 0)
     await repository.verifyRuntimeSchema()

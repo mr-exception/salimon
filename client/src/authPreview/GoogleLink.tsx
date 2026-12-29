@@ -5,8 +5,8 @@ import type { AccountTransport, ActionResult } from './session.ts'
 import { turnstileSiteKey, useTurnstile } from './turnstile.ts'
 import { useTask } from './useTask.ts'
 
-/** Adds Google to the signed-in account or removes it. Core asks for a recent sign-in, and Google opens in its own tab. */
-export function GoogleLink({ transport, onAnonymous }: { transport: AccountTransport; onAnonymous(message: string): void }) {
+/** Adds Google to the signed-in account or removes it. Core links only a verified account, asks for a recent sign-in, and Google opens in its own tab. */
+export function GoogleLink({ transport, canLink, onAnonymous }: { transport: AccountTransport; canLink: boolean; onAnonymous(message: string): void }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
@@ -36,7 +36,7 @@ export function GoogleLink({ transport, onAnonymous }: { transport: AccountTrans
 
   return <section className="account-preview__management" aria-label="Google">
     <div className="account-preview__actions">
-      <Button pending={busy} onClick={restart}>Link Google</Button>
+      {canLink && <Button pending={busy} onClick={restart}>Link Google</Button>}
       <Button variant="secondary" pending={busy} onClick={() => { void unlink() }}>Unlink Google</Button>
     </div>
     {open && <>

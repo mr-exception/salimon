@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446), the [Storage and Locker layout](#storage-and-locker-layout-1439), the [Fabricator layout](#fabricator-layout-1443), the [trade layout](#trade-layout-1442) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446), the [Storage and Locker layout](#storage-and-locker-layout-1439), the [Fabricator layout](#fabricator-layout-1443), the [Gear Crafting Bench layout](#gear-crafting-bench-layout-1448), the [trade layout](#trade-layout-1442) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -301,7 +301,21 @@ of the chosen recipe, its time and power, the start and the way out stay in view
 - A job shows its paid progress and the powered seconds behind it. A pause says why. The panel shows no queue and no deposit.
 - The amber action is the start, or the claim while an output waits. A claim that does not fit says so, and the output stays.
 
-`online/MachineJob.tsx` has the parts of a machine: `MachineJob`, `IngredientList` and `MachineStock`. The Gear Crafting Bench already uses the first two.
+`online/MachineJob.tsx` has the parts of a machine: `MachineJob`, `IngredientList` and `MachineStock`. The Gear Crafting Bench uses them too.
+
+## Gear Crafting Bench layout (#1448)
+
+The Fabricator's arrangement with three modes as tabs below the one job or its output: craft, repair and tool upgrade. The mode decides the
+one action and its summary, which stay in view with the way out, and what the right side marks.
+
+- **Craft:** every gear recipe with its cost and for how many the material is there, then the ingredients of the chosen one.
+- **Repair:** each carried spacesuit and stabilizer with its number, condition and installed modules. Suits have the same numbers as in the
+  equipment panel. The amount is exact, belongs to one piece of gear, and restores everything when left empty. The summary names the gear,
+  the HP restored and the HP afterwards. An amount that two decimals cannot show reads "just over". Worn gear has to come off first.
+- **Tool upgrade:** the gathering speed now and after the upgrade. It takes carried material only, so ship storage is not shown, and it neither
+  waits for the job nor uses energy.
+- Core names no gear for the repair under way, so its job and output read "Repaired gear", and whether it fits is known only after the claim.
+- Carried gear beside every machine shows its condition, so that two suits can be told apart.
 
 ## Trade layout (#1442)
 

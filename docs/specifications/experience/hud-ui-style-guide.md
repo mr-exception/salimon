@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446), the [Storage and Locker layout](#storage-and-locker-layout-1439) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446), the [Storage and Locker layout](#storage-and-locker-layout-1439), the [Fabricator layout](#fabricator-layout-1443) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -220,6 +220,7 @@ the plain `Dialog` and the HUD keep the plain controls until their own issues ch
   when the server asks, and gives the focus back to the dialog when it goes.
 - `ui/icons.tsx` has the outline icons of section headers and rows. They only accompany a text.
 - `Tabs` switches between parts where there is no room for all, with arrow keys, Home and End. The transfer dialog uses it too.
+- `Choices` shows a few options as rows with a radio button, where each is worth seeing. Only the chosen one is a tab stop.
 - `ContextSurface` is the compact opaque frame for prompts over the world and the cockpit.
 - The `mechanical` button variant is the amber main physical action. A dialog has at most one.
 
@@ -288,6 +289,19 @@ view below the container. Below 680 px the sides become tabs.
 
 `EquipmentTransferDialog wide` gives two equal sides that scroll separately. `ui/itemIcons.tsx` has the icon of each item and piece of
 gear. `ui/WholeItemStorageDialog.tsx` owns the rows and the review, also in the local development game.
+
+## Fabricator layout (#1443)
+
+Left: the one job or its output, then the recipes. Right: the player's inventory, then the ship storage that a job may use. The product
+of the chosen recipe, its time and power, the start and the way out stay in view below the left side.
+
+- Each recipe says what it takes and for how many the material is there. The chosen one shows what is carried and what is in ship storage.
+- Before a start, both lists mark what the recipe would take from them, in Core's order: carried items first. Core names no single
+  container, so none is shown. Nothing is marked while the machine is occupied or material is missing.
+- A job shows its paid progress and the powered seconds behind it. A pause says why. The panel shows no queue and no deposit.
+- The amber action is the start, or the claim while an output waits. A claim that does not fit says so, and the output stays.
+
+`online/MachineJob.tsx` has the parts of a machine: `MachineJob`, `IngredientList` and `MachineStock`. The Gear Crafting Bench already uses the first two.
 
 ## Scout cockpit layout (#1447)
 

@@ -224,8 +224,8 @@ test('a storage upgrade closes the storage until the ship has paid for it', asyn
 test('one mineral makes a gathering tool, which can be stored, dropped and weighed like any item', async ({ page }, info) => {
   await open(page, 'fabricator')
   const fabricator = page.getByRole('region', { name: 'Fabricator', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
-  await fabricator.getByRole('combobox', { name: 'Recipe' }).selectOption({ label: 'Gathering tool' })
-  await expect(fabricator).toContainText('Makes 1 × Gathering tool of 1 kg')
+  await fabricator.getByRole('radio', { name: 'Gathering tool' }).check()
+  await expect(fabricator).toContainText('1 × Gathering tool of 1 kg in 20 s at 5 kW')
   await fabricator.getByRole('button', { name: 'Start fabrication' }).click()
   await expect(feedback(page)).toHaveText('Gathering tool started.')
   await page.evaluate(() => window.server.step(1200))
@@ -244,7 +244,7 @@ test('the Fabricator starts from shared stock, pauses without energy and hands o
   await open(page, 'fabricator')
   const fabricator = page.getByRole('region', { name: 'Fabricator', exact: true }), player = page.getByRole('region', { name: 'Your Inventory' })
   await expect(fabricator).toContainText('1 needed · 12 available')
-  await fabricator.getByRole('combobox', { name: 'Recipe' }).selectOption({ label: 'Ration' })
+  await fabricator.getByRole('radio', { name: 'Ration' }).check()
   await fabricator.getByRole('button', { name: 'Start fabrication' }).click()
   await expect(feedback(page)).toHaveText('Ration started.')
   await expect(player).toContainText('Plate biomass×1')
@@ -269,6 +269,98 @@ test('the Fabricator starts from shared stock, pauses without energy and hands o
   await expect(feedback(page)).toHaveText('Ration moved to your inventory.')
   await expect(player).toContainText('Ration×1')
   await expect(fabricator.getByRole('button', { name: 'Claim output' })).toHaveCount(0)
+})
+
+test('the Fabricator panel shows both sources of a recipe, and says why nothing can start or be claimed', async ({ page }) => {
+  await open(page, 'fabricator')
+  const dialog = page.getByRole('dialog', { name: 'Fabricator' }), player = page.getByRole('region', { name: 'Your Inventory' })
+  const recipe = (name: string) => dialog.getByRole('radio', { name }), start = dialog.getByRole('button', { name: 'Start fabrication' })
+  const stock = async (items: Record<string, number>, stored: Record<string, number>) => page.evaluate(([items, stored]) => {
+    const { server } = window, store = server.goods.stores['cargo:scout-1']!
+    server.goods = { ...server.goods, inventory: { ...server.goods.inventory, items }, stores: { 'cargo:scout-1': { ...store, items: stored } } }
+    server.carriedRevision++
+    server.shipRevision++
+    server.publish()
+  }, [items, stored] as const)
+  await expect(dialog.getByRole('radio')).toHaveCount(3)
+  await expect(dialog.getByRole('status', { name: 'Machine status' })).toHaveText('Ready · no job and no output')
+  // The arrow keys choose, and only the chosen recipe is a stop of the Tab key.
+  await recipe('Field marker kit').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(recipe('Ration')).toBeChecked()
+  await expect(recipe('Ration')).toHaveAccessibleDescription('1 Plate biomass Enough for 6')
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog.getByRole('button', { name: 'Close Fabricator' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(recipe('Ration')).toBeFocused()
+  // What is carried goes first, then the ship's storage.
+  await expect(player.getByRole('list', { name: 'Carried items' })).toContainText('Plate biomass1 for the chosen recipe×2')
+  await expect(player.getByRole('list', { name: 'Stock for jobs' })).toContainText('Plate biomass×4')
+  await stock({ mineral: 3 }, { biomass: 4 })
+  await expect(player.getByRole('list', { name: 'Stock for jobs' })).toContainText('Plate biomass1 for the chosen recipe×4')
+  await stock({ mineral: 3 }, {})
+  await expect(player).toContainText('There is nothing that a job could use.')
+  await expect(recipe('Ration')).toHaveAccessibleDescription('1 Plate biomass Not enough material')
+  await expect(start).toHaveAccessibleDescription('Not enough carried and stored ingredients.')
+  await start.press('Enter')
+  expect(await requests(page)).toEqual([])
+  // Someone else takes the material while the request is on its way.
+  await recipe('Gathering tool').check()
+  await page.evaluate(() => { window.server.network = 'hold' })
+  await start.press('Enter')
+  await expect(feedback(page)).toHaveText('Waiting for the server.')
+  await stock({ mineral: 1 }, {})
+  await page.evaluate(() => window.server.release())
+  await expect(feedback(page)).toHaveText(/because the contents changed first/)
+  await expect(dialog.getByRole('status', { name: 'Machine status' })).toHaveText('Ready · no job and no output')
+  await start.press('Enter')
+  await expect(feedback(page)).toHaveText('Gathering tool started.')
+  await expect(start).toHaveAccessibleDescription('One job is active.')
+  await page.evaluate(() => window.server.step(600))
+  await expect(dialog).toContainText('10 of 20 s of work done at 5 kW.')
+  await page.evaluate(() => window.server.step(600))
+  await expect(start).toHaveAccessibleDescription('Claim the output first.')
+  // A full load leaves the output where it is, and room lets it be claimed once.
+  await stock({ mineral: 6 }, {})
+  const claim = dialog.getByRole('button', { name: 'Claim output' })
+  await expect(claim).toHaveAccessibleDescription('This does not fit. There is too little weight or too few slots left.')
+  await claim.press('Enter')
+  await stock({ mineral: 1 }, {})
+  await claim.press('Enter')
+  await expect(feedback(page)).toHaveText('Gathering tool moved to your inventory.')
+  await expect(claim).toHaveCount(0)
+  await expect(dialog).toBeFocused()
+  await expect(player).toContainText('Gathering tool×1')
+  expect((await requests(page)).map(({ kind }) => kind)).toEqual(['start-job', 'start-job', 'claim-output'])
+})
+
+test('the Fabricator panel fits every desktop size, with starting and closing always in view', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) for (const machine of ['ready', 'paused', 'complete'] as const) {
+    await page.setViewportSize({ width, height })
+    await open(page, 'fabricator')
+    await page.evaluate(([scale, machine]) => {
+      document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale
+      const { server } = window, { inventory, stores, machines } = server.goods, store = stores['cargo:scout-1']!
+      const job = { id: 1, recipeId: 'ration:v1', reservedGrams: 500, remainingTicks: 700, powerPaused: true } as const
+      server.goods = { ...server.goods, inventory: { ...inventory, items: { ...inventory.items, 'gathering-tool': 1 } }, stores: { 'cargo:scout-1': { ...store, items: { ...store.items, 'gathering-tool': 2, 'ration:v1': 5 } } },
+        machines: machine === 'ready' ? machines : { ...machines, fabricator: { ...machines.fabricator, started: 1, ...(machine === 'paused' ? { job } : { completed: 1, tray: { jobId: 1, itemId: 'ration:v1', count: 1 } }) } } }
+      server.publish()
+    }, [scale, machine] as const)
+    const dialog = page.getByRole('dialog', { name: 'Fabricator' }), where = `${machine} ${width} at ${scale}`
+    await expect(dialog.getByRole('status', { name: 'Machine status' })).toContainText({ ready: 'Ready', paused: 'Paused', complete: 'Complete' }[machine])
+    for (const name of ['Start fabrication', 'Close Fabricator', ...(machine === 'complete' ? ['Claim output'] : [])])
+      await expect(dialog.getByRole('button', { name }), where).toBeInViewport({ ratio: 1 })
+    const fit = await dialog.evaluate(el => {
+      const { x, y, right, bottom } = el.getBoundingClientRect(), panes = [...el.querySelectorAll('.ui-transfer-surface')].map(pane => pane.getBoundingClientRect())
+      return { inside: x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight, paired: panes[0]!.right <= panes[1]!.x && panes[0]!.y === panes[1]!.y,
+        clipped: [el, ...el.querySelectorAll('*')].filter(node => getComputedStyle(node).overflowX !== 'visible' && node.scrollWidth > node.clientWidth).length, still: el.scrollHeight <= el.clientHeight }
+    })
+    expect(fit, where).toEqual({ inside: true, paired: true, clipped: 0, still: true })
+    await page.screenshot({ path: info.outputPath(`${machine}-${width}-${scale}.png`) })
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
 })
 
 test('the bench crafts gear, repairs a carried suit and upgrades the tool', async ({ page }, info) => {

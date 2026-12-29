@@ -40,6 +40,21 @@ export function PanelRow({ icon, name, detail, value, stacked = false, drag, chi
   </li>
 }
 
+/** One choice out of a few that are all worth seeing, each with what sets it apart. The arrow keys move between them. */
+export function Choices<Id extends string>({ label, options, selected, onSelect }: {
+  label: string; selected: Id; onSelect: (id: Id) => void
+  options: readonly { id: Id; name: string; icon?: ReactNode; detail?: ReactNode; value?: ReactNode }[]
+}) {
+  const group = useId()
+  return <div className="ui-choices" role="radiogroup" aria-label={label}>{options.map(({ id, name, icon, detail, value }, index) => <label key={id} className="ui-choice">
+    {/* Only the chosen one is a tab stop, which is what the focus loop of a dialog counts on. */}
+    <input type="radio" name={group} checked={id === selected} tabIndex={id === selected ? 0 : -1} aria-label={name} aria-describedby={`${group}-${index}`} onChange={() => onSelect(id)} />
+    {icon && <span className="ui-row-icon" aria-hidden="true">{icon}</span>}
+    <span className="ui-choice-text">{name}
+      <small id={`${group}-${index}`}><span>{detail}</span> <span>{value}</span></small></span>
+  </label>)}</div>
+}
+
 /** Weight and slots of one inventory or container. */
 export function Capacity({ label, grams, capacityGrams, slots, capacitySlots }: {
   label: string; grams: number; capacityGrams: number; slots: number; capacitySlots: number

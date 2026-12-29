@@ -30,7 +30,10 @@ email address nor whether a password or Google is linked, so the page says that 
 Settings and Credits (#1419) are pages too, open to everyone. [`OnlineSettings`](../../client/src/PlayerSettings.tsx) has the parts
 Graphics, Audio, Controls, Accessibility and General, and the world shows the same parts in a dialog. The local test game keeps its own menu (`MenuScreen.tsx`).
 Hosting keeps files below `/assets/` for a year, so a changed picture needs a new name. `npm run test:browser:menu` checks
-the built menu without Core, with answers that the [test](../../client/tests/menu/core.ts) gives itself.
+the built menu without Core, with answers that the [test](../../client/tests/menu/core.ts) gives itself. Its
+[list of pages](../../client/tests/menu/screens.ts) holds every page and the errors that a player can meet (#1420). Each one is checked from
+390×844 to 3840×2160 at 100%, 115% and 125%, and compared with a [reference](../../client/tests/menu-baselines/README.md) that waits for the owner's
+review. A new page of the menu belongs in that list. The daily client workflow runs these checks.
 
 **Online client (#1217):** `client/src/online` owns the shared world.
 It uses the shared [message codec](../../core/src/gameplay-network/protocol.ts) and [walking step](../../core/src/movement/step.ts)

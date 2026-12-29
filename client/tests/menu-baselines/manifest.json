@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "review": "PENDING_OWNER_REVIEW",
+  "environment": {
+    "browser": "156.0.8078.4",
+    "playwright": "1.64.1",
+    "platform": "linux",
+    "arch": "x64",
+    "viewport": {
+      "width": 1280,
+      "height": 720
+    },
+    "dpr": 1,
+    "locale": "en-US",
+    "timezone": "UTC",
+    "reducedMotion": "reduce",
+    "fonts": {
+      "DejaVuSans.ttf": "57f73e11f51999432bf7ab22ce55b6f945d5eca1bf824404cfa9ec2e3718c84e",
+      "DejaVuSans-Bold.ttf": "a4c5bc453ca281d90ea079e596da7ae0dfeb5777497c29ec254e76d97ff6f890",
+      "fonts.conf": "d81fff372d145259a9115a70e2f8e60d3c746862e57dfb46175e821185a3b6ab"
+    },
+    "policy": {
+      "threshold": 0.1,
+      "maxDiffPixels": 0,
+      "includeAA": true,
+      "masks": []
+    }
+  },
+  "images": {
+    "sign-in.png": "899d154a296a8d898209d1f007790a012926d35e298d45970bcb196fccc6fca2",
+    "sign-in-refused.png": "43b38343c445e94e78aba4b43168f8a182349c4bb64ba228d205c1d6d3adb4a3",
+    "create-account.png": "1c5ed29a1bfa63531ccba68259d01144e8ecd2e86444b9afa9ae0e0a9239e36f",
+    "google-completion.png": "594b7f2a9b74b32f89b143ecd2fafeb783490bc0e3ec5e6e4dd855a5971607d2",
+    "google-canceled.png": "327f30e1d6d33a95021278ff3254c35540843af2b9b1038ff8ec1201cdde6baa",
+    "reset-password.png": "7bbe993c9d47ee2e14870d62436235d4b8d018150d2d8cbceb8ee55b34478fc5",
+    "account-help.png": "e74128348e412adc34577235299d5d9a0a05f006b42df0692fa7ee65e92615da",
+    "unavailable.png": "49e7c50f2c481735581b6b9f4977b4a09e1c6cdada84b19d8a098a8247a4d8ef",
+    "lobby.png": "f7ef54f685de8858e0f163d428bd19387cd43e6522da8cad0036ecd1c6c5a228",
+    "lobby-without-access.png": "364a3a10f6a555d1bf3b9af6f95b9a6721ae4fefa5f9b1459f30b6c7e518fea7",
+    "account-profile.png": "9015f19d0c154c55c404fcf7901c01f645d2aab4f31833b2f5ea5613b64b985f",
+    "account-security.png": "731bf802e2550c35b9124dfdc08ee413ea6a0513614fcbce881dbf5341adb6be",
+    "account-connected.png": "4a2db2fca0c45bc5ad674ecf691b81429cbefa2d8c428a56538ee48da6777aec",
+    "account-delete.png": "a11317e39027710295d44cb2bfdb8c1b1c13d3c220f66f732a06db5d9f17e0bf",
+    "account-delete-question.png": "4b7fd2e7efcbf2b4385fd5d813f52faf58e9907d3eeef8d1cc70fb49c231eca0",
+    "settings-graphics.png": "21dbcac6640016a1cfb6e69324fa2d58776e097270993e350e36b3f002fab7f5",
+    "settings-audio.png": "b7cc7e3d0793a0885e9b214309765d2f3b5ca0a8cf4f1148dca851ba8c0944c6",
+    "settings-controls.png": "598229b45c089d00d3fe7d900d8dad6d97a15dd34e0a74149baa8d69ccf8c68d",
+    "settings-accessibility.png": "292584ea3481aed7ba2345ec9dda772bd20a4844b0bdddeeba27b96a3d628321",
+    "settings-general.png": "0889c236c1d9ccb99627f9194e70a66619c211c00ba4b4ba465280898c37c4e7",
+    "credits.png": "aa6e432ed5763bb72e35d26b4c74bcca15569cad683bcb4c24238315560736c0"
+  }
+}

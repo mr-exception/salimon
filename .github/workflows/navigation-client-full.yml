@@ -118,6 +118,16 @@ jobs:
         if: ${{ !cancelled() && matrix.group == 'expedition' }}
         working-directory: client
         run: npm run test:ui:negative
+      - name: Online menu in every window size, and its references
+        if: ${{ !cancelled() && matrix.group == 'expedition' }}
+        working-directory: client
+        env:
+          SALIMON_EVIDENCE_DIR: test-results/menu
+        run: npm run test:browser:menu
+      - name: Prove menu layout and visual defects fail
+        if: ${{ !cancelled() && matrix.group == 'expedition' }}
+        working-directory: client
+        run: npm run test:browser:menu:negative
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -35,10 +35,12 @@
 .menu-page__content {
   box-sizing: border-box;
   width: min(calc((100vw - var(--menu-edge)) / var(--expedition-scale, 1)), 33rem);
-  margin-left: var(--menu-edge);
+  margin-left: calc(var(--menu-edge) / var(--expedition-scale, 1));
   padding: 24px 32px 24px 0;
   zoom: var(--expedition-scale, 1);
 }
+/* The content is already zoomed. */
+.expedition-ui.menu-page .menu-page__content .ui-dialog { zoom: 1; }
 .menu-page h1 { margin: 0 0 20px; }
 .menu-page h1 img { display: block; inline-size: min(100%, 320px); block-size: auto; }
 

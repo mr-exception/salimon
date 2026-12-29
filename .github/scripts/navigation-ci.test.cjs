@@ -36,7 +36,7 @@ test('daily full workflow covers every Playwright project exactly once and prese
   assert.match(full, /cron: '17 3 \* \* \*'/);
   assert.match(full, /workflow_dispatch:/); assert.doesNotMatch(full, /pull_request:/);
   assert.match(full, /fail-fast: false/); assert.match(full, /cancel-in-progress: false/);
-  for (const command of ['npm test', 'npm run build', 'test:browser:negative', 'test:visual', 'test:visual:negative', 'test:ui', 'test:ui:negative']) {
+  for (const command of ['npm test', 'npm run build', 'test:browser:negative', 'test:visual', 'test:visual:negative', 'test:ui', 'test:ui:negative', 'test:browser:menu', 'test:browser:menu:negative']) {
     assert.ok(full.includes(`run: ${command.startsWith('npm ') ? command : 'npm run ' + command}\n`), command);
   }
   assert.equal((full.match(/issues: write/g) ?? []).length, 1);

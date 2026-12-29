@@ -119,6 +119,8 @@ requirements, not playable behavior. “Decision pending” identifies missing r
 [#1218](https://github.com/mr-exception/salimon/issues/1218) moves the panels to the live server. The shipped client
 opens the online versions. The local panels and saves exist only in the development and test build.
 
+The owner-approved [chamfered equipment presentation direction](../specifications/experience/hud-ui-style-guide.md#owner-approved-stasis-pod-reference-and-shared-layout-direction-2026-12-29) is a future visual refactor, not a delivered panel redesign or new request. The table below remains the live functional inventory; the local gram-transfer panel, panoramic sensor and jump-drive fixture are not online redesign targets.
+
 - [`online/OnlineControls.tsx`](../../client/src/online/OnlineControls.tsx) offers what is in reach. **E** uses the
   nearest thing, and every other one has a button. [`online/uses.ts`](../../client/src/online/uses.ts) finds them with
   Core's published distances, and Core checks each use again.

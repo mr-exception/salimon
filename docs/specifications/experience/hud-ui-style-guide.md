@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Approved presentation/style contract for the active React/browser client. The #826 shared foundation supplies scoped tokens, typed primitives and development fixtures; **#827 adopts compact 2D survival/inventory/context surfaces; other view migrations remain future work**. Existing production UI continues to operate until its own implementation issues are merged and verified. Screenshot generation does not approve a visual baseline.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29 and is not yet a shipped redesign. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -25,7 +25,7 @@ Two related surface families share typography, semantic colors, spacing, icon gr
 - **Industrial equipment surfaces:** substantive dark graphite/slate opaque panels with small ochre/mechanical details for Resource Container, Core, Fabricator, suit/equipment and Archive. Each machine's data layout reflects its actual mechanics.
 - **Projected instrumentation surfaces:** lightweight restrained dark/translucent overlays with cyan functional accents for world HUD, scanner, navigation and contextual cues. Projection does **not** mean strong glow, hologram scan-lines or a permanent grid.
 
-The present **strict overhead illustrated 2D** world remains default. Production cockpit mode is the **ship-centered 360° panoramic sensor**; the orthographic radar remains an isolated engineering fixture. Do not turn planets/interiors into 3D or return to the old production lattice/vector rays. See [2D art](top-down-art-direction.md), [panoramic navigation](../../implementation/panoramic-navigation-design.md), [experience direction](experience-direction.md), and [actual browser status](../../implementation/current-client-status.md).
+The **strict overhead illustrated 2D** world remains the default. The shipped online cockpit uses the **interactive 3D world view** governed by [N1–N4](../navigation/navigation-design.md) and [live cockpit status](../../implementation/current-client-status.md#online-cockpit-view). The ship-centered panoramic sensor and orthographic radar are local/development predecessors; their presentation does not define online controls or scanner values. Do not turn planets/interiors into 3D or add a physical cockpit frame. See [2D art](top-down-art-direction.md) and [experience direction](experience-direction.md).
 
 **Precedence:** This document governs shared *presentation*. Owning gameplay, state, input, scanner, navigation, storage, survival, cockpit and accessibility contracts still govern behavior. If a visual recommendation conflicts with a current approved mechanic, preserve the mechanic and document a presentation adaptation rather than silently changing it. Never infer implementation from approval.
 
@@ -50,7 +50,7 @@ Do not communicate condition/severity by hue alone. Do not use heading/velocity 
 
 **Type:** Inter/system sans-serif fallback for prose and labels, tabular numerals or restrained mono for telemetry/quantities. Body 14–16 px, secondary 12–13 px, large readouts 18–24 px, specialized captions 11–12 px only where truly supplementary. Uppercase, tracked micro-labels are for short machine/section identity, not full paragraphs. Use locale-safe numeric formatting and explicit units (kg/g, HP, m/s, reference frame). Display rounding never changes authoritative integer grams or a transaction.
 
-**Shape:** 4 px spacing unit, preferential steps of 8/12/16/24 px; 1 px subtle boundaries; 4–6 px functional corner radii, optional clipped-corner treatment only where implemented consistently. No excessive pills, glossy gradients, skeuomorphic screws, bevels on every surface, or heavy shadows. Primary controls target ~40–44 px tall and clearly visible focus.
+**Shape (owner-approved extension, 2026-12-29):** use visibly chamfered/cut corners (hexagonal-edge visual language) on industrial equipment dialog outer frames, titled inner sections and major action controls. Use the same restrained corner grammar in inventory/transfer panels and compact interaction surfaces; small controls may retain subtle functional corners where clipping would harm readability or focus. Preserve the 4 px spacing unit, 8/12/16/24 px spacing, subtle borders, ~40–44 px primary controls and visible focus. Use restrained cyan/amber edge accents; no excessive pills, glossy gradients, screws, repeated heavy bevels, thick frames or heavy shadows. Reuse shared DOM primitives; a chamfer is a visual treatment, never a clipped hit target, focus indicator, scroll region or inaccessible control.
 
 **Icons:** One coherent outline icon style, same stroke and size hierarchy. Pair obscure icons and high-stakes controls with text. Keep silhouettes and hit targets legible at common desktop zoom. No icon-only representation of critical hazards.
 
@@ -58,19 +58,41 @@ Do not communicate condition/severity by hue alone. Do not use heading/velocity 
 
 Reusable presentation primitives should include `Button`/`IconButton`, `EquipmentPanel`/`Dialog`, `UtilityPanel`, `Meter`/`Progress`, `KeyHint`/`ContextPrompt`, `StatusMessage`/`Warning`, form `Input`/`Select`/`Slider`, `Tooltip` and `Notification`. These are **component concepts**, not mandated existing API names.
 
-- Primary buttons: solid restrained surface and thin illuminated action/focus treatment; secondary buttons: light neutral outline; destructive buttons: unmistakable text/icon plus confirmation if irreversible.
+- Primary buttons: solid restrained surface and thin illuminated action/focus treatment; a prominent amber mechanical primary action (such as Enter the Pod) is appropriate for a physical device. Cyan identifies active/selected instrumentation and focus. Secondary buttons use a neutral outline. Destructive buttons use coral, unmistakable text/icon, and the owning confirmation flow if required. Do not turn amber into generic success or override compass colors.
 - Hover: subtle color/border change; press: immediate short downshift; focused: at least 2 px visible ring with sufficient contrast. Disabled state includes explanation when reason is non-obvious, never merely opacity/hue.
 - Toggles show explicit on/off wording; sliders expose current numbers and meaningful endpoints; progress conveys exact value and process label. Never animate a success before authoritative confirmation.
 - Use **micro surfaces** for short prompts/tooltips, **utility panels** for inventory/contacts/telemetry, and **equipment dialogs** for meaningful multi-step machine operations. Avoid turning every action into a blocking full-screen modal.
 - Equipment dialog structure: identity/room eyebrow, device name, current state, specific machine content, actions, inline errors/confirmation, dismiss. Share the shell but not generic placeholder contents.
 
-**Equipment-specific layouts:**
-- Resource Container: available and carried kg, 10 kg/12 slot player capacity and 50 kg raw-only storage, exact positive-gram input, review → confirm deposit/withdraw; preserve previously committed transfers on Escape, interruption or focus loss.
-- Fabricator: future recipes, ingredients, queue, power/blocked status, output tray; no invented ready/consumed state.
-- Core: future fuel reserves/conversion/power only from actual state; do not animate a fictional conversion cycle.
-- Suit/equipment: future installed-versus-stored modules, weight/slots, protection and durability as approved; do not imply equipment UI or catalogs already ship.
-- Archive: recovered records and signal/context; quiet editorial text and no undiscovered information or story spoilers.
-- Help/settings/pause: the same typography and control language, **not** fake in-world equipment.
+### Owner-approved stasis-pod reference and shared layout direction (2026-12-29)
+
+The selected stasis-pod concept is a wide **two-column industrial control panel** rather than a single scrolling dashboard column. It uses a chamfered outer shell, cyan-edged dark teal section containers, warm ivory labels, amber physical action emphasis and coral destructive treatment. Left: access, end assignment and transfer; right: pod status, condition and maintenance/upgrades. Feedback remains visible. This visual/layout direction is approved; the generated picture is not a literal data contract. The [D1 pod and transfer rules](../characters/stasis-pod-and-transfer.md) and actual server-confirmed states own all accessible actions, confirmation wording, offline survival estimates and transfer codes. Preserve explicit irreversible consequences and pending/rejected states; never enable an illustrative action.
+
+![Owner-approved Stasis Pod visual reference (concept, not runtime screenshot)](assets/stasis-pod-control-concept.webp)
+
+Extend this same visual identity across in-game dialogs, interaction containers and HUD. Equipment surfaces use substantial opaque frames; world/cockpit overlays use restrained lightweight versions. Use clear section titles, actual item/equipment icons and optional small in-world equipment art where helpful, not decorative telemetry, fictitious stats, artificial numbering or mandatory illustrations. Reuse common sections, controls, meters, capacity/slot readouts and feedback. Select a layout by the interaction: two-column for independent groups, paired module/inventory surfaces for item interactions, compact dialogs for short decisions, and on-demand tabs/details for crowded screens. Preserve distinct player/module surfaces within the existing shared modal/focus boundary; do not make separately blocking modals. At normal desktop sizes avoid a single long stack; on narrow windows or larger interface scale use tabs, wrapping and local scroll without hiding essential actions or warnings.
+
+### Existing online surfaces: layout design register
+
+The following is a **candidate layout inventory for subsequent owner review**, not independent gameplay approval or a claim that the redesigned screens ship. The common visual grammar above is approved; layouts other than the selected pod are proposals. Implement against [the online panel registry and request owners](../../implementation/current-client-status.md#online-ship-and-inventory-panels), not historical local controls.
+
+| Surface | Proposed organization | Behavior authority / constraint |
+| --- | --- | --- |
+| Stasis pod (approved layout direction) | Access and ownership/transfer left; actual condition and service right; dedicated logout/claim confirmation states | [D1](../characters/character-lifecycle-d1.md), [pod transactions](../characters/stasis-pod-and-transfer.md); no safe logout without commit |
+| Energy Core | Reserve and operating status, fuel positions, service; carried inventory companion | [R1](../inventory/unified-item-inventory.md#energy-core); waiting fuel removable, active conversion not removable |
+| Fabricator | Recipe selection, ingredients, current job/output and source-aware carried inventory | [R1 machines](../inventory/unified-item-inventory.md#fabricator-and-gear-crafting-bench); one active job and explicit output claim, no fictional queue or buffer |
+| Gear Crafting Bench | Craft, repair, tool upgrade modes, job/output, ingredients and carried inventory | R1 machine rules; retain repair and tool-specific admission |
+| Equipment / carried inventory | Worn suit, two installed-module slots, condition/protection, available gear and carried items | [R1](../inventory/unified-item-inventory.md), [suit/hazards](../characters/spacesuit-and-hazards.md); actual slots, masses, condition, actions and immediate reversible gear changes |
+| Scout Storage / Utility Locker | Distinct player and container item panes, actual mass/slots, quantity and transfer review; locker plan and assembly states | R1 whole-item quantities; separate surfaces in one modal, exact mass and revision checks, no raw-only restriction |
+| Dropped belongings | Source container and lifetime, item quantities/gear, carried capacity and selection actions | [D2](../characters/loot-wreck-recovery-d2.md); no invented loot actions or expiration estimates |
+| Trade | Both offers, carried inventory, readiness/confirmation and capacity feedback | [Direct trade](../multiplayer/multiplayer-and-npc-interaction.md#direct-trading-approved-2026-12-27); nearby eligibility, authoritative offers and revisions; closing alone does not cancel |
+| Stasis transfer | Own code/expiry and received pod-offer review/accept/reject | D1/transfer contract; no transfer of ship ownership, no invented accepted state |
+| Field notebook | Observation entry; searchable notes, visited regions and marker list/details; marker deployment review | [Player experience](player-experience.md), online notebook owner; private names/notes, reachable observation and deployment rules |
+| Scout cockpit | Interactive 3D world and compact controls for live scanner OR chart, selected object, flight planning/forecast, queues, telemetry and service | [N1–N4](../navigation/navigation-design.md), [power/flight](../navigation/flight-physics-and-power.md), [live scanner](../universe/universe-scanner.md#approved-live-scanner-values-2026-12-24); no revived panoramic inputs |
+| World HUD, context and utility | Compact vitals/capacity, current tool, actual nearby actions, warnings, temporary details | [2D interactions](mouse-driven-2d-interactions.md), live status; preserve scene access and priority |
+| Help, pause/leave, in-game settings | Lightweight matching controls without fake equipment identity | [Player experience](player-experience.md); online menus do not pause shared time |
+
+The old raw-only Resource Container, gram-based transfers and local jump-drive panel may use compatible visuals only within their local/test or historical scope. Do not revive them in the online game. Spatial Jump Drive is [excluded from the first online release](../navigation/jump-drive-and-interstellar-travel.md#not-in-the-first-online-release-approved-2026-12-26); Archive and other future functionality remain gated on their approved feature owners. Standalone authentication, lobby, account and out-of-game settings retain their separate [Deep Space design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28).
 
 ## 4. 2D world: adaptive compact HUD
 
@@ -78,23 +100,24 @@ Reusable presentation primitives should include `Button`/`IconButton`, `Equipmen
 
 Preferred anchors (adjust responsive positions to prevent overlap; never reserve scene layout width):
 - **Upper left:** persistent compact **Health / Hunger / Fatigue** indicators with identity/labels and accessible values; critical state increases prominence. No forced always-expanded numeric detail or status inventory.
-- **Upper right:** persistent condensed **carried weight / slots** and current tool status when relevant. Full raw/count item list opens on demand in a utility panel; no always-on full list.
+- **Upper right:** persistent condensed **carried weight / slots** and current tool status when relevant. Full item list opens on demand in a utility panel; no always-on full list.
 - **Lower left or near target:** one selected/nearby **contextual action** with actual key name and current state; hide when no valid action. Do not repeatedly render a large disabled action.
 - **Contextual region:** gather progress and source identity while gathering; transaction/error/save feedback near the relevant activity; serious survival/hazard warning has priority.
 - **Temporary overlays:** equipment dialog, inventory detail, help and pause, with an explicit focus and occlusion policy.
 
-Preserve the actual `TopDownView` gameplay and [full-viewport 2D contract](../../implementation/playable-2d-foundation.md#viewport-and-hud-803), including accurate SVG-world-to-screen positioning, ship-up orientation and keyboard reach/targeting. Current 200 HP maximum, 10 kg/12 shared slots, integer-gram quantity handling, hunger/fatigue and terminal run semantics remain authoritative. A visual meter does not create new hazard effects, automatic healing or pause behavior. No invented "HUD off" mechanic that hides the last warning.
+Preserve the actual `TopDownView` gameplay and [full-viewport 2D contract](../../implementation/playable-2d-foundation.md#viewport-and-hud-803), including accurate SVG-world-to-screen positioning, ship-up orientation and keyboard reach/targeting. Current live values and R1 whole-item quantities (integer grams for physical mass), hunger/fatigue and terminal run semantics remain authoritative. A visual meter does not create new hazard effects, automatic healing or pause behavior. No invented "HUD off" mechanic that hides the last warning.
 
-## 5. 3D panoramic cockpit: precision sensor HUD
+## 5. Online cockpit: precision world-view instrumentation
 
-The *production* 360° optical sky must fill the viewport; this style layer **does not add** a hull/cockpit model, body lattice, off-screen target rays, viewport-reaching heading/velocity rays or a permanent side drawer. [Panoramic navigation](../../implementation/panoramic-navigation-design.md#compact-full-viewport-hud) and the delivered #814/#815 functional layout govern.
+The shipped cockpit uses the [N1 interactive 3D world view](../navigation/navigation-design.md) and [current online cockpit view](../../implementation/current-client-status.md#online-cockpit-view), not a first-person panoramic camera. Apply the shared visual identity to its bounded instrument surfaces without changing how it navigates.
 
-- Always on-screen: small cyan **observation reticle**, scanner state/contact count/pulse, speed with explicit frame, flight/grounded status, throttle access, mini 3D orientation compass, and active critical warnings.
-- Compass semantics immutable: cyan = camera/view axis, amber = ship heading, light green = velocity; distinguish front/back with shape/fill, handle overlap, and suppress velocity direction when stationary.
-- Searchable/paginated contacts default collapsed; a selected **scanned** contact opens small identifying/actions UI for separate `Look at` (camera) and `Set direction` (ship), subject to authority.
-- Expanded telemetry/help are on demand, not permanently layered over celestial observation. Compact survival status remains available during cockpit use without competing with navigation's primary instruments.
-- Scanned, off-screen or optically occluded contacts stay discoverable in the contact browser, but do **not** gain through-body world markers. Visible unscanned bodies must never gain name, identity, tooltip or selectable commands.
-- Preserve inertial camera, independent ship movement, 75° default/0.1° minimum FOV, wheel observation zoom, scanner 5-second pulse/100,000 light-second radius, grounded gates, cockpit seat/power transitions and local camera persistence. No new flight mechanics.
+- Keep the 3D ship/world/globe view readable; no physical hull frame, permanent decorative grid, fabricated instrument readouts or view-reaching heading/velocity rays.
+- Organize existing selected-object, relative motion, flight state, plan/forecast, queue, path toggles, landing-site, service and camera controls into clear regions; use on-demand details where appropriate without eliminating any supported operation.
+- Keep live scanner and historic chart mutually exclusive; distinguish last measured, stale and never measured, and never let chart samples act as live targets. Preserve owner seat, power, entitlement, contact identity, retention and current live scanner rules from [scanner](../universe/universe-scanner.md#approved-live-scanner-values-2026-12-24).
+- Camera focus/orbit/pan/zoom never command ship motion. Flight programs remain server-authoritative; do not invent manual steering or jump actions. Critical warnings remain visible, including during any plan or dialog.
+- Cyan = active camera/instrument information, amber = physical/mechanical emphasis, velocity green remains reserved for its defined physical-vector role. Do not repurpose the old panoramic compass or implement one solely from a concept.
+
+The older [panoramic sensor presentation](../../implementation/panoramic-navigation-design.md) and orthographic radar are retained local/development fixtures, not online UI requirements. For those fixtures only, preserve their reticle, compass, controls and discovery/occlusion semantics, including the scoped heading and velocity colors; the live scanner's parameters and N1 interaction contract supersede their hard-coded range and camera assumptions in production.
 
 ## 6. Motion, response and sound
 
@@ -106,7 +129,7 @@ These are **targets to validate**, not gameplay timers:
 | Hover/focus | 100–150 ms | Focus visible immediately |
 | Tooltip | 100–140 ms | Readable without dependence on motion |
 | Utility panel | 160–220 ms | Nonblocking and cancellable |
-| Equipment dialog | 180–240 ms | Small fade/translation, no theatrical zoom |
+| Equipment dialog | 180–200 ms target | Small fade/translation, no theatrical zoom; aligns with the atmosphere dialog guidance |
 | Brief confirmation | 200–350 ms | Only after committed success |
 | 2D ↔ cockpit presentation | ~200 ms | Preserve all authority/lifecycle rules |
 
@@ -119,25 +142,21 @@ Sounds: restrained neutral press, short mechanical relay for actual machine oper
 1. **Input authority:** Any focused dialog/form/input blocks flight, camera, walking, mining and shortcut side effects. Keyboard-specific controls are shown as actual bindings, not decorative hints. Clickable HUD bounds intercept pointers; the rest of scene remains interactive.
 2. **Escape order:** Dismiss topmost modal → expanded utility panel → contextual selection as appropriate, before invoking view-specific Escape/exit/cancel. Preserve existing cockpit normal exit, power-loss seated fallback and 2D interaction cancellation. Never make a closed modal reopen from a held key.
 3. **Time:** Ordinary menu openness does not itself freeze survival/ship simulation. The deliberate Pause action retains its owning clock rules. Blur/background follows existing checkpoint/input release behavior; no accidental completion of mining or transfers.
-4. **Transactions:** Review/confirm/reject state and precise grams are visible; no optimistic success banner before commit. Interrupted uncommitted draft cancels without rollback of prior committed resources.
+4. **Transactions:** Review/confirm/reject state and exact whole-item quantities and physical mass are visible (legacy gram drafts only in their local fixture); no optimistic success banner before commit. Interrupted uncommitted draft cancels without rollback of prior committed resources.
 5. **Warnings:** Priority order: terminal/critical danger > actionable error > active work feedback > routine status. Avoid hiding critical warning behind contact list, dialog or inventory panel; preserve actionability and screen-reader alert without repeated live-region announcements each simulation tick.
 6. **Small desktop windows:** Collapse secondary detail rather than clipping controls, relocate or scroll *within* panels, and retain full scene occupancy; supported keyboard interaction works at 960×600 and 1280×720 as well as 1920×1080. No mobile requirements.
-7. **Power/unavailable:** Distinguish disabled/grounded/seated/paused/unpowered states using text and icons; no fake physical failure or unauthorized ship actions. The only existing Core is a future/incomplete machine integration; UI style must not claim otherwise.
+7. **Power/unavailable:** Distinguish disabled/grounded/seated/paused/unpowered states using text and icons; no fake physical failure or unauthorized ship actions. The online Core and machine panels are integrated; report actual server status and availability, not invented or legacy fixture states.
 8. **Contrast/screen readers:** Verify contrast in real captures over bright and dark scenes, logical heading/landmark/label order, visible focus, keyboard-only dialog entry/return, numeric values alongside bars, non-color-only dangers, accessible tooltips, and concise aria-live notifications (deduplicated).
 9. **Persistence:** Visual widget expansion state may be local presentation, but stateful gameplay remains with its domain owner. Style changes cannot change save schema, scanner entitlement, combat/collision, equipped contents or world physics.
 
-## 8. Suggested implementation breakdown and dependencies
+## 8. Suggested implementation sequencing (planning only)
 
-Documentation approval **does not** deliver any of the following:
+1. Extend existing scoped tokens and primitives (equipment shell, section frame, button variants, status/meter, item/transfer surface, compact utility/context frame, focus and narrow-layout states). Preserve existing behavior; no parallel UI framework.
+2. Apply the approved pod layout as the reference vertical slice, verifying all authoritative D1 states including destructive confirmation, transfer, outage and logout estimate.
+3. Review the remaining candidate layouts, then apply common primitives to live machine, equipment, storage, loot, trade, transfer, notebook, cockpit and world interfaces; reuse existing transfer and feedback owners. Do not promote screenshots into baselines or create a feature absent from live scope.
+4. Verify the cross-view gallery and live integration at desktop widths, settings scales, keyboard/focus, feedback, transaction/reconnect and failure states. Preserve existing behavior and distinguish visuals from runtime delivery.
 
-1. **P0 Shared foundation:** CSS token map + UI primitives and behavior/state fixtures. Reuse current React/TypeScript and CSS; no heavyweight framework or parallel renderer.
-2. **P0 Adaptive 2D HUD:** refactor survival/inventory/context to compact layers while preserving already delivered gameplay. Extend details only when requested or relevant.
-3. **P0 Panoramic visual integration:** apply shared tokens/components to delivered compact panoramic HUD (#814) and grounded cockpit (#815) **without rebuilding their 3D camera/scanner logic**.
-4. **P1 Equipment proof:** migrate the existing Resource Container modal to common industrial style while preserving its exact-gram transfer workflow (#785).
-5. **P1 Unified status/interactions:** keyboard/focus/Escape safety, feedback severity, optional sound and reduced motion across views; avoid duplicated feature ownership.
-6. **P1 Verification:** deterministic UI gallery/state fixture, real browser 2D/cockpit/modal screenshots, visual diff checks, focus/keyboard and failure tests, reported evidence and explicit owner baseline review.
-
-Future Core/Fabricator/Archive/suit-specific surfaces are **style application tasks attached to those feature owners**, not fictional new machine gameplay. Coordinate with older native #466/#373/#503 as historical design context only; their closure does not mean a browser-wide UI system was shipped.
+Implementation issues are planned separately only after the owner reviews this documentation change. Historical #826–831 migrations and native predecessor issue references below remain evidence, not new tasks.
 
 ## 9. Acceptance / review matrix
 
@@ -185,6 +204,8 @@ human review**, not approved visual baselines. See the [#826 report](https://git
 
 ## Resource Container equipment implementation (#829)
 
+Historical local raw-resource fixture evidence; not the online R1 transfer contract.
+
 `EquipmentDialog` now composes the shared native `Dialog` with industrial accent,
 identity/title/status, content, feedback and action/dismiss regions. The existing
 Resource Container is its first production consumer; no future machine mechanics
@@ -204,7 +225,9 @@ No new UI framework, physical 3D cockpit art, mobile interface, simulated machin
 
 ## Panoramic adoption (#828)
 
-The delivered panoramic HUD now consumes the shared DOM token source and control,
+Historical local panoramic fixture adoption; not the online N1 cockpit surface.
+
+The delivered local panoramic HUD consumes the shared DOM token source and control,
 utility-panel and dialog skins. Its compact native controls preserve the existing
 disabled and keyboard contract. Opaque `--ui-void` surfaces isolate text contrast
 from celestial brightness; warning/terminal text uses mechanical/danger inks and
@@ -238,8 +261,7 @@ readable with ordinary panels and within modal scroll. Reduced motion removes
 entry animation without removing state changes. No high-contrast preference is
 introduced; existing opaque surfaces and semantic ink remain in use.
 
-There is no browser audio playback/mixer infrastructure. Adjustable UI sounds are
-a separate future audio follow-up; #830 adds no playback or simulated audio events.
+#830 itself added no playback or simulated audio events. Current online audio is documented in [online sound](audio-and-atmosphere.md#online-sound); do not introduce a parallel audio system.
 Verification uses unit priority tests, production surface/storage/survival and
 cockpit browser routes plus shared component tests. Originals/logs remain under
 ignored `client/test-results/`; completion and exact evidence belong in the

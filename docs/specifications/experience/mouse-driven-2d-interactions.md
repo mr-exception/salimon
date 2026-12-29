@@ -48,7 +48,7 @@ Do not intercept clicks/wheel over HUD, inventory, dialog, editable field or bro
 - A right-click on another object replaces the menu; right-click ground closes it and starts movement; outside left-click/Escape closes it without execution. Loss of object/scene/focus invalidates the menu.
 - **Inspect** can be remote when the object's approved information is already known; no unearned discovery or remote physical effects. Proximity-required actions explicitly say they will approach first.
 - Action definitions are typed and reusable: stable action ID/label, availability/reason, required range/target frame, tool/authority/capacity prerequisites, interrupt policy, execution handler and feedback.
-- Show disabled but meaningful actions with explanations; never show unimplemented Core/Fabricator/other future mechanics as usable. Examples: resource Mine/Gather, container Operate/Store/Retrieve, cockpit Use, door Open/Close, Inspect and future pickup. Exact actions are derived from actual object capabilities.
+- Show disabled but meaningful actions with explanations; use only supported actions for the current online or local fixture, and never present an unimplemented mechanic as usable. Core and Fabricator online commands are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). The [HUD/UI guide](hud-ui-style-guide.md) governs chamfered context/interaction surfaces without changing targeting or reach. Examples: resource Mine/Gather, container Operate/Store/Retrieve, cockpit Use, door Open/Close, Inspect and future pickup. Exact actions are derived from actual object capabilities.
 
 ## Approach and execution lifecycle
 

@@ -10,7 +10,7 @@ status: mixed-contract
 
 **Historical status (2026-11-05):** the owner-approved weight-only revision replaced the prior dual 10 kg / 10 L design. At that point the browser used grams and one weight limit, with generic count-item registration, atomic add/remove and unified field inventory. Equipment UI and machine transfer panels were still pending.
 
-**Fresh browser journeys:** [R1 whole-item cargo](unified-item-inventory.md#fresh-browser-inventory-playtest) governs gathering and Scout Storage. The HUD reports the remaining deposit count and next whole-item work cycle. The gram-based gathering and raw-only storage rules below describe their predecessor. Current machine buffers retain their gram-based behavior until the separate R1 machine work. The [playable Scout Storage interface](#playable-container-interface-785) describes inspection and transfer, including the separate **Your Inventory** companion during transfer. The older native physical-fragment system is historical. See [spacesuits, environmental hazards and gear storage](../characters/spacesuit-and-hazards.md).
+**Fresh browser journeys:** [R1 whole-item cargo](unified-item-inventory.md#fresh-browser-inventory-playtest) governs gathering and Scout Storage. The HUD reports the remaining deposit count and next whole-item work cycle. The gram-based gathering and raw-only storage rules below describe their predecessor. The predecessor machine buffers retain their gram-based behavior only in their local/legacy scope; the shipped online machine panels use the R1 item model. The [playable Scout Storage interface](#playable-container-interface-785) describes inspection and transfer, including the separate **Your Inventory** companion during transfer. The older native physical-fragment system is historical. See [spacesuits, environmental hazards and gear storage](../characters/spacesuit-and-hazards.md).
 
 In the live world the gathering tool is [an item](unified-item-inventory.md#gathering-tool-as-an-item).
 
@@ -160,6 +160,8 @@ and preserves the original bytes. The visible Core still supports inspection.
 Processing and consumer power semantics are documented in the [E03 contract](../../implementation/browser-core-fabricator-vertical-slice.md#e03-deterministic-processing-and-power-api-875).
 
 ## Playable container interface (#785)
+
+These gram-transfer rules are predecessor/fixture evidence. The shipped online Scout Storage and Utility Locker use R1 whole-item transfer; retain the distinct player/module surface composition and use the [shared in-game UI direction](../experience/hud-ui-style-guide.md), not the legacy raw-only restriction or gram-entry controls, when redesigning the online panels.
 
 Right-click the existing `scout:storage` anchor and choose **Inspect** to see the
 Scout’s stored contents and 50 kg weight meter. **Transfer** uses the existing

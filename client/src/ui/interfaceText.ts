@@ -20,6 +20,8 @@ export const menuText = {
 }
 
 export const settingsText = {
+  graphics: 'Graphics',
+  audio: 'Audio',
   controls: 'Controls',
   surfaceControls: 'W A S D to move, E to interact, I for inventory and P to pause. Right-click ground to move or an object to open its actions.',
   cockpitControls: 'In the cockpit, drag or use W A S D to look. Arrow keys steer the ship during flight. Space zeros the throttle.',
@@ -74,6 +76,7 @@ export const onlineText = {
   notConfigured: 'This build has no game server, so nobody can play here.',
   account: 'Account',
   mainMenu: 'Main menu',
+  back: 'Back',
   backToMenu: 'Back to main menu',
   signedInAs: 'Signed in as',
   enter: 'Enter the world',

@@ -12,7 +12,7 @@ For the current cross-project capability and integration summary, start with [de
 
 **Shipped client (#1219):** every address opens the online game, which requires a sign-in and a Core
 [set in the build](../architecture/backend/backend-b1-configuration.md#client-build-for-online-play). The start screen
-([`OnlinePlay.tsx`](../../client/src/online/OnlinePlay.tsx)) also has Settings, Credits and the About page. The [sign-in screens](../architecture/backend/client-migration-contract.md#sign-in-screens-1402)
+([`OnlinePlay.tsx`](../../client/src/online/OnlinePlay.tsx)) also leads to Settings, Credits and the About page. The [sign-in screens](../architecture/backend/client-migration-contract.md#sign-in-screens-1402)
 are in `client/src/authPreview`, and the draft policies at `/terms` and `/privacy` in `client/policies`. The build fails if the local game gets into it. The local
 game that the rest of this page calls the default, normal or production route is a development and test build with its
 own entry in [`tests/offline`](../../client/tests/offline/main.tsx).
@@ -26,7 +26,9 @@ After the sign-in, [`OnlinePlay.tsx`](../../client/src/online/OnlinePlay.tsx) op
 connection. A player without access reads the reason there and can check again or ask for the verification email. Every way out of the
 world leads back to the lobby, which asks Core for the session again. [`AccountPage.tsx`](../../client/src/authPreview/AccountPage.tsx) (#1418) has
 the parts Profile, Security, Connected accounts and Delete account, for the game and the account preview. Core tells the client neither the
-email address nor whether a password or Google is linked, so the page says that instead of guessing. The separate settings pages are not built yet. The local test game keeps its own menu (`MenuScreen.tsx`).
+email address nor whether a password or Google is linked, so the page says that instead of guessing.
+Settings and Credits (#1419) are pages too, open to everyone. [`OnlineSettings`](../../client/src/PlayerSettings.tsx) has the parts
+Graphics, Audio, Controls, Accessibility and General, and the world shows the same parts in a dialog. The local test game keeps its own menu (`MenuScreen.tsx`).
 Hosting keeps files below `/assets/` for a year, so a changed picture needs a new name. `npm run test:browser:menu` checks
 the built menu without Core, with answers that the [test](../../client/tests/menu/core.ts) gives itself.
 

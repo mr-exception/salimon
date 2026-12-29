@@ -171,9 +171,15 @@ export function useExpeditionAudio<World extends AudibleWorld>(state: Expedition
 }
 
 export function ExpeditionAudioSettings({ audio }: { audio: ReturnType<typeof useAudioPreferences> }) {
-  const { preferences, change } = audio
   return <details>
     <summary>Audio settings</summary>
+    <ExpeditionAudioFields audio={audio} />
+  </details>
+}
+
+export function ExpeditionAudioFields({ audio }: { audio: ReturnType<typeof useAudioPreferences> }) {
+  const { preferences, change } = audio
+  return <>
     {(Object.keys(DEFAULT_VOLUMES) as AudioChannel[]).map(key =>
       <label key={key} className="audio-volume">
         <span>{channelLabels[key]} volume</span>
@@ -183,5 +189,5 @@ export function ExpeditionAudioSettings({ audio }: { audio: ReturnType<typeof us
       </label>)}
     <label><input type="checkbox" checked={preferences.mono}
       onChange={event => change({ ...preferences, mono: event.currentTarget.checked })} /> Mono positional audio</label>
-  </details>
+  </>
 }

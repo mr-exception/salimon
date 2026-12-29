@@ -21,12 +21,19 @@ export function useWorldGraphics() {
   }
 }
 
-export function WorldGraphicsSettings({ graphics, camera = true }: { graphics: ReturnType<typeof useWorldGraphics>; camera?: boolean }) {
+export function WorldGraphicsSettings({ graphics }: { graphics: ReturnType<typeof useWorldGraphics> }) {
+  return <details className="world-graphics-settings">
+    <summary>Graphics settings</summary>
+    <WorldGraphicsFields graphics={graphics} />
+  </details>
+}
+
+/** `camera` is only for the local game, whose camera moves by itself. */
+export function WorldGraphicsFields({ graphics, camera = true }: { graphics: ReturnType<typeof useWorldGraphics>; camera?: boolean }) {
   const { preferences, change } = graphics
   const setCustom = (settings: Partial<WorldQuality>) =>
     change({ ...preferences, preset: 'Custom', custom: { ...preferences.custom, ...settings } })
-  return <details className="world-graphics-settings">
-    <summary>Graphics settings</summary>
+  return <>
     <label>World quality <select value={preferences.preset}
       onChange={event => {
         const preset = presets.find(value => value === event.currentTarget.value)
@@ -72,5 +79,5 @@ export function WorldGraphicsSettings({ graphics, camera = true }: { graphics: R
         <option value={1}>1×</option><option value={1.5}>1.5×</option><option value={2}>2×</option>
       </select></label>
     </>}
-  </details>
+  </>
 }

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState, type Ref } from 'react'
-import { Authentication } from '../authPreview/Authentication.tsx'
 import { AccountPage } from '../authPreview/AccountPage.tsx'
+import { Authentication } from '../authPreview/Authentication.tsx'
 import { useAccount, type AccountState } from '../authPreview/useAccount.ts'
 import { useAudioPreferences } from '../audio/ExpeditionAudio.tsx'
 import { MenuLayout, MenuNav, MenuSection } from '../menu/MenuLayout.tsx'
 import { usePageFocus } from '../menu/usePageFocus.ts'
 import { Credits } from '../MenuScreen.tsx'
-import { PlayerSettings, usePlayerPreferences } from '../PlayerSettings.tsx'
+import { OnlineSettings, usePlayerPreferences } from '../PlayerSettings.tsx'
 import { useWorldGraphics } from '../rendering/WorldGraphicsSettings.tsx'
-import { Button, Dialog } from '../ui/primitives.tsx'
+import { Button } from '../ui/primitives.tsx'
 import { menuText, onlineText } from '../ui/interfaceText.ts'
 import { Lobby } from './Lobby.tsx'
 import { OnlineWorld } from './OnlineWorld.tsx'
@@ -18,39 +18,37 @@ export default function OnlinePlay({ origin }: { origin: string | undefined }) {
   return origin ? <Game origin={origin} /> : <WithoutServer />
 }
 
-function WithoutServer() {
-  const { frame, entries, dialogs } = useMenu()
-  return <MenuLayout background="authentication" {...frame}>
-    <MenuSection title={onlineText.title}><p>{onlineText.notConfigured}</p></MenuSection>
-    <MenuNav row label={menuText.title}>{entries}</MenuNav>
-    {dialogs}
-  </MenuLayout>
+/** `home` is the sign-in or the lobby. Only the lobby leads to the account and the world. */
+type Page = 'home' | 'account' | 'settings' | 'credits' | 'world'
+
+/** Which page is open, and which one the player just closed. */
+function usePages() {
+  const [{ page, returnedFrom }, show] = useState<{ page: Page; returnedFrom?: Page }>({ page: 'home' })
+  return { page, returnedFrom, open: (next: Page) => show({ page: next, returnedFrom: page }), show }
 }
 
-type Page = 'lobby' | 'account' | 'world'
+function WithoutServer() {
+  const { page, returnedFrom, open } = usePages()
+  return <Menu page={page} returnedFrom={returnedFrom} headingRef={usePageFocus(page)} onOpen={open} />
+}
 
-/** The sign-in, the lobby, the account or the world. The session that Core reports decides which of them are open. */
+/** The menu or the world. The session that Core reports decides what the menu offers. */
 function Game({ origin }: { origin: string }) {
-  const [page, setPage] = useState<Page>('lobby')
-  const [returnedFrom, setReturnedFrom] = useState<Page>()
+  const { page, returnedFrom, open, show } = usePages()
   const account = useAccount(origin, 'game')
-  const { transport, session } = account
+  const { transport, session, place } = account
   const signedIn = session?.kind === 'account'
-  const heading = usePageFocus(page === 'world' ? page : signedIn ? page : account.place)
+  const heading = usePageFocus(page === 'home' ? place && 'home:' + place : page, returnedFrom !== undefined)
   const admission = useCallback(async () => {
     const result = await transport.read()
     if (result.kind !== 'account') return result.kind
     return result.account.gameplayAccess ? 'eligible' as const : 'ineligible' as const
   }, [transport])
-  // The next player of this tab starts in the lobby.
-  useEffect(() => { if (!signedIn) { setPage('lobby'); setReturnedFrom(undefined) } }, [signedIn])
-  function open(next: Page) {
-    setReturnedFrom(page)
-    setPage(next)
-  }
+  // The account closes with its session. The next player of this tab starts at the sign-in and in the lobby.
+  useEffect(() => { if (!signedIn) show(now => now.page === 'account' ? { page: 'home' } : now) }, [signedIn, show])
 
   if (page === 'world') return <OnlineWorld origin={origin} session={admission} onMenu={() => {
-    open('lobby')
+    open('home')
     // Core may have ended the session or the access while the player was in the world.
     void account.recheck()
   }} />
@@ -59,44 +57,47 @@ function Game({ origin }: { origin: string }) {
 
 /** The pages outside the world. They read the preferences again each time, because the world can change them too. */
 function Menu({ account, page, returnedFrom, headingRef, onOpen }: {
-  account: AccountState
-  page: 'lobby' | 'account'
+  /** Left out in a build without a server. */
+  account?: AccountState
+  page: Page
   returnedFrom: Page | undefined
   headingRef: Ref<HTMLHeadingElement>
   onOpen(page: Page): void
 }) {
-  const { frame, entries, dialogs } = useMenu()
-  const { session } = account
-  if (session?.kind !== 'account') return <MenuLayout background={session && 'authentication'} {...frame}>
-    <Authentication account={account} headingRef={headingRef} />
-    <MenuNav row label={menuText.title}>{entries}</MenuNav>
-    {dialogs}
-  </MenuLayout>
-  if (page === 'account') return <MenuLayout background="account-settings" {...frame}>
-    <AccountPage account={account} details={session.account} headingRef={headingRef} onBack={() => onOpen('lobby')} />
-  </MenuLayout>
-  return <MenuLayout background="lobby" {...frame}>
-    <Lobby account={account} details={session.account} headingRef={headingRef} returnedFrom={returnedFrom}
-      onPlay={() => onOpen('world')} onAccount={() => onOpen('account')}>{entries}</Lobby>
-    {dialogs}
-  </MenuLayout>
-}
-
-/** What every page of the menu shares: the preferences, and the entries that need no session. */
-function useMenu() {
   const graphics = useWorldGraphics()
   const player = usePlayerPreferences()
   const audio = useAudioPreferences()
-  const [dialog, setDialog] = useState<'settings' | 'credits'>()
-  return {
-    frame: { graphics, player },
-    entries: <>
-      <Button variant="secondary" onClick={() => setDialog('settings')}>{menuText.settings}</Button>
-      <Button variant="secondary" onClick={() => setDialog('credits')}>{menuText.credits}</Button>
-      <a className="ui-button ui-button--secondary" href="/about.html">{menuText.about}</a>
-    </>,
-    dialogs: dialog && <Dialog open title={menuText[dialog]} initialFocus="heading" onDismiss={() => setDialog(undefined)}>
-      {dialog === 'settings' ? <PlayerSettings online audio={audio} graphics={graphics} player={player} /> : <Credits />}
-    </Dialog>,
-  }
+  const frame = { graphics, player }
+  const session = account?.session
+  const home = () => onOpen('home')
+
+  if (page === 'settings' || page === 'credits') return <MenuLayout background="account-settings" {...frame}>
+    <div className="menu-bar"><Button variant="secondary" onClick={home}>{session?.kind === 'account' ? onlineText.backToMenu : onlineText.back}</Button></div>
+    {page === 'settings' ? <>
+      <h2 className="menu-title" ref={headingRef} tabIndex={-1}>{menuText.settings}</h2>
+      <OnlineSettings audio={audio} graphics={graphics} player={player} />
+    </> : <MenuSection title={menuText.credits} headingRef={headingRef}>
+      <Credits />
+      <p><a href="/about.html">{menuText.about}</a></p>
+    </MenuSection>}
+  </MenuLayout>
+  if (page === 'account' && account && session?.kind === 'account') return <MenuLayout background="account-settings" {...frame}>
+    <AccountPage account={account} details={session.account} headingRef={headingRef} onBack={home} />
+  </MenuLayout>
+
+  // These entries need no session.
+  const entries = <>
+    <Button variant="secondary" autoFocus={returnedFrom === 'settings'} onClick={() => onOpen('settings')}>{menuText.settings}</Button>
+    <Button variant="secondary" autoFocus={returnedFrom === 'credits'} onClick={() => onOpen('credits')}>{menuText.credits}</Button>
+    <a className="ui-button ui-button--secondary" href="/about.html">{menuText.about}</a>
+  </>
+  if (account && session?.kind === 'account') return <MenuLayout background="lobby" {...frame}>
+    <Lobby account={account} details={session.account} headingRef={headingRef} returnedFrom={returnedFrom}
+      onPlay={() => onOpen('world')} onAccount={() => onOpen('account')}>{entries}</Lobby>
+  </MenuLayout>
+  return <MenuLayout background={!account || session ? 'authentication' : undefined} {...frame}>
+    {account ? <Authentication account={account} headingRef={headingRef} />
+      : <MenuSection title={onlineText.title} headingRef={headingRef}><p>{onlineText.notConfigured}</p></MenuSection>}
+    <MenuNav row label={menuText.title}>{entries}</MenuNav>
+  </MenuLayout>
 }

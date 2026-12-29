@@ -328,6 +328,17 @@ Below them, the player's inventory offers more, beside what both loads are after
   because Core tells nothing else. Core alone decides whether a trade is too heavy.
 - Without a trade, the left side lists the travelers in reach, or the request that waits for an answer. The right side shows what the player carries.
 
+## Energy Core layout (#1440)
+
+Left: the reserve with the operating status and the condition, then the fuel. Right: the player's inventory, then maintenance and
+upgrades, because both fuel and service are paid from what is carried. The columns stack like in the pod panel.
+
+- The fuel to load is chosen once, with its energy and mass per item and how many are carried. Each empty position has its own button.
+- Every position is a row. Waiting fuel shows its energy and mass and can be withdrawn. The item in use shows the energy that is left and
+  its whole mass, and has no button. The header counts positions and gives the mass of all loaded items.
+- The status says when the Core converts, when the reserve is full, when no fuel is loaded and when a worn-out Core has stopped.
+- Core does not send the present generation or the draw of the consumers, so the panel shows neither. The generation level is with the upgrades.
+
 ## Scout cockpit layout (#1447)
 
 The owner chose to build the cockpit to its proposed layout. The world view is the largest part, in the middle, and the instruments stand

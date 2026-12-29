@@ -340,9 +340,9 @@ test('compiled B1 runtime and competing workers preserve durable recovery across
   const now = Date.now();
   await accounts.insertMany([
     { _id: randomUUID(), usernameKey: 'deletedfixture', emailKey: 'deleted@example.invalid',
-      status: 'deleted', deletionDeadline: new Date(now + 100_000) },
+      status: 'deleted', deletionDeadline: new Date(now + 100_000), emailVerifiedAt: new Date(now) },
     { _id: randomUUID(), usernameKey: 'purgefixture', emailKey: 'purge@example.invalid',
-      status: 'deleted', deletionDeadline: new Date(now - 1000) },
+      status: 'deleted', deletionDeadline: new Date(now - 1000), emailVerifiedAt: new Date(now) },
   ]);
   const accepted = await post('forgot-password', { email: 'fixture@example.invalid' });
   assert.equal(accepted.status, 202);

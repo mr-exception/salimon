@@ -14,4 +14,13 @@ export const ConditionIcon = () => <Icon><path d="M12 20S4 15 4 9a4 4 0 018-1.5A
 export const UpgradeIcon = () => <Icon><path d="M5 12l7-7 7 7M5 19l7-7 7 7" /></Icon>
 export const ShieldIcon = () => <Icon><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4" /></Icon>
 export const MineralIcon = () => <Icon><path d="M9 21L5 12l4-7 4 7-1 9zM13 12l3-4 4 5-3 8h-5M5 12h8" /></Icon>
+export const CockpitIcon = () => <Icon><path d="M12 3l3 7v8l-3 3-3-3v-8zM9 12l-6 5v2l6-2M15 12l6 5v2l-6-2" /></Icon>
+export const FlightPlanIcon = () => <Icon><circle cx="5" cy="19" r="2" /><circle cx="19" cy="5" r="2" /><path d="M7 19h7a3.500 3.500 0 000-7h-4a3.500 3.500 0 010-7h7" /></Icon>
+export const QueueIcon = () => <Icon><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5" /></Icon>
+export const ScannerIcon = () => <Icon><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /><path d="M12 12l6-6" /></Icon>
+export const ChartIcon = () => <Icon><path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2zM9 4v14M15 6v14" /></Icon>
+export const TargetIcon = () => <Icon><circle cx="12" cy="12" r="6" /><path d="M12 2v6M12 16v6M2 12h6M16 12h6" /></Icon>
+export const OrbitIcon = () => <Icon><circle cx="12" cy="12" r="3" /><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-30 12 12)" /></Icon>
+export const DockIcon = () => <Icon><path d="M3 8h6v8H3M21 8h-6v8h6M9 12h6" /></Icon>
+export const TurnIcon = () => <Icon><path d="M20 12a8 8 0 11-3-6.200M17 2v4h-4" /></Icon>
 export const PersonIcon = () => <Icon><circle cx="12" cy="8" r="4" /><path d="M5 21v-2a5 5 0 015-5h4a5 5 0 015 5v2" /></Icon>

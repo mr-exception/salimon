@@ -16,8 +16,6 @@
 }
 .expedition-ui .module-service h3 { margin-block: 4px 8px; }
 .expedition-ui .module-service small { display: block; color: var(--ui-muted); }
-.expedition-ui .module-service-row { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-block: 8px; }
-.expedition-ui .module-service-row label { display: grid; gap: 4px; color: var(--ui-muted); }
 /* A titled section below other content that has no columns yet. */
 .online-panel :not(.ui-column) > .ui-section { margin-top: 12px; }
 /* How long dropped things and wrecks stay. */
@@ -31,33 +29,12 @@
   padding-block: 8px var(--ui-space-6);
   background: var(--ui-panel);
 }
-.expedition-ui .flight-program { display: grid; gap: 12px; justify-items: start; margin-top: 12px; }
-.expedition-ui .flight-program section { width: 100%; }
-/* Two coordinates share a line in the narrow side of the cockpit. */
-.expedition-ui .landing-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 12rem)); }
-.expedition-ui .landing-coordinates input { width: 100%; box-sizing: border-box; }
-.expedition-ui .flight-vector { display: grid; grid-template-columns: repeat(3, minmax(0, 8rem)); }
-.expedition-ui .flight-vector input { width: 100%; box-sizing: border-box; padding-inline: 8px; }
-.expedition-ui .flight-queue { display: grid; gap: 8px; justify-items: start; margin-top: 12px; }
-.expedition-ui .flight-queue :is(p, h3) { margin: 0; }
-.expedition-ui .free-flight { display: grid; gap: 12px; }
-.expedition-ui .free-flight p { margin: 0; }
-.expedition-ui .flight-program [role="group"] { width: 100%; }
 .expedition-ui .flight-plan { display: grid; gap: 6px; margin-block: 0 12px; }
 .expedition-ui .flight-plan div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; border-bottom: 1px solid var(--ui-surface); }
 .expedition-ui .flight-plan :is(dt, dd) { margin: 0; font-size: inherit; line-height: 1.5; }
 .expedition-ui .flight-plan dt { color: var(--ui-muted); }
 .expedition-ui .transfer-code strong { font-size: 1.4rem; letter-spacing: .12em; user-select: all; }
 .expedition-ui .transfer-code small { display: block; color: var(--ui-muted); }
-.expedition-ui .module-service-row input {
-  min-height: 44px;
-  padding: 0 10px;
-  border: 1px solid var(--ui-muted);
-  background: var(--ui-void);
-  color: inherit;
-  font: inherit;
-  letter-spacing: .08em;
-}
 .expedition-ui .online-notebook section + section { margin-top: 20px; }
 .expedition-ui .online-notebook label { display: grid; gap: 4px; margin-block: 8px; color: var(--ui-muted); }
 .expedition-ui .online-notebook input {

@@ -15,3 +15,5 @@ export const UpgradeIcon = () => <Icon><path d="M5 12l7-7 7 7M5 19l7-7 7 7" /></
 export const ShieldIcon = () => <Icon><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4" /></Icon>
 export const MineralIcon = () => <Icon><path d="M9 21L5 12l4-7 4 7-1 9zM13 12l3-4 4 5-3 8h-5M5 12h8" /></Icon>
 export const PersonIcon = () => <Icon><circle cx="12" cy="8" r="4" /><path d="M5 21v-2a5 5 0 015-5h4a5 5 0 015 5v2" /></Icon>
+export const KeyIcon = () => <Icon><circle cx="8" cy="15" r="4.5" /><path d="M11.2 11.8L20 3M16 7l3 3M13.5 9.5l2 2" /></Icon>
+export const ClockIcon = () => <Icon><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></Icon>

@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [Stasis Transfer layout](#stasis-transfer-layout-1446) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Stasis Transfer layout](#stasis-transfer-layout-1446) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -235,6 +235,18 @@ Offering a pod stays coral, unlike in the concept, because the owner gives no se
 
 `online/ModuleService.tsx` is the shared repair and upgrade section, also of the Energy Core, the thrusters and Scout Storage.
 `ModuleCondition` shows the wear, and each panel puts it beside its other readings.
+
+## Equipment and carried inventory layout (#1438)
+
+Left: the worn suit with its condition and its two real slots, then the conditions outside. Right: carried gear with the shared
+weight and slots, then carried items. It stacks into one column like the pod panel.
+
+- Worn gear has a condition bar, and carried gear only the exact number. An empty slot of the worn suit has its own row. A carried suit names its empty slots.
+- The conditions outside use the published climate and the assessment of the survival HUD (`protectionOutside` in `online/condition.ts`).
+  A suit has no protection of its own, so none is shown for it. At exactly 0 HP it says that its modules do not protect.
+- A piece of gear keeps its identity in `data-gear-id`. The focus follows it to its new place after a change.
+- `online/ItemQuantity.tsx` is the shared row to drop, take or offer some of one kind of item. Use it inside `PanelRows`.
+- Set `--ui-row-icon` where the art of gear stands in place of an outline icon.
 
 ## Stasis Transfer layout (#1446)
 

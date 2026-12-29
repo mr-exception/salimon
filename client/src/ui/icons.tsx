@@ -24,5 +24,8 @@ export const OrbitIcon = () => <Icon><circle cx="12" cy="12" r="3" /><ellipse cx
 export const DockIcon = () => <Icon><path d="M3 8h6v8H3M21 8h-6v8h6M9 12h6" /></Icon>
 export const TurnIcon = () => <Icon><path d="M20 12a8 8 0 11-3-6.200M17 2v4h-4" /></Icon>
 export const PersonIcon = () => <Icon><circle cx="12" cy="8" r="4" /><path d="M5 21v-2a5 5 0 015-5h4a5 5 0 015 5v2" /></Icon>
+export const SuitIcon = () => <Icon><path d="M8 9V7a4 4 0 018 0v2a4 4 0 01-8 0zM9 12l-4 2v5h2v2h10v-2h2v-5l-4-2M10 16h4" /></Icon>
+export const BoxIcon = () => <Icon><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8" /></Icon>
+export const SlotIcon = () => <Icon><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /></Icon>
 export const KeyIcon = () => <Icon><circle cx="8" cy="15" r="4.5" /><path d="M11.2 11.8L20 3M16 7l3 3M13.5 9.5l2 2" /></Icon>
 export const ClockIcon = () => <Icon><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></Icon>

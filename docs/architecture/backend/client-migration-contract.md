@@ -48,15 +48,16 @@ A request that ends the session, or finds it ended, leads to the sign-in and say
 
 The [shared codec](../../../core/src/gameplay-network/protocol.ts) is the contract. It names every field, so this page
 does not repeat them. The client imports the same file. The connection is a WebSocket on `/api/v1/gameplay` with the
-subprotocol `salimon.gameplay.v20`, the session cookie and the exact client origin.
+subprotocol `salimon.gameplay.v21`, the session cookie and the exact client origin.
 
-1. Core sends `connected` and then snapshots. Without a character a snapshot has no `self`.
+1. Core sends `connected`, a `window` and then snapshots. A new `window` follows every ten minutes. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
 3. `provision` creates a character once, and `enter` puts it into the world. A new connection always enters again.
-4. `move`, `walk-to`, `enter`, `read-notebook`, `read-chart` and `follow-marker` belong to the connection. Every other request except `sync` carries an operation ID. Asking
+4. `move`, `walk-to`, `enter`, `read-notebook`, `read-chart` and `follow-marker` belong to the connection. Every other request except `sync` carries an operation ID: the latest window, a colon and a new name. Asking
    again with the same ID and content, also from a new connection, returns the first outcome. Receipts are kept for seven
    days, and definitive refusals for 24 hours. Doors, standing up and the gathering tool also carry an ID, but only name the wanted state
-   and keep no receipt.
+   and keep no receipt. A window takes new operations for an hour. Later its IDs only find the outcome that they already have, and are
+   `rejected` without one. The forecasts `forecast-flight` and `forecast-free` keep no receipt either. Core computes them again.
 5. Requests that change contents name the revisions the player saw. A `rejected` answer to an old revision needs the
    newer snapshot and a new operation ID.
 
@@ -67,6 +68,7 @@ subprotocol `salimon.gameplay.v20`, the session cookie and the exact client orig
 | The client sees | It means |
 | --- | --- |
 | Receipt `rejected` | Refused and nothing changed |
+| Receipt `limited` | Not taken, because the account asked for [too much in a short time](backend-architecture.md#internal-gameplay-websocket). A new request did not happen. A repeated one can have happened before, so ask again later |
 | Receipt `unavailable` | Not taken. For a move, send the next one |
 | Message `unavailable`, close 1013 | Core lost its database, its clock or its pace. The last request may have settled, so ask again with the same operation ID |
 | Close 1001 | Core is restarting |

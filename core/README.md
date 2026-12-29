@@ -76,7 +76,7 @@ default is `false`. Supply:
   `simulation`, `transport`, `visibility`, `chrony` and `clock`. The accepted fields are listed
   in the [parser](src/online/runtime-config.ts). Every field needs a value, except the
   [admission limits](src/gameplay-network/gateway.ts) `pendingHandshakes` (8), `handshakesPerClient` (2), `attemptsPerClientPerMinute` (20),
-  `heartbeatMs` (30000) and `heartbeatTimeoutMs` (10000) of `transport`, which have these defaults. Settings from before them stay
+  `heartbeatMs` (30000), `heartbeatTimeoutMs` (10000), `operationsPerMinute` (60), `operationBurst` (12) and `forecastsPerMinute` (6) of `transport`, which have these defaults. Settings from before them stay
   valid. An earlier Core refuses settings that name them, so remove them before going back to one. The
   [entry point test](test/online/main.test.cjs) contains a complete fixture, which
   is not a production recommendation. The [proposed private settings](gameplay-settings.example.json) belong to the
@@ -589,6 +589,7 @@ In Coolify, open **Logs** of the application and look for the last record with `
 | `simulation: unavailable` | `core.simulation_not_ready` | The state of every region, with its delay and its checkpoints |
 | World does not open | `core.checkpoint_rejected`, `core.clock_failed` | Why each retained checkpoint or the clock was refused |
 | Progress at risk | `core.checkpoint_failed` | How old the last checkpoint is. The world stops at `staleAfterMs` |
+| Old history stays | `core.history_maintenance_failed` | Why the [cleanup](../docs/architecture/backend/backend-persistence-recovery.md#operation-windows-and-history-cleanup-1468) after a checkpoint failed. The next one tries again, and the world goes on |
 | A player lost the connection | `core.player_disconnected` | `reason` and, for a fault of Core, what it was doing. The browser console shows the same `connectionId` |
 | An action does nothing | `core.request_denied`, `core.request_unavailable` | The rule that refused it, or the state of the world that could not take it |
 | Sign-in answers 429 or 503 | `core.auth_refused`, `core.auth_overloaded` | `cause`, such as `client_rate` or `requests`. See the [overload limits](B1-validation.md#overload-limits-1465) |

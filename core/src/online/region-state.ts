@@ -115,9 +115,15 @@ interface Admission {
   readonly connectionId: string
 }
 
+/** What only computes. It is answered from the world at one tick, leaves no record and never waits for an outcome. */
+export type ForecastIntent = Extract<LifecycleIntent, { kind: 'forecast-flight' | 'forecast-free' }>
+export const isForecast = (intent: GameplayIntent): intent is ForecastIntent => intent.kind === 'forecast-flight' || intent.kind === 'forecast-free'
+
 export type LifecycleRequest =
   | Admission & { readonly kind: 'intent'; readonly token: string; readonly operationId: string;
-      readonly intent: LifecycleIntent | Extract<GameplayIntent, { kind: 'enter' | 'interact' }> }
+      /** Its window is closed, so it can only find the outcome that it already has. */
+      readonly replayOnly?: boolean
+      readonly intent: Exclude<LifecycleIntent, ForecastIntent> | Extract<GameplayIntent, { kind: 'enter' | 'interact' }> }
   | { readonly kind: 'lost' | 'outage'; readonly connectionId: string }
 
 /** Held walking input. It lasts until the same connection replaces it or ends. */
@@ -144,7 +150,13 @@ export interface ActCommand {
   readonly targetId: string
 }
 
-export type OnlineCommand = LifecycleRequest | MoveCommand | ActCommand
+/** Asks for the world as it is at its tick, for an answer that changes nothing. It never waits for an outcome. */
+export interface LookCommand {
+  readonly kind: 'look'
+  readonly token: string
+}
+
+export type OnlineCommand = LifecycleRequest | MoveCommand | ActCommand | LookCommand
 
 /** A held gathering tool. Like walking input, it lasts until its connection ends and is never recovered. */
 export interface Gathering {
@@ -414,7 +426,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
     for (const [runId, tool] of Object.entries(tools)) if (tool.connectionId === connectionId) delete tools[runId]
   }
   for (const { command } of commands) {
-    if (command.kind === 'act') continue
+    if (command.kind === 'act' || command.kind === 'look') continue
     if (command.kind !== 'move') {
       if (command.kind !== 'intent') stop(command.connectionId)
       queue.push(command)
@@ -457,7 +469,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   return { state: next,
     effects: request ? [{ entities: [lifecycleScope], payload: { request, world: { avatars, ships, wrecks, ...(state.stationM && { stationM: state.stationM }) }, machines: state.machines, loot: state.loot,
       ...(request.kind === 'intent' && isTradeIntent(request.intent) && { trading: { trades: state.trades, tradeEnds: state.tradeEnds, cargo: state.cargo } }),
-      ...((request.kind === 'start-queued' || request.kind === 'intent' && ['forecast-free', 'start-free', 'queue-free', 'record-route'].includes(request.intent.kind)) && { sensed: { scans: state.scans, sightings: state.sightings } }) } }] : [] }
+      ...((request.kind === 'start-queued' || request.kind === 'intent' && ['start-free', 'queue-free', 'record-route'].includes(request.intent.kind)) && { sensed: { scans: state.scans, sightings: state.sightings } }) } }] : [] }
 }
 
 /** The published Scout fixtures share this ship-local interaction reach. */

@@ -8,7 +8,8 @@
     "connections": 32, "handshakeMs": 5000, "revalidateMs": 5000, "ownerRequestMs": 10000, "inboundBytes": 1024,
     "queuedCommands": 4, "commandsPerSecond": 100, "outboundBytes": 262144,
     "pendingHandshakes": 8, "handshakesPerClient": 2, "attemptsPerClientPerMinute": 20,
-    "heartbeatMs": 30000, "heartbeatTimeoutMs": 10000
+    "heartbeatMs": 30000, "heartbeatTimeoutMs": 10000,
+    "operationsPerMinute": 60, "operationBurst": 12, "forecastsPerMinute": 6
   },
   "visibility": { "distanceM": 100 },
   "chrony": {

@@ -44,6 +44,7 @@ let sequence = 0
 let stale = 0
 let closed: number | null = null
 let note = ''
+let operationWindow = ''
 
 function place(entities: readonly VisibleEntity[]): Record<string, Placed> {
   // The planet axes meet the flat starter ground at the zone centre, so x and z are ground metres.
@@ -64,6 +65,7 @@ function receive(message: GameplayMessage) {
     waiting.get(message.sequence)?.(message)
     waiting.delete(message.sequence)
   }
+  if (message.kind === 'window') operationWindow = message.window
   if (message.kind !== 'snapshot') return
   const tick = Number(message.tick)
   // A late snapshot never replaces a newer one.
@@ -78,10 +80,15 @@ function connect() {
   closed = null
   waiting.clear()
   const next = socket = new WebSocket(location.origin.replace('http', 'ws') + gameplayPath, gameplaySubprotocol)
-  next.onmessage = ({ data }) => { if (next === socket) receive(decodeGameplayMessage(data as string)) }
   next.onclose = ({ code }) => { if (next === socket) { closed = code; draw() } }
   return new Promise<void>((resolve, reject) => {
-    next.onopen = () => resolve()
+    next.onmessage = ({ data }) => {
+      if (next !== socket) return
+      const message = decodeGameplayMessage(data as string)
+      receive(message)
+      // Operations need the window, so the connection is only useful from here on.
+      if (message.kind === 'window') resolve()
+    }
     next.onerror = () => reject(Error('Gameplay connection failed'))
   })
 }
@@ -90,7 +97,7 @@ function send(intent: GameplayIntent) {
   const id = String(++sequence)
   const receipt = new Promise<Receipt>(resolve => waiting.set(id, resolve))
   socket!.send(encodeGameplayCommand({ version: gameplayVersion, kind: 'command', sequence: id, intent,
-    ...(!operations.has(intent.kind) && { operationId: crypto.randomUUID() }) }))
+    ...(!operations.has(intent.kind) && { operationId: operationWindow + ':' + crypto.randomUUID() }) }))
   void receipt.then(({ status }) => { note = `${intent.kind} ${status}` })
   return receipt
 }

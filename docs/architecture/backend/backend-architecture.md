@@ -167,6 +167,15 @@ continues to require the durable gameplay transaction.
 - The client's address comes from the immediate trusted ingress alone, from the last `X-Forwarded-For` entry. An IPv6 /64 counts as one
   client. Core keeps keyed hashes in memory, at most 4096, and never logs an address. A restart resets every counter.
 
+The durable work behind a connection has [budgets for each account](../../../core/src/online/operation-budget.ts), too (#1468). They outlast a connection, but not a restart:
+
+| Setting in `transport` | Default | Limits |
+| --- | --- | --- |
+| `operationsPerMinute`, `operationBurst` | 60, 12 | New operations: everything with an operation ID except forecasts, and entering. Repeated ones have a second budget of the same size |
+| `forecastsPerMinute` | 6 | Flight forecasts. One computes at a time in Core, and 16 more can wait for half of `ownerRequestMs` |
+
+Core checks them before it queues or writes anything and answers `limited`. Walking, `sync` and reading the notebook or chart only have the command rate.
+
 A refused attempt gets 429 or 503, and `Retry-After` when its budget is spent. The log names the cause as `core.gameplay_refused`.
 
 The caller supplies connection, queue, payload, request timeout, revalidation,
@@ -300,7 +309,8 @@ The starting zone has no hazards. Players meet them where a Scout [lands elsewhe
 
 ### Live flight
 
-The seated owner of a Scout can fly it to orbit and back. `forecast-flight` returns the duration, the energy,
+The seated owner of a Scout can fly it to orbit and back. Forecasts read the world at one tick and the committed ship, write nothing and hold nobody else up.
+Wear that is not committed yet stays with the character and settles with its next durable outcome. `forecast-flight` returns the duration, the energy,
 the energy to set aside and, for a landing, the touchdown speed, and changes nothing. `start-flight` repeats that
 forecast and then sets aside its energy plus 25% in one durable outcome. It refuses anyone else, an exhausted
 pilot, an open entry door, a stale ship revision, a ship in the wrong phase, too little energy outside the

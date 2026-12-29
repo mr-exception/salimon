@@ -233,6 +233,38 @@ export function physicalCheckpointStore(db: Db, publication: WorldPublicationRef
       return (await heads.findOne({ _id: regionId }, { session, projection: { _id: 1 } })) !== null
     },
 
+    /** The operation that every checkpoint a recovery could start from already holds, or null while that is not proven. */
+    async coveredWatermark(regionId: string, fence: number, session: ClientSession) {
+      const head = await heads.findOne({ _id: regionId }, { session })
+      checkHead(head)
+      if (head?.entries.length !== retainedGenerations) return null
+      const records = new Map((await manifests.find({ _id: { $in: head.entries.map(({ digest }) => digest) } }, { session }).toArray())
+        .map(record => [record._id, record]))
+      const watermarks = head.entries.map(entry => BigInt(validateManifest(records.get(entry.digest) ?? null, regionId, fence, entry).watermark))
+      return watermarks.reduce((least, watermark) => watermark < least ? watermark : least).toString()
+    },
+
+    /** Remove contents that no manifest names, a limited number at a time in the order of their digests. The owner row of
+     * the transaction keeps every writer of manifests out meanwhile. Returns where to go on, or null at the end. */
+    async collect(regionId: string, after: string | null, limit: number, session: ClientSession) {
+      const head = await heads.findOne({ _id: regionId }, { session })
+      checkHead(head)
+      if (head) {
+        // Candidates that were never published. A newer one than the head can still be on its way.
+        const newest = BigInt(head.entries[0]!.generation)
+        const abandoned = (await manifests.find({ regionId, _id: { $nin: head.entries.map(({ digest }) => digest) } },
+          { session, projection: { generation: 1 } }).limit(limit).toArray()).filter(({ generation }) => BigInt(generation) <= newest)
+        if (abandoned.length) await manifests.deleteMany({ _id: { $in: abandoned.map(({ _id }) => _id) } }, { session })
+      }
+      const digests = (await chunks.find(after === null ? {} : { _id: { $gt: after } }, { session, projection: { _id: 1 } })
+        .sort({ _id: 1 }).limit(limit).toArray()).map(({ _id }) => _id)
+      const named = new Set((await manifests.aggregate<{ _id: string }>([{ $match: { 'chunks.digest': { $in: digests } } }, { $unwind: '$chunks' },
+        { $group: { _id: '$chunks.digest' } }], { session }).toArray()).map(({ _id }) => _id))
+      const unused = digests.filter(digest => !named.has(digest))
+      if (unused.length) await chunks.deleteMany({ _id: { $in: unused } }, { session })
+      return { removed: unused.length, next: digests.length === limit ? digests.at(-1)! : null }
+    },
+
     async *retained(regionId: string, fence: number) {
       if (!simulationId(regionId) || !validFence(fence)) throw Error('Invalid physical checkpoint recovery context')
       const head = await heads.findOne({ _id: regionId }, { readConcern: { level: 'majority' }, maxTimeMS: ioTimeoutMs })

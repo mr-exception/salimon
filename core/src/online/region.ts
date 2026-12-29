@@ -22,7 +22,7 @@ import { GATHERING_REACH_M } from '../crafting/resourceGathering'
 import { removeCountItem } from '../crafting/resourceInventory'
 import { RATION_ID } from '../crafting/scoutFabricator'
 import { isFreeProgram, type FreeProgram } from '../flight/free-flight'
-import type { Machine, PodView } from '../gameplay-network/protocol'
+import type { LifecycleIntent, Machine, PodView } from '../gameplay-network/protocol'
 import { plotRoute } from '../exploration/chart'
 import { openFieldJournals } from '../exploration/journal-custody'
 import { openFieldMarkers } from '../exploration/marker-custody'
@@ -60,8 +60,8 @@ import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
 import { dueOffer } from './offers'
 import { AUTOPILOT, autopilotOf, dueProgram, holdView, programFrom, type Hold, type QueuedProgram, type QueueEdit } from './autopilot'
 import { openOrbitalWrecks } from './orbital-wrecks'
-import { applyChange, captureOnline, emptyWorld, hullsOf, inBerth, inWorld, podReachM, restoreOnline, stepMachines, stepOnline, type Avatar,
-  lifecycleScope, type ExpiryRequest, type GatherRequest, type LandedShip, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OfferCheckRequest, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type QueuedStartRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
+import { applyChange, captureOnline, emptyWorld, hullsOf, inBerth, inWorld, isForecast, podReachM, restoreOnline, stepMachines, stepOnline, type Avatar,
+  lifecycleScope, type ExpiryRequest, type ForecastIntent, type GatherRequest, type LandedShip, type LifecycleEffect, type LifecycleRequest, type LiveLoot, type OfferCheckRequest, type OnlineCommand, type OnlineState, type OrbitalWreckRequest, type QueuedStartRequest, type PodFailureEvent, type VisitRequest, type World, type WorldChange } from './region-state'
 import { openLiveWrecks, openScanner, shipM } from './scanner'
 import { besideShip, isStabilizerAction, linkedShips, openStabilizing, reachesMount } from './stabilizing'
 import { decide, keepTrades, settleTrade } from './trades'
@@ -72,8 +72,8 @@ type StarterShip = StabilizedShip & { readonly state: { readonly starter: { read
 /** The units on a hull and their places. Their wear is newer in the live world. */
 const fitted = (units: readonly LiveStabilizer[] = []) => units.map(({ id, mount, originId }) => [id, mount, originId].join()).sort().join(';')
 type Intent = Extract<LifecycleRequest, { kind: 'intent' }>
-type FlightIntent = Extract<Intent['intent'], { kind: 'forecast-flight' | 'start-flight' | 'cancel-flight' }>
-type FreeIntent = Extract<Intent['intent'], { kind: 'forecast-free' | 'start-free' | 'queue-free' | 'drop-queued' | 'resume-queue' }>
+type FlightIntent = Extract<LifecycleIntent, { kind: 'forecast-flight' | 'start-flight' | 'cancel-flight' }>
+type FreeIntent = Extract<LifecycleIntent, { kind: 'forecast-free' | 'start-free' | 'queue-free' | 'drop-queued' | 'resume-queue' }>
 type Result = Readonly<Record<string, unknown>>
 type Point = LifecycleFrame['position']
 
@@ -85,6 +85,9 @@ interface Commit {
   /** Ship admitted by this transaction's verified starter allocation. */
   allocatedShip?: string
 }
+/** What a flight is planned from: the facts of a settling request, or those of one tick for a forecast. */
+type FlightFacts = Omit<LifecycleEffect, 'request'>
+type Planning = Omit<Commit, 'effect' | 'allocatedShip'> & { readonly effect: FlightFacts }
 
 export interface OnlineRegionOptions {
   readonly transferKey: Uint8Array
@@ -92,6 +95,8 @@ export interface OnlineRegionOptions {
   readonly checkpointAgeMs: () => number
   /** Reports each lifecycle request after its outcome is durable and live, and each physical action at its tick. */
   readonly settled: (token: string, outcome: { readonly accepted: boolean; readonly result?: Result }) => void
+  /** Hands over the world at one tick. States never change, so it stays as it was. */
+  readonly looked: (token: string, tick: SimulationTick, state: OnlineState) => void
   readonly published: (tick: LiveTick, state: OnlineState) => void
   readonly graceSeconds?: number
   readonly clock?: Clock
@@ -608,10 +613,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       }
       case 'send-stabilizer':
       case 'take-stabilizer': return moveStabilizer(avatar, intent, commit)
-      case 'forecast-flight':
       case 'start-flight':
       case 'cancel-flight': return planFlight(avatar, intent, commit)
-      case 'forecast-free':
       case 'start-free':
       case 'queue-free':
       case 'drop-queued':
@@ -722,7 +725,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** Machines pay for flight, so a recovered outcome of a flying ship holds both. So do ships that stabilizers link. */
-  const flownWith = ({ world, machines }: LifecycleEffect, shipId: string): Pick<WorldChange, 'flown' | 'powered'> => {
+  const flownWith = ({ world, machines }: FlightFacts, shipId: string): Pick<WorldChange, 'flown' | 'powered'> => {
     const ships = hullsOf(world), ship = ships[shipId], docked = ship?.flight?.docked, linked = linkedShips(ships, shipId)
     return ship?.flight ? { flown: [ship, ...docked === undefined ? [] : [ships[docked]!], ...linked],
       ...(linked.length && { powered: linked.flatMap(({ shipId }) => machines[shipId] ?? []) }) } : {}
@@ -745,11 +748,11 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** What lies on the deck of a ship flies along like its cargo. */
-  const deckGrams = ({ loot }: LifecycleEffect, shipId: string) => Object.values(loot).reduce((grams, { frame, contents }) =>
+  const deckGrams = ({ loot }: FlightFacts, shipId: string) => Object.values(loot).reduce((grams, { frame, contents }) =>
     frame.kind === 'ship-local' && frame.supportId === shipId ? grams + contents.grams : grams, 0)
 
   /** Only the seated owner of a closed, powered Scout can plan or start its flight. */
-  function pilotedShip(avatar: Avatar, effect: LifecycleEffect) {
+  function pilotedShip(avatar: Avatar, effect: FlightFacts) {
     const shipId = avatar.ownedShipId
     const ship = shipId === undefined ? undefined : effect.world.ships[shipId], live = shipId === undefined ? undefined : effect.machines[shipId]
     if (!avatar.seated || !ship || !live || avatar.frame.supportId !== ship.shipId) throw Error('Only the seated owner can fly a Scout')
@@ -759,20 +762,20 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** A ship's record, and what is aboard. */
-  async function loadedShip(effect: LifecycleEffect, shipId: string, session: ClientSession) {
+  async function loadedShip(effect: FlightFacts, shipId: string, session: ClientSession) {
     const committed = await ships.findOne({ _id: shipKey(regionId, shipId) }, { session })
     if (!committed) throw Error('Ship is unavailable')
     return { committed, goodsKg: (aboardGrams({ stores: committed.state.stores, machines: effect.machines[shipId]!.machines }) + deckGrams(effect, shipId)) / 1000 }
   }
 
   /** A change of what a ship still has to fly, together with the ship and its machines as the change found them. */
-  const requeued = (effect: LifecycleEffect, shipId: string, edit: QueueEdit): WorldChange => {
+  const requeued = (effect: FlightFacts, shipId: string, edit: QueueEdit): WorldChange => {
     const { powered = [], ...flown } = flownWith(effect, shipId), live = effect.machines[shipId]
     return { queues: [{ shipId, edit }], ...flown, powered: live && flown.flown ? [...powered, live] : powered }
   }
 
   /** Look ahead at a free program. What the ship still has must pay for it and for the way back to the default orbit. */
-  async function prepareFree(ship: LandedShip, program: FreeProgram, id: string, when: string | undefined, { session, effect }: Commit) {
+  async function prepareFree(ship: LandedShip, program: FreeProgram, id: string, when: string | undefined, { session, effect }: Planning) {
     const { machines } = effect.machines[ship.shipId]!, { goodsKg } = await loadedShip(effect, ship.shipId, session)
     const known = scanner.shown(effect.sensed!, ship.shipId).map(({ shipId: subject }) => subject)
     const ready = await flights.free(ship, program, goodsKg, { ships: hullsOf(effect.world), known, id, when })
@@ -783,17 +786,44 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   type Ready = Exclude<Awaited<ReturnType<typeof prepareFree>>, string | { inTheWay: string }>
 
   /** Set the energy of a program aside and start it. */
-  async function startFree(run: Run, ship: LandedShip, live: LiveMachines, { flight, forecast: { reserveQ } }: Ready, shipRevision: number | null, { session, tick, effect }: Commit) {
+  async function startFree(run: Run, ship: LandedShip, live: LiveMachines, { flight, forecast: { reserveQ } }: Ready, shipRevision: number | null, { session, tick, effect }: Planning) {
     const reserved = reserveQ ? await machinery.setAside(carrier(run), live, reserveQ, shipRevision, tick, session)
       : await machinery.giveBack(carrier(run), live, shipRevision, false, tick, session)
     return { shipRevision: String(reserved.revision),
       change: { ...flownWith(effect, ship.shipId), ships: [{ ...ship, flight }], machines: [reserved.live], stored: reserved.stored } satisfies WorldChange }
   }
 
+  /** The character that wants to fly. A forecast changes nothing, so it does not need the lock that ties a change to the session. */
+  async function pilot(avatar: Avatar, intent: FlightIntent | FreeIntent, session: ClientSession) {
+    if (!isForecast(intent)) return requireLive(avatar, session)
+    const run = await runs.findOne({ _id: avatar.runId, version: 1, status: 'alive' }, { session })
+    if (!run) throw Error('Live character is unavailable')
+    return run
+  }
+
+  /** Answer a forecast from the world at one tick. Nothing is written, and starting the flight decides everything again. */
+  async function forecast(intent: ForecastIntent, avatar: Avatar, tick: SimulationTick, state: OnlineState): Promise<Result | null> {
+    const { connectionId } = avatar
+    const { avatars, ships, wrecks, stationM, machines, loot, scans, sightings } = state
+    const operationId = 'forecast'
+    try {
+      if (avatar.vitals?.health === 0) throw Error('Character is dying')
+      const effect = { world: { avatars, ships, wrecks, ...(stationM && { stationM }) }, machines, loot, sensed: { scans, sightings } }
+      return await db.client.withSession({ snapshot: true }, async session => {
+        const facts = { session, tick: { fence: tick.fence, tick: tick.tick }, epoch: tick.epoch, effect }
+        return (await (intent.kind === 'forecast-free' ? flyFree(avatar, intent, operationId, facts) : planFlight(avatar, intent, facts))).result
+      })
+    } catch (error) {
+      if (!(error instanceof Error) || error.constructor !== Error && !(error instanceof OperationRejected)) throw error
+      log('info', 'core.request_denied', { connectionId, intent: intent.kind, tick: tick.tick }, error)
+      return null
+    }
+  }
+
   /** Forecast or start a free program, or change the queue of those that start later. */
-  async function flyFree(avatar: Avatar, intent: FreeIntent, operationId: string, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
+  async function flyFree(avatar: Avatar, intent: FreeIntent, operationId: string, commit: Planning): Promise<{ result: Result; change?: WorldChange }> {
     const { session, tick, effect } = commit, { shipId, ship, live } = pilotedShip(avatar, effect)
-    const run = await requireLive(avatar, session), { revision, entries } = autopilotOf(ship)
+    const run = await pilot(avatar, intent, session), { revision, entries } = autopilotOf(ship)
     if ('queueRevision' in intent && Number(intent.queueRevision) !== revision) throw Error('Stale flight queue revision')
     const changed = (edit: QueueEdit) => ({ result: { kind: intent.kind, queueRevision: String(revision + 1) }, change: requeued(effect, shipId, edit) })
     if (intent.kind === 'resume-queue') {
@@ -865,9 +895,9 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   }
 
   /** Forecast, start or cancel a flight between the ground, the default orbit, other ships and the station. Cancelling also ends a free program. */
-  async function planFlight(avatar: Avatar, intent: FlightIntent, { session, tick, epoch, effect }: Commit): Promise<{ result: Result; change?: WorldChange }> {
+  async function planFlight(avatar: Avatar, intent: FlightIntent, { session, tick, epoch, effect }: Planning): Promise<{ result: Result; change?: WorldChange }> {
     const { shipId, ship, live } = pilotedShip(avatar, effect)
-    const run = await requireLive(avatar, session)
+    const run = await pilot(avatar, intent, session)
     if (intent.kind === 'cancel-flight') {
       const flight = ship.flight && flights.cancel(ship.flight)
       if (!flight) throw Error('This flight cannot stop safely now')
@@ -1181,6 +1211,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
           world = acted ?? world
           options.settled(command.token, { accepted: acted !== null })
         }
+        for (const { command } of commands) if (command.kind === 'look') options.looked(command.token, tick, world)
         return { ...next, state: gathering.work(world, tick.fence) }
       },
     },
@@ -1244,7 +1275,8 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       const { accountId, operationId, facts } = identify(effect)
       const ordered = Object.entries(facts).sort(([a], [b]) => a < b ? -1 : 1)
       // Keyed so that a stored digest cannot be searched for a short transfer code.
-      return { scope: accountId, operationId, intentDigest: createHmac('sha256', key).update(JSON.stringify(ordered)).digest('hex') }
+      return { scope: accountId, operationId, intentDigest: createHmac('sha256', key).update(JSON.stringify(ordered)).digest('hex'),
+        ...(effect.request.kind === 'intent' && effect.request.replayOnly && { replayOnly: true }) }
     },
     commit,
     async publish() {},
@@ -1279,5 +1311,5 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const lootInReach = (lying: readonly LiveLoot[], avatar: Avatar) => lying.filter(container => loot.reaches(avatar, container))
   /** The ship whose scanner a character reads: its own, from the pilot seat. */
   const scannerInUse = ({ ownedShipId, seated, frame }: Avatar) => seated && frame.supportId === ownedShipId ? ownedShipId : undefined
-  return { ...region, gathering, fieldwork, lifetimes, scanner, scannerInUse, lootInReach, podInReach, storageInReach, shipInUse, planetFrameId, outside, nearby: walking.nearby, nearest: walking.nearest }
+  return { ...region, forecast, gathering, fieldwork, lifetimes, scanner, scannerInUse, lootInReach, podInReach, storageInReach, shipInUse, planetFrameId, outside, nearby: walking.nearby, nearest: walking.nearest }
 }

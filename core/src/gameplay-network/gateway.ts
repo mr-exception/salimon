@@ -39,9 +39,11 @@ export interface GameplayAuthority {
     readonly scanner: ReadonlySet<string>
   }>
   onPublished?(listener: () => void): () => void
+  /** Names the operations of one account for a while. The gateway hands out a new window after `renewMs`. */
+  readonly windows?: { issue(accountId: string): string; readonly renewMs: number }
 }
 
-/** Protects the way in. A deployment that names none of these gets these values. */
+/** Protects the way in and the durable work behind it. A deployment that names none of these gets these values. */
 export const admissionDefaults = {
   /** Authentications in progress for new connections. They never take the place of a player. */
   pendingHandshakes: 8,
@@ -49,6 +51,11 @@ export const admissionDefaults = {
   attemptsPerClientPerMinute: 20,
   heartbeatMs: 30_000,
   heartbeatTimeoutMs: 10_000,
+  /** New operations of one account, whichever connection it uses. Asking again for an outcome has a budget of the same size. */
+  operationsPerMinute: 60,
+  operationBurst: 12,
+  /** Flight forecasts cost much computing and change nothing. */
+  forecastsPerMinute: 6,
 } as const
 
 export interface GameplayTransport {
@@ -98,7 +105,8 @@ export function gatewayLimits(supplied: GameplayTransport['limits']) {
   const limits = { ...admissionDefaults, ...supplied }
   const valid = [limits.connections, limits.handshakeMs, limits.revalidateMs, limits.ownerRequestMs, limits.inboundBytes,
     limits.queuedCommands, limits.commandsPerSecond, limits.outboundBytes, limits.pendingHandshakes, limits.handshakesPerClient,
-    limits.attemptsPerClientPerMinute, limits.heartbeatMs, limits.heartbeatTimeoutMs].every(
+    limits.attemptsPerClientPerMinute, limits.heartbeatMs, limits.heartbeatTimeoutMs,
+    limits.operationsPerMinute, limits.operationBurst, limits.forecastsPerMinute].every(
     value => Number.isSafeInteger(value) && value > 0 && value <= maxTimer) &&
     limits.handshakesPerClient <= limits.pendingHandshakes && limits.heartbeatTimeoutMs < limits.heartbeatMs
   return valid ? limits : null
@@ -179,6 +187,14 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
     let snapshot: Promise<void> | undefined
     let lastSnapshotTick: bigint | undefined
     let catalogRevision: string | undefined
+    let windowAt = -Infinity
+
+    function renewWindow() {
+      const { windows } = options.authority, now = performance.now()
+      if (!windows || now - windowAt < windows.renewMs) return
+      windowAt = now
+      send({ version: gameplayVersion, kind: 'window', window: windows.issue(accountId) })
+    }
 
     /** Only the first reason ends a connection, and so it is the one in the log. */
     function detach(end: ConnectionEnd, reason: string, details: Details = {}, error?: unknown) {
@@ -274,6 +290,7 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
           unavailable({ during: 'observe', cause: 'snapshot_out_of_order', tick: visible.tick, lastTick: String(lastSnapshotTick) })
           return
         }
+        renewWindow()
         const entities = visible.entities.filter(entity =>
           (entity.kind === 'scanner-contact' ? scanner : interest).has(entity.id))
         if (send({ version: gameplayVersion, kind: 'snapshot', tick: visible.tick, epochS: visible.epochS,
@@ -290,6 +307,7 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
     replaced?.stop(1008, 'Session replaced')
     log('info', 'core.player_connected', { connectionId, connections: peers.size })
     send({ version: gameplayVersion, kind: 'connected', connectionId })
+    renewWindow()
     void refresh()
 
     socket.on('message', (data, binary) => {

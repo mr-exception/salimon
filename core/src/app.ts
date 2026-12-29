@@ -314,6 +314,7 @@ async function assembleApp(
           admit: (connection, command) => authority.admit(connection, command),
           observe: connection => authority.observe(connection),
           onPublished: authority.onPublished?.bind(authority),
+          windows: authority.windows,
         },
       })
     } catch (error) {

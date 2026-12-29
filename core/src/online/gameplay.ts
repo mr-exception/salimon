@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { Db } from 'mongodb'
-import type { Clock } from '../accounts/lifecycle'
-import type { ConnectionEnd, GameplayAuthority, GameplayConnection, GameplayTransport } from '../gameplay-network/gateway'
+import { utcClock, type Clock } from '../accounts/lifecycle'
+import { Overloaded, workQueue } from '../admission'
+import { gatewayLimits, type ConnectionEnd, type GameplayAuthority, type GameplayConnection, type GameplayTransport } from '../gameplay-network/gateway'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
 import { STABILIZER_ID } from '../crafting/equipment'
 import { gearJobTicks } from '../crafting/gear-bench'
@@ -13,6 +14,7 @@ import { occasionalLog } from '../log'
 import { validatePowerLedger } from '../power/powerLedger'
 import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
+import type { SimulationTick } from '../simulation/scheduler'
 import type { openCheckpointedSimulation } from '../simulation/runtime'
 import { depositItems, type Cargo, type StoredCargo } from '../ship/item-custody'
 import { storeUsable, type ShipMachines } from '../ship/machines'
@@ -27,15 +29,20 @@ import { lockerBuilt, UTILITY_LOCKER } from '../ship/utility-locker'
 import { offerOf, requestView } from './offers'
 import { partners, tradeView } from './trades'
 import { openOnlineRegion } from './region'
+import { operationBudget } from './operation-budget'
+import { operationWindowRenewalMs, operationWindows } from './operation-window'
 import { besideShip, unitViews } from './stabilizing'
 import { posture } from './walking'
 import { autopilotView } from './autopilot'
-import { hullsOf, inWorld, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type LiveFlight, type LiveLoot, type OnlineCommand, type OnlineState, type World } from './region-state'
+import { hullsOf, inWorld, isForecast, lifecycleScope, type LifecycleEffect, type LifecycleRequest, type LiveFlight, type LiveLoot, type OnlineCommand, type OnlineState, type World } from './region-state'
 
 type Simulation = Awaited<ReturnType<typeof openCheckpointedSimulation>>
 type Region = CheckpointedRegion<OnlineState, OnlineCommand, LifecycleEffect>
 type Frame = World['ships'][string]['frame']
 type Reply = Exclude<Awaited<ReturnType<GameplayAuthority['admit']>>, string>
+
+/** The world at one tick. */
+interface Seen { readonly tick: SimulationTick; readonly world: OnlineState }
 
 interface OnlineGameplayOptions {
   readonly transferKey: Uint8Array
@@ -129,6 +136,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   const { distanceM } = options.visibility
   if (!(distanceM > 0)) throw Error('Invalid visibility distance')
   const waiting = new Map<string, (reply: Reply) => void>()
+  const looking = new Map<string, (seen: Seen) => void>()
   const ended = new Map<string, Extract<LifecycleRequest, { kind: 'lost' | 'outage' }>>()
   const attached = new Set<string>()
   /** Connections whose character is in the world. */
@@ -137,6 +145,11 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   const followed = new Map<string, string>()
   const listeners = new Set<() => void>()
   let view: { readonly tick: string; readonly fence: number; readonly world: OnlineState } | undefined
+  const limits = gatewayLimits(options.limits)
+  if (!limits) throw Error('Invalid gameplay limits')
+  const budget = operationBudget(limits)
+  // Forecasts share the thread that runs the world, so one at a time computes. Nobody waits longer than the connection allows.
+  const forecasts = workQueue({ running: 1, waiting: 16, waitMs: Math.ceil(limits.ownerRequestMs / 2) })
 
   const region = await openOnlineRegion(db, {
     ...options,
@@ -148,12 +161,17 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       waiting.get(token)?.({ status: accepted ? 'accepted' : 'rejected', ...(result && { result: result as GameplayResult }) })
       waiting.delete(token)
     },
+    looked(token, tick, world) {
+      looking.get(token)?.({ tick, world })
+      looking.delete(token)
+    },
     published(tick, state) {
       view = { ...tick, world: state }
       reportEnded()
       for (const listener of listeners) listener()
     },
   })
+  const windows = operationWindows(options.transferKey, region.id, () => (options.clock ?? utcClock).now().getTime())
   const simulation = await open(region)
   const onPlanet = (position: Frame['position']) => ({ kind: 'planet-fixed' as const, regionId: region.id, supportId: '', position })
 
@@ -177,10 +195,10 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     }, { once: true })
   }
 
-  /** The character that a connection controls in the published world. */
-  function ownAvatar({ accountId, connectionId }: Pick<GameplayConnection, 'accountId' | 'connectionId'>) {
-    return view && Object.values(view.world.avatars).find(avatar =>
-      inWorld(avatar, view!.fence) && avatar.accountId === accountId && avatar.connectionId === connectionId && !avatar.grace)
+  /** The character that a connection controls, by default in the published world. */
+  function ownAvatar({ accountId, connectionId }: Pick<GameplayConnection, 'accountId' | 'connectionId'>, seen = view) {
+    return seen && Object.values(seen.world.avatars).find(avatar =>
+      inWorld(avatar, seen.fence) && avatar.accountId === accountId && avatar.connectionId === connectionId && !avatar.grace)
   }
 
   const logUnavailable = occasionalLog(10_000)
@@ -191,6 +209,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
 
   const authority: GameplayAuthority = {
     ready: () => simulation.ready() && view !== undefined,
+    windows: { issue: windows.issue, renewMs: operationWindowRenewalMs },
 
     async admit(connection, { intent, sequence, operationId }) {
       if (!connection.current()) return 'rejected'
@@ -226,13 +245,38 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         else return 'rejected'
         return 'accepted'
       }
+      if (isForecast(intent)) {
+        if (!playing.has(connectionId)) return 'rejected'
+        if (!budget.forecast(accountId)) return 'limited'
+        try {
+          return await forecasts.run(async () => {
+            // The world of now, and not the last published one, which can lag behind what this player already did.
+            const token = randomUUID()
+            const seen = new Promise<Seen | undefined>(resolve => {
+              looking.set(token, resolve)
+              connection.signal.addEventListener('abort', () => { looking.delete(token); resolve(undefined) }, { once: true })
+            })
+            simulation.admit(region.id, { kind: 'look', token }, ['walk:' + connectionId])
+            const now = await seen, own = now && ownAvatar(connection, { ...now.tick, world: now.world })
+            const result = own && await region.forecast(intent, own, now.tick, now.world)
+            return result ? { status: 'accepted', result: result as GameplayResult } : 'rejected'
+          })
+        } catch (error) { return error instanceof Overloaded ? 'limited' : unavailable(connectionId, intent.kind, error) }
+      }
+      const physical = intent.kind === 'interact' && isPhysicalAction(intent.action)
+      const admission = intent.kind === 'enter' ? 'new' : windows.admission(accountId, operationId!)
+      // A physical action has no record that could tell its outcome, so it is never taken twice.
+      if (admission === 'invalid' || physical && admission === 'replay') return 'rejected'
+      const name = operationId ?? connectionId + ':' + sequence
+      if (physical && budget.known(accountId, name)) return 'unavailable'
+      if (!budget.operation(accountId, name, admission === 'replay')) return 'limited'
       const token = randomUUID()
       const reply = new Promise<Reply>(resolve => waiting.set(token, resolve))
       try {
         if (intent.kind === 'interact' && isPhysicalAction(intent.action)) {
           const { action, targetId } = intent
           simulation.admit(region.id, { kind: 'act', connectionId, token, action, targetId }, ['walk:' + connectionId])
-        } else simulation.admit(region.id, { kind: 'intent', token, accountId, sessionId, connectionId, intent,
+        } else simulation.admit(region.id, { kind: 'intent', token, accountId, sessionId, connectionId, intent, ...(admission === 'replay' && { replayOnly: true }),
           // Entry belongs to one connection. Every other operation can be retried from a later one.
           operationId: createHash('sha256').update(JSON.stringify(intent.kind === 'enter'
             ? ['enter', connectionId, sequence] : ['client', operationId])).digest('hex') }, [lifecycleScope])

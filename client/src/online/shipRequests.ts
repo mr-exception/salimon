@@ -109,6 +109,8 @@ function declined({ kind, retryAt, reason, contactId }: GameplayResult, intent: 
     : 'This offer has ended or something changed. Nothing moved. Ask for a new offer.'
 }
 
+const tooMuch = 'That was too much in a short time, so nothing happened. Wait a moment and try again.'
+
 const idle: RequestProgress = { phase: 'idle', message: '' }
 
 /** Whether a snapshot already holds a committed revision. What is out of reach is not waited for. */
@@ -162,7 +164,7 @@ export class ShipRequests {
   readonly #newId: () => string
   readonly #listeners = new Set<() => void>()
 
-  constructor(server: PanelServer, newId: () => string = () => crypto.randomUUID()) {
+  constructor(server: PanelServer, newId: () => string = () => server.newOperationId()) {
     this.#server = server
     this.#newId = newId
     this.#live = server.live
@@ -198,14 +200,16 @@ export class ShipRequests {
   }
 
   #ask() {
-    const asked = this.#pending!
+    const asked = this.#pending!, repeated = this.#progress.phase === 'unanswered'
     this.#show({ phase: 'waiting', message: 'Waiting for the server.' })
     const unanswered = () => {
       if (this.#pending === asked) this.#show({ phase: 'unanswered', message: 'No answer from the server yet. The request may or may not have happened.' })
     }
     this.#server.request(asked.intent, asked.operationId).then(({ status, result }) => {
       if (this.#pending !== asked) return
-      if (status === 'unavailable') unanswered()
+      // An earlier attempt may have happened, and Core did not look now.
+      if (status === 'unavailable' || status === 'limited' && repeated) unanswered()
+      else if (status === 'limited') this.#finish({ phase: 'refused', message: tooMuch })
       else if (status === 'accepted') this.#accept(asked, result)
       else this.#finish({ phase: 'refused', message: this.#refusal(asked.intent) })
     }, unanswered)

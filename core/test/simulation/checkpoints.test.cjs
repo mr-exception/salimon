@@ -543,6 +543,14 @@ test('lost commit acknowledgment, receipt retry and expiry never execute canonic
   const settled = await marker.findOne(query)
   assert.equal(settled.expiresAt.getTime(), (await receipt.findOne(query)).expiresAt.getTime())
   assert.ok(settled.expiresAt.getTime() >= Date.now() + 6 * 86_400_000)
+  // MongoDB removes these markers. Those from before operation windows have no such time and stay.
+  assert.equal(settled.removeAt.getTime(), settled.expiresAt.getTime())
+  assert.equal(rejectedMarker.removeAt.getTime(), rejectedMarker.expiresAt.getTime())
+  assert.deepEqual((await marker.indexes()).filter(index => 'expireAfterSeconds' in index).map(({ key }) => key), [{ removeAt: 1 }])
+  const replayed = operationId => transact(session => journal.settle(id, '7', { ...identity(operationId), replayOnly: true }, session, () => execute(session)))
+  assert.deepEqual(await replayed('first'), { kind: 'committed', sequence: '1', receipt: 'credited' })
+  assert.deepEqual(await replayed('never'), { kind: 'expired' })
+  assert.equal(await marker.countDocuments(), 2)
   await marker.updateOne(query, { $set: { expiresAt: new Date(0) } })
   await receipt.deleteOne(query)
   assert.deepEqual(await settle(), { kind: 'expired' })
@@ -553,4 +561,95 @@ test('lost commit acknowledgment, receipt retry and expiry never execute canonic
   assert.deepEqual(await replay(), { watermark: '1', state: [[{ count: 1 }, '7']] })
   await db.collection('simulation_critical_events').deleteMany({})
   await assert.rejects(replay(), /Incomplete critical-operation history/)
+})
+
+test('history goes only when every retained checkpoint covers it, a part at a time, and storage stays bounded', async t => {
+  const { db, cleanups } = await fixture(t)
+  await migrateCriticalOperations(db)
+  const catalog = await openWorldCatalog(), publication = catalog.publication()
+  const origin = catalog.requireSource(publication).referenceEpoch
+  const journal = criticalOperations(db)
+  const owner = simulationOwnerFence(db, 'fixture:history', 60_000, 5_000), fence = await owner.acquire()
+  cleanups.push(() => owner.release(fence))
+  const store = physicalCheckpointStore(db, publication, origin, owner.transact, 5_000)
+  const transact = action => owner.transact(fence, action)
+  await transact(session => journal.initialize(id, session))
+  const events = db.collection('simulation_critical_events'), chunks = db.collection('simulation_checkpoint_chunks')
+  const manifests = db.collection('simulation_checkpoint_manifests')
+  const context = tick => ({ regionId: id, fence, tick: String(tick), epoch: worldEpochAfterTicks(origin, String(tick)) })
+  // Only the ships change, so the other contents are shared by all generations.
+  const contents = tick => ['ships', 'characters', 'planetary-regions', 'scheduler'].map(kind =>
+    ({ kind, name: 'fixture', payload: pack(kind === 'ships' ? { tick } : {}) }))
+  const perGeneration = 5
+  let sequence = 0, tick = 0
+  async function generation() {
+    tick++
+    for (let count = 0; count < perGeneration; count++) {
+      sequence++
+      await transact(session => journal.settle(id, String(tick), { scope: 'pilot', operationId: 'operation-' + sequence, intentDigest: 'a'.repeat(64) },
+        session, async () => ({ kind: 'committed', receipt: '', recovery: String(sequence) })))
+    }
+    await store.publish(await store.stage(context(tick), String(sequence), contents(tick)))
+  }
+  const covered = () => transact(session => store.coveredWatermark(id, fence, session))
+  const compact = (watermark, limit) => transact(session => journal.compact(id, watermark, limit, session))
+  const collect = (after, limit) => transact(session => store.collect(id, after, limit, session))
+  const recoverable = async () => {
+    let candidates = 0
+    for await (const { manifest } of store.retained(id, fence)) {
+      candidates++
+      const { state, watermark } = await transact(session => journal.reconcile(id, manifest.watermark, manifest.tick, String(tick), [], session,
+        async (applied, recovery) => [...applied, Number(recovery)]))
+      assert.equal(watermark, String(sequence))
+      assert.deepEqual(state, Array.from({ length: sequence - manifest.watermark }, (_, index) => Number(manifest.watermark) + index + 1))
+    }
+    return candidates
+  }
+
+  for (let count = 0; count < 11; count++) await generation()
+  assert.equal(await covered(), null)
+  await generation()
+  await generation()
+  // The oldest of the twelve is the second generation.
+  assert.equal(await covered(), String(2 * perGeneration))
+  // An interrupted part leaves everything, and the next one goes on from the oldest record.
+  await assert.rejects(transact(async session => { await journal.compact(id, '10', 4, session); throw Error('interrupted') }), /interrupted/)
+  assert.equal(await events.countDocuments(), sequence)
+  assert.deepEqual([await compact('10', 4), await compact('10', 4), await compact('10', 4), await compact('10', 4)], [4, 4, 2, 0])
+  assert.equal(await events.countDocuments(), sequence - 10)
+  assert.equal(await recoverable(), 12)
+  // What was removed can no longer be replayed by accident.
+  await assert.rejects(transact(session => journal.reconcile(id, '9', '1', String(tick), null, session, async () => null)), /Invalid critical-operation history/)
+
+  // Contents of the retired first generation and of a candidate that was never published go. Shared ones stay.
+  await store.stage(context(tick + 1), String(sequence), contents(999))
+  await collect(null, 256)
+  // It could still be published, so nobody touches it yet.
+  assert.equal(await manifests.countDocuments(), 13)
+  await generation()
+  assert.deepEqual([await manifests.countDocuments(), await chunks.countDocuments()], [13, 12 + 1 + 1 + 3])
+  let removed = 0, after = null
+  do { const part = await collect(after, 4); removed += part.removed; after = part.next } while (after !== null)
+  assert.deepEqual([removed, await manifests.countDocuments(), await chunks.countDocuments()], [2, 12, 12 + 3])
+  assert.equal(await recoverable(), 12)
+
+  // An owner that lost the world cleans nothing up.
+  await assert.rejects(owner.transact(fence + 1, session => journal.compact(id, '20', 100, session)), /Stale simulation owner/)
+  // A damaged manifest proves nothing, so its history stays until it is no longer retained.
+  const { entries } = await headOf(db), damaged = await manifests.findOne({ _id: entries[5].digest })
+  await manifests.updateOne({ _id: damaged._id }, { $set: { watermark: '999' } })
+  await assert.rejects(covered(), /checksum/)
+  await manifests.replaceOne({ _id: damaged._id }, damaged)
+
+  let most = { events: 0, chunks: 0, manifests: 0 }
+  for (let count = 0; count < 40; count++) {
+    await generation()
+    await compact(await covered(), 500)
+    await collect(null, 256)
+    most = { events: Math.max(most.events, await events.countDocuments()), chunks: Math.max(most.chunks, await chunks.countDocuments()),
+      manifests: Math.max(most.manifests, await manifests.countDocuments()) }
+  }
+  t.diagnostic(`${sequence} operations in ${tick} checkpoints left at most ${JSON.stringify(most)}`)
+  assert.deepEqual(most, { events: 11 * perGeneration, chunks: 12 + 3, manifests: 12 })
+  assert.equal(await recoverable(), 12)
 })

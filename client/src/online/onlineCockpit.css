@@ -1,52 +1,108 @@
-/* The whole window belongs to the view. The interface scale zooms dialogs, so the window is measured in that scale. */
-.expedition-ui .ui-dialog.online-cockpit {
+/* The whole window belongs to the cockpit. The interface scale zooms dialogs, so the window is measured in that scale. */
+.expedition-ui .ui-dialog.ui-dialog--equipment.online-cockpit[open] {
   width: calc(100vw / var(--expedition-scale, 1));
   max-width: none;
   height: calc(100dvh / var(--expedition-scale, 1));
   max-height: none;
-  box-sizing: border-box;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
   overflow: hidden;
+  background: #070d16;
 }
-.online-cockpit[open] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); }
-.online-cockpit__picture { position: relative; min-height: 0; display: grid; }
+/* The scanner or the chart on the left, the picture in the middle, the flight on the right. */
+.online-cockpit[open] {
+  display: grid;
+  grid-template: "bar bar bar" auto "view picture flight" minmax(0, 1fr) "view picture foot" auto
+    / clamp(280px, 22%, 380px) minmax(0, 1fr) clamp(320px, 26%, 440px);
+}
+.online-cockpit:has(> .online-cockpit__tabs)[open] {
+  grid-template: "bar bar" auto "picture tabs" auto "picture side" minmax(0, 1fr) "picture foot" auto / minmax(0, 1fr) clamp(320px, 36%, 400px);
+}
+.online-cockpit > .ui-dialog-content { display: contents; }
+.online-cockpit__bar {
+  grid-area: bar;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 28px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--ui-edge);
+  background: var(--ui-shell);
+}
+.expedition-ui .online-cockpit__bar :is(h2, .ui-dialog-identity) { margin: 0; padding: 0; border: 0; }
+.online-cockpit__bar > section { flex: 1 1 22rem; min-width: 0; }
+.online-cockpit__bar > .ui-warning-summary { flex: 1 0 100%; box-sizing: border-box; }
+.online-cockpit__bar > .ui-warning-summary:empty { display: none; }
+.expedition-ui .cockpit-readings { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 20px; margin: 0; }
+.cockpit-readings > .flight-state { flex: 1 1 5rem; }
+.expedition-ui .cockpit-readings :is(dt, dd) { margin: 0; line-height: 1.35; }
+.cockpit-readings dt { color: var(--ui-muted); font-size: var(--ui-small); }
+.cockpit-readings dd { font-size: 1rem; font-weight: 600; }
+
+/* With tabs there is little room, so the readings stand closer to stay on one line. */
+.online-cockpit:has(> .online-cockpit__tabs) :is(.online-cockpit__bar, .cockpit-readings) { column-gap: 14px; }
+.expedition-ui .online-cockpit:has(> .online-cockpit__tabs) .ui-eyebrow { letter-spacing: 0; }
+
+.online-cockpit__picture { grid-area: picture; position: relative; min-width: 0; min-height: 0; display: grid; }
 .online-cockpit .world-frame { height: 100%; min-height: 0; border: 0; border-radius: 0; }
 .online-cockpit .world-frame:focus-visible { outline-offset: -2px; }
+/* The camera controls stand above it. */
+.online-cockpit .world-fallback { top: 60px; margin: 0; }
 .online-cockpit__waiting { place-content: center; justify-items: center; gap: 12px; }
 .online-cockpit__camera { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
-.online-cockpit__side { min-height: 0; overflow: auto; padding: 16px; border-left: 1px solid var(--ui-surface); }
-.online-cockpit__side h3 { margin-block: 16px 8px; font-size: 1rem; }
-.online-cockpit__contacts, .online-cockpit__tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.online-cockpit__help { color: var(--ui-muted); font-size: var(--ui-small); }
-/* The known planets and stars, and the saved routes. A full list scrolls by itself. */
-.online-cockpit__side h4 { margin-block: 12px 4px; font-size: 1rem; }
-.online-cockpit__side .chart-list { display: grid; gap: 6px; max-height: 16rem; margin: 0 0 10px; padding: 0; overflow: auto; list-style: none; }
-.online-cockpit__side .chart-list li { display: grid; gap: 2px; justify-items: start; }
-.online-cockpit__side .chart-list small { color: var(--ui-muted); }
-.online-cockpit__side :is(.chart-search, .chart-route label) { display: grid; gap: 4px; margin-block: 8px; color: var(--ui-muted); }
-.online-cockpit__side :is(.chart-search input, .chart-route input, .chart-route select) {
-  width: 100%;
-  min-height: 44px;
-  box-sizing: border-box;
-  padding-inline: 10px;
-  border: 1px solid var(--ui-muted);
-  border-radius: 4px;
-  background: var(--ui-void);
-  color: var(--ui-text);
-  font: inherit;
-}
+.expedition-ui .online-cockpit__camera .ui-button { padding-inline: 8px; }
+
+.online-cockpit__tabs { grid-area: tabs; padding: 12px 12px 4px; }
+.expedition-ui .online-cockpit__tabs .ui-tabs { display: grid; grid-template-columns: 1fr 1fr; margin: 0; }
+.online-cockpit__rail { min-width: 0; min-height: 0; overflow: auto; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.online-cockpit__rail[hidden] { display: none; }
+.online-cockpit__rail--view { grid-area: view; }
+.online-cockpit__rail--flight { grid-area: flight; }
+.online-cockpit:has(> .online-cockpit__tabs) .online-cockpit__rail { grid-area: side; }
+.online-cockpit__switch, .online-cockpit__paths { display: grid; gap: 6px; }
+.online-cockpit__switch { grid-template-columns: 1fr 1fr; }
+.expedition-ui .online-cockpit__switch .ui-button { padding-inline: 4px; font-size: .875rem; }
+.online-cockpit__help { margin: 0; color: var(--ui-muted); font-size: var(--ui-small); }
+.online-cockpit__rail > .ui-status { margin: 0; }
+/* Lighter than the equipment on board, and as compact as its controls allow. */
+.expedition-ui .online-cockpit .ui-section { --ui-fill: color-mix(in srgb, var(--ui-void) 45%, var(--ui-panel)); }
+.expedition-ui .online-cockpit .ui-section-header { padding: 6px 12px; }
+.expedition-ui .online-cockpit .ui-section-header h3 { font-size: .9375rem; }
+.expedition-ui .online-cockpit .ui-section-body { padding: 10px 12px 12px; }
+
 /* The server's answer and the way out stay in view. */
-.online-cockpit .ui-dialog-feedback { bottom: -16px; padding-block: 8px; }
-.online-cockpit .ui-dialog-feedback:not(:has(.ui-status:not(:empty))) { padding: 0; }
+.online-cockpit__foot { grid-area: foot; padding: 8px 12px 12px; border-top: 1px solid var(--ui-edge); background: var(--ui-shell); }
+.expedition-ui .online-cockpit__foot .ui-dialog-feedback { position: static; padding: 0; background: none; }
+.expedition-ui .online-cockpit__foot .ui-dialog-feedback .ui-status { margin: 0 0 8px; }
+.expedition-ui .online-cockpit__foot .ui-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+
+/* The parts of a flight plan, in the cockpit and in the panel beside the chair. */
+.expedition-ui .cockpit-choices, .cockpit .ui-section-body .cockpit-choices[role="group"] { display: flex; flex-wrap: wrap; gap: 6px; }
+.expedition-ui .cockpit-choices .ui-button { padding-inline: 12px; }
+.expedition-ui .cockpit-choices--long { display: grid; }
+.expedition-ui :is(.cockpit-choices--long, .online-cockpit__switch, .online-cockpit__paths, .online-cockpit__tabs, .cockpit-list) .ui-control { display: flex; }
+.expedition-ui .cockpit-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 12rem)); gap: 8px; }
+.expedition-ui .cockpit-fields--three { grid-template-columns: repeat(3, minmax(0, 8rem)); }
+.cockpit .ui-section-body, .cockpit .free-flight, .cockpit .cockpit-forecast, .cockpit .ui-section-body [role="group"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; justify-items: start; }
+.expedition-ui.cockpit :is(.ui-section-body, .free-flight, .cockpit-forecast, [role="group"]) > :is(p, h4, dl, ul, ol, .ui-meter, .ui-status) { margin: 0; }
+.cockpit :is(.free-flight, .cockpit-forecast, .ui-section-body [role="group"], .flight-plan, .cockpit-list, .ui-rows, .ui-meter, .ui-field, .cockpit-fields, .cockpit-choices, .online-cockpit__paths) { width: 100%; box-sizing: border-box; }
+.cockpit h4 { margin: 0; font-size: 1rem; }
+/* What Core expects stands out from the form that asked for it. */
+.cockpit .cockpit-forecast { padding: 10px 12px 12px; border-left: 3px solid var(--ui-active); background: var(--ui-void); }
+.cockpit .ui-control:has(> .ui-button--mechanical) { display: grid; width: 100%; }
+/* What was found or measured, the saved routes and the flight queue. A long list scrolls by itself. */
+.expedition-ui .cockpit-list { display: grid; max-height: 22rem; overflow: auto; list-style: none; }
+/* Room for the focus rings at the edges of the scroll region. */
+.expedition-ui.cockpit .ui-section-body .cockpit-list { width: calc(100% + 10px); margin: -5px; padding: 5px; }
+.cockpit-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding-block: 6px; }
+.cockpit-list > li + li { border-top: 1px solid var(--ui-surface); }
+.cockpit-list > li > span:not(.ui-control) { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.cockpit-list small { color: var(--ui-muted); font-size: var(--ui-small); }
 .online-cockpit__entry { animation-duration: 320ms; }
 .expedition-ui[data-interface-motion="reduced"] .online-cockpit__entry { animation-duration: 250ms; }
 .expedition-ui[data-interface-motion="off"] .online-cockpit__entry { display: none; }
 @media (max-width: 760px) {
-  .online-cockpit[open] { grid-template: minmax(0, 45%) minmax(0, 1fr) / minmax(0, 1fr); }
-  .online-cockpit__camera { display: grid; grid-template-columns: repeat(3, auto); }
-  .expedition-ui .online-cockpit__camera .ui-button { padding-inline: 8px; font-size: var(--ui-small); }
-  .online-cockpit__side { border-left: 0; border-top: 1px solid var(--ui-surface); }
+  .online-cockpit:has(> .online-cockpit__tabs)[open] { grid-template: "bar" auto "picture" minmax(0, 34%) "tabs" auto "side" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); }
 }

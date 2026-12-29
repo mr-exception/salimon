@@ -54,7 +54,6 @@ export const artworkText = {
 export const cockpitText = {
   leave: 'Leave the pilot chair',
   open: 'Look outside',
-  inView: 'In view',
   live: 'Live scanner',
   known: 'Navigation chart',
   chart: 'The chart keeps where your scanner last measured planets and stars. These places are from the past, and the bodies have moved since. Ships and wrecks are only in the live scanner.',
@@ -67,6 +66,10 @@ export const cockpitText = {
   noPlannedPath: 'Shown while a free program is planned. The dashed part is the lap after it.',
   noPlanet: 'The scanner has not found the planet yet.',
   noPulse: 'The scanner waits for power. It shows what it found before.',
+  noScanner: 'The scanner has not reported yet.',
+  nothingFound: 'The scanner has not found anything yet.',
+  scannerStale: 'Connection lost. This is what the scanner showed last.',
+  ownSelected: 'Select something else to see how far away it is.',
   pick: 'Click the planet to choose a place, or press S for the place in the middle.',
   camera: 'Drag or use the arrow keys to orbit. Drag with the middle button or hold Shift to pan. Use the wheel, a pinch, + or − to zoom. Double-click something to focus it, and press Home to return to your Scout.',
 }

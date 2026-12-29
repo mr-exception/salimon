@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import type { Vec3 } from '../math.ts'
 import { formatEnergy, formatSpeed } from '../metricFormat.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
+import { QueueIcon } from '../ui/icons.tsx'
+import { Field, PanelSection } from '../ui/panels.tsx'
 import { Button } from '../ui/primitives.tsx'
 import { momentAt } from './cockpitWorld.ts'
 import { axisNames, describe, draftOf, emptyQueue, endText, heights, outdated, planOf, programOf, refusalText, seenFrom, span, startOf, type FreeDraft, type FreeKind, type FreePlan } from './freeFlight.ts'
@@ -47,24 +49,23 @@ export function FlightQueue({ state, requests, onAgain }: Pick<Props, 'state' | 
   const { autopilot } = state.self!.ship!, { blocked } = state, contacts = contactsOf(state)
   if (!autopilot || !(autopilot.active || autopilot.queue.length || autopilot.outcomes.length)) return null
   const { active, queue, held, outcomes, revision: queueRevision } = autopilot
-  return <section className="flight-queue" aria-label="Flight queue">
-    <h3>Flight queue</h3>
+  return <PanelSection title="Flight queue" icon={<QueueIcon />} status={held && queue.length > 0 ? 'Waits for you' : `${queue.length} waiting`}>
     {active && <p><strong>Now:</strong> {describe(active.program, contacts)} · started {whenText(state, Number(active.startTick))} · {formatEnergy(active.usedJ)} used</p>}
     {held && queue.length > 0 && <><StatusMessage tone="caution">{`The queue waits for you. ${refusalText(held, contacts)}`}</StatusMessage>
       <Button unavailable={!!blocked} disabledReason={active && 'A program is still running.'} onClick={() => requests.send({ kind: 'resume-queue', queueRevision }, 'The queue goes on.')}>Let the queue go on</Button></>}
     {queue.length > 0 ? <>
-      <ol className="gear-list" aria-label="Queued programs">{queue.map(({ id, program, startTick }, place) => <li key={id} className="module-service-row">
+      <ol className="cockpit-list" aria-label="Queued programs">{queue.map(({ id, program, startTick }, place) => <li key={id}>
         <span>{place === 0 && <strong>Next: </strong>}{describe(program, contacts)}{startTick !== undefined ? ` · not before ${whenText(state, Number(startTick))}` : place || active ? ' · right after the one before' : ''}</span>
         <Button variant="secondary" unavailable={!!blocked} aria-label={`Remove: ${describe(program, contacts)}`} onClick={() => requests.send({ kind: 'drop-queued', programId: id, queueRevision }, 'The program was removed.')}>Remove</Button>
       </li>)}</ol>
       {queue.length > 1 && <Button variant="secondary" unavailable={!!blocked} onClick={() => requests.send({ kind: 'drop-queued', queueRevision }, 'The queue is empty.')}>Empty the queue</Button>}
       <p>Queued programs start by themselves, also while you are away.</p>
     </> : <p>Nothing is queued.</p>}
-    {outcomes.length > 0 && <ul className="gear-list" aria-label="Last programs" aria-live="polite">{outcomes.slice(-shownOutcomes).reverse().map(({ id, program, why, startTick, endTick, usedJ }) => <li key={id + endTick} className="module-service-row">
+    {outcomes.length > 0 && <ul className="cockpit-list" aria-label="Last programs" aria-live="polite">{outcomes.slice(-shownOutcomes).reverse().map(({ id, program, why, startTick, endTick, usedJ }) => <li key={id + endTick}>
       <span>{endText(why)} · {describe(program, contacts)}{why !== 'done' && ' was left'} · {span((Number(endTick) - Number(startTick)) / 60)} until {atTick(state, Number(endTick))} · {formatEnergy(usedJ)}</span>
       {why !== 'done' && <Button variant="secondary" aria-label={`Prepare again: ${describe(program, contacts)}`} onClick={() => onAgain(draftOf(program))}>Prepare again</Button>}
     </li>)}</ul>}
-  </section>
+  </PanelSection>
 }
 
 const kinds = [['orient', 'Turn'], ['burn', 'Burn'], ['coast', 'Coast'], ['velocity', 'Reach a velocity'], ['match', 'Brake or match'], ['capture', 'Return to orbit']] as const satisfies readonly (readonly [FreeKind, string])[]
@@ -78,11 +79,11 @@ const starts = [['now', 'Now'], ['next', 'After the queue'], ['later', 'At a tim
 const unit = (axis: number, sign: number) => [0, 1, 2].map(at => at === axis ? String(sign) : '0') as unknown as FreeDraft['direction']
 
 function Choices<T extends string>({ label, choices, chosen, onChoice }: { label: string; choices: readonly (readonly [T, string])[]; chosen: T; onChoice: (choice: T) => void }) {
-  return <div role="group" aria-label={label}><p>{label}</p><div className="module-service-row">{choices.map(([choice, name]) =>
+  return <div role="group" aria-label={label}><p>{label}</p><div className="cockpit-choices">{choices.map(([choice, name]) =>
     <Button key={choice} variant="secondary" active={choice === chosen} onClick={() => onChoice(choice)}>{name}</Button>)}</div></div>
 }
 const Entry = ({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) =>
-  <label>{label}<input value={value} inputMode="decimal" autoComplete="off" maxLength={14} onChange={event => onChange(event.target.value)} /></label>
+  <Field label={label}><input value={value} inputMode="decimal" autoComplete="off" maxLength={14} onChange={event => onChange(event.target.value)} /></Field>
 
 /** Prepare one program, ask Core what it would do, and only then start or queue it. */
 export function FreePrograms({ state, requests, aim: { draft, setDraft, plannedFor, setPlannedFor } }: Props) {
@@ -103,7 +104,7 @@ export function FreePrograms({ state, requests, aim: { draft, setDraft, plannedF
       {draft.frame === 'target' && <MeetingTargets label="Target" scout={scout!} chosen={target?.id} onChoice={targetId => change({ targetId })} />}
     </>}
     {draft.kind === 'orient' && <Vector label="Point the bow" kind={draft.frame} value={draft.direction} onChange={direction => change({ direction })}>
-      <div className="module-service-row">{axisNames[draft.frame].flatMap((names, axis) => names.map((name, side) => {
+      <div className="cockpit-choices">{axisNames[draft.frame].flatMap((names, axis) => names.map((name, side) => {
         const direction = unit(axis, side ? -1 : 1)
         return <Button key={name} variant="secondary" active={direction.join() === draft.direction.join()} onClick={() => change({ direction })}>{name}</Button>
       }))}</div></Vector>}
@@ -112,16 +113,16 @@ export function FreePrograms({ state, requests, aim: { draft, setDraft, plannedF
       : 'Standing still above the planet would be a fall, so the server refuses it from any orbit.'}</p>}
     {draft.kind === 'burn' && <>
       <Choices label="Thrust" choices={[['ahead', 'Ahead'], ['reverse', 'Reverse']]} chosen={draft.mode} onChoice={mode => change({ mode })} />
-      <div className="module-service-row landing-coordinates"><Entry label="Thrust %" value={draft.percent} onChange={percent => change({ percent })} />
+      <div className="cockpit-fields"><Entry label="Thrust %" value={draft.percent} onChange={percent => change({ percent })} />
         {draft.timed && <Entry label="Seconds" value={draft.burnS} onChange={burnS => change({ burnS })} />}</div>
       <Choices label="How long" choices={[['timed', 'For a time'], ['on', 'Until I stop it']]} chosen={draft.timed ? 'timed' : 'on'} onChoice={choice => change({ timed: choice === 'timed' })} />
       <p className="online-cockpit__help">The engines push along the hull, so turn the bow first. A burn ends by itself after an hour or at the limits of free flight.</p>
     </>}
-    {draft.kind === 'coast' && <div className="module-service-row landing-coordinates"><Entry label="Minutes" value={draft.coastMin} onChange={coastMin => change({ coastMin })} /></div>}
+    {draft.kind === 'coast' && <div className="cockpit-fields"><Entry label="Minutes" value={draft.coastMin} onChange={coastMin => change({ coastMin })} /></div>}
     {draft.kind === 'capture' && <p>The Scout returns to the round default orbit. From there it can land or meet someone.</p>}
     <Present flight={flight} kind={framed ? draft.frame : 'orbit'} target={target} />
     <Choices label="Start" choices={starts} chosen={draft.start} onChoice={start => change({ start })} />
-    {draft.start === 'later' && <><div className="module-service-row landing-coordinates"><Entry label="Minutes from now" value={draft.startMin} onChange={startMin => change({ startMin })} /></div>
+    {draft.start === 'later' && <><div className="cockpit-fields"><Entry label="Minutes from now" value={draft.startMin} onChange={startMin => change({ startMin })} /></div>
       {typeof start !== 'string' && <p>{`Not before ${atTick(state, Number(start.when))}.`}</p>}</>}
     <Button variant={plan ? 'secondary' : 'primary'} unavailable={!!blocked} disabledReason={problem} onClick={() => {
       if (typeof program === 'string' || typeof start === 'string') return
@@ -131,15 +132,15 @@ export function FreePrograms({ state, requests, aim: { draft, setDraft, plannedF
     {old && <StatusMessage tone="caution">{`The forecast is out of date, because ${old}. Plan it again.`}</StatusMessage>}
     {plan && <Forecast plan={plan} state={state} title={describe(plan.program, contacts)}>
       {plan.when === undefined
-        ? <Button unavailable={!!blocked} onClick={() => requests.send({ kind: 'start-free', program: plan.program, shipRevision: ship.revision }, 'The program has started.')}>Start it now</Button>
-        : <Button unavailable={!!blocked} onClick={() => requests.send({ kind: 'queue-free', program: plan.program, start: plan.when!, queueRevision }, queue.length || autopilot.active ? 'The program waits in the queue.' : 'The program is queued.')}>Put it in the queue</Button>}
+        ? <Button variant="mechanical" unavailable={!!blocked} onClick={() => requests.send({ kind: 'start-free', program: plan.program, shipRevision: ship.revision }, 'The program has started.')}>Start it now</Button>
+        : <Button variant="mechanical" unavailable={!!blocked} onClick={() => requests.send({ kind: 'queue-free', program: plan.program, start: plan.when!, queueRevision }, queue.length || autopilot.active ? 'The program waits in the queue.' : 'The program is queued.')}>Put it in the queue</Button>}
     </Forecast>}
   </section>
 }
 
 function Vector({ label, kind, value, onChange, children }: { label: string; kind: FreeFlightFrame['kind']; value: FreeDraft['direction']; onChange: (value: FreeDraft['direction']) => void; children?: ReactNode }) {
   return <div role="group" aria-label={label}><p>{label}</p>{children}
-    <div className="module-service-row flight-vector">{axisNames[kind].map(([name], axis) =>
+    <div className="cockpit-fields cockpit-fields--three">{axisNames[kind].map(([name], axis) =>
       <Entry key={name} label={name} value={value[axis]!} onChange={text => onChange(value.map((old, at) => at === axis ? text : old) as unknown as FreeDraft['direction'])} />)}</div>
   </div>
 }
@@ -158,8 +159,8 @@ function Present({ flight, kind, target }: { flight: Parameters<typeof seenFrom>
 
 function Forecast({ plan: { when, forecast }, state, title, children }: { plan: FreePlan; state: PanelState; title: string; children: ReactNode }) {
   const { startTick, seconds, energyJ, reserveJ, returnJ, freeJ, thrusterWear, ended, path, lap } = forecast, start = Number(startTick)
-  return <section aria-label="Planned program">
-    <h3>{title}</h3>
+  return <section aria-label="Planned program" className="cockpit-forecast">
+    <h4>{title}</h4>
     <dl className="flight-plan">
       <div><dt>Start</dt><dd>{when === undefined ? 'As soon as you start it' : whenText(state, start)}</dd></div>
       <div><dt>Duration</dt><dd>{span(seconds)}</dd></div>

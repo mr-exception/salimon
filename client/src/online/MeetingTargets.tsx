@@ -13,7 +13,7 @@ export function MeetingTargets({ label = 'Where to', scout, chosen, onChoice }: 
   const targets = meetable(scout)
   return <div role="group" aria-label={label}>
     <p>{label}</p>
-    {targets.length ? <div className="module-service-row">{targets.map(contact =>
+    {targets.length ? <div className="cockpit-choices cockpit-choices--long">{targets.map(contact =>
       <Button key={contact.id} variant="secondary" active={contact.id === chosen} onClick={() => onChoice(contact.id)}>
         {`${contactName(contact)} · ${formatDistance(length(sub(coastedM(contact), scout.positionM)))}`}</Button>)}</div>
       : <p>The scanner has not found the station, a wreck in orbit or another flying Scout yet.</p>}

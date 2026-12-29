@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444) and the [Stasis Transfer layout](#stasis-transfer-layout-1446); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [equipment and inventory layout](#equipment-and-carried-inventory-layout-1438), the [Field Notebook layout](#field-notebook-layout-1444), the [Stasis Transfer layout](#stasis-transfer-layout-1446) and the [cockpit layout](#scout-cockpit-layout-1447); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -261,6 +261,21 @@ Left: the character's own code with its expiry, and the actions to replace or ca
 Core's time from the last snapshot. Right: the pod offer, or how one arrives. An offer is read, accepted and then confirmed. It
 shows the owner and the Scout as Core names them, the deadline and what happens to the current pod. Accepting and moving each repeat
 what stays behind, and only the move is coral, because nothing changes before it. A new offer comes into view without taking the focus.
+
+## Scout cockpit layout (#1447)
+
+The owner chose to build the cockpit to its proposed layout. The world view is the largest part, in the middle, and the instruments stand
+around it instead of over it, so that no panel hides an object. Every panel is a `PanelSection` in a darker fill than the equipment on board.
+
+- **Bar:** title, flight state, altitude, speed, turning, energy reserve and thrusters, and when the flight queue waits for the pilot. Persistent warnings follow below it.
+- **Left:** the switch between live scanner and navigation chart. The scanner has its objects, the selected object and the paths. The chart has
+  its places, the selected place, the saved routes and the form for a new one. Each header says how much was found or known, or that there is no power, no report or only an old one.
+- **Right:** the program under way, the flight queue, the flight plan with its forecast, docking and stabilizers. The server's answer and the way out stay below them.
+- **Over the picture:** only the camera buttons and the camera reading. They never move the Scout.
+
+Below 1200 px of width at the current interface scale, the two sides share one column with the tabs Flight and In view. Both keep what was entered.
+Starting a planned flight is the one amber action. Before the pilot sits down, a wide dialog shows the flight state beside the thrusters and their
+maintenance. It also shows the flight programs while the Scout has no energy for the view.
 
 ## Equipment transfer implementation
 

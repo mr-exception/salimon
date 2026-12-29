@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { SampleServer } from './online-panels/sampleServer.ts'
 import motion from '../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
 
@@ -455,10 +455,15 @@ test('carried items and loose gear can be dropped, and then lie there for anyone
   await expect(loot).toContainText('with Poison module · Tier 1')
 })
 
+/** Everything in a dialog that is wider than its place. */
+const sideways = (dialog: Locator) => dialog.evaluate(el => [el, ...el.querySelectorAll('*')].filter(node => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible').map(node => node.className))
+
 test('the cockpit plans, starts and stops flights, and says why it cannot', async ({ page }, info) => {
   await open(page, 'cockpit')
   const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name })
   await expect(dialog.getByRole('region', { name: 'Maintenance and upgrades' })).toBeVisible()
+  await expect(dialog).toHaveCSS('opacity', '1')
+  await page.screenshot({ path: info.outputPath('beside-the-chair.png') })
   await expect(button('Plan takeoff')).toHaveCount(0)
   await button('Take the pilot chair').click()
   await expect(feedback(page)).toHaveText('You are in the pilot chair.')
@@ -498,7 +503,7 @@ test('the cockpit plans, starts and stops flights, and says why it cannot', asyn
   // The repeated request reports the one flight that started.
   await expect(feedback(page)).toHaveText('The takeoff has started. It takes about 9 min.')
   expect(await page.evaluate(() => window.server.shipRevision)).toBe(8)
-  await expect(dialog).toContainText('Taking off into orbit · Altitude 1.2 km · Speed 90 m/s')
+  await expect(dialog.getByRole('region', { name: 'Telemetry' })).toContainText('StateTaking off into orbitAltitude1.2 kmSpeed90 m/s')
   await expect(camera).toHaveAttribute('data-trajectories', 'planet')
   await button('Stop the flight program').click()
   await expect(button('Plan landing')).toBeVisible()
@@ -524,6 +529,8 @@ test('the cockpit plans, starts and stops flights, and says why it cannot', asyn
   expect(await page.evaluate(() => window.server.scout.posture)).toBe('seated')
   await page.getByRole('button', { name: 'Open cockpit' }).click()
   await expect(dialog).toContainText('The Scout has no energy.')
+  await expect(dialog).toHaveCSS('opacity', '1')
+  await page.screenshot({ path: info.outputPath('without-energy.png') })
   await energy(true)
   await expect(camera).toHaveCount(0)
   await button('Look outside').click()
@@ -647,7 +654,7 @@ test('the pilot sees what the scanner found, and what it cannot tell from far aw
 test('the navigation chart shows only what was measured, saves routes and moves nothing', async ({ page }, info) => {
   await open(page, 'cockpit')
   const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true })
-  const view = dialog.getByRole('region', { name: 'In view' }), camera = dialog.getByRole('region', { name: 'World camera' })
+  const view = dialog.getByRole('region', { name: 'In view' }).or(dialog.getByRole('tabpanel', { name: 'In view' })), camera = dialog.getByRole('region', { name: 'World camera' })
   const planet = 'salimon-fiction:awakening.s000007.p00', star = 'salimon-fiction:awakening.s000007.star'
   const seen = (positionM: number[], firstTick: string | null, lastTick: string) => ({ source: 'own-scanner', catalogRevision: 'starter-zone-s000007-v4', frameId: 'planet:starter-s000007', positionM, firstTick, lastTick })
   /** The next report of Core at a tick, with what the chart holds since then. */
@@ -700,11 +707,12 @@ test('the navigation chart shows only what was measured, saves routes and moves 
   await expect(dialog.getByRole('button', { name: 'Select Star in view' })).toBeVisible()
   expect((await requests(page)).map(({ kind }) => kind)).toEqual(['interact', 'record-route'])
   await page.screenshot({ path: info.outputPath('chart-1280x800.png') })
-  expect(await dialog.locator('.online-cockpit__side').evaluate(side => side.scrollWidth - side.clientWidth)).toBeLessThanOrEqual(0)
+  expect(await sideways(dialog)).toEqual([])
   await page.setViewportSize({ width: 420, height: 800 })
+  await dialog.getByRole('tab', { name: 'In view' }).click()
   await view.getByRole('list', { name: 'Saved routes' }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('chart-420x800.png') })
-  expect(await dialog.locator('.online-cockpit__side').evaluate(side => side.scrollWidth - side.clientWidth)).toBeLessThanOrEqual(0)
+  expect(await sideways(dialog)).toEqual([])
 
   await view.getByLabel('Search the chart').fill('fuel')
   await expect(view.getByRole('list', { name: 'Saved routes' }).getByRole('listitem')).toHaveCount(1)
@@ -926,7 +934,7 @@ test('a pilot flies to the station, docks with the port that is kept for the Sco
   }, { status, more })
   await away('orbit', { spin: [0, 0, Math.PI / 180] })
   await button('Take the pilot chair').click()
-  await expect(dialog).toContainText('In orbit · Altitude 100 km · Speed 3.5 km/s · Turning 1° each second')
+  await expect(dialog.getByRole('region', { name: 'Telemetry' })).toContainText('StateIn orbitAltitude100 kmSpeed3.5 km/sTurning1° each second')
   await expect(button('Land')).toHaveCount(0)
   await button('Plan steadying').click()
   await button('Start steadying').click()
@@ -985,7 +993,7 @@ test('a pilot plans, starts, queues, stops and repeats free programs, and sees o
   await trails('scout')
   await button('Planned path').click()
   // Any change of the form drops the forecast, and so does time.
-  await button('Planet').first().click()
+  await free.getByRole('button', { name: 'Planet', exact: true }).click()
   await expect(plan).toHaveCount(0)
   await trails('scout')
   await button('Plan the program').click()
@@ -1089,6 +1097,67 @@ test('a pilot plans, starts, queues, stops and repeats free programs, and sees o
   await expect(queue).toContainText('Nothing is queued.')
 })
 
+test('the cockpit keeps the picture large and its panels in reach at every desktop size', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) {
+    await page.setViewportSize({ width, height })
+    await open(page, 'cockpit')
+    await page.evaluate(scale => { document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale }, scale)
+    await intoOrbit(page, [flyingShip, { ...flyingShip, id: 'contact:a04', as: 'unknown', positionM: [2_000_000, 2_841_085, 0], velocity: undefined, ageS: 7300 }])
+    const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), button = (name: string) => dialog.getByRole('button', { name, exact: true }), where = `${width} at ${scale}`
+    const camera = dialog.getByRole('region', { name: 'World camera' }), shot = (name: string) => page.screenshot({ path: info.outputPath(`${name}-${width}-${scale}.png`) })
+    await expect(camera).toHaveAttribute('data-physical', /planet/)
+    expect(await dialog.boundingBox(), where).toEqual({ x: 0, y: 0, width, height })
+    const picture = (await camera.boundingBox())!, together = width / (Number(scale) / 100) >= 1200
+    expect(picture.width / width, where).toBeGreaterThan(.5)
+    expect(picture.height / height, where).toBeGreaterThan(.7)
+    await expect(dialog.getByRole('tab')).toHaveCount(together ? 0 : 2)
+    await button('Plan landing').click()
+    await button('Start landing').scrollIntoViewIfNeeded()
+    expect(await sideways(dialog), where).toEqual([])
+    for (const name of ['Leave the pilot chair', 'Start landing']) await expect(button(name), where).toBeInViewport({ ratio: 1 })
+    await expect(feedback(page), where).toBeInViewport({ ratio: 1 })
+    await shot('cockpit')
+    if (!together) {
+      await expect(button('Live scanner')).toBeHidden()
+      await dialog.getByRole('tab', { name: 'Flight' }).press('ArrowRight')
+      await expect(dialog.getByRole('tab', { name: 'In view' })).toBeFocused()
+      await expect(button('Start landing')).toBeHidden()
+    }
+    await button('Flying Scout B01').click()
+    await expect(dialog.getByRole('region', { name: 'Selected object' })).toContainText('Relative speed10 m/s')
+    expect(await sideways(dialog), where).toEqual([])
+    await shot('cockpit-view')
+    // The forecast survives a look at the other side.
+    if (!together) await dialog.getByRole('tab', { name: 'In view' }).press('Home')
+    await expect(button('Start landing')).toBeVisible()
+    expect((await requests(page)).map(({ kind }) => kind)).toEqual(['forecast-flight'])
+  }
+})
+
+test('the scanner says when it found nothing, waits for power or shows an old report', async ({ page }) => {
+  await open(page, 'cockpit')
+  await intoOrbit(page)
+  const dialog = page.getByRole('dialog', { name: 'Scout cockpit' }), scanner = dialog.getByRole('region', { name: 'Live scanner' })
+  const report = (scanner: object | undefined) => page.evaluate(scanner => {
+    const { server } = window
+    server.scout = { ...server.scout, scanner: scanner && { ...server.scout.scanner!, ...scanner } as never }
+    server.publish()
+  }, scanner)
+  await expect(scanner).toContainText('2 found')
+  await report({ bodies: [], contacts: [] })
+  await expect(scanner).toContainText('0 found')
+  await expect(scanner).toContainText('The scanner has not found anything yet.')
+  await report({ powered: false })
+  await expect(scanner).toContainText('No power')
+  await report(undefined)
+  await expect(scanner).toContainText('The scanner has not reported yet.')
+  await page.evaluate(() => window.server.disconnect())
+  await expect(scanner).toContainText('Last seen')
+  await expect(scanner).toContainText('Connection lost. This is what the scanner showed last.')
+  await expect(feedback(page)).toContainText('Connection lost')
+})
+
 test('free flight fits a narrow window and works without the picture', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null })
@@ -1105,7 +1174,7 @@ test('free flight fits a narrow window and works without the picture', async ({ 
   await expect(plan).toContainText('Reach Up 5 m/s, relative to a round orbit here')
   await expect(plan).toContainText('Height during the lap after it242.1 km')
   await button('Start it now').scrollIntoViewIfNeeded()
-  expect(await dialog.locator('.online-cockpit__side').evaluate(side => side.scrollWidth - side.clientWidth)).toBeLessThanOrEqual(0)
+  expect(await sideways(dialog)).toEqual([])
   await page.screenshot({ path: info.outputPath('free-narrow-390x844.png') })
   await button('Start it now').click()
   await expect(dialog.getByRole('region', { name: 'Flight queue' })).toContainText('Now: Reach Up 5 m/s')

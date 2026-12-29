@@ -349,8 +349,11 @@ test('compiled B1 runtime and competing workers preserve durable recovery across
   const missing = await post('forgot-password', { email: 'missing@example.invalid' });
   assert.equal(missing.status, 202);
   assert.deepEqual(await accepted.json(), await missing.json());
-  const recovery = await post('request-reactivation', { identifier: 'deleted@example.invalid' });
-  assert.equal(recovery.status, 202);
+  // Two requests of this client wait already, so a third one is dropped without a word. Another client has places of its own.
+  const dropped = await post('request-reactivation', { identifier: 'dropped@example.invalid' });
+  const recovery = await post('request-reactivation', { identifier: 'deleted@example.invalid' }, { 'x-forwarded-for': '198.51.100.3' });
+  assert.deepEqual([dropped.status, recovery.status], [202, 202]);
+  assert.deepEqual(await dropped.json(), await recovery.json());
 
   const requests = db.collection('recovery_requests');
   assert.equal(await requests.countDocuments({ kind: 'reset' }), 2);

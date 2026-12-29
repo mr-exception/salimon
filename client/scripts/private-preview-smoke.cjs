@@ -94,6 +94,8 @@ async function main() {
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=127.0.0.1', '-days', '1',
       '-keyout', privateKey, '-out', certificate], { stdio: 'ignore' })
     const root = resolve(__dirname, '../dist')
+    const { securityHeaders } = await import('./security-headers.ts')
+    const headers = securityHeaders({ coreOrigins: [origin], turnstile: true, reportOnly: process.env.CLIENT_CSP_MODE === 'report-only' })
     proxy = httpsServer({ cert: await readFile(certificate), key: await readFile(privateKey) }, async (req, res) => {
       const path = new URL(req.url, origin).pathname
       if (path.startsWith('/api/v1/')) {
@@ -111,6 +113,7 @@ async function main() {
         const policy = /^\/(terms|privacy)\/?$/.exec(path)
         const file = /^\/(assets|branding)\//.test(path) ? resolve(root, '.' + path) : join(root, policy ? policy[1] + '.html' : 'index.html')
         if (!file.startsWith(root + '/')) { res.writeHead(404); res.end(); return }
+        for (const [name, value] of headers) res.setHeader(name, value)
         res.setHeader('content-type', mime[extname(file)] ?? 'application/octet-stream')
         res.end(await readFile(file))
       } catch { res.writeHead(404); res.end() }
@@ -631,6 +634,8 @@ async function main() {
     assert.equal(await mongo.db(database).collection('characters').countDocuments(), 0)
     const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]))
     const secrets = [/fixture-google-code/, /[\w-]{43}/, /@gmail\.com/, /federated|fixture-(game|preview|twice|collision|late)/, /(Game|Google|Twice)Pilot/i]
+    if (process.env.CLIENT_CSP_MODE !== 'report-only') assert.deepEqual(seen.filter(text => /content security policy/i.test(text)), [], 'the browser blocked something that the pages need')
+    else for (const text of seen) if (/content security policy/i.test(text)) console.log('CSP report', text)
     const addresses = seen.filter(text => !text.startsWith(env.GOOGLE_REDIRECT_URI))
     assert.ok(addresses.some(text => text.endsWith('?google=registration')))
     for (const secret of secrets) {

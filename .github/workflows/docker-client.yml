@@ -40,6 +40,8 @@ jobs:
           done
           code="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/assets/missing.js)"
           test "$code" = "404"
+      - name: Verify security headers and caching
+        run: node client/scripts/check-client-headers.mjs http://127.0.0.1:8080 "$VITE_ONLINE_API_ORIGIN"
       - name: Display service logs if a check fails
         if: failure()
         run: docker compose logs --no-color

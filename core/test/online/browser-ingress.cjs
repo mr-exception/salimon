@@ -16,6 +16,12 @@ const { database, editEntries, entryPoint, rewriteCheckpoint, settings, wholeZon
 const root = resolve(process.argv[2])
 const port = Number(process.argv[3])
 const origin = 'https://127.0.0.1:' + port
+/** The headers of the client's own web server, so every journey here runs under the enforced policy.
+ * With `CLIENT_CSP_MODE=report-only` nothing is blocked, and this process prints what would have been. */
+const trial = process.env.CLIENT_CSP_MODE === 'report-only'
+const headers = import('../../../client/scripts/security-headers.ts').then(({ securityHeaders }) =>
+  Object.fromEntries(securityHeaders({ coreOrigins: [origin], reportOnly: trial })
+    .map(([name, value]) => [name, name.endsWith('-Report-Only') ? value + '; report-uri /csp-report' : value])))
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
 
 let cleanup = async () => {}
@@ -162,6 +168,11 @@ async function serve(request, response) {
     await setServer(await body(request))
     return void response.end()
   }
+  if (area === 'csp-report' && trial) {
+    const { 'csp-report': report } = await body(request)
+    console.error('CSP report', report['effective-directive'], report['blocked-uri'], report['source-file'] ?? '')
+    return void response.end()
+  }
   if (area === 'api') return toCore(request, response)
   const path = request.url.split('?')[0]
   const file = resolve(root, '.' + (path === '/' ? '/index.html' : path))
@@ -173,7 +184,7 @@ async function serve(request, response) {
     type = types['.html']
     content = await readFile(join(root, 'index.html')).catch(() => null)
   }
-  response.writeHead(content ? 200 : 404, { 'Content-Type': type }).end(content)
+  response.writeHead(content ? 200 : 404, { ...await headers, 'Content-Type': type }).end(content)
 }
 
 /** Delay messages in one direction. TCP keeps their order, so only a profile breaks it:

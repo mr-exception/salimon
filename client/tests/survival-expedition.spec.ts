@@ -384,7 +384,7 @@ test('H10-922 fresh production expedition from main menu through terminal recove
     await page.keyboard.press('e')
     const storage = panel(page, 'Scout Storage')
     const { module: cabinetStock, carried } = await dockedInventory(storage, 'Scout Storage')
-    await expect(cabinetStock.getByText('0 / 50000 g · 0 / 12 slots')).toBeVisible()
+    await expect(cabinetStock.getByText('Stored weight: 0 / 50 kg')).toBeVisible()
     await carried.getByLabel('Banded mineral quantity').fill('3')
     await carried.getByRole('button', { name: 'Store 3 Banded mineral' }).click()
     await expect(storage.getByRole('button', { name: 'Confirm store' })).toBeFocused()

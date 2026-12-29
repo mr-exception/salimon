@@ -73,7 +73,7 @@ The [full 2D migration register](../decisions/2d-migration-register.md) classifi
 
 Geology-driven mineral deposits (#851) now join the authored starting sources
 on geological v2 bodies, with bounded region candidates, source-bound fractional
-work and atomic integer-gram depletion across eviction and reload. Legacy flat
+work and atomic integer-gram depletion across eviction and reload in the predecessor local fixture. Fresh and online deposits use R1 whole-item counts. Legacy flat
 bodies retain their authored-only resource behavior. See [resource contracts](browser-planet-surface.md#geology-driven-mineral-deposits-851).
 
 Checked against `client/src` on 2026-11-15. The default `/` is the playable
@@ -87,7 +87,7 @@ The [docs index](../README.md) includes both approved designs and historical con
 an issue closure or native implementation note does not establish browser delivery.
 
 
-> **Energy Core E03 (#875)** adds deterministic whole-gram conversion and an exact per-tick consumer power API to the independent 50 kg fuel buffer. The [economy and save contract](browser-core-fabricator-vertical-slice.md) records the approved Core values and approved E05 Fabricator domain and approved E07 marker deployment.
+> **Historical local Energy Core E03 (#875; pre-R1)** adds deterministic whole-gram conversion and an exact per-tick consumer power API to the independent 50 kg fuel buffer. The [economy and save contract](browser-core-fabricator-vertical-slice.md) records the approved Core values and approved E05 Fabricator domain and approved E07 marker deployment.
 
 [E08 combined acceptance](browser-core-fabricator-vertical-slice.md#e08-built-production-acceptance-880) owns the built-production mine/storage/Core/Fabricator/use/cockpit/reload journey, conservation records and failure cases. Local evidence and current-head CI outcomes are recorded separately in its PR; smoke success never establishes full-suite success.
 

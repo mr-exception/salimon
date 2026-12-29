@@ -93,7 +93,7 @@ A snapshot's `durableWatermark` is a **real committed-sequence barrier**, never 
 
 ## 4. Critical operations: commit and idempotency
 
-Example: deposit/source -> player's 10 kg / 12-slot inventory. Approved browser domain uses exact integer grams and validates mass, item stack limits, per-source depletion and revision. Backend logic must preserve those rules while making shared ownership authoritative.
+Example: deposit/source -> player's 10 kg / 12-slot inventory. [R1](../../specifications/inventory/unified-item-inventory.md) uses positive whole-item counts, trusted integer-gram unit mass, stack and weight limits, counted source depletion and revisions; unique gear uses instance identity. Backend authority preserves those rules.
 
 1. Receive a client-authenticated command with a stable **operation ID** distinct from movement input sequence and a claimed expected revision; the server looks up canonical state and checks reach/tool/authority/capacity.
 2. The authoritative simulation produces a validated transfer proposal at a definite server tick; conflicting entity modifications wait until this operation finishes.
@@ -251,7 +251,7 @@ The example names/IDs and sample timestamps are placeholders, not published game
   "sourceId": "source:landing:mineral:01",
   "destinationId": "inventory:sample",
   "resourceId": "mineral:sample",
-  "grams": 1000,
+  "count": 1,
   "serverTick": "180020",
   "committedSequence": "421",
   "outcome": "committed"
@@ -264,7 +264,7 @@ The domain validation owns the actual transfer amount, not the caller-supplied r
 
 | Scenario | Mandatory result |
 | --- | --- |
-| Two miners contend for last 1,000 g | Debit=credit once; no negative source, overfill or duplication |
+| Two miners contend for last whole item | Debit=credit once; no negative source, overfill or duplication |
 | Commit succeeds but network ACK is lost | Same operation ID returns committed result; no replayed debit/credit |
 | DB fails before durable critical commit | No canonical success or client-confirmed irreversible effect |
 | Node process dies while candidate checkpoint writes | Previous verified head remains usable |

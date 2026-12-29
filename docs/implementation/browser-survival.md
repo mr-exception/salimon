@@ -6,6 +6,8 @@ status: implementation-record
 
 # Browser survival (#787)
 
+> **Inventory scope:** Pre-R1 local gram-based source, transfer, storage and machine evidence on this page is historical or legacy fixture-specific. Live gameplay and fresh local expeditions use [R1 whole items](../specifications/inventory/unified-item-inventory.md); grams represent physical mass only. Do not implement old gram commands or universal kg/s credit in the current game. Preserve the older tests/contracts only for their declared fixture scope.
+
 `core/src/survival/survival.ts`, shared by the browser and Core, owns deterministic 60 Hz hunger/fatigue/health; [hazards](browser-hazards.md) extend HP with exact fractional accounting.
 `ResourceSession` owns admission and the schema-v8 transaction with sources,
 player inventory, count definitions, ship stores and safe standing location.

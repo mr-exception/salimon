@@ -14,9 +14,11 @@ status: mixed-contract
 
 ## Current 2D implementation boundary
 
-Today's **playable** Scout contains an open cargo doorway, local cockpit chair and radar transition, inspection-only machinery, sample mining and a persistent player inventory. Stacked issue #783 adds a raw-resource ledger **domain**, but that does not provide a functioning Resource Container interface or Core/Fabricator processing. Upcoming work is separately owned by #784–#788; do not treat old Rust implementations of power, repair, crafting, survival or ship construction as browser-delivered.
+The online client uses [R1 inventory and machines](../inventory/unified-item-inventory.md) and the [live panel implementations](../../implementation/current-client-status.md#online-ship-and-inventory-panels). The old raw ledger, inspection-only machinery and radar descriptions are historical local evidence, not online requirements.
 
-For new 2D mechanics, use **10 kg and 12 shared slots** for the starting player inventory, **integer grams** for raw materials, **no volume**, and **50 kg raw-only Resource Container** as a future ship-store capacity. Tierless modular suits and the **200 HP** hazard model are approved but not present in the browser. Current 2D damage is **whole-ship only** (damaged intact or destroyed entirely); room and individual module breakage described in historical construction sections is deferred. A decorative sprite is not a running machine, protected locker, craftable item, or backed server process.
+The first local playable Scout (#783) had the raw ledger domain, inspection-only machinery and incomplete processing; later local and online deliveries supersede those limits.
+
+Use R1 whole-item quantities, 10 kg / 12 starting shared player slots, no volume and general-purpose Scout Storage. Preserve actual gear, equipment, hull and module rules from their owning contracts; a decorative sprite is not a running machine.
 
 
 > Historical native evidence is available in the [archive](../../decisions/2d-migration-register.md); current delivery is tracked in [browser status](../../implementation/current-client-status.md).
@@ -24,7 +26,7 @@ For new 2D mechanics, use **10 kg and 12 shared slots** for the starting player 
 
 > **Cockpit, Stasis Pod and ship-wide damage update (2026-11-06):** Default gameplay is 2D; owner enters 3D radar via cockpit. Disconnect removes avatar/releases interactions. For **future multiplayer**, reconnect uses assigned [Stasis Pod](../characters/stasis-pod-and-transfer.md), not last planet/ship position; safe pod logout keeps carried items, unsafe departure drops all carried items, gear and suit as loot. **Combat damage remains ship-wide** for the current 2D scope; deliberate component-by-component salvage is separate future modular construction. See [cockpit/reconnect](../navigation/cockpit-navigation-and-reconnect.md).
 
-> **Updated 2D inventory (2026-11-05):** [Strict top-down art](../experience/top-down-art-direction.md), [weight-only 10 kg / 12-slot inventory](../inventory/resource-inventory-and-gathering.md) and [modular spacesuits/hazards](../characters/spacesuit-and-hazards.md) supersede earlier dual weight/volume, whole-litre, physically carried raw-resource, suit-tier and fragment-based text below. The browser currently supports weight-based raw gathering, not playable gear/crafting. Historical native implementation notes remain historical.
+> **Historical inventory revision (2026-11-05):** the earlier weight-only raw-gram gathering contract replaced whole litres and physical fragments; [R1](../inventory/unified-item-inventory.md) now supersedes that raw-gram model. Historical native/local evidence retains its original scope.
 
 > **Approved future Scout/construction contract (2026-10-22):** [Scout art direction and modular construction](scout-and-modular-construction.md). Older entries below describe the **currently implemented** authored Scout where noted; they do not override the new target. This page is not evidence that modular building or the new cargo bay has shipped.
 
@@ -91,9 +93,9 @@ The ship itself must provide or support the resources and equipment needed to ma
 Death is intentionally severe. If the player dies or suffers unrecoverable total loss, the run ends and the player starts fresh **outside a new landed Scout** with a new character, ship and assigned Stasis Pod. A dead character's intact previous ship remains in the world, owned by that historical run and never automatically inherited. In future multiplayer, destruction/dismantling of an **offline player's assigned pod** causes terminal run death, not a rescue session. The [Stasis Pod contract](../characters/stasis-pod-and-transfer.md) governs the exact logout, transfer and death boundary.
 ## Unified inventory, equipment and storage (current 2D direction)
 
-The player has **12 shared item slots** and **10 kg of weight capacity** at the start. Raw resources use exact integer grams and one slot per resource type; count-based items have per-type weights and stack sizes (e.g. suit protection modules stack to one). There are **no volume limits**. A suit can be worn or removed, has no tier and initially has two protection module slots. The player starts equipped with a basic suit. See the [full resource/gathering contract](../inventory/resource-inventory-and-gathering.md) and [spacesuit/hazard design](../characters/spacesuit-and-hazards.md).
+The player starts with 12 shared slots and 10 kg capacity. Every stackable item, including all resources, has an integer count, trusted unit mass and stack size. No volume limits. Worn suits and installed modules follow [equipment custody](../characters/spacesuit-and-hazards.md#equipment-and-custody); see [R1 inventory](../inventory/unified-item-inventory.md#item-and-inventory-model).
 
-The Scout has a **50 kg raw-only Resource Container**, separate **50 kg Fabricator** input and **50 kg Core** fuel buffers. Future equipment storage: **Spacesuit Drawer** tiers with 4/8/12 suit slots and **Protection Module Storage** tiers with 12/16/24 uninstalled-module slots. Their weight caps remain TBD. No inventory or storage volume limits apply. Gear bench construction enables future suit/module crafting; content, recipes and upgrades are TBD.
+Scout Storage is general-purpose (starter 50 kg and 12 shared slots). The Utility Locker is built under R1; there is no mandatory dedicated suit drawer or module storage. Fabricator and Gear Bench pull whole recipe items from authorized carried/ship storage; the Core has individual eligible fuel positions rather than a 50 kg raw buffer. See [R1 machine requirements](../inventory/unified-item-inventory.md#energy-core).
 
 ## Space EVA and airlock
 - When the ship is in open space and is **not landed**, the player may open the airlock and leave the ship for EVA/free-flight.
@@ -104,7 +106,7 @@ The Scout has a **50 kg raw-only Resource Container**, separate **50 kg Fabricat
 - Opening the airlock in space is intentionally allowed. Future pressure, oxygen, suit-safety, decompression, and death consequences may add risk, but they must not invalidate the core ability to perform EVA.
 ## Resource gathering (new 2D direction)
 
-Asteroid mining, planetary extraction and biological harvesting credit raw material by **integer grams** directly to the player's unified inventory and debit the same mass from the source. Collection is constrained by the one weight cap and shared slots, **not volume**. The authored current sample gathers up to **1 kg/s** in complete interaction intervals. Uncollected mass stays in the source; no raw fragment spheres or carrying are required. See [resource inventory and gathering](../inventory/resource-inventory-and-gathering.md).
+Gathering credits whole items on completed catalog-defined work cycles and atomically debits the same item count from finite sources. Both mass and slot capacity constrain credit; partial work stays source-bound without fractional inventory. No raw fragment spheres or universal kg/s rate. See [R1 gathering](../inventory/unified-item-inventory.md#gathering-and-construction).
 
 ## Resource uses
 Resources may be used for:
@@ -137,10 +139,7 @@ Research and technology unlocks should enable:
 
 ## Confirmed personal inventory (updated 2026-11-05)
 
-- A unified 12-slot / 10 kg starting inventory holds raw materials and count-based items. Every item has weight; item stack sizes are defined per type. Weight is the only physical carrying constraint, with no volume checks.
-- Raw-resource quantities and depletion are integer grams, not whole litres. All materials gathered directly into inventory, with atomic source debits.
-- Suits are tierless modular equipment. A basic suit starts equipped, and future drawers, module storage and Gear Crafting Bench follow [spacesuit and hazard rules](../characters/spacesuit-and-hazards.md).
-- Exact equipment masses, suit expansions, extra slots, and weight upgrade recipes remain TBD.
+- This November decision introduced 12 slots, 10 kg and no volume checks; [R1](../inventory/unified-item-inventory.md) supersedes its raw-gram quantities and dedicated drawer assumptions. All quantities are whole item counts; grams are mass only. Gear and progression follow their owning current contracts.
 
 ## Historical localized construction and damage model
 
@@ -242,7 +241,7 @@ owned by E03; no continuous charging source is assumed by this task.
 
 ## Energy Core generation rate — new 2D design (2026-11-04)
 
-The approved future 2D Core consumes raw resources from its own **50 kg buffer**, with continuous energy output bounded by a fixed maximum generation power in watts. Mass-based batch/yield selection and tie-breaking remain TBD; it pauses when the energy reserve fills and resumes when capacity returns, with unconsumed materials withdrawable. There is no litre/volume storage constraint.
+Historical November design used a mass buffer; the current [R1 Core](../inventory/unified-item-inventory.md#energy-core) uses individual counted positions and J/item, with continuous funded conversion, reserve headroom and waiting-fuel withdrawal. The [live starter balance](../navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23) owns numerical values.
 
 **The maximum generation rate is upgradeable in the future.** Its starting power, tiers, upgrade costs, prerequisites and cap remain **undecided and must be explicitly discussed and defined later**; do not reuse the historical 200 MJ/s native default as an approved 2D rate. See [resource lifecycle](../inventory/resource-inventory-and-gathering.md).
 

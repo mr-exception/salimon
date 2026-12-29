@@ -32,8 +32,8 @@ older instance. Same-type modules add; different types act independently.
 Durability uses exact rational HP, never a rounded display value.
 
 Every suit/module has one persistent unique identity, trusted definition and
-single ownership location. A module belongs to inventory, module storage, or one
-specific slot on one suit. A suit belongs to inventory, drawer, or the equipped
+single ownership location. A module belongs to inventory, an eligible general-purpose container, or one
+specific slot on one suit. A suit belongs to inventory, an eligible general-purpose container, or the equipped
 location. Stored/carried suits retain installed module identities and durability.
 Destroyed modules become unavailable permanently; preserve tombstone identities
 so reload cannot resurrect/reuse them. Malformed definitions, duplicate IDs,
@@ -48,10 +48,7 @@ Unequipped carried suits and loose modules each use one shared inventory slot.
 A carried suit's mass includes its installed modules. Equipped gear consumes no
 personal carry capacity; all gear aboard, including equipped gear, counts exactly
 once in ship payload. Gear outside Scout does not count aboard. No volume stat.
-The preinstalled tier-1 **Spacesuit Drawer** stores **4** suits (tiers 2/3: **8/12**);
-preinstalled **Protection Module Storage** stores **12** loose modules (tiers 2/3:
-**16/24**). No additional storage mass cap. Actual storage upgrades are deferred.
-The raw-only Resource Container remains separate.
+[R1 storage](../inventory/unified-item-inventory.md#item-and-inventory-model) replaces the predecessor specialized drawer/module storage and raw-only container. General-purpose containers accept loose gear under their trusted mass/slot limits. Keep the legacy inventory types only within their historical local fixture scope.
 
 Legacy saves gain the starter set exactly once when migrated to the equipment
 schema. Ordinary reload never grants gear. Existing progress, ledger, depletion,
@@ -125,9 +122,9 @@ exposure, equipment budgets/removal and events commit or roll back together.
 
 ## Gear Crafting Bench (#918) and repair (#919)
 
-The existing repair contract below uses grams. [R1](../inventory/unified-item-inventory.md#gathering-and-construction) requires whole-item costs. The provisional 1,000 g mineral unit cannot reproduce the current ceil(requested HP) gram charge on partial repairs. The [fresh R1 playtest recipe](../inventory/unified-item-inventory.md#gathering-and-construction) uses one mineral for up to 1,000 requested HP. Final repair-kit content and balance remain open. The configured browser path debits whole items from carried inventory at the bench and preserves exact requested HP, suit custody and funded progress. Each job records its recipe identity. A recipe supplies exact HP coverage per item, which determines how many whole items are reserved. The gram charge below describes the predecessor bench path.
+The historical local repair contract below used grams. [R1](../inventory/unified-item-inventory.md#gathering-and-construction) requires whole-item costs. The provisional 1,000 g mineral unit cannot reproduce the current ceil(requested HP) gram charge on partial repairs. The [fresh R1 playtest recipe](../inventory/unified-item-inventory.md#gathering-and-construction) uses one mineral for up to 1,000 requested HP. Final repair-kit content and balance remain open. The configured browser path debits whole items from carried inventory at the bench and preserves exact requested HP, suit custody and funded progress. Each job records its recipe identity. A recipe supplies exact HP coverage per item, which determines how many whole items are reserved. The gram charge below describes the predecessor bench path.
 
-Preinstall one reachable bench: separate **50 kg raw input**, one job, one output
+**Historical local bench design and recipe table (#918/#919 only):** The old bench had a separate 50 kg raw input; this is not an active requirement. R1 owns whole-item recipes, authorized sourcing, one job, explicit output claim and live funded progress; the actual current repair cost is one mineral per up to 1,000 requested HP. The predecessor had one job, one output
 item tray, **2 kW active draw**, explicit claim, no cancellation/offline progress.
 Reuse exact reservations/revision checks and Core accounting. On each sole world
 tick, convert Core fuel first, then pay **Fabricator before Gear Crafting Bench**;

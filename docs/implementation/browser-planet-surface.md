@@ -6,6 +6,8 @@ status: implementation-record
 
 # Canonical browser planet surface (#847 / #848)
 
+> **Inventory scope:** Pre-R1 local gram-based source, transfer, storage and machine evidence on this page is historical or legacy fixture-specific. Live gameplay and fresh local expeditions use [R1 whole items](../specifications/inventory/unified-item-inventory.md); grams represent physical mass only. Do not implement old gram commands or universal kg/s credit in the current game. Preserve the older tests/contracts only for their declared fixture scope.
+
 The browser owns three **illustrative packaged fixtures**, not observed scientific
 bodies: `vesper` (6,200,000 m), `vesper-moon` (1,400,000 m) and `caligo`
 (9,000,000 m). They retain the shipped sample catalog IDs. There is no archived

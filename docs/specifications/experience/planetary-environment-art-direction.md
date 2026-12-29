@@ -234,8 +234,8 @@ or create separate ship/planet scenes.
 
 This fixed sample is not a canonical astronomical publication, global planetary
 generator, ecology simulation or full material/resource catalog. Inspections do
-not gather or deplete anything. Integer-gram quantities, weight-only capacity,
-atomic persistence and inventory integration remain #757 after #767; frame
+not gather or deplete anything. The historical gram-quantity inventory integration remained #757 after #767;
+current quantities and capacity follow [R1](../inventory/unified-item-inventory.md). frame
 handoff and cockpit integration remain #765/#766. Automated browser comparisons
 cover repeated spawn, near-outcrop, near-colony and near-Scout captures plus a
 continuous outdoor route with fixed source IDs. Historical native environmental

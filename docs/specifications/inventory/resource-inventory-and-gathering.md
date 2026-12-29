@@ -18,78 +18,35 @@ The [R1 legacy deferral](unified-item-inventory.md#deferred-legacy-compatibility
 
 ## Universal inventory quantities and limits
 
-- **No volume restriction** applies to player inventories, mining, harvesting, storage containers, Fabricator input or Energy Core fuel. Weight is the only physical capacity measure; use **integer grams** in durable state and calculations. Display kilograms with fractional precision when needed.
-- Each object, resource and count-based item has mass. Total carried inventory mass is the sum of **all** raw-resource quantities and count-item stacks; all count against the same maximum weight. Do not round fractional kilograms to whole kilograms.
-- The player's **default inventory has 12 shared slots and a maximum payload of 10 kg**. Slots are an organizational/count limit, not an additional physical dimension like volume. Gathering or adding an item must fit both the slot count and the one weight cap.
-- Raw resources are recorded as **integer grams** and stacked by resource ID (one inventory slot per resource type, until the weight cap). There is no litre quantity, density-based quantity conversion, carried raw sphere, or separate fragment physics.
-- Count-based item definitions specify **weight per item (integer grams)** and **maximum count per stack**. An item type with stack size 1 (e.g., each suit protection module) uses one slot for every item even if multiple copies are identical. Other items may stack up to their authored type limit. Invalid zero-mass, fractional-count or overflowing quantities are rejected.
-- Item definitions and exact equipment weights, inventory expansion equipment and upgrade costs remain **TBD**. A future backpack may raise personal slots from 12 to 16 and add two suit module slots; another proposed module may grant **+20 kg** resource carrying capacity (the former +20 L part is removed). These are examples, not shipped upgrades. Equipped gear mass and its effect on personal carrying capacity need a separate rule; never silently double-count mass in the ship.
-- All inventories/containers conserve item counts and gram mass exactly through transfers, crafting, persistence and multiplayer-authoritative transactions.
+[R1](unified-item-inventory.md#item-and-inventory-model) is the governing inventory contract for live gameplay and fresh local expeditions. Every stackable resource, component, consumable or tool has a positive integer count, stable catalog ID, trusted integer-gram unit mass, and stack limit. Gear instances retain unique identities and installed-module custody. Grams and kilograms measure physical mass, not transferable quantities. No volume cap, fractional item credit, separate raw-resource slot scheme or physical fragment pickup. The starter player has 10 kg and 12 shared slots; both limits apply. Use catalog quantities to calculate mass exactly and display kg without changing stored counts. The earlier backpack/expansion proposals remain gated on their own approval.
 
 ## Player mining and harvesting
 
-- Source quantities/depletion and player resource credit use integer **grams**. For the current authored sample, equipping the gathering tool and using **E / Gather** collects up to **1,000 g per completed work interval** (1 kg/s baseline; approved hunger/fatigue multipliers apply), limited by remaining source mass, the player's free weight and the appropriate shared inventory slot.
-- If less than 1 kg is available or fits, credit only the exact remaining grams at the next completed interval; never overfill or delete the source remainder. One atomic transaction debits exactly the mass credited. No mined fragments are created.
-- Starting sample catalog `landing-resources:v2`: mineral source **60,000 g** and biological source **15,000 g**. IDs and the authored location remain unchanged. These mass totals match the prior illustrative 24 L at 2500 g/L and 30 L at 500 g/L, for safe save migration, but **density/volume no longer governs gameplay inventory**.
-- Existing interaction reaches are 2.3 m mineral and 1.9 m biological. Movement, Escape, stowing the tool, leaving reach, losing focus/visibility and cockpit entry interrupt gathering. Partial work is checkpointed per source and retained across interruptions/reload; gathering itself requires explicit restart. See [approved tuning](../../implementation/browser-survival.md#approved-work-and-action-tuning-799). Completed mass and work debit share the atomic source/inventory transaction.
-- A full-weight or full-slot message explains why collection stopped. Depleted sources preserve their stable IDs and collider identities and remain visibly depleted. Gathering tool upgrades and additional source types are **TBD**.
-
-Geological v2 planetary regions also expose deterministic mineral outcrops through
-#851. They use this same work/slot/gram/container path and keep depletion by
-canonical source ID across streaming and reload. Original Vesper sources remain
-unchanged; no procedural biomass is added. See [deposit publication and persistence](../../implementation/browser-planet-surface.md#geology-driven-mineral-deposits-851).
+Use [R1 gathering](unified-item-inventory.md#gathering-and-construction) and [the live gathering-tool rule](unified-item-inventory.md#gathering-tool-as-an-item). A completed work cycle debits one whole item from a finite counted deposit and credits it atomically; partial work is not fractional inventory. If the next item cannot fit, stop without depleting it. Preserve reach, source identity, source-specific accrued work, interruptions, capacity and revision checks. Use catalog-defined work rates, not a universal kg/s rate. Geological deposits retain canonical source identity across streaming/reload; local gram-based generation and migration examples are predecessor evidence.
 
 ## Ship storage and equipment storage
 
-| Destination/module | Weight capacity | Slots | Permitted contents |
-| --- | --- | --- | --- |
-| Player inventory | **10 kg**, starting | **12**, starting | Raw resources and count-based items |
-| **Resource Container** (formerly general storage) | **50 kg**, starting | TBD if needed | **Raw resources only** |
-| Fabricator raw-input buffer | **50 kg**, starting | TBD if needed | Raw resources for recipes; unused inputs withdrawable |
-| Energy Core raw-fuel buffer | **50 kg**, starting | TBD if needed | Raw resources for conversion; unconsumed fuel withdrawable |
-| **Spacesuit Drawer**, tier 1 / 2 / 3 | Weight cap TBD | **4 / 8 / 12 suit slots** | Complete, unequipped spacesuits |
-| **Protection Module Storage**, tier 1 / 2 / 3 | Weight cap TBD | **12 / 16 / 24 module slots** | Uninstalled protection modules |
-
-- **Storage modules do not have any volume capacities.** Weight remains the only physical capacity. Specific drawer/module-storage total weight limits are not yet approved. Their explicit suit/module slot counts remain enforced.
-- One stored suit consumes one drawer slot, including any modules installed on it. A protection module occupies a separate module-storage or personal-inventory slot only when uninstalled; an installed module is part of its suit.
-- The player starts wearing one basic suit, without suit tiers. Crafting additional suits/modules and upgrading them requires a future **Gear Crafting Bench** built inside the ship; crafting recipes, replacement/equip location, access and expansion are TBD.
-- The player may travel outside without any suit, at environmental risk. No automatic suit/module switching based on hazards is approved.
-- Players may withdraw **unconsumed** materials from the Resource Container, Fabricator or Core; resources already reserved/used by a fabrication job or converted by the Core are not recoverable. The Resource Container transfer UI is implemented in #785. Machine/module-to-module
-transfers and resource container upgrade rules remain TBD.
-
-
-> The [browser Core/Fabricator contract](../../implementation/browser-core-fabricator-vertical-slice.md) records the approved Core and E05 Fabricator recipe/power/save contracts, plus the deferred kit use effect and E06 console.
+Use R1 general-purpose Scout Storage (starter 50 kg and 12 shared slots) and the [utility locker](unified-item-inventory.md#gathering-and-construction) when built. Both accept eligible whole items and loose gear under their own trusted capacities/permissions. A stored suit includes its installed module mass and stable identities; worn gear follows [equipment custody](../characters/spacesuit-and-hazards.md#equipment-and-custody). No mandatory specialized drawers, raw-only storage, separate Fabricator input buffer or Core mass-buffer inventory. Retain the distinct player/module UI surfaces, whole-count transfers and exact revision-bound confirmation. See [live panels](../../implementation/current-client-status.md#online-ship-and-inventory-panels).
 
 ## Fabricator and Energy Core material handling
 
-- Fabricator jobs consume/reserve ingredients as **integer grams of raw material** with exact mass conservation. The previous 50 kg / 50 L input limit is now **50 kg only**. Preserve the existing queue, power pauses and output tray contract; E05 integrates the trusted marker-kit count item and atomic tray claim; E06 owns the reachable console.
-- The Energy Core has an independent **50 kg raw-material buffer**, separate from its energy reserve in joules and its maximum generation power in watts. Material conversion is **continuous over time**, pauses when the energy reserve is full, and resumes automatically when space for energy becomes available. Unconverted input is not lost.
-- Core conversion debits whole grams on the shared 60 Hz clock (#875). The E02 contract records the approved starter yields and 10,000 W generation cap. Conversion scheduling is implemented; upgrades remain later work.
-- Each inventory and processing buffer must contribute its contained mass exactly once to ship simulation. Resource weight currently contributes to player payload, and to ship mass when the player is aboard. Registered carried count-item mass contributes through the same payload path; equipped-suit attribution remains pending.
+- [R1 Fabricator/Bench](unified-item-inventory.md#fabricator-and-gear-crafting-bench): source whole recipe counts from carried and eligible same-ship inventories, in approved order, deduct atomically into job custody, one active job and explicit output claim. No accessible raw-input buffer or arbitrary user-held reservation. Powered work pauses on shortage and continues without the player while authority is healthy.
+- [R1 Core](unified-item-inventory.md#energy-core): individual unstacked fuel positions, fixed J/item, highest waiting yield first with stable ties, no preemption, untouched waiting fuel may be withdrawn, active fuel is not withdrawable. Use [live approved fuel values](../navigation/flight-physics-and-power.md#approved-starter-scout-balance-2026-12-23), not historical J/g rates.
+- All cargo, gear and machine custody contribute mass exactly once according to their current holding/consumption rules. Energy is measured in joules and generation/draw in watts.
 
 ## Save format, authority and migration
 
-- The browser's pure `resourceInventory.ts` owns gram-based resource quantities, capacity grams/slots, and count-item stack/mass validation. `resourceSession.ts` owns initial 1 kg/s mining, stable sources, depletion and one atomic save envelope. The current playable HUD shows kg and slots, no litres/volume.
-- The save envelope is **version 6** (`landing-resources:v2`), storing trusted item definitions, grams, slots, count-item map, source remaining grams, identified raw stores, player location, [survival state and launch watermark](../../implementation/browser-survival.md), and one revision. The existing browser storage key is deliberately retained. Previously valid v2 gram saves acquire empty declared stores without changing mass, capacities, location or revision; previously valid v1 whole-litre saves migrate **losslessly** using the old pinned sample densities for one-time conversion; their mined totals and source depletion remain conserved. Unsupported or corrupted saves remain preserved and block writes rather than silently resetting the expedition.
-- The active tab holds an exclusive browser Web Lock; commits use compare-and-replace localStorage before publishing state. Movement checkpoints occur at most once per simulated second and on stop/page-hide. This is browser-local single-writer persistence, **not** future backend authority, anti-cheat security or cloud sync.
+The online server is authoritative for item counts, gear identities, source depletion, inventory/capacity and machine custody. See [backend persistence](../../architecture/backend/backend-persistence-recovery.md#4-critical-operations-commit-and-idempotency) and [R1 legacy compatibility](unified-item-inventory.md#deferred-legacy-compatibility): no import of gram-based legacy saves or local progress into live gameplay, and no rounding, discarding or minting residual mass. Historical local envelopes and raw-gram adapters below remain preserved evidence, not current schema requirements.
 
 ## Future Stasis Pod gear-loss and recoverable-loot boundary
 
-The approved [Stasis Pod and Transfer contract](../characters/stasis-pod-and-transfer.md) affects future server-owned inventories; it is **not implemented** in browser-local `ResourceSession`. Each player character and each ship/module storage compartment has its own **separate inventory document**. All carried raw materials (integer grams), count-item stacks, equipped gear, worn suit and its installed modules are all subject to the same exact-identity loss policy; preserve mass and stack limits.
-
-- **Safe pod logout:** no equipment loss; inventory and suit stay with the living character.
-- **Unsafe exit:** debit all carried contents and worn equipment **exactly once** into a persistent world loot cache at the validated departure frame. **Transfer** through an approved one-hour code does the same before binding/spawning at a friend's pod. No implicit equipment transport to that friend's ship. Ship/module cargo stored separately is unaffected.
-- Under [D1.7](../characters/character-lifecycle-d1.md#d17--primary-items), unique, legendary and mission items are not exceptions: transfer and recover them under R1/D2 like other physical items.
-- The loot cache is an owned persistent world record, not a second free player inventory. Preserve individual suit/module identities, exact resource grams and revision-checked operation receipts. If departure frame or ship-to-wreck reconciliation is unresolved, **fail closed**; do not create or delete mass speculatively.
-- **TBD:** loot recovery/decay/theft rights, unprotected gear stored at a remote ship, exact equipped-suit mass attribution, and frame conversion when a coasting ship is destroyed after departure.
+[D1](../characters/character-lifecycle-d1.md) and [D2](../characters/loot-wreck-recovery-d2.md) own current lifecycle and loot custody. All carried counted stacks and unique equipment, including equipped gear and installed modules, are transferred or retained according to the actual authorized lifecycle event. Preserve exact counts, stable instances, physical mass, frame and committed receipts; do not use gram-quantity balances. Mission items follow D1/D2, not exemptions inferred from a legacy format.
 
 ## Outstanding decisions
 
-- Suit base/expansion slot usage, worn suit payload, swapping locations, actual item weights and default inventory contents beyond the basic suit.
-- Slots versus mass limits for future ship containers where only a weight capacity is currently approved, and weight caps for drawer/module storage.
-- Gear bench, suit/module recipes, authored count-item content, machine transfers and upgrades.
-- Additional Fabricator recipes, longer queues and kit use effects; Core upgrades.
-- Final gathering rates, tools, full catalog/economy balance and high-capacity item stack constraints.
+Use the [pending decision register](../../pending/project-qa.md) and owning R1/progression contracts for remaining catalog, economy, salvage and expansion decisions. Do not revive superseded gram balances, storage types or machine-input buffers to resolve an open tuning question.
+
+> **Historical implementation evidence (pre-R1):** All sections below retain their original local fixture schemas, commands and verification history. Their raw-gram quantities, raw-only storage, legacy rates, future-delivery wording and old item catalogs are not requirements for the live game or fresh counted journeys.
 
 ## Atomic multi-inventory foundation (#783)
 

@@ -35,6 +35,8 @@ original captures and raw state stay in ignored `client/test-results/`/CI artifa
 
 # Browser Core + Fabricator vertical slice — decision contract (E01 / #873, E03 / #875)
 
+> **Inventory scope:** Pre-R1 local gram-based source, transfer, storage and machine evidence on this page is historical or legacy fixture-specific. Live gameplay and fresh local expeditions use [R1 whole items](../specifications/inventory/unified-item-inventory.md); grams represent physical mass only. Do not implement old gram commands or universal kg/s credit in the current game. Preserve the older tests/contracts only for their declared fixture scope.
+
 **Status: Core processing, E05 Fabricator domain and E06 reachable console implemented (#878).** The E02 Core-only values listed immediately below were approved by the owner; issue #874 implements the durable Core buffer/state boundary. The E05 values below were approved separately; E07 marker deployment is approved and implemented. A docs PR alone does not authorize the remaining runtime features.
 
 > **E02 Core-only approval (2026-11-22, #874):** The owner approved the proposed independent `scout:core:fuel` 50,000 g buffer, 2,000,000 J reserve cap, 500,000 J initial reserve for both new and v1–v13 migrated expeditions, biomass 2,000 J/g, mineral 500 J/g, 10,000 W maximum generation, and job draw before conversion in a future single-tick machine loop. Issue #874 ships only the durable fuel account, exact transfers and v14 Core state; it does **not** convert fuel, add UI, gate propulsion or settle Fabricator product/use decisions. The other E01 proposals and TBDs remain pending their respective implementation approvals. The historical v14 accumulator was strictly zero. E03 migrates it to exact 1/60-joule accounting in v15.

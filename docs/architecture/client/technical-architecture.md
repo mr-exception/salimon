@@ -103,6 +103,8 @@ currently retains local simulation and local saves.
 
 ### Browser resource gathering (#757)
 
+Historical local raw-gram implementation evidence; current live and fresh local item quantities follow [R1](../../specifications/inventory/unified-item-inventory.md). Do not use the historical schema, raw-buffer rules or transfer amount form as production requirements.
+
 `resourceInventory.ts` owns exact integer-gram arithmetic, the 10 kg / 12-slot
 player inventory and count-item per-type stack limits. Volume is not a limit.
 `resourceLedger.ts` owns complete source/player/store conservation and exact

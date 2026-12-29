@@ -6,6 +6,8 @@ status: implementation-record
 
 # Playable Scout / planet foundation (#767)
 
+> **Inventory scope:** Pre-R1 local gram-based source, transfer, storage and machine evidence on this page is historical or legacy fixture-specific. Live gameplay and fresh local expeditions use [R1 whole items](../specifications/inventory/unified-item-inventory.md); grams represent physical mass only. Do not implement old gram commands or universal kg/s credit in the current game. Preserve the older tests/contracts only for their declared fixture scope.
+
 > **Predecessor implementation:** The 2026-12-08 [navigation redesign](../specifications/navigation/navigation-design.md) replaces the forward manual-flight and ship-centered camera direction with interactive 3D celestial cartography and physical programs. This document describes the existing browser/fixture, not the new approved target.
 
 Planetary exploration V1 (#847–#853) delivers versioned canonical geology,

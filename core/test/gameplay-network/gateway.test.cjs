@@ -1,13 +1,14 @@
 const assert = require('node:assert/strict')
 const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto')
 const { once } = require('node:events')
-const { createServer } = require('node:http')
+const { createServer, request } = require('node:http')
 const { setTimeout: delay } = require('node:timers/promises')
 const { test } = require('node:test')
 const { MongoClient } = require('mongodb')
 const WebSocket = require('ws')
 const { createRuntimeApp } = require('../../dist/app')
 const { openAccountRepository } = require('../../dist/accounts/repository')
+const { clientAddress } = require('../../dist/admission')
 const { loadConfig } = require('../../dist/config')
 const { attachGameplayGateway } = require('../../dist/gameplay-network/gateway')
 const { decodeGameplayMessage, gameplayPath, gameplaySubprotocol } = require('../../dist/gameplay-network/protocol')
@@ -81,14 +82,15 @@ async function reject(url, token, options, status) {
   ws.terminate()
 }
 
-async function localGateway(t, settings = {}) {
+async function localGateway(t, settings = {}, { authenticate, trustProxy } = {}) {
   const server = createServer()
   const owner = ownerFixture()
   const revoked = new Set()
   const gateway = attachGameplayGateway(server, {
     origins: [origin], limits: { ...limits, ...settings }, authority: owner.authority,
-    authenticate: async token => token.startsWith('session:') && !revoked.has(token)
-      ? { accountId: 'account', sessionId: token, gameplayAccess: true } : null,
+    authenticate: authenticate ?? (async token => token.startsWith('session:') && !revoked.has(token)
+      ? { accountId: 'account', sessionId: token, gameplayAccess: true } : null),
+    ...(trustProxy && { clientAddress: request => clientAddress(request, trustProxy) }),
   })
   t.after(() => new Promise(resolve => {
     gateway.close()
@@ -224,6 +226,134 @@ test('queue, rate and outbound budgets close incompatible or slow consumers', as
     }
   } finally { consumer.ws.resume() }
   assert.equal(await Promise.race([consumer.closed, delay(2500, 'open')]), 1006)
+})
+
+/** Every `account:session` token is its own account, and `held` tokens wait until the test lets them go. */
+function accounts() {
+  const held = new Map()
+  const seen = []
+  return { held, seen, authenticate: async token => {
+    seen.push(token)
+    await held.get(token)?.promise
+    const [accountId, sessionId] = token.split(':')
+    return sessionId ? { accountId, sessionId, gameplayAccess: true } : null
+  } }
+}
+const connected = client => until(() => client.messages.some(message => message.kind === 'snapshot'))
+
+test('waiting authentications have their own places, and a slot is taken until its work ends', async t => {
+  const { held, seen, authenticate } = accounts()
+  for (const name of ['a:1', 'b:1', 'c:1', 'd:1']) held.set(name, Promise.withResolvers())
+  // Each client has an address of its own behind the ingress.
+  const from = address => ({ headers: { 'X-Forwarded-For': address } })
+  const { url } = await localGateway(t, { connections: 1, pendingHandshakes: 3, handshakeMs: 150 },
+    { authenticate, trustProxy: (_, hop) => hop === 0 })
+  const player = open(url, 'player:1', from('192.0.2.9'))
+  await connected(player)
+  const slow = [open(url, 'a:1', from('192.0.2.1')), open(url, 'b:1', from('192.0.2.1'))]
+  await until(() => seen.includes('a:1') && seen.includes('b:1'))
+  await reject(url, 'c:1', from('192.0.2.1'), 429)
+  // A forged first entry does not hide the address that the ingress wrote.
+  await reject(url, 'c:1', from('203.0.113.7, 192.0.2.1'), 429)
+  slow.push(open(url, 'c:1', from('192.0.2.2')))
+  await until(() => seen.includes('c:1'))
+  await reject(url, 'd:1', from('192.0.2.3'), 503)
+  assert.ok(!seen.includes('d:1'))
+  // The deadline ended every waiting socket, but the work behind them still runs.
+  assert.deepEqual(await Promise.all(slow.map(client => client.closed)), [1006, 1006, 1006])
+  await reject(url, 'd:1', from('192.0.2.3'), 503)
+  for (const { resolve } of held.values()) resolve()
+  await delay(20)
+  // Their places are free again. The world is still full, and the player never noticed.
+  await reject(url, 'd:1', from('192.0.2.3'), 503)
+  await reject(url, 'nobody', from('192.0.2.3'), 401)
+  player.ws.send(command('1'))
+  await until(() => player.messages.some(message => message.kind === 'receipt'))
+  // Someone with a place can take it over from another page, also when all places are taken.
+  const again = open(url, 'player:2', from('192.0.2.9'))
+  await connected(again)
+  assert.equal(await player.closed, 1008)
+  assert.equal(again.ws.readyState, WebSocket.OPEN)
+})
+
+test('a client may not try too often, and an invalid upgrade costs no place', async t => {
+  const { seen, authenticate } = accounts()
+  const { url } = await localGateway(t, { pendingHandshakes: 1, handshakesPerClient: 1, attemptsPerClientPerMinute: 4 }, { authenticate })
+  const { hostname, port, pathname } = new URL(url)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const answer = await new Promise((resolve, fail) => request({ hostname, port, path: pathname, headers: { Origin: origin, Connection: 'Upgrade',
+      Upgrade: 'websocket', 'Sec-WebSocket-Protocol': gameplaySubprotocol, Cookie: '__Host-salimon-access=a:1' } }, resolve).on('error', fail).end())
+    assert.equal(answer.statusCode, 400)
+    answer.resume()
+  }
+  const player = open(url, 'a:1')
+  await connected(player)
+  await reject(url, 'nobody', {}, 401)
+  const { ws } = open(url, 'b:1')
+  const [, response] = await once(ws, 'unexpected-response')
+  assert.equal(response.statusCode, 429)
+  assert.ok(Number(response.headers['retry-after']) > 50)
+  response.resume()
+  assert.equal(player.ws.readyState, WebSocket.OPEN)
+  assert.ok(!seen.includes('b:1'))
+})
+
+test('a handshake that was overtaken cannot displace the newer connection', async t => {
+  const { held, authenticate } = accounts()
+  held.set('a:old', Promise.withResolvers())
+  const { url } = await localGateway(t, {}, { authenticate })
+  const old = open(url, 'a:old')
+  const refused = once(old.ws, 'unexpected-response')
+  await delay(30)
+  const current = open(url, 'a:new')
+  await connected(current)
+  held.get('a:old').resolve()
+  const [, response] = await refused
+  assert.equal(response.statusCode, 503)
+  response.resume()
+  current.ws.send(command('1'))
+  await until(() => current.messages.some(message => message.kind === 'receipt'))
+})
+
+test('a new connection does not refill the command budget of its account', async t => {
+  const { url, inputs } = await localGateway(t, { commandsPerSecond: 2 })
+  const first = open(url)
+  await connected(first)
+  first.ws.send(command('1'))
+  first.ws.send(command('2'))
+  await until(() => inputs.length === 2)
+  const second = open(url, 'session:two')
+  await connected(second)
+  second.ws.send(command('1'))
+  assert.equal(await second.closed, 1008)
+  await delay(1000)
+  const third = open(url, 'session:three')
+  await connected(third)
+  third.ws.send(command('1'))
+  await until(() => inputs.length === 3)
+})
+
+test('the heartbeat ends only a connection whose client is gone', async t => {
+  const { url, inputs, setOnAdmit } = await localGateway(t, { heartbeatMs: 120, heartbeatTimeoutMs: 60 }, accounts())
+  const idle = open(url, 'idle:1'), gone = open(url, 'gone:1')
+  await Promise.all([connected(idle), connected(gone)])
+  let connection
+  setOnAdmit(value => { connection = value })
+  gone.ws.send(command('1'))
+  await until(() => inputs.length === 1)
+  gone.ws.pause()
+  await until(() => connection.signal.aborted)
+  assert.equal(connection.signal.reason, 'lost')
+  gone.ws.resume()
+  assert.equal(await gone.closed, 1006)
+  // A stall of Core lets the deadline pass while the answer already waits. That is not the player's fault.
+  for (let round = 0; round < 3; round++) {
+    await delay(130)
+    const until = performance.now() + 90
+    while (performance.now() < until) { /* stalled */ }
+  }
+  await delay(200)
+  assert.equal(idle.ws.readyState, WebSocket.OPEN)
 })
 
 test('compiled Core joins real B1 sessions, trusted ingress and live simulation readiness', { timeout: 15_000 }, async t => {

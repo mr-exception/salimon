@@ -74,7 +74,10 @@ default is `false`. Supply:
   Changing it invalidates outstanding codes and pending operation retries.
 - `GAMEPLAY_SETTINGS`: one JSON object with exactly the sections `epoch`,
   `simulation`, `transport`, `visibility`, `chrony` and `clock`. The accepted fields are listed
-  in the [parser](src/online/runtime-config.ts). There are no defaults. The
+  in the [parser](src/online/runtime-config.ts). Every field needs a value, except the
+  [admission limits](src/gameplay-network/gateway.ts) `pendingHandshakes` (8), `handshakesPerClient` (2), `attemptsPerClientPerMinute` (20),
+  `heartbeatMs` (30000) and `heartbeatTimeoutMs` (10000) of `transport`, which have these defaults. Settings from before them stay
+  valid. An earlier Core refuses settings that name them, so remove them before going back to one. The
   [entry point test](test/online/main.test.cjs) contains a complete fixture, which
   is not a production recommendation. The [proposed private settings](gameplay-settings.example.json) belong to the
   [hosting guide](../docs/architecture/backend/private-launch-hosting.md).
@@ -572,7 +575,7 @@ In Coolify, open **Logs** of the application and look for the last record with `
 | Progress at risk | `core.checkpoint_failed` | How old the last checkpoint is. The world stops at `staleAfterMs` |
 | A player lost the connection | `core.player_disconnected` | `reason` and, for a fault of Core, what it was doing. The browser console shows the same `connectionId` |
 | An action does nothing | `core.request_denied`, `core.request_unavailable` | The rule that refused it, or the state of the world that could not take it |
-| Nobody can join | `core.gameplay_refused` | `cause`, such as `full`, `origin` or an untrusted proxy |
+| Nobody can join | `core.gameplay_refused` | `cause`, such as `full`, `origin`, an untrusted proxy, or `client_rate` when one address tries too often |
 | Sign-in or registration fails | `core.request_failed`, `core.request_refused`, `core.captcha_refused`, `core.captcha_check_failed` | The failed dependency. `codes` are the error codes of Turnstile |
 | The mail application restarts | `core.mail_command_failed` | The `phase` that failed, the `category` and, for the configuration, the `variable` |
 | Mail does not arrive | `core.mail_delivery_failed`, `core.mail_dropped`, `core.mail_unreadable` | The outcome for one `mailId`, which is also the `outbox_id` tag in SES |

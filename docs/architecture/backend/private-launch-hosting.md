@@ -273,6 +273,7 @@ The values that matter most:
 | `simulation.tickDebt` | 15,552,000 | Core can be off for three days |
 | `simulation.leaseMs`, `clockGapMs` | 30 s, 20 s | A shorter lease recovers faster after a crash, but both must outlast the start of a full world |
 | `transport.connections` | 32 | Twice the 16 characters, so that reconnecting players find room |
+| `transport.attemptsPerClientPerMinute` | 20 | Players behind one address share it. The game retries about 8 times in the first minute of an outage |
 | `simulation.queuedCommands` | 128 | Eight commands for each of 16 players |
 | `clock.maxUncertaintyMs` | 500 | More than a healthy server needs, and still within one second |
 

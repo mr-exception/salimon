@@ -18,6 +18,9 @@ test('live gameplay stays off by default and rejects incomplete activation', () 
     ['GAMEPLAY_ENABLED', 'yes'], ['AUTH_ENABLED', 'false'], ['GAMEPLAY_TRANSFER_KEY', 'short'],
     ['GAMEPLAY_SETTINGS', undefined], ['GAMEPLAY_SETTINGS', '{'], ['GAMEPLAY_SETTINGS', JSON.stringify(withoutEpoch)],
     ['GAMEPLAY_SETTINGS', JSON.stringify({ ...settings, transport: { ...transport, connections: '8' } })],
+    ['GAMEPLAY_SETTINGS', JSON.stringify({ ...settings, transport: { ...transport, pendingHandshakes: 0 } })],
+    ['GAMEPLAY_SETTINGS', JSON.stringify({ ...settings, transport: { ...transport, heartbeatMs: 5000, heartbeatTimeoutMs: 5000 } })],
+    ['GAMEPLAY_SETTINGS', JSON.stringify({ ...settings, transport: { ...transport, unknown: 1 } })],
     ['GAMEPLAY_SETTINGS', JSON.stringify({ ...settings, visibility: {} })],
   ]) assert.throws(() => loadGameplayRuntimeConfig({ ...enabled, [variable]: value }), { variable })
 })

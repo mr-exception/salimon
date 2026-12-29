@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, Server } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
+import { clientKeys, windowedCounter, workSlots } from '../admission'
 import { log, occasionalLog } from '../log'
 import { accessCookie, cookie } from '../sessions/controller'
 import {
@@ -40,9 +41,20 @@ export interface GameplayAuthority {
   onPublished?(listener: () => void): () => void
 }
 
+/** Protects the way in. A deployment that names none of these gets these values. */
+export const admissionDefaults = {
+  /** Authentications in progress for new connections. They never take the place of a player. */
+  pendingHandshakes: 8,
+  handshakesPerClient: 2,
+  attemptsPerClientPerMinute: 20,
+  heartbeatMs: 30_000,
+  heartbeatTimeoutMs: 10_000,
+} as const
+
 export interface GameplayTransport {
   readonly authority: GameplayAuthority
-  readonly limits: {
+  readonly limits: Partial<Readonly<Record<keyof typeof admissionDefaults, number>>> & {
+    /** Accounts with a live connection. An account has one. */
     readonly connections: number
     readonly handshakeMs: number
     readonly revalidateMs: number
@@ -58,6 +70,8 @@ type Options = GameplayTransport & {
   readonly origins: readonly string[]
   authenticate(token: string): Promise<Session | null>
   secure?(request: IncomingMessage): boolean
+  /** The address of the client as the trusted ingress reports it. */
+  clientAddress?(request: IncomingMessage): string
 }
 
 type Details = Readonly<Record<string, unknown>>
@@ -68,20 +82,33 @@ interface Peer {
   stop(code: number, reason: string, end?: ConnectionEnd): void
   refresh(): Promise<void>
   refreshSession(): Promise<void>
+  probe(): void
+  /** The order in which connections asked to come in. */
+  readonly attempt: number
 }
+
+/** What one account may send, whichever connection it uses. */
+interface Budget { arrivals: number[]; queued: number }
 
 /** Any version of the browser protocol. Only the current one is served. */
 const versionedSubprotocol = /^salimon\.gameplay\.v\d{1,6}$/
 const maxTimer = 2_147_483_647
-const validLimits = (limits: GameplayTransport['limits']) =>
-  [limits.connections, limits.handshakeMs, limits.revalidateMs, limits.ownerRequestMs, limits.inboundBytes,
-    limits.queuedCommands, limits.commandsPerSecond, limits.outboundBytes].every(
-    value => Number.isSafeInteger(value) && value > 0 && value <= maxTimer)
+/** Complete the limits of a deployment, or return null when they cannot work. */
+export function gatewayLimits(supplied: GameplayTransport['limits']) {
+  const limits = { ...admissionDefaults, ...supplied }
+  const valid = [limits.connections, limits.handshakeMs, limits.revalidateMs, limits.ownerRequestMs, limits.inboundBytes,
+    limits.queuedCommands, limits.commandsPerSecond, limits.outboundBytes, limits.pendingHandshakes, limits.handshakesPerClient,
+    limits.attemptsPerClientPerMinute, limits.heartbeatMs, limits.heartbeatTimeoutMs].every(
+    value => Number.isSafeInteger(value) && value > 0 && value <= maxTimer) &&
+    limits.handshakesPerClient <= limits.pendingHandshakes && limits.heartbeatTimeoutMs < limits.heartbeatMs
+  return valid ? limits : null
+}
 
-function rejectUpgrade(socket: Duplex, status: 400 | 401 | 403 | 404 | 503) {
+function rejectUpgrade(socket: Duplex, status: 400 | 401 | 403 | 404 | 429 | 503, retryAfterMs?: number) {
   if (socket.destroyed) return
   socket.once('error', () => socket.destroy())
-  socket.end('HTTP/1.1 ' + status + ' Request rejected\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+  socket.end('HTTP/1.1 ' + status + ' Request rejected\r\nConnection: close\r\nContent-Length: 0\r\n' +
+    (retryAfterMs === undefined ? '' : 'Retry-After: ' + Math.ceil(retryAfterMs / 1000) + '\r\n') + '\r\n')
 }
 
 function messageText(data: RawData) {
@@ -91,14 +118,23 @@ function messageText(data: RawData) {
 
 /** B1 authenticates the opaque session. The region owner resolves all gameplay authority. */
 export function attachGameplayGateway(server: Server, options: Options) {
-  const limits = { ...options.limits }
-  if (!validLimits(limits) || !options.origins.length || options.origins.some(origin => new URL(origin).origin !== origin)) {
+  const limits = gatewayLimits(options.limits)
+  if (!limits || !options.origins.length || options.origins.some(origin => new URL(origin).origin !== origin)) {
     throw Error('Invalid gameplay WebSocket configuration')
   }
+  return openGateway(server, options, limits)
+}
+
+function openGateway(server: Server, options: Options, limits: NonNullable<ReturnType<typeof gatewayLimits>>) {
   const origins = new Set(options.origins)
   const sockets = new WebSocketServer({ noServer: true, maxPayload: limits.inboundBytes, perMessageDeflate: false })
   const peers = new Map<string, Peer>()
   const handshakes = new Set<Duplex>()
+  const budgets = new Map<string, Budget>()
+  const clientKey = clientKeys()
+  const attempts = windowedCounter(limits.attemptsPerClientPerMinute, 60_000)
+  const pending = workSlots(limits.pendingHandshakes, limits.handshakesPerClient)
+  let lastAttempt = 0
   const logRefusal = occasionalLog()
   let closing = false
 
@@ -109,7 +145,26 @@ export function attachGameplayGateway(server: Server, options: Options) {
     }
   }
 
-  function connect(socket: WebSocket, session: Session, token: string) {
+  /** The budget outlives a connection for as long as it limits anything. */
+  function budgetOf(accountId: string) {
+    const now = performance.now()
+    for (const [id, { arrivals, queued }] of budgets) {
+      if (!peers.has(id) && !queued && !arrivals.some(time => now - time < 1000)) budgets.delete(id)
+    }
+    let budget = budgets.get(accountId)
+    if (!budget) budgets.set(accountId, budget = { arrivals: [], queued: 0 })
+    return budget
+  }
+
+  /** Say goodbye, but do not wait long for a client that does not answer. */
+  function closeSocket(socket: WebSocket, code: number, reason: string) {
+    socket.close(code, reason)
+    const timer = setTimeout(() => socket.terminate(), limits.heartbeatTimeoutMs)
+    timer.unref()
+    socket.once('close', () => clearTimeout(timer))
+  }
+
+  function connect(socket: WebSocket, session: Session, token: string, attempt: number) {
     const abort = new AbortController()
     const { accountId, sessionId } = session
     const connectionId = randomUUID()
@@ -117,8 +172,8 @@ export function attachGameplayGateway(server: Server, options: Options) {
     const current = () => !abort.signal.aborted && peers.get(accountId) === peer && socket.readyState === WebSocket.OPEN
     const connection = { accountId, sessionId, connectionId, signal: abort.signal, current }
     let previousSequence = 0n
-    let arrivals: number[] = []
-    let queued = 0
+    const budget = budgetOf(accountId)
+    let silence: ReturnType<typeof setTimeout> | undefined
     let commands = Promise.resolve()
     let check: Promise<boolean> | undefined
     let snapshot: Promise<void> | undefined
@@ -133,13 +188,30 @@ export function attachGameplayGateway(server: Server, options: Options) {
           ...details, connectedMs: Math.round(performance.now() - connectedAt), sequence: String(previousSequence) }, error)
       }
       if (peers.get(accountId) === peer) peers.delete(accountId)
+      clearTimeout(silence)
       abort.abort(end)
     }
 
     function stop(code: number, reason: string, end: ConnectionEnd = 'lost', details?: Details, error?: unknown) {
       detach(end, reason, details, error)
-      socket.close(code, reason)
+      closeSocket(socket, code, reason)
     }
+
+    /** Ask whether the client is still there. Browsers answer by themselves. */
+    function probe() {
+      if (!current() || silence) return
+      socket.ping()
+      silence = setTimeout(() => {
+        // After a stall of Core this timer runs before the answers that already arrived are read, so read them first.
+        setImmediate(() => {
+          if (!silence || !current()) return
+          detach('lost', 'Player stopped answering', { allowedMs: limits.heartbeatTimeoutMs })
+          socket.terminate()
+        })
+      }, limits.heartbeatTimeoutMs)
+      silence.unref()
+    }
+    socket.on('pong', () => { clearTimeout(silence); silence = undefined })
 
     socket.on('close', code => detach('lost', 'Connection closed', { code }))
     socket.on('error', error => { detach('lost', 'Connection failed', {}, error); socket.terminate() })
@@ -212,7 +284,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
       })().catch(error => { if (current()) unavailable({ during: 'observe' }, error) }).finally(() => { snapshot = undefined })
     }
 
-    const peer = { refresh, stop, refreshSession: async () => { await authorize() } }
+    const peer = { attempt, refresh, stop, probe, refreshSession: async () => { await authorize() } }
     const replaced = peers.get(accountId)
     peers.set(accountId, peer)
     replaced?.stop(1008, 'Session replaced')
@@ -223,9 +295,9 @@ export function attachGameplayGateway(server: Server, options: Options) {
     socket.on('message', (data, binary) => {
       if (!current()) return
       const now = performance.now()
-      arrivals = arrivals.filter(time => now - time < 1000)
-      if (binary || queued >= limits.queuedCommands || arrivals.length >= limits.commandsPerSecond) {
-        stop(1008, 'Gameplay input limit', 'lost', { cause: binary ? 'binary' : queued >= limits.queuedCommands ? 'queue' : 'rate' })
+      budget.arrivals = budget.arrivals.filter(time => now - time < 1000)
+      if (binary || budget.queued >= limits.queuedCommands || budget.arrivals.length >= limits.commandsPerSecond) {
+        stop(1008, 'Gameplay input limit', 'lost', { cause: binary ? 'binary' : budget.queued >= limits.queuedCommands ? 'queue' : 'rate' })
         return
       }
       let command: GameplayCommand
@@ -238,8 +310,8 @@ export function attachGameplayGateway(server: Server, options: Options) {
         stop(1008, 'Invalid gameplay input', 'lost', {}, error)
         return
       }
-      arrivals.push(now)
-      queued++
+      budget.arrivals.push(now)
+      budget.queued++
       commands = commands.then(async () => {
         if (!await authorize()) return
         const outcome = command.intent.kind === 'sync' ? 'accepted' : await bounded(() => options.authority.admit(connection, command))
@@ -250,13 +322,20 @@ export function attachGameplayGateway(server: Server, options: Options) {
           ...(command.operationId === undefined ? {} : { operationId: command.operationId }), ...(result && { result }) }) && status === 'accepted') {
           await refresh()
         }
-      }).catch(error => { if (current()) unavailable({ during: 'command', intent: command.intent.kind }, error) }).finally(() => { queued-- })
+      }).catch(error => { if (current()) unavailable({ during: 'command', intent: command.intent.kind }, error) }).finally(() => { budget.queued-- })
     })
   }
 
   async function upgrade(request: IncomingMessage, socket: Duplex, head: Buffer) {
     if (request.url !== gameplayPath) {
       if (server.listenerCount('upgrade') === 1) rejectUpgrade(socket, 404)
+      return
+    }
+    const client = clientKey(options.clientAddress?.(request) ?? request.socket.remoteAddress ?? '')
+    const waitMs = attempts.take(client)
+    if (waitMs) {
+      logRefusal('client_rate', 'warn', 'core.gameplay_refused', { status: 429, cause: 'client_rate' })
+      rejectUpgrade(socket, 429, waitMs)
       return
     }
     if (options.secure?.(request) === false || typeof request.headers.origin !== 'string' || !origins.has(request.headers.origin)) {
@@ -270,33 +349,55 @@ export function attachGameplayGateway(server: Server, options: Options) {
       rejectUpgrade(socket, 400)
       return
     }
-    if (closing || !authorityReady() || sockets.clients.size + handshakes.size >= limits.connections) {
-      const cause = closing ? 'closing' : sockets.clients.size + handshakes.size >= limits.connections ? 'full' : 'owner_not_ready'
-      logRefusal(cause, 'warn', 'core.gameplay_refused', { status: 503, cause, connections: sockets.clients.size })
+    // Sockets that are closing outlive their player for a moment. They are bounded as well.
+    const crowded = sockets.clients.size >= 2 * limits.connections + limits.pendingHandshakes
+    if (closing || crowded || !authorityReady()) {
+      const cause = closing ? 'closing' : crowded ? 'sockets' : 'owner_not_ready'
+      logRefusal(cause, 'warn', 'core.gameplay_refused', { status: 503, cause, connections: peers.size })
       rejectUpgrade(socket, 503)
       return
     }
     const token = cookie({ headers: request.headers, ip: '' }, accessCookie)
     if (!token) { rejectUpgrade(socket, 401); return }
+    const release = pending.take(client)
+    if (typeof release === 'string') {
+      const status = release === 'key' ? 429 : 503, cause = release === 'key' ? 'client_handshakes' : 'handshakes'
+      logRefusal(cause, 'warn', 'core.gameplay_refused', { status, cause, pending: pending.used() })
+      rejectUpgrade(socket, status, limits.handshakeMs)
+      return
+    }
+    const attempt = ++lastAttempt
 
     const onSocketError = () => socket.destroy()
     socket.on('error', onSocketError)
     socket.pause()
     handshakes.add(socket)
+    const deadline = performance.now() + limits.handshakeMs
     const timeout = setTimeout(() => socket.destroy(), limits.handshakeMs)
     try {
+      // The deadline ends the socket. The slot stays taken until the database has answered, so abandoned work stays bounded.
       const session = await options.authenticate(token)
+      if (performance.now() >= deadline) socket.destroy()
       if (socket.destroyed || closing) return
       if (!session?.gameplayAccess) { rejectUpgrade(socket, 401); return }
       if (!authorityReady()) { rejectUpgrade(socket, 503); return }
+      if (requested === gameplaySubprotocol) {
+        const existing = peers.get(session.accountId)
+        const cause = existing ? existing.attempt > attempt && 'overtaken' : peers.size >= limits.connections && 'full'
+        if (cause) {
+          logRefusal(cause, 'warn', 'core.gameplay_refused', { status: 503, cause, connections: peers.size })
+          rejectUpgrade(socket, 503)
+          return
+        }
+      }
       sockets.handleUpgrade(request, socket, head, client => {
         // A browser cannot read why an upgrade was refused, so an outdated page is told by a close reason.
         // It never becomes the account's connection, so it cannot replace a current page.
-        if (requested === gameplaySubprotocol) connect(client, session, token)
+        if (requested === gameplaySubprotocol) connect(client, session, token, attempt)
         else {
           logRefusal('version', 'warn', 'core.gameplay_refused', { cause: 'version', requested, served: gameplaySubprotocol })
           client.on('error', () => client.terminate())
-          client.close(1008, unsupportedVersion)
+          closeSocket(client, 1008, unsupportedVersion)
         }
         socket.resume()
       })
@@ -305,6 +406,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
       rejectUpgrade(socket, 503)
     } finally {
       clearTimeout(timeout)
+      release()
       handshakes.delete(socket)
       socket.off('error', onSocketError)
     }
@@ -314,6 +416,8 @@ export function attachGameplayGateway(server: Server, options: Options) {
   const unsubscribe = options.authority.onPublished?.(publish)
   const revalidation = setInterval(() => { for (const peer of peers.values()) void peer.refreshSession() }, limits.revalidateMs)
   revalidation.unref()
+  const heartbeat = setInterval(() => { for (const peer of peers.values()) peer.probe() }, limits.heartbeatMs)
+  heartbeat.unref()
   server.on('upgrade', upgrade)
   return {
     publish,
@@ -322,6 +426,7 @@ export function attachGameplayGateway(server: Server, options: Options) {
       closing = true
       unsubscribe?.()
       clearInterval(revalidation)
+      clearInterval(heartbeat)
       server.off('upgrade', upgrade)
       for (const socket of handshakes) socket.destroy()
       for (const peer of peers.values()) peer.stop(1001, 'Core shutting down', 'outage')

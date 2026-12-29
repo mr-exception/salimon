@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { createConnection, Schema, type Connection, type ClientSession } from 'mongoose'
 import type { CoreConfig } from '../config'
 import { normalizeEmail, normalizeUsername, utcClock, verificationDeadline, type Clock } from './lifecycle'
+import { releaseExpired } from './provisional'
 
 const id = { type: String, required: true, default: () => randomUUID() } as const
 const ref = { type: String, required: true } as const
@@ -21,6 +22,7 @@ function repositories(connection: Connection) {
   accounts.index({ emailKey: 1 }, { name: 'v1_email_unique', unique: true })
   accounts.index({ nextVerificationReminderAt: 1 }, { name: 'v4_verification_reminder_due', sparse: true })
   accounts.index({ status: 1, deletionDeadline: 1 }, { name: 'v1_deletion_due' })
+  accounts.index({ emailVerifiedAt: 1, verificationDeadline: 1 }, { name: 'v7_unverified_expiry' })
 
   const identities = new Schema({ _id: id, accountId: ref, issuer: ref, subject: ref, createdAt: date }, options)
   identities.index({ issuer: 1, subject: 1 }, { name: 'v1_provider_subject_unique', unique: true })
@@ -170,6 +172,7 @@ export async function openAccountRepository(
       const usernameKey = normalizeUsername(input.username)
       const emailKey = normalizeEmail(input.email)
       const createdAt = clock.now()
+      await releaseExpired(models, usernameKey, emailKey, createdAt, session)
       await models.reservations.create([{ _id: usernameKey }], { session })
       const [account] = await models.accounts.create([{
         username: input.username, usernameKey, emailKey, createdAt, verificationDeadline: verificationDeadline(createdAt),

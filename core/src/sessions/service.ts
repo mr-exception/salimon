@@ -1,7 +1,7 @@
 import type { ClientSession } from 'mongoose'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { hash } from '@node-rs/argon2'
-import { accountEligibility, normalizeEmail, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
+import { accessibleAccount, accountEligibility, normalizeEmail, normalizeUsername, utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
 import { accessTokens } from '../auth/access-token'
@@ -41,7 +41,7 @@ export async function accountSessions(options: SessionOptions) {
     return refreshFormat.test(csrf) && timingSafeEqual(Buffer.from(csrfFor(id)), Buffer.from(csrf))
   }
   const liveSession = (now: Date) => ({ revokedAt: null, expiresAt: { $gt: now } })
-  const activeAccount = (id: string) => ({ _id: id, status: 'active' as const })
+  const activeAccount = (id: string) => ({ _id: id, ...accessibleAccount(clock.now()) })
   const credentials = (accountId: string, sessionId: string, refresh: string) => ({
     access: jwt.sign(accountId, sessionId), refresh, csrf: csrfFor(sessionId),
   })
@@ -100,7 +100,7 @@ export async function accountSessions(options: SessionOptions) {
       if (!(await abuse.take('login', 'ip', ip, [60, 60_000])).allowed ||
           !(await abuse.take('login', 'identifier', normalized, [20, 15 * 60_000])).allowed) return null
       const account = await accounts.findOne(filter).select('+passwordHash').lean()
-      const eligible = account && account.status === 'active' && !!account.passwordHash
+      const eligible = account && accountEligibility(account, clock.now()).accountAccess && !!account.passwordHash
       const gate = eligible ? await abuse.take('login', 'account', account._id) : null
       const allowed = gate?.allowed && (!gate.challenge || await validateCaptcha(captcha, 'login', ip))
       const valid = await verifyPassword(allowed ? account?.passwordHash ?? dummy : dummy, password)

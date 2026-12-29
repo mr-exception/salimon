@@ -1,4 +1,4 @@
-import { utcClock, type Clock } from '../accounts/lifecycle'
+import { accessibleAccount, utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { authAbuse } from '../auth/abuse'
 import { actionTokens, hashToken } from '../auth/tokens'
@@ -19,7 +19,7 @@ export function accountEmailChanges(
   const liveSession = (context: Context, now: Date) => ({
     _id: context.sessionId, accountId: context.accountId, revokedAt: null, expiresAt: { $gt: now },
   })
-  const activeAccount = (context: Context) => ({ _id: context.accountId, status: 'active' as const })
+  const activeAccount = (context: Context) => ({ _id: context.accountId, ...accessibleAccount(clock.now()) })
 
   return {
     async request(context: Context & { authenticatedAt: Date }, proposedAddress: string, ip: string) {

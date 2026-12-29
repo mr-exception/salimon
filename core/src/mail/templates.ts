@@ -3,9 +3,16 @@ const templates = {
   reset: ['Reset your Salimon password', 'Reset your password'],
   'email-change': ['Confirm your Salimon email change', 'Confirm your email change'],
   reactivation: ['Recover your Salimon account', 'Recover your account'],
+  'email-reclaim': ['Free your email address for a new Salimon account', 'Free this email address'],
 } as const
 
 export type ActionMailKind = keyof typeof templates
+/** What a player should know before opening the link. */
+const explanations: Partial<Record<ActionMailKind, string>> = {
+  verification: 'Sign in to your account in the same browser to finish.',
+  'email-reclaim': 'Someone asked for a new account with this address, but an account that was never verified holds it. If that account is yours, ' +
+    'sign in to it and verify your email instead. Freeing the address ends that account and its game for good.',
+}
 const accountSecuritySubjects = {
   'suspicious-login': 'A Salimon sign-in required an extra security check',
   'provider-linked': 'A sign-in provider was linked to your Salimon account',
@@ -49,9 +56,10 @@ export function renderMail(kind: ActionMailKind, url: string) {
   if (!Object.hasOwn(templates, kind)) throw new Error('Invalid mail kind')
   const [subject, action] = templates[kind]
   const href = parsed.href.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const explanation = explanations[kind]
   return {
     subject,
-    text: `${action}: ${parsed.href}\n\nIf you did not request this, you can ignore this message.`,
-    html: `<p><a href="${href}">${action}</a></p><p>If you did not request this, you can ignore this message.</p>`,
+    text: `${action}: ${parsed.href}\n\n${explanation ? explanation + '\n\n' : ''}If you did not request this, you can ignore this message.`,
+    html: `<p><a href="${href}">${action}</a></p>${explanation ? `<p>${explanation}</p>` : ''}<p>If you did not request this, you can ignore this message.</p>`,
   }
 }

@@ -7,12 +7,12 @@ type Models = Awaited<ReturnType<typeof openAccountRepository>>['models']
 const minute = 60_000
 const lifetimes = {
   verification: 24 * 60 * minute, reset: 30 * minute, 'email-change': 60 * minute,
-  reactivation: 60 * minute, 'google-registration': 15 * minute,
+  reactivation: 60 * minute, 'email-reclaim': 60 * minute, 'google-registration': 15 * minute,
   'provider-link': 10 * minute, 'recent-auth': 10 * minute,
 } as const
 
 type Binding =
-  | { purpose: 'verification' | 'reactivation' | 'reset'; accountId: string; addressKey: string }
+  | { purpose: 'verification' | 'reactivation' | 'reset' | 'email-reclaim'; accountId: string; addressKey: string }
   | { purpose: 'email-change'; accountId: string; addressKey: string; sessionId: string }
   | { purpose: 'provider-link' | 'recent-auth'; accountId: string; sessionId: string }
   | { purpose: 'google-registration'; addressKey: string; sessionId: string }
@@ -26,7 +26,7 @@ function scope(binding: Binding) {
   const sessionId = 'sessionId' in binding ? binding.sessionId : null
   if (!Object.hasOwn(lifetimes, binding.purpose) ||
     (binding.purpose !== 'google-registration' && !accountId) ||
-    (['verification', 'reset', 'email-change', 'reactivation', 'google-registration'].includes(binding.purpose) && !addressKey) ||
+    (['verification', 'reset', 'email-change', 'reactivation', 'google-registration', 'email-reclaim'].includes(binding.purpose) && !addressKey) ||
     (['email-change', 'provider-link', 'recent-auth', 'google-registration'].includes(binding.purpose) && !sessionId)) {
     throw new Error('Invalid action token binding')
   }

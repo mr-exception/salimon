@@ -15,6 +15,10 @@ export const UpgradeIcon = () => <Icon><path d="M5 12l7-7 7 7M5 19l7-7 7 7" /></
 export const ShieldIcon = () => <Icon><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4" /></Icon>
 export const MineralIcon = () => <Icon><path d="M9 21L5 12l4-7 4 7-1 9zM13 12l3-4 4 5-3 8h-5M5 12h8" /></Icon>
 export const PersonIcon = () => <Icon><circle cx="12" cy="8" r="4" /><path d="M5 21v-2a5 5 0 015-5h4a5 5 0 015 5v2" /></Icon>
+export const NotebookIcon = () => <Icon><path d="M7 3h12v18H7zM4 7h5M4 12h5M4 17h5M12 8h4M12 12h4" /></Icon>
+export const NoteIcon = () => <Icon><path d="M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4" /></Icon>
+export const MarkerIcon = () => <Icon><path d="M7 21V3l11 4.5-11 4.5M4 21h6" /></Icon>
+export const PlaceIcon = () => <Icon><path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></Icon>
 export const SuitIcon = () => <Icon><path d="M8 9V7a4 4 0 018 0v2a4 4 0 01-8 0zM9 12l-4 2v5h2v2h10v-2h2v-5l-4-2M10 16h4" /></Icon>
 export const BoxIcon = () => <Icon><path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8" /></Icon>
 export const SlotIcon = () => <Icon><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /></Icon>

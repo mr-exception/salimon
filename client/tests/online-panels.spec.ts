@@ -1596,8 +1596,18 @@ test('the notebook records, searches and names, and deploys only a reviewed spot
   await expect(notes.getByRole('listitem')).toHaveCount(2)
   await notebook.getByLabel('Search notes').fill('camp')
   await expect(notes.getByRole('listitem')).toHaveText([/Quiet hollow.*pilot note.*Flat enough/])
-  await notebook.getByText('Visited regions (1)').click()
-  await expect(notebook.getByText('Region 0 / 0 · latest')).toBeVisible()
+  await expect(notebook).toContainText('2 / 256')
+  await notebook.getByLabel('Search notes').fill('ridge')
+  await expect(notebook.getByText('Nothing here matches this search.')).toBeVisible()
+  // Another list starts without the search, and the arrow keys move between them.
+  const tab = (name: string) => notebook.getByRole('tab', { name, exact: true })
+  await tab('Notes').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(tab('Regions')).toBeFocused()
+  await expect(notebook.getByLabel('Search regions')).toHaveValue('')
+  await expect(notebook.getByRole('list', { name: 'Visited regions, latest first' }).getByRole('listitem')).toHaveText([/Region 0 \/ 0.*Latest/])
+  await page.keyboard.press('ArrowRight')
+  await expect(notebook.getByText('You have not deployed a marker.')).toBeVisible()
 
   // A step, a changed load, Escape and Cancel all end the review, and nothing was asked.
   const deploy = notebook.getByRole('button', { name: 'Deploy field marker' }), confirm = notebook.getByRole('button', { name: 'Confirm deployment' })
@@ -1609,7 +1619,7 @@ test('the notebook records, searches and names, and deploys only a reviewed spot
     () => notebook.getByRole('button', { name: 'Cancel deployment' }).click(),
   ]) {
     await deploy.click()
-    await expect(confirm).toBeVisible()
+    await expect(notebook.getByRole('group', { name: /cannot be taken back/ })).toBeFocused()
     await interrupt()
     await expect(confirm).toHaveCount(0)
     await expect(notebook).toBeVisible()
@@ -1623,7 +1633,7 @@ test('the notebook records, searches and names, and deploys only a reviewed spot
   await expect(feedback(page)).toHaveText(/Connection lost/)
   await page.evaluate(() => window.server.reconnect())
   await expect(feedback(page)).toHaveText('Field marker deployed.')
-  await expect(notebook.getByText('You carry 1 kit.')).toBeVisible()
+  await expect(notebook.getByRole('list', { name: 'Marker kits' })).toContainText('1 carried')
   await expect(notebook.getByText('One of your markers already stands here.')).toBeVisible()
 
   const marker = notebook.getByRole('list', { name: 'Your field markers' }).getByRole('listitem')
@@ -1631,8 +1641,10 @@ test('the notebook records, searches and names, and deploys only a reviewed spot
   await marker.getByLabel('New name').fill('Base')
   await marker.getByRole('button', { name: 'Save name' }).click()
   await expect(marker).toContainText('Base')
+  await expect(marker.getByRole('button', { name: 'Rename' })).toBeFocused()
   await marker.getByRole('button', { name: 'Guide me' }).click()
   await expect(marker.getByRole('button', { name: 'Stop guidance' })).toBeVisible()
+  await expect(marker).toContainText('You are at the marker.')
   await expect.poll(() => page.evaluate(() => window.server.followed)).toMatch(/^marker:/)
 
   // Aboard there is nothing to mark, and the records stay readable.
@@ -1643,6 +1655,100 @@ test('the notebook records, searches and names, and deploys only a reviewed spot
   await page.screenshot({ path: info.outputPath('notebook-420x800.png') })
   await page.keyboard.press('Escape')
   await expect(notebook).toHaveCount(0)
+})
+
+test('the notebook says what is missing, refused or full', async ({ page }) => {
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Open notebook' }).click()
+  const notebook = page.getByRole('dialog', { name: 'Field notebook' }), mark = notebook.getByRole('button', { name: 'Mark current location' })
+  await mark.click()
+  await expect(notebook.getByRole('listitem').filter({ hasText: 'Field location' })).toBeVisible()
+  // Another character starts with nothing of the last one, also while its own notebook is still on the way.
+  await page.evaluate(() => {
+    const { server } = window, ask = server.ask.bind(server)
+    let answer = () => {}
+    const asked = new Promise<void>(resolve => { answer = resolve })
+    server.ask = async intent => { await asked; return ask(intent) }
+    Object.assign(window, { answer })
+    server.characterId = 'run-2'
+    server.marks = { revision: 0, entries: [] }
+    server.publish()
+  })
+  await expect(notebook.getByText('Reading your notebook.')).toBeVisible()
+  await expect(notebook.getByText('Field location')).toHaveCount(0)
+  await page.evaluate(() => { window.server.disconnect() })
+  await expect(notebook.getByText('Your notebook is not read yet.')).toBeVisible()
+  await expect(mark).toBeDisabled()
+  await page.evaluate(() => { (window as unknown as { answer: () => void }).answer(); window.server.reconnect() })
+  await expect(notebook.getByText('Nothing recorded yet.')).toBeVisible()
+  await expect(notebook.getByText('Carry a field marker kit first.')).toBeVisible()
+  await expect(notebook.getByRole('list', { name: 'Marker kits' })).toContainText('0 carried')
+
+  // A marker that changed elsewhere keeps the name that the server has.
+  await page.evaluate(() => {
+    const { server } = window
+    server.markers = { revision: 1, entries: [{ id: 'marker:far', revision: '0', name: 'Far camp', position: [90, 2_741_085, 18] }] }
+    server.publish()
+  })
+  await notebook.getByRole('tab', { name: 'Markers' }).click()
+  const marker = notebook.getByRole('list', { name: 'Your field markers' }).getByRole('listitem')
+  await marker.getByRole('button', { name: 'Rename' }).click()
+  await marker.getByLabel('New name').fill(' ')
+  await expect(marker.getByText('Enter a marker name.')).toBeVisible()
+  await marker.getByRole('button', { name: 'Keep name' }).click()
+  await expect(marker).toContainText('Far camp')
+  await marker.getByRole('button', { name: 'Rename' }).click()
+  await marker.getByLabel('New name').fill('Lost camp')
+  await page.evaluate(() => { const { server } = window; server.markers = { ...server.markers, entries: server.markers.entries.map(entry => ({ ...entry, revision: '7' })) } })
+  await marker.getByRole('button', { name: 'Save name' }).click()
+  await expect(feedback(page)).toHaveText(/^Error: /)
+  await expect(marker).toContainText('Far camp')
+
+  await page.evaluate(() => {
+    const { server } = window
+    server.marks = { revision: 9, entries: Array.from({ length: 256 }, (_, i) => ({ id: `mark:v1:${i}`, landmarkId: null, provenance: 'user-note' as const, name: `Spot ${i}`, note: 'Seen', position: [i, 2_741_085, 18] as const })) }
+    server.publish()
+  })
+  await expect(notebook.getByText('Your notebook is full (256 records).').first()).toBeVisible()
+  await expect(mark).toBeDisabled()
+})
+
+test('the notebook keeps entry and lists side by side at every desktop size', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [[960, 600], [1280, 720], [1920, 1080]] as const) for (const scale of ['100', '125']) {
+    await page.setViewportSize({ width, height })
+    await page.goto(url)
+    await page.evaluate(scale => {
+      const { server } = window, notes = [['Quiet hollow', 'Flat enough for a camp'], ['Mineral outcrop', ''], ['North ridge', 'Wind picks up after dusk'], ['Field location', '']] as const
+      document.querySelector<HTMLElement>('main')!.dataset.uiScale = scale
+      server.goods = { ...server.goods, inventory: { ...server.goods.inventory, items: { 'field-marker-kit:v1': 2 } } }
+      server.marks = { revision: 1, entries: Array.from({ length: 24 }, (_, i) => { const [name, note] = notes[i % 4]!; return { id: `mark:v1:${i}`, landmarkId: null, name, note,
+        provenance: note ? 'user-note' as const : i % 4 === 1 ? 'known-physical-source' as const : 'personally-observed-estimate' as const, position: [i, 2_741_085, 18] as const } }) }
+      server.markers = { revision: 1, entries: [{ id: 'marker:a', revision: '0', name: 'North camp', position: [90, 2_741_085, 18] }, { id: 'marker:b', revision: '0', name: 'Water', position: [10, 2_741_085, 18] }] }
+      server.publish()
+    }, scale)
+    await page.getByRole('button', { name: 'Open notebook' }).click()
+    const notebook = page.getByRole('dialog', { name: 'Field notebook' }), where = `${width} at ${scale}`
+    const entries = notebook.getByRole('tabpanel')
+    await expect(entries.getByRole('listitem')).toHaveCount(24)
+    const fit = await notebook.evaluate(dialog => {
+      const box = dialog.getBoundingClientRect(), content = dialog.querySelector('.ui-dialog-content')!
+      return { inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, sideways: content.scrollWidth - content.clientWidth,
+        columns: new Set([...dialog.querySelectorAll('.ui-column')].map(column => Math.round(column.getBoundingClientRect().left))).size }
+    })
+    expect(fit, where).toEqual({ inside: true, sideways: 0, columns: width === 960 && scale === '125' ? 1 : 2 })
+    await page.screenshot({ path: info.outputPath(`notebook-${width}-${scale}.png`) })
+    // The keyboard reaches a list that scrolls by itself.
+    await entries.focus()
+    await page.keyboard.press('End')
+    await expect(entries.getByRole('listitem').last(), where).toBeInViewport()
+    await notebook.getByRole('tab', { name: 'Markers' }).click()
+    await entries.getByRole('button', { name: 'Guide me' }).first().click()
+    await expect(entries.getByRole('listitem').first()).toContainText('You are at the marker.')
+    await notebook.getByRole('button', { name: 'Deploy field marker' }).click()
+    await expect(notebook.getByRole('button', { name: 'Confirm deployment' }), where).toBeInViewport()
+    await page.screenshot({ path: info.outputPath(`notebook-review-${width}-${scale}.png`) })
+  }
 })
 
 test('the locker takes its materials, gives them back until it has all, and opens once it stands', async ({ page }, info) => {

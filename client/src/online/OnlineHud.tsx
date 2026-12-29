@@ -5,16 +5,14 @@ import { MAX_HEALTH } from '../../../core/src/survival/survival.ts'
 import { formatCargoKilograms } from '../metricFormat.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { Button, KeyHint, Meter, Progress } from '../ui/primitives.tsx'
-import { assessHazardProtection, temperatureHazardRate } from '../hazardProtection.ts'
-import { gearName, inventoryOf, itemName, wholeHp } from './cargo.ts'
-import { conditionsOf, wornModules } from './condition.ts'
+import { gearName, itemName, wholeHp } from './cargo.ts'
+import { conditionsOf, protectionOutside, wornModules } from './condition.ts'
 import type { OwnState } from './panelServer.ts'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
 
 /** Conditions outside, and what the worn suit does against them. */
 function Surroundings({ climate, exposure, cargo }: Pick<OwnState, 'climate' | 'exposure' | 'cargo'>) {
-  const rows = climate ? assessHazardProtection({ temperature: temperatureHazardRate(climate.temperatureC), radiation: climate.radiation, poison: climate.toxicity },
-    cargo && inventoryOf(cargo).equipment).filter(({ incoming }) => incoming) : []
+  const rows = protectionOutside({ climate, cargo })
   return <>
     {climate && <p>Outside: {climate.temperatureC}°C{climate.radiation > 0 && ` · Radiation ${climate.radiation} HP/s`}{climate.toxicity > 0 && ` · Poison ${climate.toxicity} HP/s`}</p>}
     {rows.length > 0 && <ul className="suit-exposure" aria-label="Suit protection outside">

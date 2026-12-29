@@ -112,7 +112,7 @@ requirements, not playable behavior. “Decision pending” identifies missing r
 [#1218](https://github.com/mr-exception/salimon/issues/1218) moves the panels to the live server. The shipped client
 opens the online versions. The local panels and saves exist only in the development and test build.
 
-The owner-approved [chamfered equipment presentation direction](../specifications/experience/hud-ui-style-guide.md#owner-approved-stasis-pod-reference-and-shared-layout-direction-2026-12-29) is a visual refactor without new requests. Its [shared frames and controls](../specifications/experience/hud-ui-style-guide.md#industrial-panel-primitives-1436) are delivered, so every equipment dialog below has the chamfered shell and buttons. The Stasis Pod has its [approved two-column layout](../specifications/experience/hud-ui-style-guide.md#stasis-pod-layout-1437), and its repair and upgrade section is shared with the Energy Core, the cockpit and Scout Storage. The new layouts of the other panels are not delivered. The table below remains the live functional inventory; the local gram-transfer panel, panoramic sensor and jump-drive fixture are not online redesign targets.
+The owner-approved [chamfered equipment presentation direction](../specifications/experience/hud-ui-style-guide.md#owner-approved-stasis-pod-reference-and-shared-layout-direction-2026-12-29) is a visual refactor without new requests. Its [shared frames and controls](../specifications/experience/hud-ui-style-guide.md#industrial-panel-primitives-1436) are delivered, so every equipment dialog below has the chamfered shell and buttons. The Stasis Pod has its [approved two-column layout](../specifications/experience/hud-ui-style-guide.md#stasis-pod-layout-1437), and its repair and upgrade section is shared with the Energy Core, the cockpit and Scout Storage. The equipment panel shows the worn suit beside everything carried, in its [own two-column layout](../specifications/experience/hud-ui-style-guide.md#equipment-and-carried-inventory-layout-1438). The new layouts of the other panels are not delivered. The table below remains the live functional inventory; the local gram-transfer panel, panoramic sensor and jump-drive fixture are not online redesign targets.
 
 - [`online/OnlineControls.tsx`](../../client/src/online/OnlineControls.tsx) offers what is in reach. **E** uses the
   nearest thing, and every other one has a button. [`online/uses.ts`](../../client/src/online/uses.ts) finds them with
@@ -164,7 +164,8 @@ a lost connection end that review without a request. Everyone nearby sees a depl
 notes and the guidance are only for its owner.
 
 Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be
-undone. Item transfers keep theirs.
+undone. Item transfers keep theirs. The panel also shows the conditions outside against what the worn suit stops, and says when
+a destroyed suit makes its modules useless.
 
 The condition panel shows the temperature, radiation and poison outside, also from inside a Scout on the ground, what the worn suit does against them,
 and the buildup. It warns while something takes health, while exposure builds up, and when a worn module has 20% and 5% left,

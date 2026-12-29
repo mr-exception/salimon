@@ -38,18 +38,17 @@
 .online-panel .ui-section-body > .ui-status:empty:first-child + p { margin-top: 0; }
 .expedition-ui .transfer-code { padding: 8px 12px; border: 1px solid var(--ui-edge); background: var(--ui-void); color: var(--ui-muted); }
 .expedition-ui .transfer-code strong { display: block; color: var(--ui-text); font-size: 1.75rem; line-height: 1.3; letter-spacing: .12em; user-select: all; }
-.expedition-ui .online-notebook section + section { margin-top: 20px; }
-.expedition-ui .online-notebook label { display: grid; gap: 4px; margin-block: 8px; color: var(--ui-muted); }
-.expedition-ui .online-notebook input {
-  min-height: 44px;
-  min-width: 0;
-  padding: 0 10px;
-  border: 1px solid var(--ui-muted);
-  background: var(--ui-void);
-  color: inherit;
-  font: inherit;
-}
-.expedition-ui .online-notebook :is(strong, small, p) { overflow-wrap: anywhere; }
+.expedition-ui .notebook-form { display: grid; gap: var(--ui-space-3); }
+.expedition-ui .notebook-form p { margin: 0; }
+/* A long list scrolls by itself, so that the tabs, the search and the entry form stay in view. */
+.expedition-ui .notebook-entries { max-height: max(12rem, calc(100dvh - 420px)); margin-top: var(--ui-space-3); overflow: auto; overflow-wrap: anywhere; }
+.expedition-ui .notebook-entries p { margin: 0; }
+.expedition-ui .notebook-entries > p { color: var(--ui-muted); }
+.expedition-ui .notebook-entries:focus-visible { outline: 2px solid var(--ui-active); outline-offset: 2px; }
+.expedition-ui .online-notebook .ui-decision .ui-field { margin-bottom: var(--ui-space-3); }
+/* The way to a marker is as compact as the rest of the HUD. */
+.expedition-ui .exploration-hud .ui-context { font-size: var(--ui-small); line-height: 1.4; }
+.expedition-ui .exploration-hud .ui-button { min-height: 36px; padding: 6px var(--ui-space-3); font-size: inherit; }
 /* The art of a piece of gear needs more room than an outline icon. */
 .expedition-ui .gear-rows { --ui-row-icon: 44px; }
 .expedition-ui .ui-capacity + .ui-field { margin-top: var(--ui-space-3); }

@@ -12,7 +12,7 @@ status: mixed-contract
 
 
 **Decision:** Owner-approved 2026-11-07, **hybrid industrial equipment + projected instrumentation**.
-**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437) and the [Field Notebook layout](#field-notebook-layout-1444); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
+**Status:** Mixed approved presentation target and historical implementation record. The #826 shared foundation and later migrations are delivered; the chamfered equipment/control-panel direction below is owner-approved on 2026-12-29. Its [shared frames and controls](#industrial-panel-primitives-1436) ship, and so do the [Stasis Pod layout](#stasis-pod-layout-1437), the [Field Notebook layout](#field-notebook-layout-1444) and the [Stasis Transfer layout](#stasis-transfer-layout-1446); the redesigned layouts of the other panels do not yet. Current online panels, their server requests, and local/test-only predecessors are indexed in [browser status](../../implementation/current-client-status.md#online-ship-and-inventory-panels). Concept images are design references, not verified baselines or mechanics.
 
 The owner-approved [Deep Space menu design](player-experience.md#deep-space-online-menu-owner-approved-target-2026-12-28) governs the online welcome, lobby and settings presentation; shared accessibility, semantic colors and gameplay HUD requirements here remain authoritative.
 
@@ -242,6 +242,13 @@ Left: what the character does where it stands, which is recording an observation
 holds, with the notes, visited regions and markers as tabs. The search covers only the list in view, and that list scrolls by itself,
 so the tabs and the search stay in view. A new note or marker opens its list. A marker shows the way to it while it leads the player.
 Deploying uses `Decision`, because the kit cannot be taken back. The guidance over the world is a compact context surface.
+
+## Stasis Transfer layout (#1446)
+
+Left: the character's own code with its expiry, and the actions to replace or cancel it. The time left and the expired state follow
+Core's time from the last snapshot. Right: the pod offer, or how one arrives. An offer is read, accepted and then confirmed. It
+shows the owner and the Scout as Core names them, the deadline and what happens to the current pod. Accepting and moving each repeat
+what stays behind, and only the move is coral, because nothing changes before it. A new offer comes into view without taking the focus.
 
 ## Equipment transfer implementation
 

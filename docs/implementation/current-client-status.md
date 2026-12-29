@@ -112,7 +112,7 @@ requirements, not playable behavior. “Decision pending” identifies missing r
 [#1218](https://github.com/mr-exception/salimon/issues/1218) moves the panels to the live server. The shipped client
 opens the online versions. The local panels and saves exist only in the development and test build.
 
-The owner-approved [chamfered equipment presentation direction](../specifications/experience/hud-ui-style-guide.md#owner-approved-stasis-pod-reference-and-shared-layout-direction-2026-12-29) is a visual refactor without new requests. Its [shared frames and controls](../specifications/experience/hud-ui-style-guide.md#industrial-panel-primitives-1436) are delivered, so every equipment dialog below has the chamfered shell and buttons. The Stasis Pod has its [approved two-column layout](../specifications/experience/hud-ui-style-guide.md#stasis-pod-layout-1437), and its repair and upgrade section is shared with the Energy Core, the cockpit and Scout Storage. The new layouts of the other panels are not delivered. The table below remains the live functional inventory; the local gram-transfer panel, panoramic sensor and jump-drive fixture are not online redesign targets.
+The owner-approved [chamfered equipment presentation direction](../specifications/experience/hud-ui-style-guide.md#owner-approved-stasis-pod-reference-and-shared-layout-direction-2026-12-29) is a visual refactor without new requests. Its [shared frames and controls](../specifications/experience/hud-ui-style-guide.md#industrial-panel-primitives-1436) are delivered, so every equipment dialog below has the chamfered shell and buttons. The Stasis Pod has its [approved two-column layout](../specifications/experience/hud-ui-style-guide.md#stasis-pod-layout-1437), and its repair and upgrade section is shared with the Energy Core, the cockpit and Scout Storage. Stasis Transfer has its [own code and the received offer side by side](../specifications/experience/hud-ui-style-guide.md#stasis-transfer-layout-1446). The new layouts of the other panels are not delivered. The table below remains the live functional inventory; the local gram-transfer panel, panoramic sensor and jump-drive fixture are not online redesign targets.
 
 - [`online/OnlineControls.tsx`](../../client/src/online/OnlineControls.tsx) offers what is in reach. **E** uses the
   nearest thing, and every other one has a button. [`online/uses.ts`](../../client/src/online/uses.ts) finds them with
@@ -236,7 +236,7 @@ never commands the Scout. The flight programs stand beside it.
 A safe logout shows Core's estimate of how long the pod lasts before the player confirms it. If the answer to a logout
 is lost, the page asks for its outcome before it enters the world again, so a logout is never undone by reconnecting.
 Snapshots say which pod belongs to the character, and the condition panel warns while it has none. The
-[connection](../../client/src/online/connection.ts) keeps the transfer code, which stays in memory only. An owner who offered
+[connection](../../client/src/online/connection.ts) keeps the transfer code, which stays in memory only. Core tells a code once, so if its answer is lost, the panel asks the player to create another one. An owner who offered
 the pod is warned before leaving, because the other traveler can take it at any moment. Both sides show an offer exactly as long
 as the snapshots do, also after closing the panel, and say so when it ends by itself.
 

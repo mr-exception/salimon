@@ -19,3 +19,5 @@ export const NotebookIcon = () => <Icon><path d="M7 3h12v18H7zM4 7h5M4 12h5M4 17
 export const NoteIcon = () => <Icon><path d="M4 20l1-5L16 4l4 4L9 19zM13.5 6.5l4 4" /></Icon>
 export const MarkerIcon = () => <Icon><path d="M7 21V3l11 4.5-11 4.5M4 21h6" /></Icon>
 export const PlaceIcon = () => <Icon><path d="M12 21s-7-6-7-11a7 7 0 0114 0c0 5-7 11-7 11z" /><circle cx="12" cy="10" r="2.5" /></Icon>
+export const KeyIcon = () => <Icon><circle cx="8" cy="15" r="4.5" /><path d="M11.2 11.8L20 3M16 7l3 3M13.5 9.5l2 2" /></Icon>
+export const ClockIcon = () => <Icon><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></Icon>

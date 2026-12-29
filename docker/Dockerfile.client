@@ -22,10 +22,13 @@ ARG VITE_B1_PRIVACY_URL
 # here and leave the running client in place.
 ARG VITE_ONLINE_API_ORIGIN
 RUN printf %s "$VITE_ONLINE_API_ORIGIN" | grep -Eqx 'https://[^/]+/?' || { echo 'Set VITE_ONLINE_API_ORIGIN to the HTTPS origin of Core' >&2; exit 1; }
-RUN npm run build
+# `report-only` lets the browser report what the Content-Security-Policy would block, instead of blocking it.
+ARG CLIENT_CSP_MODE=enforce
+RUN npm run build && node --experimental-strip-types scripts/security-headers.ts /app/security-headers.conf
 
 # Only the compiled site is copied into the final image.
 FROM nginx:stable-alpine
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/security-headers.conf /etc/nginx/security-headers.conf
 COPY --from=build /app/client/dist/ /usr/share/nginx/html/
 EXPOSE 80

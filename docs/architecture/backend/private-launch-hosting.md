@@ -182,6 +182,44 @@ have accepted it. To publish a new version:
 
 Core asks for consent only at registration. It does not ask existing players to accept a new version.
 
+### Browser security headers
+
+Each header has one owner, so no answer carries two values of it:
+
+| Owner | Headers |
+| --- | --- |
+| Nginx in the client image | `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` on every answer of the client, errors included |
+| Core | The headers of its own answers, with the stricter policy, `no-referrer` and `no-store` of its account pages |
+| The HTTPS proxy (Traefik in Coolify) | Only `Strict-Transport-Security`, for both addresses |
+
+[`security-headers.ts`](../../../client/scripts/security-headers.ts) writes the client's headers while the image is built. It takes Core's address and the Turnstile key from the build
+variables above, so a new address of Core needs a rebuild. The policy allows the client's own files, that one Core over HTTPS and WSS, and Turnstile if it has a key.
+Google sign-in needs no entry, because it leaves the page. The policy allows no inline scripts and no `eval`, and no site can show the client in a frame.
+
+Do these steps by hand. **All of them are still to be done on the live server.**
+
+1. Look for middlewares or labels in Coolify that already set one of the client's five headers, and remove them.
+2. Optional trial: set the build variable `CLIENT_CSP_MODE` to `report-only` and deploy. The browser then blocks nothing and writes each violation to its console. Nothing is sent anywhere.
+   Sign in, register, reset a password and play. Then remove the variable and deploy again.
+3. Check the deployed client from a checkout of the same commit. The check also fails when a header appears twice:
+
+   ```sh
+   node client/scripts/check-client-headers.mjs https://salimon.net https://core.salimon.net
+   ```
+
+4. Add HSTS as a Traefik label on both services, and attach the middleware to their HTTPS routers. Start with one day:
+
+   ```text
+   traefik.http.middlewares.hsts.headers.stsSeconds=86400
+   ```
+
+   Check with `curl -sI` that both addresses send `strict-transport-security: max-age=86400` once, that HTTP redirects to HTTPS, and that the certificates renew. After some days without trouble,
+   raise the value to `31536000`, one year. Do not add `includeSubDomains` or `preload`: they bind every other subdomain and need their own review.
+
+To turn back the policy, set `CLIENT_CSP_MODE=report-only` and deploy, or deploy the previous image. To turn back HSTS, replace the label with
+`traefik.http.middlewares.hsts.headers.customResponseHeaders.Strict-Transport-Security=max-age=0`. A plain `stsSeconds=0` sends no header, so browsers would keep the old value. Keep HTTPS working:
+a browser forgets HSTS only after its next visit or when the time runs out. That is why it starts with one day.
+
 **Keep it private.** Core has no invitation list. Anyone who opens the client can register, and the world has room for 16 characters in all.
 Put a password on the client's address in the proxy until the public launch. Do not put one on Core, because it would block the game's own requests.
 

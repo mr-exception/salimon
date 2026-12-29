@@ -206,6 +206,29 @@ test('changes from outside arrive through the feed, and gameplay writes are not 
   if (grant.access() !== 'denied') await grant.settled()
 })
 
+test('the feed is ready at once, and nothing falls between its two streams', { timeout: 40_000 }, async t => {
+  const { db, clock, repository } = await fixture(t)
+  for (let round = 0; round < 5; round++) {
+    const opened = Promise.withResolvers(), seen = new Set(), ids = []
+    const began = performance.now()
+    const feed = databaseAccess(db, clock).watch({ changed: id => seen.add(id), opened: () => opened.resolve(performance.now() - began), lost: opened.reject })
+    try {
+      const ms = await opened.promise
+      assert.ok(ms < 800, String(ms))
+      // Changes from the very moment on which the feed says that it reports everything.
+      for (let index = 0; index < 20; index++) {
+        const _id = randomUUID()
+        ids.push(_id)
+        await db.collection('sessions').insertOne({ _id, accountId: 'a', refreshHash: _id, familyId: _id, expiresAt: new Date(Date.now() + 60_000) })
+        await db.collection('sessions').deleteOne({ _id })
+      }
+      for (let attempt = 0; !ids.every(id => seen.has(id)) && attempt < 300; attempt++) await delay(10)
+      assert.ok(ids.every(id => seen.has(id)))
+    } finally { await feed.close() }
+  }
+  assert.equal(await repository.models.sessions.countDocuments(), 0)
+})
+
 test('32 players at 30 snapshots a second read the database only in batches', { timeout: 60_000 }, async t => {
   const f = await fixture(t)
   const live = f.live({ revalidateMs: 1000 })

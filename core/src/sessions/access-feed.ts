@@ -67,23 +67,34 @@ export function databaseAccess(db: mongo.Db, clock: Clock, awaitMs = 1000): Acce
       const heard = new Map(watched.map(({ name }) => [name, performance.now()]))
       const open = new Map<string, { close(): Promise<void> }>()
       const follow = async (name: string, pipeline: mongo.Document[]) => {
-        for (let wait = 100; !stopped.signal.aborted; wait = Math.min(2000, wait * 2)) {
-          const stream = db.collection(name).watch<mongo.Document, mongo.Document>(pipeline, { maxAwaitTimeMS: awaitMs })
+        const watch = (options: mongo.ChangeStreamOptions) => {
+          const stream = db.collection(name).watch<mongo.Document, mongo.Document>(pipeline, options)
           open.set(name, stream)
+          return stream
+        }
+        const next = async (stream: ReturnType<typeof watch>) => {
+          const event = await stream.tryNext()
           heard.set(name, performance.now())
+          if (event && !event.documentKey) throw Error('The change stream of ' + name + ' ended')
+          return event
+        }
+        for (let wait = 100; !stopped.signal.aborted; wait = Math.min(2000, wait * 2)) {
+          heard.set(name, performance.now())
+          let stream = watch({ maxAwaitTimeMS: 1 })
           try {
-            // The first answer proves the position in the oplog. The driver resumes from there after a short interruption.
-            for (;;) {
-              const event = await stream.tryNext()
-              if (stopped.signal.aborted) break
-              heard.set(name, performance.now())
-              if (event && !event.documentKey) throw Error('The change stream of ' + name + ' ended')
-              if (!up.has(name)) {
-                up.add(name)
-                wait = 100
-                if (up.size === watched.length) events.opened()
-              }
+            // An answer that does not wait proves the position in the oplog, so players need not wait either. The stream that
+            // stays open goes on from that position, and so does the driver after a short interruption.
+            let event = await next(stream)
+            const resumeAfter = stream.resumeToken
+            await stream.close()
+            if (stopped.signal.aborted) break
+            stream = watch({ maxAwaitTimeMS: awaitMs, resumeAfter })
+            up.add(name)
+            if (up.size === watched.length) events.opened()
+            while (!stopped.signal.aborted) {
               if (event) events.changed(event.documentKey._id)
+              event = await next(stream)
+              wait = 100
             }
           } catch (error) {
             up.delete(name)

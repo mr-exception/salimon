@@ -85,8 +85,13 @@ function repositories(connection: Connection) {
   const recoveryRequests = new Schema({
     _id: id, kind: { type: String, enum: ['reset', 'reactivation'] as const, required: true },
     slot: { type: Number, required: true }, createdAt: date, expiresAt: date, payload: ref,
+    // Keyed digests. Requests from before v8 have neither, so both indexes are sparse.
+    identity: String, sourcePlace: String,
+    attempts: Number, nextAttemptAt: Date,
   }, options)
   recoveryRequests.index({ kind: 1, slot: 1 }, { name: 'v1_recovery_capacity', unique: true })
+  recoveryRequests.index({ identity: 1 }, { name: 'v8_recovery_identity', unique: true, sparse: true })
+  recoveryRequests.index({ sourcePlace: 1 }, { name: 'v8_recovery_source', unique: true, sparse: true })
   recoveryRequests.index({ expiresAt: 1 }, { name: 'v1_recovery_expiry', expireAfterSeconds: 0 })
 
   const reservations = new Schema({ _id: { type: String, required: true } }, options)

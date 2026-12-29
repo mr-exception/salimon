@@ -36,12 +36,10 @@ export function accountLifecycle(
   async function admitRecovery(hint: RecoveryHint): Promise<RecoveryTarget | undefined> {
     if (!(await rate.take('recovery', 'ip', hint.ip, [30, hour])).allowed) return
     if ('accountId' in hint) return { _id: hint.accountId }
-    let filter: RecoveryTarget
     try {
-      filter = hint.identifier.includes('@') ? { emailKey: normalizeEmail(hint.identifier) }
+      return hint.identifier.includes('@') ? { emailKey: normalizeEmail(hint.identifier) }
         : { usernameKey: normalizeUsername(hint.identifier) }
     } catch { return }
-    if ((await rate.take('recovery', 'identifier', Object.values(filter)[0]!)).allowed) return filter
   }
 
   async function issueRecovery(filter: RecoveryTarget, createdAt: Date, session: ClientSession) {
@@ -60,15 +58,16 @@ export function accountLifecycle(
     await outbox.enqueue({ accountId: account._id, to: account.emailKey, kind: 'reactivation',
       url: url.href, tokenHash: issued.tokenHash, expiresAt }, session)
   }
-  const ingress = options.ingressKey && recoveryIngress<RecoveryTarget>(repository, options.ingressKey, 'reactivation', clock)
+  const ingress = options.ingressKey && recoveryIngress<RecoveryTarget>(repository, options.ingressKey, abuseKey, 'reactivation', clock)
   const local = ingress ? undefined : resetRequestQueue<RecoveryTarget>(
     filter => repository.transaction(session => issueRecovery(filter, clock.now(), session)), logFailure)
   async function requestRecovery(hint: RecoveryHint) {
     const target = await admitRecovery(hint)
-    if (target) {
-      if (ingress) await ingress.submit(target)
-      else local!.submit(target)
-    }
+    if (!target) return
+    const allowed = async (session?: ClientSession) => '_id' in target ||
+      (await rate.take('recovery', 'identifier', Object.values(target)[0]!, undefined, session)).allowed
+    if (ingress) await ingress.submit(target, hint.ip, allowed)
+    else if (await allowed()) local!.submit(target)
   }
 
   let timer: ReturnType<typeof setInterval> | undefined

@@ -71,3 +71,26 @@
 .expedition-ui :is(.gear-card__stops, .tool-status) > i > svg { display: block; width: 100%; height: 100%; }
 .expedition-ui .tool-status { gap: var(--ui-space-2); margin: var(--ui-space-3) 0 0; }
 .expedition-ui .tool-status small { display: block; color: var(--ui-muted); font-size: var(--ui-small); }
+/* The stats of the player. The three vitals look like in the HUD, and everything below is smaller. */
+.expedition-ui .stat-vitals > p, .expedition-ui .stat-group p { margin: 0; color: var(--ui-muted); font-size: var(--ui-small); }
+.expedition-ui .stat-group { margin-top: var(--ui-space-3); padding-top: var(--ui-space-3); border-top: 1px solid var(--ui-edge); }
+.expedition-ui .stat-group > h4 { margin: 0 0 var(--ui-space-2); color: var(--ui-mechanical); font-size: var(--ui-small); font-weight: 600; }
+.expedition-ui :is(.stat-cells, .stat-effects, .stat-effects ul) { margin: 0; padding: 0; list-style: none; font-size: var(--ui-small); }
+.expedition-ui .stat-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ui-space-2); }
+.expedition-ui .stat-cells--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.expedition-ui .stat-cells > li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-content: start; align-items: center; gap: 0 6px; padding: 6px var(--ui-space-2); background: var(--ui-void); overflow-wrap: anywhere; }
+.expedition-ui .stat-cells > li > :not(.hud-icon) { grid-column: 2; }
+.expedition-ui .stat-cells > li > .hud-icon + span { color: var(--ui-muted); }
+.expedition-ui .stat-cells small { color: var(--ui-muted); font-size: inherit; }
+.expedition-ui .stat-cells > [data-level] :is(strong, small, .hud-icon) { color: var(--ui-danger); }
+.expedition-ui :is(.stat-vitals, .stat-group) .hud-icon { width: 20px; height: 20px; }
+.expedition-ui .stat-vitals .hud-reading { grid-template-columns: 20px minmax(0, 1fr) auto; }
+.expedition-ui .stat-effects { display: grid; gap: var(--ui-space-2); }
+.expedition-ui .stat-effects > li > p { display: flex; align-items: center; gap: 6px; color: var(--ui-text); }
+.expedition-ui .stat-effect { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px; margin: var(--ui-space-1) 0 0 9px; padding: 2px 0 2px var(--ui-space-3); border-left: 2px solid var(--ui-edge); overflow-wrap: anywhere; }
+/* What ends or passes stands out from gear that stays on. */
+.expedition-ui .stat-effect:is([data-source=food], [data-source=medicine], [data-source=potion]) { border-left: 2px dashed var(--ui-active); }
+.expedition-ui .stat-effect small { color: var(--ui-muted); font-size: inherit; }
+.expedition-ui .stat-effect small .hud-icon { width: 16px; height: 16px; }
+.expedition-ui .stat-effect__sense { color: var(--ui-active); }
+.expedition-ui .stat-effect__sense[data-harm] { color: var(--ui-danger); }

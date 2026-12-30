@@ -18,8 +18,12 @@ import { OnlinePodPanel } from '../../src/online/OnlinePodPanel.tsx'
 import { OnlineStoragePanel } from '../../src/online/OnlineStoragePanel.tsx'
 import { OnlineTransferPanel } from '../../src/online/OnlineTransferPanel.tsx'
 import { OnlineTradePanel } from '../../src/online/OnlineTradePanel.tsx'
+import { playerStats } from '../../src/online/playerStats.ts'
 import { ShipRequests } from '../../src/online/shipRequests.ts'
+import { StatsSection } from '../../src/online/StatsSection.tsx'
+import { sourceIcons, statIcons } from '../../src/ui/statIcons.tsx'
 import { SampleServer } from './sampleServer.ts'
+import { STAT_IDS, type StatEffect } from '../../../core/src/survival/player-stats.ts'
 import '../../src/styles.css'
 import '../../src/topDown.css'
 
@@ -45,5 +49,18 @@ function Page() {
   </FeedbackScope></main>
 }
 
+/** Effects that nothing in the game has yet. Only this page shows them. */
+const madeUp = (tick: number): readonly StatEffect[] => [
+  { id: 'gel', stat: 'hunger-drain', source: { category: 'food', name: 'Test gel' }, amount: -50, unit: '%', expiresAtTick: String(tick + 150 * 60) },
+  { id: 'tonic', stat: 'movement-speed', source: { category: 'potion', name: 'Test tonic' }, amount: 10, unit: '%', expiresAtTick: String(tick + 5 * 60), stacks: 2 },
+  { id: 'pill', stat: 'rest-rate', source: { category: 'medicine', name: 'Test pill' }, amount: -3, unit: 'points/h' }]
+const later = madeUp(server.clock.tick)
+function Effects() {
+  const state = useSyncExternalStore(requests.subscribe, requests.state)
+  return <main className="expedition-ui">{state.self && <StatsSection self={state.self} stats={playerStats(state, later)!} tick={state.clock?.tick ?? 0} />}
+    <ul aria-label="Every sign">{[...STAT_IDS.map(id => [id, statIcons[id]] as const), ...Object.entries(sourceIcons)].map(([id, icon]) => <li key={id} style={{ display: 'inline-flex', gap: 8, padding: 8 }}>
+      {[16, 24, 48].map(width => <span key={width} style={{ width }}>{icon}</span>)}{id}</li>)}</ul></main>
+}
+
 const query = new URLSearchParams(location.search), scene = query.get('scene')
-createRoot(document.getElementById('root')!).render(scene ? <World server={server} requests={requests} notebook={notebook} chart={chart} scene={scene} scale={query.get('scale') ?? '100'} /> : <Page />)
+createRoot(document.getElementById('root')!).render(scene === 'effects' ? <Effects /> : scene ? <World server={server} requests={requests} notebook={notebook} chart={chart} scene={scene} scale={query.get('scale') ?? '100'} /> : <Page />)

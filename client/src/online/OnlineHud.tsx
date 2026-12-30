@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { WHOLE_ITEM_CATALOG } from '../../../core/src/crafting/catalog.ts'
 import { GATHERING_TOOL_ID, RATION_ID } from '../../../core/src/crafting/scoutFabricator.ts'
+import { STATS } from '../../../core/src/survival/player-stats.ts'
 import { MAX_HEALTH } from '../../../core/src/survival/survival.ts'
 import type { WarningLevel } from '../audio/interfaceAudio.ts'
 import { formatCargoKilograms } from '../metricFormat.ts'
 import { StatusMessage } from '../ui/Feedback.tsx'
-import { BoxIcon, ConditionIcon, HungerIcon, RestIcon, SlotIcon, TemperatureIcon, ToolIcon, WarningIcon } from '../ui/icons.tsx'
+import { BoxIcon, SlotsIcon, TemperatureIcon, ToolIcon, WeightIcon } from '../ui/icons.tsx'
 import { releaseClick, useDismissLayer } from '../ui/interaction.ts'
 import { Button, KeyHint, Progress } from '../ui/primitives.tsx'
+import { statIcons } from '../ui/statIcons.tsx'
 import { meterValue } from '../ui/values.ts'
 import { gearName, itemName, wholeHp } from './cargo.ts'
 import { conditionsOf, protectionOutside, wornModules } from './condition.ts'
@@ -39,7 +41,7 @@ function Surroundings({ climate, exposure, cargo }: Pick<OwnState, 'climate' | '
       {rows.map(({ label, status }) => <li key={label} data-protection-state={status}>{label} · {status}</li>)}
     </ul>}
     {exposure && (['radiation', 'poison'] as const).filter(type => exposure[type] > 0).map(type =>
-      <Reading key={type} icon={<WarningIcon />} label={type === 'radiation' ? 'Radiation exposure' : 'Poison exposure'} value={Math.ceil(exposure[type])} max={100} text={`${Math.ceil(exposure[type])} / 100`}
+      <Reading key={type} icon={statIcons[`${type}-exposure`]} label={type === 'radiation' ? 'Radiation exposure' : 'Poison exposure'} value={Math.ceil(exposure[type])} max={100} text={`${Math.ceil(exposure[type])} / 100`}
         {...exposure.harm?.includes(type) && { level: 'warning', note: 'Harmful' }} />)}
   </>
 }
@@ -65,21 +67,26 @@ function LostModules({ self }: { self: OwnState }) {
 
 const levelNames = { advisory: 'Low', warning: 'Critical', critical: 'Critical' } as const
 
+/** Health, food and rest, the same in the HUD and in the Equipment panel. */
+export function VitalReadings({ vitals: { health, hunger, fatigue }, conditions }: { vitals: NonNullable<OwnState['vitals']>; conditions: ReturnType<typeof conditionsOf> }) {
+  const vital = (id: 'health' | 'hunger' | 'fatigue', value: number, max: number, unit = '') => {
+    const level = conditions.find(condition => condition.id === id)?.level
+    return <Reading icon={statIcons[id]} label={STATS[id].label} value={value} max={max} text={`${value} / ${max}${unit}`} level={level} note={level && levelNames[level]} />
+  }
+  return <>
+    {vital('health', Math.ceil(health), MAX_HEALTH, ' HP')}
+    {vital('hunger', Math.ceil(hunger * 100), 100)}
+    {vital('fatigue', Math.ceil(fatigue * 100), 100)}
+  </>
+}
+
 /** Health, hunger, tiredness and exposure as Core last reported them. */
 export function OnlineVitals({ self, darkCockpit }: { self: OwnState | undefined; darkCockpit: boolean }) {
   if (!self?.vitals) return null
-  const { health, hunger, fatigue } = self.vitals
   const conditions = conditionsOf(self, darkCockpit)
-  const levelOf = (vital: string) => conditions.find(({ id }) => id === vital)?.level
   const say = (urgent: boolean) => conditions.filter(({ level }) => (level !== 'advisory') === urgent).map(({ text }) => text).join(' ')
-  const vital = (id: string, label: string, icon: ReactNode, value: number, max: number, unit = '') => {
-    const level = levelOf(id)
-    return <Reading icon={icon} label={label} value={value} max={max} text={`${value} / ${max}${unit}`} level={level} note={level && levelNames[level]} />
-  }
   return <aside className="ui-context online-hud__vitals" aria-label="Survival condition">
-    {vital('health', 'Health', <ConditionIcon />, Math.ceil(health), MAX_HEALTH, ' HP')}
-    {vital('hunger', 'Hunger', <HungerIcon />, Math.ceil(hunger * 100), 100)}
-    {vital('fatigue', 'Fatigue', <RestIcon />, Math.ceil(fatigue * 100), 100)}
+    <VitalReadings vitals={self.vitals} conditions={conditions} />
     <StatusMessage priority="critical">{say(true)}</StatusMessage>
     <LostModules self={self} />
     <StatusMessage tone="caution">{say(false)}</StatusMessage>
@@ -118,9 +125,9 @@ export function OnlineInventory({ state: { self, closed }, requests, onEquipment
   const full = (used: number, limit: number) => used >= limit && { level: 'advisory', note: 'Full' } as const
   return <aside className="ui-context online-inventory" aria-label="Inventory">
     {cargo && <>
-      <Reading icon={<BoxIcon />} label="Weight" value={cargo.grams / 1000} max={cargo.capacityGrams / 1000} {...full(cargo.grams, cargo.capacityGrams)}
+      <Reading icon={<WeightIcon />} label="Weight" value={cargo.grams / 1000} max={cargo.capacityGrams / 1000} {...full(cargo.grams, cargo.capacityGrams)}
         text={`${formatCargoKilograms(cargo.grams)} / ${formatCargoKilograms(cargo.capacityGrams)} kg`} />
-      <Reading icon={<SlotIcon />} label="Slots" value={cargo.slots} max={cargo.capacitySlots} text={`${cargo.slots} / ${cargo.capacitySlots}`} {...full(cargo.slots, cargo.capacitySlots)} />
+      <Reading icon={<SlotsIcon />} label="Slots" value={cargo.slots} max={cargo.capacitySlots} text={`${cargo.slots} / ${cargo.capacitySlots}`} {...full(cargo.slots, cargo.capacitySlots)} />
       <p className="hud-line" data-tool={tool ? 'ready' : 'missing'}><HudIcon><ToolIcon /></HudIcon>
         <span>Gathering tool</span><strong>{tool ?? 'None'}</strong></p>
     </>}

@@ -46,3 +46,4 @@ export const KeysIcon = () => <Icon><path d="M3 7h18v10H3zM7 11h.5M12 11h.5M17 1
 export const ClockIcon = () => <Icon><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></Icon>
 export const EnergyIcon = () => <Icon><path d="M13 3L6 13h5l-1 8 8-11h-5z" /></Icon>
 export const FuelIcon = () => <Icon><path d="M7 5h10v15H7zM10 5V3h4v2M7 10h10M7 15h10" /></Icon>
+export const StabilizerIcon = () => <Icon><path d="M3 12h18M9 9h6v6H9zM5 12l-2-5h4zM5 12l-2 5h4zM19 12l-2-5h4zM19 12l-2 5h4z" /></Icon>

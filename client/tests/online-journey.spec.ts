@@ -104,6 +104,7 @@ test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core',
     await close('Equipment')
     await travel(player, aboard([0, 8]))
     await page.keyboard.press('i')
+    await equipment.getByRole('button', { name: /^Basic spacesuit/ }).click()
     await equipment.getByRole('button', { name: 'Wear suit' }).click()
     await expect(answer).toHaveText(/Stand inside a Scout/)
     await close('Equipment')
@@ -314,6 +315,7 @@ test('AC-1 AC-2 belongings that one player drops go to another, once', async ({ 
   // One of them is put down again on purpose and stays there.
   await finder.page.keyboard.press('i')
   const equipment = dialog(finder, 'Equipment')
+  await equipment.getByRole('button', { name: /^Banded mineral ×/ }).click()
   await equipment.getByRole('button', { name: 'Drop 1 Banded mineral' }).click()
   await expect(equipment.getByLabel('Server feedback')).toHaveText('You dropped 1 Banded mineral.')
   await equipment.getByRole('button', { name: 'Close Equipment' }).click()
@@ -1092,6 +1094,7 @@ test('a player without a gathering tool learns why nothing happens, gets one fro
   await gather(loser, 'mineral', 'Banded mineral', 1)
   const { page } = loser, equipment = dialog(loser, 'Equipment'), mined = carried(loser, 'mineral')
   await page.keyboard.press('i')
+  await equipment.getByRole('button', { name: /^Gathering tool ×/ }).click()
   await equipment.getByRole('button', { name: 'Drop 1 Gathering tool' }).click()
   await expect(equipment.getByLabel('Server feedback')).toHaveText('You dropped 1 Gathering tool.')
   await equipment.getByRole('button', { name: 'Close Equipment' }).click()

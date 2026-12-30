@@ -261,7 +261,7 @@ export class SampleServer implements PanelServer, NotebookServer {
       if (told) return { status: 'accepted', result: told }
       const answer = this.#trade(intent) ?? this.#fly(intent) ?? this.#flyFreely(intent, operationId) ?? this.#stabilize(intent) ?? this.#write(intent)
       if (answer) return answer
-      if (!('carriedRevision' in intent) || intent.carriedRevision !== String(this.carriedRevision) || this.fatigue === 0) return { status: 'rejected' }
+      if (!('carriedRevision' in intent) || intent.carriedRevision !== String(this.carriedRevision) || this.fatigue === 0 && intent.kind !== 'eat') return { status: 'rejected' }
       const shipSide = 'shipRevision' in intent ? intent.shipRevision : 'storedRevision' in intent ? intent.storedRevision : undefined
       if (shipSide !== undefined && shipSide !== String(this.shipRevision)) return { status: 'rejected' }
       this.goods = this.#change(intent)
@@ -458,6 +458,11 @@ export class SampleServer implements PanelServer, NotebookServer {
         return { ...goods, inventory: { ...inventory, equipment: applyGearCommand(equipment, intent.kind === 'place-gear'
           ? { kind: 'move', id: intent.gearId, from, to: intent.to }
           : { kind: 'switch', id: intent.gearId, from, equippedId: intent.wornId, unequipTo: { kind: 'inventory' } }) } }
+      }
+      case 'eat': {
+        const load = removeCountItem(inventory, intent.itemId, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
+        this.hunger = Math.min(1, this.hunger + .4)
+        return { ...goods, inventory: load }
       }
       case 'deploy-marker': {
         const { ground, markers } = this, id = 'marker:' + intent.placeId

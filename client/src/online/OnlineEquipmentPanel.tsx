@@ -1,17 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../../../core/src/crafting/catalog.ts'
 import { GEAR_DEFINITIONS } from '../../../core/src/crafting/equipment.ts'
+import { GATHERING_TOOL_ID, RATION_ID } from '../../../core/src/crafting/scoutFabricator.ts'
 import { applyGearCommand, type GearCommand } from '../../../core/src/crafting/gear-command.ts'
 import { resourceInventoryUsage } from '../../../core/src/crafting/resourceInventory.ts'
-import type { GearPlace, GearView } from '../../../core/src/gameplay-network/protocol.ts'
+import type { CargoView, GearPlace, GearView } from '../../../core/src/gameplay-network/protocol.ts'
 import { formatCargoKilograms } from '../metricFormat.ts'
 import { EquipmentIcon } from '../rendering/EquipmentIcon.tsx'
 import { StatusMessage } from '../ui/Feedback.tsx'
 import { BoxIcon, ShieldIcon, SlotIcon, SuitIcon } from '../ui/icons.tsx'
+import { itemIcon } from '../ui/itemIcons.tsx'
 import { Capacity, Field, PanelColumn, PanelColumns, PanelRow, PanelRows, PanelSection } from '../ui/panels.tsx'
 import { Button, EquipmentDialog, Progress } from '../ui/primitives.tsx'
 import { denialOf, durabilityText, gearName, inventoryOf, isDestroyed, isStabilizer, isSuit, itemName, wholeHp } from './cargo.ts'
 import { protectionOutside } from './condition.ts'
+import { ItemGrid, type Tile } from './ItemGrid.tsx'
 import { ItemQuantity } from './ItemQuantity.tsx'
 import type { OwnState } from './panelServer.ts'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
@@ -19,20 +22,32 @@ import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePane
 const title = 'Equipment', eyebrow = 'Scout / Survival equipment'
 const slots = [0, 1] as const
 
-/** The worn suit with its two module slots is on the left, and everything carried on the right. */
+/** The short name of a module on its tile, where its art already shows what it is. */
+const moduleName = (definitionId: string) => gearName(definitionId).replace(' module · Tier ', ' T')
+/** What the load leaves no room for. */
+const fullness = ({ grams, capacityGrams, slots, capacitySlots }: CargoView) => grams > capacityGrams || slots > capacitySlots ? 'Over the limit'
+  : [grams === capacityGrams && 'Weight full', slots === capacitySlots && 'Slots full'].filter(Boolean).join(' · ')
+
+/** Everything carried is on the left as tiles, with what can be done with the chosen one below them. The worn suit is on the right. */
 export function OnlineEquipmentPanel({ requests, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
-  const [suitId, setSuitId] = useState('')
+  const [suitId, setSuitId] = useState(''), [selectedId, setSelectedId] = useState<string>()
   const { self, blocked } = state, cargo = self?.cargo
-  const root = useRef<HTMLDivElement>(null), acted = useRef<string>(undefined)
-  // Changed gear moves to another list, and its button goes with it. The focus follows the piece, or returns to the dialog.
+  const root = useRef<HTMLDivElement>(null), details = useRef<HTMLDivElement>(null), acted = useRef<string>(undefined)
+  // Changed gear moves to another place, and its button goes with it. The focus follows the piece, or returns to the dialog.
   useEffect(() => {
     if (acted.current === undefined || document.activeElement !== document.body) return
-    const row = [...root.current!.querySelectorAll<HTMLElement>('[data-gear-id]')].find(({ dataset }) => dataset.gearId === acted.current)
-    const next = row?.querySelector<HTMLElement>('button') ?? root.current!.querySelector<HTMLElement>('dialog')
+    const piece = cargo?.gear?.find(({ id }) => id === acted.current)
+    const suit = piece?.location.kind === 'installed' ? piece.location.suitId : undefined
+    const all = [...root.current!.querySelectorAll<HTMLElement>('[data-tile], [data-gear-id]')]
+    // A module of a carried suit is found with its suit.
+    const tile = all.find(({ dataset }) => dataset.tile !== undefined && (dataset.tile === piece?.id || dataset.tile === suit))
+    if (tile) setSelectedId(tile.dataset.tile)
+    const next = tile ?? all.find(({ dataset }) => dataset.gearId !== undefined && dataset.gearId === piece?.id)?.querySelector<HTMLElement>('button') ?? root.current!.querySelector<HTMLElement>('dialog')
     next?.focus()
     acted.current = undefined
   }, [cargo?.revision])
+  useLayoutEffect(() => { details.current?.querySelector('li')?.scrollIntoView({ block: 'nearest' }) }, [selectedId])
   if (!cargo) return <UnavailablePanel title={title} eyebrow={eyebrow} state={state} onClose={onClose} />
   const { gear = [], revision: carriedRevision } = cargo
   const items = Object.entries(cargo.items)
@@ -43,6 +58,14 @@ export function OnlineEquipmentPanel({ requests, onClose, onCue }: OnlinePanelPr
   const fitted = (id: string | undefined, slot: 0 | 1) =>
     gear.find(({ location }) => location.kind === 'installed' && location.suitId === id && location.slot === slot)
   const loose = gear.filter(({ location }) => location.kind === 'inventory')
+  const tiles: readonly Tile[] = [
+    ...items.map(([id, count]) => ({ id, count, label: itemName(id), name: itemName(id), icon: id === GATHERING_TOOL_ID ? <EquipmentIcon /> : itemIcon(id) })),
+    ...loose.map(item => ({ id: item.id, count: 1, label: isSuit(item) ? `${gearName(item.definitionId)} · ${suitName(item.id)}` : gearName(item.definitionId),
+      name: isSuit(item) ? suitName(item.id) : moduleName(item.definitionId), icon: <EquipmentIcon gear={item} />, condition: isSuit(item) && isDestroyed(item) ? 'Destroyed' : `${wholeHp(item.remaining)} HP` })),
+  ]
+  const selected = tiles.find(({ id }) => id === selectedId)
+  // What is gone does not come back chosen.
+  if (selectedId && !selected) setSelectedId(undefined)
 
   const send = (gearId: string, ...request: Parameters<typeof requests.send>) => {
     acted.current = gearId
@@ -76,10 +99,11 @@ export function OnlineEquipmentPanel({ requests, onClose, onCue }: OnlinePanelPr
     const inUse = item === worn || item.location.kind === 'installed' && item.location.suitId === worn?.id
     const { id, definitionId, remaining, location } = item, { grams, protection } = GEAR_DEFINITIONS[definitionId]!
     const use = isSuit(item) ? undefined : isStabilizer(item) ? 'works from Scout Storage, on the hull of another Scout' : `${protection} HP/s protection${!inUse ? ' in a worn suit' : isDestroyed(worn!) ? ' once the suit is repaired' : ''}`
+    const load = inUse ? grams : gear.reduce((sum, { definitionId, location }) => location.kind === 'installed' && location.suitId === id ? sum + GEAR_DEFINITIONS[definitionId]!.grams : sum, grams)
     const free = isSuit(item) && !inUse ? slots.filter(slot => !fitted(id, slot)).map(slot => slot + 1) : []
     const nearlyGone = isSuit(item) && !wholeHp(remaining) && (isDestroyed(item) ? 'destroyed' : 'less than 1 HP left')
     return <PanelRow key={id} data-gear-id={id} stacked icon={<EquipmentIcon gear={item} />} name={isSuit(item) ? `${gearName(definitionId)} · ${suitName(id)}` : gearName(definitionId)}
-      detail={[where, nearlyGone, `${formatCargoKilograms(grams)} kg`, use, free.length > 0 && `${free.length > 1 ? 'slots' : 'slot'} ${free.join(' and ')} empty`].filter(Boolean).join(' · ')} value={inUse ? undefined : durabilityText(remaining)}>
+      detail={[where, nearlyGone, `${formatCargoKilograms(grams)} kg`, load > grams && `${formatCargoKilograms(load)} kg with its modules`, use, free.length > 0 && `${free.length > 1 ? 'slots' : 'slot'} ${free.join(' and ')} empty`].filter(Boolean).join(' · ')} value={inUse ? undefined : durabilityText(remaining)}>
       {inUse && <Progress label="Condition" value={wholeHp(remaining)} max={1000} unit="HP" />}
       {actions(item)}
       {location.kind === 'inventory' && <Button variant="secondary" unavailable={!!blocked}
@@ -92,37 +116,45 @@ export function OnlineEquipmentPanel({ requests, onClose, onCue }: OnlinePanelPr
       : suit === worn && <PanelRow key={slot} icon={<SlotIcon />} name="Empty" detail={`Slot ${slot + 1}`} />
   })
 
+  const piece = loose.find(({ id }) => id === selected?.id)
+  /** The chosen tile with everything that is known of it and can be done with it. */
+  function detail({ id, count, label }: Tile) {
+    return <div ref={details} className="item-detail gear-rows" role="group" aria-label={`Selected: ${label}`}>
+      {piece ? <>
+        {suits.length > 1 && gear.some(item => item === piece ? !isSuit(item) && !isStabilizer(item) : item.location.kind === 'installed' && item.location.suitId === id) &&
+          <Field label="Suit that gets the modules"><select value={target?.id} onChange={event => setSuitId(event.target.value)}>
+            {suits.map(({ id, location, remaining }) => <option key={id} value={id}>{suitName(id)} · {location.kind === 'equipped' ? 'worn' : 'carried'} · {durabilityText(remaining)}</option>)}
+          </select></Field>}
+        <PanelRows label="Selected gear">{row(piece)}{isSuit(piece) && inSlots(piece)}</PanelRows>
+      </> : <>
+        <PanelRows label="Selected item"><ItemQuantity key={id} itemId={id} count={count} most={count} verb="Drop" blocked={blocked}
+          onChoose={dropped => send('', { kind: 'drop-items', itemId: id, count: dropped, carriedRevision }, `You dropped ${dropped} ${itemName(id)}.`)} /></PanelRows>
+        {WHOLE_ITEM_CATALOG[id] && WHOLE_ITEM_CATALOG[id].stackSize > 1 && <p>Up to {WHOLE_ITEM_CATALOG[id].stackSize} share one slot.</p>}
+        {id === RATION_ID && <Button unavailable={!!state.closed} onClick={() => send('', { kind: 'eat', itemId: id, carriedRevision }, 'You ate a ration.')}>Eat 1 {itemName(id)}</Button>}
+      </>}
+      <p>Anyone may take what you drop, and after a while it disappears.</p>
+    </div>
+  }
+
   return <div ref={root} className="expedition-ui online-panel"><EquipmentDialog wide open title={title} eyebrow={eyebrow} icon={<SuitIcon />} onDismiss={onClose}
     feedback={<PanelFeedback state={state} />} actions={<RetryAction requests={requests} state={state} />}>
     <PanelColumns>
+      <PanelColumn>
+        <PanelSection title="Inventory" icon={<BoxIcon />} status={fullness(cargo)}>
+          <Capacity label="Carried weight" {...cargo} />
+          {tiles.length ? <ItemGrid label="Carried items and gear" tiles={tiles} selected={selected?.id} onSelect={setSelectedId} /> : <p>You carry nothing.</p>}
+          {selected ? detail(selected) : tiles.length > 0 && <p>Choose something to see what you can do with it.</p>}
+        </PanelSection>
+      </PanelColumn>
       <PanelColumn>
         <PanelSection title="Worn suit" icon={<SuitIcon />}>
           {worn ? <>
             {isDestroyed(worn) && <StatusMessage priority="critical">This suit is destroyed, so its modules do not protect you. Take it off and repair it at the Gear Crafting Bench.</StatusMessage>}
             <div className="gear-rows"><PanelRows label="Worn suit and its slots">{row(worn, 'Worn')}{inSlots(worn)}</PanelRows></div>
           </> : <p>No spacesuit worn · no protection</p>}
-          <p>Change gear while you stand inside a Scout. Worn gear does not use your carry weight.</p>
+          <p>Change gear while you stand inside a Scout.</p>
         </PanelSection>
         <Outside climate={self.climate} cargo={cargo} />
-      </PanelColumn>
-      <PanelColumn>
-        <PanelSection title="Carried gear" icon={<ShieldIcon />}>
-          <Capacity label="Carried weight" {...cargo} />
-          {suits.length > 1 && <Field label="Suit that gets the modules"><select value={target?.id} onChange={event => setSuitId(event.target.value)}>
-            {suits.map(({ id, location, remaining }) => <option key={id} value={id}>{suitName(id)} · {location.kind === 'equipped' ? 'worn' : 'carried'} · {durabilityText(remaining)}</option>)}
-          </select></Field>}
-          {loose.length ? <div className="gear-rows"><PanelRows label="Carried gear">
-            {loose.map(item => isSuit(item) ? [row(item), ...inSlots(item)] : row(item))}
-          </PanelRows></div> : <p>You carry no gear.</p>}
-          <p>Store loose gear at Scout Storage.</p>
-        </PanelSection>
-        <PanelSection title="Carried items" icon={<BoxIcon />}>
-          {items.length ? <PanelRows label="Carried items">{items.map(([itemId, count]) =>
-            <ItemQuantity key={itemId} itemId={itemId} count={count} most={count} verb="Drop" blocked={blocked}
-              onChoose={dropped => send('', { kind: 'drop-items', itemId, count: dropped, carriedRevision }, `You dropped ${dropped} ${itemName(itemId)}.`)} />)}</PanelRows>
-            : <p>You carry no items.</p>}
-          <p>What you drop lies where you stand. Anyone may take it, and after a while it disappears.</p>
-        </PanelSection>
       </PanelColumn>
     </PanelColumns>
   </EquipmentDialog></div>

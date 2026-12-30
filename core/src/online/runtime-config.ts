@@ -73,6 +73,7 @@ export async function openConfiguredGameplay(config: CoreConfig, env: NodeJS.Pro
       ready: online.simulation.ready,
       start: online.simulation.start,
       metrics: online.simulation.metrics,
+      observe: online.simulation.observe,
       async close() {
         try { await online.simulation.close() } finally { await client.close() }
       },

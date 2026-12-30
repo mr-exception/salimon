@@ -78,15 +78,20 @@ export const readOne = (db: AdminDatabase, collection: string, filter: Filter, f
   db.collection<Doc>(collection).findOne(filter as never, { ...readLimit, projection: projection(fields) })
 
 /** The records that belong to one page, with one query for all of its rows. */
-export async function readRelated(db: AdminDatabase, collection: string, field: string, ids: readonly string[], fields: readonly string[], limit = 500) {
+export async function readRelated(db: AdminDatabase, collection: string, field: string, ids: readonly string[], fields: readonly string[], where: Filter = {}) {
   if (!ids.length) return []
-  return db.collection<Doc>(collection).find({ [field]: { $in: ids } } as never, readLimit).limit(limit).project<Doc>(projection([...fields, field])).toArray()
+  return db.collection<Doc>(collection).find({ ...where, [field]: { $in: ids } } as never, readLimit).limit(500).project<Doc>(projection([...fields, field])).toArray()
 }
 
 /** The ID of a record from an address. Nothing else gets into a query, and no such record can exist. */
 export function recordId(value: string) {
   if (!/^[\w:.-]{1,128}$/.test(value)) throw missing()
   return value
+}
+/** Matches the start of an ID. Such a filter uses the index of the field. */
+export function startingWith(value: string) {
+  if (!/^[\w:.-]{3,128}$/.test(value)) throw refuse()
+  return { $gte: value, $lt: value + '\uffff' }
 }
 export const missing = () => new NotFoundException(adminFailure)
 

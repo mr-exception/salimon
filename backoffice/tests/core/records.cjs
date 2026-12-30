@@ -1,4 +1,6 @@
 // Made-up game records for the browser tests, in the shape that Core stores.
+const { insertRecords, planetFrame, starterRecords } = require('../../../core/test/admin/records.cjs')
+
 const id = (kind, number) => `0000000${kind}-0000-4000-8000-` + String(number).padStart(12, '0')
 const day = 86_400_000
 
@@ -18,7 +20,21 @@ exports.seed = async db => {
   await db.collection('auth_identities').insertOne({ _id: id(2, 1), accountId: id(1, 100), issuer: 'https://accounts.google.com', subject: 'must-never-show', createdAt: new Date() })
   const session = (number, values) => ({ _id: id(3, number), accountId: id(1, 100), familyId: 'must-never-show', refreshHash: 'must-never-show' + number, createdAt: new Date(start + number * 1000), expiresAt: soon, ...values })
   await db.collection('sessions').insertMany([session(1, { revokedAt: new Date(start + 5000) }), session(2, { lastRefreshedAt: new Date() })])
-  const run = (name, status) => ({ _id: name, version: 1, accountId: id(1, 100), actorId: 'actor:' + name, status, ownedShipId: 'ship:' + name })
-  await db.collection('characters').insertMany([run('run:first', 'dead'), run('run:second', 'alive')])
+  const vitals = { hunger: 1_944_000, fatigue: 3_888_000, health: 150, activeTicks: 0, starvationTicks: 0, recoveryTicks: 0, offlineAtMs: 0 }
+  const run = (name, values, owner = 100) => starterRecords({ runId: 'run:' + name, shipId: 'ship:run:' + name, podId: 'pod-of-' + name, accountId: id(1, owner), run: values })
+  const first = await run('first', { status: 'dead' }), second = await run('second', { vitals })
+  Object.assign(first, { ship_custody: undefined, spawn_bindings: undefined, stasis_pods: undefined })
+  await insertRecords(db, [first, second, ...await Promise.all(Array.from({ length: 30 }, (_, number) => run('third-' + String(number).padStart(2, '0'), {}, number)))])
+  await db.collection('ship_terminal_outcomes').insertOne({ _id: 'ship:run:first', version: 1, regionId: 'starter-region', wreckId: 'wreck:first' })
+  await db.collection('wreck_custody').insertOne({ _id: 'wreck:first', version: 1, shipId: 'ship:run:first', regionId: 'starter-region', pose: planetFrame([10.5, 6371000.25, -3]), parts: [] })
   await db.collection('character_terminal_outcomes').insertOne({ _id: 'run:first', version: 1, cause: 'starvation', tick: { tick: '1' }, revision: 1 })
 }
+
+/** The answers of a world in which the second character is walking in its ship, in orbit. */
+exports.liveWorld = () => ({
+  observedAt: new Date(),
+  character: run => run === 'run:second' ? { connected: true, place: { kind: 'ship-local', regionId: 'starter-region', supportId: 'ship:run:second', position: [0.9, 0, -3.6] },
+    condition: { health: 120, hunger: .25, fatigue: .75, radiation: 12.5, poison: 0 } } : undefined,
+  ship: ship => ship === 'ship:run:second' ? { place: { kind: 'planet-fixed', regionId: 'starter-region', supportId: 'planet-1', position: [6471000.123456789, -0.0000001, 42] },
+    motion: { status: 'orbit', velocityMps: [3000, 4000, 0] }, door: 'closed' } : undefined,
+})

@@ -187,7 +187,7 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
       trusted.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
     return await assembleApp(config, registration, sessions, oidc, lifecycle, { outbox }, lifecycle,
       { close: repository.close, trustProxy, load: auth.load, mail: embeddedMail(mailConfig, { repository, outbox, apiOrigin: config.apiPublicUrl }) }, simulation, gameplay,
-      staff ? { repository: staff, config: adminConfig, screenPassword } : undefined)
+      staff ? { repository: staff, config: adminConfig, screenPassword, live: () => simulation?.observe?.() ?? null } : undefined)
   } catch (error) {
     await repository.close().catch(() => undefined)
     throw error

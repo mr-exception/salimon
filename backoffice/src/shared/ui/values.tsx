@@ -46,11 +46,11 @@ export function Missing({ children }: { children: ReactNode }) {
 
 const sourceTexts: Record<Source, string> = { live: 'Live', durable: 'Stored', checkpoint: 'Checkpoint', catalog: 'Catalog' }
 
-/** A value with its source and time, or the reason why there is none. */
-export function ReadingValue<Value>({ reading, children }: { reading: Reading<Value>; children: (value: Value) => ReactNode }) {
+/** A value with its source and time, or the reason why there is none. `block` is for values that are more than text. */
+export function ReadingValue<Value>({ reading, block, children }: { reading: Reading<Value>; block?: boolean; children: (value: Value) => ReactNode }) {
   if (reading.state !== 'known') return <Missing>{reading.state === 'unknown' ? 'Unknown' : 'Not available right now'}</Missing>
   return (
-    <Box component="span">
+    <Box component={block ? 'div' : 'span'}>
       {children(reading.value)}
       <Typography component="span" variant="caption" color="textSecondary" sx={{ display: 'block' }}>
         {sourceTexts[reading.source]}, <Time value={reading.observedAt} />

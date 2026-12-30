@@ -12,7 +12,7 @@ test('a member sets up access, reloads, signs out and comes back to the same add
   await expect(page.getByLabel('Staff name')).toBeFocused()
   await expect(page.getByRole('navigation')).toHaveCount(0)
   // Not even the file of the page is loaded.
-  expect(files.filter(url => /not-ready/.test(url))).toEqual([])
+  expect(files.filter(url => /dashboard/.test(url))).toEqual([])
   await picture(page, 'sign-in')
   const { name, key, codes } = await enroll(page, 'super-admin')
   // The session exists already. Going to a password manager and back must not take the codes away.

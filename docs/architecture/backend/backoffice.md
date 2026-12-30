@@ -187,6 +187,15 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 - `mail/summary` counts each status, but never more than 10,000. `more` names those that have more. A pending mail whose link expires is deleted and so in no list.
 - The pages read again by themselves every 30 seconds and every minute, only while they are visible. Such a read has `X-Background: 1` and does not make the session last longer.
 
+### Dashboard
+
+- `dashboard` takes `days` (7, 30 or 90, by default 30) for the new accounts of each day. The days are whole days in UTC, and the last one is today so far. Accounts that Core has removed are not in it, because nothing of them is left, so an old day can lose some.
+- Each figure needs its own permission and fails on its own. A figure without the permission is `null`. One whose source fails is `unavailable`, and the others stay.
+- Players in the game are the connected characters of the live world. Sessions are not players, so without a world the figure is `unavailable` and never 0.
+- `unverified` counts every address that was never verified, whatever the status, like the list behind it. So the four numbers of the accounts do not add up to a total.
+- A count stops at 100,000 and then has `more`. If there were more new accounts than that, the days are `unavailable`, because a part of them would look like a drop. All members share one answer of the database for ten seconds, with its own time.
+- There is no history of players, deaths or resources, so there is no chart of them.
+
 ### The staff session
 
 | Route | Takes | Answers |

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { Schema, type ClientSession, type Connection } from 'mongoose'
 import type { openAccountRepository } from '../accounts/repository'
 import { applySchemaIndexes, verifySchemaIndexes } from '../indexes'
+import { adminListIndexes } from './indexes'
 import { staffRoles } from './permissions'
 
 const id = { type: String, required: true, default: () => randomUUID() } as const
@@ -60,10 +61,13 @@ function repositories(connection: Connection) {
 /** Staff records use the connection of the accounts and nothing else of them. */
 export function adminRepository({ connection }: Pick<Awaited<ReturnType<typeof openAccountRepository>>, 'connection'>) {
   const models = repositories(connection)
+  const indexed = [...Object.values(models), ...adminListIndexes]
   return {
     models,
-    applyIndexes: (signal?: AbortSignal) => applySchemaIndexes(connection.db!, Object.values(models), signal),
-    verifyRuntimeSchema: () => verifySchemaIndexes(connection.db!, Object.values(models), 'Admin'),
+    /** Records of other owners, only to be read through `read.ts`. */
+    records: connection.db!,
+    applyIndexes: (signal?: AbortSignal) => applySchemaIndexes(connection.db!, indexed, signal),
+    verifyRuntimeSchema: () => verifySchemaIndexes(connection.db!, indexed, 'Admin'),
     transaction<T>(work: (session: ClientSession) => Promise<T>) {
       return connection.transaction(work, { readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } })
     },

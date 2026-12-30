@@ -61,8 +61,8 @@ export function EntityList<Schema extends z.ZodType<{ id: string }>>({ list }: {
   const rows: Row[] = page.data?.items ?? noRows
   const columns = useMemo(() => list.columns.map((column): ColumnDef<typeof features, Row> => ({
     id: column.id, header: column.header, accessorFn: row => row, cell: ({ row }) => column.cell(row.original),
-    enableSorting: list.sorts.some(sort => sort.column === column.id),
-  })), [list])
+    enableSorting: !state.sortFixed && list.sorts.some(sort => sort.column === column.id),
+  })), [list, state.sortFixed])
   const table = useTable({
     features, columns, data: rows, getRowId: row => row.id, manualSorting: true, enableMultiSort: false,
     state: { sorting: state.sort ? [{ id: state.sort.column, desc: state.sort.descending }] : [] },

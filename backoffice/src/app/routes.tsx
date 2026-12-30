@@ -1,14 +1,20 @@
-import { lazy } from 'react'
+import { lazy, type ReactNode } from 'react'
 import { useRouteError, type RouteObject } from 'react-router'
 import { Allowed } from '@/entities/session'
 import { SignOut } from '@/features/sign-out'
-import { sections } from '@/shared/config/sections'
+import { sections, type SectionPath } from '@/shared/config/sections'
 import { Failure, Page } from '@/shared/ui'
 import { Shell } from '@/widgets/shell'
 
 // Each page is its own file, loaded when somebody opens it.
 const NotReadyPage = lazy(() => import('@/pages/not-ready'))
+const AccountsPage = lazy(() => import('@/pages/accounts'))
+const AccountPage = lazy(() => import('@/pages/account'))
+const AccountSessionsPage = lazy(() => import('@/pages/account-sessions'))
 const NotFoundPage = lazy(() => import('@/pages/not-found'))
+
+/** The sections that have a page by now. */
+const built: Partial<Record<SectionPath, ReactNode>> = { '/accounts': <AccountsPage /> }
 
 /** A page that breaks leaves the frame and the menu usable. */
 function PageFailure() {
@@ -20,7 +26,9 @@ export const routes: RouteObject[] = [{
   children: [{
     errorElement: <PageFailure />,
     children: [
-      ...sections.map(({ path, title, permission }) => ({ path, element: <Allowed permission={permission} title={title}><NotReadyPage title={title} /></Allowed> })),
+      ...sections.map(({ path, title, permission }) => ({ path, element: <Allowed permission={permission} title={title}>{built[path] ?? <NotReadyPage title={title} />}</Allowed> })),
+      { path: '/accounts/:id', element: <Allowed permission="accounts.read" title="Account"><AccountPage /></Allowed> },
+      { path: '/accounts/:id/sessions', element: <Allowed permission="sessions.read" title="Sessions"><AccountSessionsPage /></Allowed> },
       { path: '*', element: <NotFoundPage /> },
     ],
   }],

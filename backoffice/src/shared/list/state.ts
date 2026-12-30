@@ -5,7 +5,11 @@ export const pageSizes = [25, 50, 100] as const
 
 export type Filter =
   /** Free text, sent after a short pause. Core decides how it matches. */
-  | { readonly kind: 'text'; readonly name: string; readonly label: string; readonly help?: string; readonly maxLength?: number }
+  | { readonly kind: 'text'; readonly name: string; readonly label: string; readonly help?: string; readonly maxLength?: number
+    /** What Core accepts. Until the text fits, the list stays without this filter. */
+    readonly pattern?: RegExp
+    /** Core sorts by this column as long as the filter is used, and by nothing else. */
+    readonly sortedBy?: string }
   | { readonly kind: 'choice'; readonly name: string; readonly label: string; readonly options: readonly { readonly value: string; readonly label: string }[] }
 
 export interface ListQuestions {
@@ -17,9 +21,13 @@ export interface ListQuestions {
 export interface ListState {
   readonly filters: Readonly<Record<string, string>>
   readonly sort: { readonly column: string; readonly descending: boolean } | undefined
+  /** A filter has chosen the sort. */
+  readonly sortFixed: boolean
   readonly limit: number
   readonly cursor: string | undefined
 }
+
+export const fits = (value: string, { maxLength = 100, pattern }: Extract<Filter, { kind: 'text' }>) => value.length <= maxLength && (!pattern || pattern.test(value))
 
 export const sortName = ({ column, descending }: { column: string; descending: boolean }) => (descending ? '-' : '') + column
 
@@ -29,12 +37,14 @@ export function readState(params: URLSearchParams, { filters, sorts }: ListQuest
   for (const filter of filters) {
     const value = params.get(filter.name)?.trim()
     if (!value) continue
-    if (filter.kind === 'choice' ? filter.options.some(option => option.value === value) : value.length <= (filter.maxLength ?? 100)) values[filter.name] = value
+    if (filter.kind === 'choice' ? filter.options.some(option => option.value === value) : fits(value, filter)) values[filter.name] = value
   }
+  const column = filters.flatMap(filter => filter.kind === 'text' && filter.sortedBy && values[filter.name] ? filter.sortedBy : [])[0]
   const limit = Number(params.get('limit'))
   return {
     filters: values,
-    sort: sorts.find(sort => sortName(sort) === params.get('sort')) ?? sorts[0],
+    sortFixed: !!column,
+    sort: column ? { column, descending: false } : sorts.find(sort => sortName(sort) === params.get('sort')) ?? sorts[0],
     limit: pageSizes.find(size => size === limit) ?? pageSizes[0],
     cursor: params.get('cursor') || undefined,
   }

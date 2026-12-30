@@ -8,7 +8,9 @@ const listIndexes: Readonly<Record<string, readonly [IndexDefinition, IndexOptio
     [{ emailVerifiedAt: 1, createdAt: 1, _id: 1 }, { name: 'v1_admin_verified_created' }],
   ],
   sessions: [[{ accountId: 1, createdAt: 1, _id: 1 }, { name: 'v1_admin_account_created' }]],
-  characters: [[{ accountId: 1, status: 1, _id: 1 }, { name: 'v1_admin_account_runs' }]],
+  characters: [[{ accountId: 1, status: 1, _id: 1 }, { name: 'v1_admin_account_runs' }], [{ status: 1, _id: 1 }, { name: 'v1_admin_status' }]],
+  ship_custody: [[{ shipId: 1, _id: 1 }, { name: 'v1_admin_ship' }]],
+  wreck_custody: [[{ shipId: 1 }, { name: 'v1_admin_ship' }]],
 }
 
 /** In the shape of a model, which the shared index functions read. */

@@ -16,10 +16,10 @@ const run = z.object({ id: z.string(), status: z.enum(['alive', 'dead']), shipId
 const runsOf = (path: string) => defineList({
   path: path + '/characters', name: 'characters', row: run, filters: [], sorts: [{ column: 'status', descending: false }],
   columns: [
-    { id: 'id', header: 'ID', cell: ({ id }) => <Id value={id} name="character" /> },
+    { id: 'id', header: 'ID', cell: ({ id }) => <Id value={id} name="character" to={'/characters/' + encodeURIComponent(id)} /> },
     { id: 'status', header: 'Status', cell: ({ status }) => <CharacterStatus status={status} /> },
     { id: 'deathCause', header: 'Cause of death', cell: ({ status, deathCause: cause }) => cause ? deathCause(cause) : <Missing>{status === 'dead' ? 'Not recorded' : 'None'}</Missing> },
-    { id: 'shipId', header: 'Ship', cell: ({ shipId }) => <Id value={shipId} name="ship" /> },
+    { id: 'shipId', header: 'Ship', cell: ({ shipId }) => <Id value={shipId} name="ship" to={'/ships/' + encodeURIComponent(shipId)} /> },
   ],
 })
 

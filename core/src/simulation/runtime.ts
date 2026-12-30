@@ -1,5 +1,6 @@
 import type { ClientSession, Db } from 'mongodb'
 import { log } from '../log'
+import type { LiveWorld } from '../online/observation'
 import type { LiveTick } from '../ship/ship-custody'
 import { openWorldCatalog, type WorldPublicationReference } from '../world/catalog'
 import { worldEpochAfterTicks } from '../world/epoch'
@@ -49,6 +50,8 @@ export interface CoreSimulation {
   close(): Promise<void>
   /** The state of each region for the log. */
   metrics?(): Readonly<Record<string, RegionMetrics>>
+  /** The live world as last published, for readers that change nothing. Null while it is not ready. */
+  observe?(): LiveWorld | null
 }
 
 const nanosecondsPerMs = 1_000_000n

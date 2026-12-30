@@ -26,6 +26,7 @@ import { number, decode } from '../crafting/exact'
 import { wornInventory, type Exposure } from './exposure'
 import { flightStatus, stationPort } from './flights'
 import { lockerBuilt, UTILITY_LOCKER } from '../ship/utility-locker'
+import { liveWorld } from './observation'
 import { offerOf, requestView } from './offers'
 import { partners, tradeView } from './trades'
 import { openOnlineRegion } from './region'
@@ -145,6 +146,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   const followed = new Map<string, string>()
   const listeners = new Set<() => void>()
   let view: { readonly tick: string; readonly fence: number; readonly world: OnlineState } | undefined
+  let publishedAt = new Date(0)
   const limits = gatewayLimits(options.limits)
   if (!limits) throw Error('Invalid gameplay limits')
   const budget = operationBudget(limits)
@@ -167,6 +169,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     },
     published(tick, state) {
       view = { ...tick, world: state }
+      publishedAt = new Date()
       reportEnded()
       for (const listener of listeners) listener()
     },
@@ -359,5 +362,6 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     },
   }
   // Nobody can join before the first publication, so the server is not ready until then either.
-  return { simulation: { ...simulation, ready: () => authority.ready() }, transport: { authority, limits: options.limits } satisfies GameplayTransport }
+  return { simulation: { ...simulation, ready: () => authority.ready(),
+    observe: () => view && authority.ready() ? liveWorld(view.world, view.fence, publishedAt) : null }, transport: { authority, limits: options.limits } satisfies GameplayTransport }
 }

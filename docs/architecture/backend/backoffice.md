@@ -124,8 +124,8 @@ All are `GET` below `/api/v1/admin`, except the search by a mail address. Today'
 | `accounts/:id/address`, `POST accounts/find-by-address` | `accounts.read-address` | `accounts` | Anything but the one address or ID |
 | `accounts/:id/characters` | `characters.read` | `characters`, cause from `character_terminal_outcomes` | Operation receipts |
 | `accounts/:id/sessions` | `sessions.read` | `sessions`: created, last refresh, expiry, revoked | Refresh hash, family ID |
-| `characters`, `characters/:id` | `characters.read` | `characters`, `character_terminal_outcomes`, `character_ship_ownership`, `spawn_bindings` | Raw state |
-| `ships`, `ships/:id` | `ships.read` | `ship_custody`, `ship_terminal_outcomes`, `wreck_custody` | Checkpoint contents, crafting grants |
+| `characters`, `characters/:id` | `characters.read` | `characters`, `character_terminal_outcomes`, `spawn_bindings`, whether `presence_records` says `online`, live world | Raw state |
+| `ships`, `ships/:id` | `ships.read` | `character_ship_ownership`, `ship_custody`, `ship_terminal_outcomes`, `wreck_custody`, pod IDs from `stasis_pods`, live world | Checkpoint contents, crafting grants |
 | `inventories`, `inventories/:id` | `inventories.read` | Carried items in `characters`, storage in `ship_custody` by [R1](../../specifications/inventory/unified-item-inventory.md) | Raw containers |
 | `stasis-pods`, `stasis-pods/:id` | `pods.read` | `stasis_pods`, `spawn_bindings` by [D1](../../specifications/characters/character-lifecycle-d1.md) | `transfer_invitations`, `transfer_guess_limits`, any code or verifier |
 | `world-publications`, `celestial-bodies`, `celestial-bodies/:id` | `world.read` | The [verified catalog](../../../core/src/world/catalog.ts) in Core's image. There is no collection of it | Bodies that are not published |
@@ -147,6 +147,17 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 - An unverified account past its deadline and a deleted one past its own are still listed until Core removes them. After that there is no record: 404. A name that stays reserved is not an account.
 - A run stores no time of its birth or death, so the characters of an account have none. The living one comes first.
 - The routes only read. The [reader](../../../core/src/admin/read.ts) asks the database for named fields, and its [indexes](../../../core/src/admin/indexes.ts) come with `migrate:admin`, so a Core without administration does not need them.
+
+### Characters and ships
+
+- Both lists take `id`, the start of an ID with at least 3 characters, and are sorted by `id`. `characters` takes `status` as `alive` or `dead`. `ships` takes `active` or `lost`, by the collection that proves it. Without it the list has every ship that a character ever got, also
+  one that is `missing`: it has an owner on record, but neither a present state nor an end.
+- The region owner offers its last published state through [`observe`](../../../core/src/online/observation.ts), which only answers questions about one character or ship. It is `null` while the simulation is off or not ready.
+- Presence, and the motion and door of a ship, only exist in the live world. A stored `presence_records` entry says `online` after a crash too, so it is never shown as presence. `disconnected` is somebody who lost the connection and is still in the world.
+- The place and condition of a character are `live` while it is in the world. The record has those of its last exit, so they are `durable` only if nobody can be in the world: the live world says so, or the record does not say `online`. Otherwise they are `unavailable`.
+- A dead character keeps its last place. Its condition is `unknown`, because the record does not say what it was at the end.
+- Without a live world, the place, motion and door of a ship are `unavailable`, although a checkpoint has them. Its systems are `live`, or `durable` from the last commit. A stored record that Core itself would refuse is `unknown`.
+- A place is in meters from the origin of its frame, the centre of a planet or the origin of a craft, with the same digits that Core has. The site does not round it.
 
 ### The staff session
 

@@ -3,7 +3,7 @@ import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import { useEffect, useRef, useState } from 'react'
-import { fits, type Filter } from './state'
+import { fits, isFiltered, type Filter } from './state'
 
 const pauseMs = 300
 
@@ -44,11 +44,11 @@ export function Filters({ filters, values, onChange, onClear }: {
         : (
           <TextField key={filter.name} select size="small" label={filter.label} value={values[filter.name] ?? ''} sx={{ minWidth: 160 }}
             onChange={event => onChange(filter.name, event.target.value)} slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}>
-            <MenuItem value="">All</MenuItem>
+            {!filter.required && <MenuItem value="">All</MenuItem>}
             {filter.options.map(({ value, label }) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
           </TextField>
         ))}
-      {Object.keys(values).length > 0 && <Button onClick={onClear}>Clear filters</Button>}
+      {isFiltered(filters, values) && <Button onClick={onClear}>Clear filters</Button>}
     </Stack>
   )
 }

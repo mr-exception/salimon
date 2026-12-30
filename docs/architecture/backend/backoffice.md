@@ -159,6 +159,17 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 - Without a live world, the place, motion and door of a ship are `unavailable`, although a checkpoint has them. Its systems are `live`, or `durable` from the last commit. A stored record that Core itself would refuse is `unknown`.
 - A place is in meters from the origin of its frame, the centre of a planet or the origin of a craft, with the same digits that Core has. The site does not round it.
 
+### Inventories and Stasis Pods
+
+- An inventory has the ID of its holder behind the kind of holder: `character:<run ID>` or `ship:<ship ID>`. A character carries one container. A ship has its cargo, and its utility locker if there is one. `inventories` takes `owner` (`character`, the default, or `ship`) and `id`, the start of the ID of the holder.
+- The list has only living characters. The dead keep only what was not lost with them, and their inventory opens from the character. A lost ship has no custody and so no inventory. Its loot and wreck parts are not inventories here.
+- Items without an identity have a count. Each piece of gear has its own ID, condition (1000 is new) and place. Mass is in whole grams and comes from the same rules as in the game. What is worn or installed in worn gear takes no capacity.
+- Core moves items only in transactions on these records, so they are `durable` and current also while the game runs. A container that Core itself would refuse is `unknown` as a whole.
+- `stasis-pods` takes `status` (`functional`, `disabled`, `destroyed`) and `id`. The status is the one of the pod module. Whether it has power and is ready is in its condition.
+- Assigned to a pod is the character that would wake up there, by the active `spawn_bindings` record. Inside is somebody who sleeps there offline or stands in it now, which only the live world knows. Without it, this is `unavailable`.
+- The condition of a pod is `live` while its ship is, because the owner of a live ship runs the pod. Otherwise it is `durable`. A destroyed pod has neither condition nor occupant.
+- An invitation to transfer a pod is never read, also not whether there is one.
+
 ### The staff session
 
 | Route | Takes | Answers |

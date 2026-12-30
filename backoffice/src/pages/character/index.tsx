@@ -1,4 +1,5 @@
-import { useParams } from 'react-router'
+import Link from '@mui/material/Link'
+import { Link as RouterLink, useParams } from 'react-router'
 import { z } from 'zod'
 import { CharacterStatus, deathCause, presenceName, presenceSchema } from '@/entities/character'
 import { placeSchema, PlaceValue } from '@/entities/place'
@@ -30,8 +31,9 @@ export default function CharacterPage() {
             ['ID', <Id value={character.id} name="character" />], ['Status', <CharacterStatus status={status} />],
             ['Account', <>{username ?? <Missing>Removed</Missing>} <Id value={accountId} name="account" {...username !== null && { to: '/accounts/' + encodeURIComponent(accountId) }} /></>],
             ['Ship', <Id value={shipId} name="ship" to={'/ships/' + encodeURIComponent(shipId)} />],
-            ...death ? [['Cause of death', death.cause ? deathCause(death.cause) : <Missing>Not recorded</Missing>] as const, ['Pod of the last life', death.podId ? <Id value={death.podId} name="pod" /> : <Missing>None</Missing>] as const]
-              : [['Pod', podId ? <Id value={podId} name="pod" /> : <Missing>None</Missing>] as const, ['Presence', <ReadingValue reading={presence}>{presenceName}</ReadingValue>] as const],
+            ...death ? [['Cause of death', death.cause ? deathCause(death.cause) : <Missing>Not recorded</Missing>] as const, ['Pod of the last life', death.podId ? <Id value={death.podId} name="pod" to={'/stasis-pods/' + encodeURIComponent(death.podId)} /> : <Missing>None</Missing>] as const]
+              : [['Pod', podId ? <Id value={podId} name="pod" to={'/stasis-pods/' + encodeURIComponent(podId)} /> : <Missing>None</Missing>] as const, ['Presence', <ReadingValue reading={presence}>{presenceName}</ReadingValue>] as const],
+            ['Inventory', <Link component={RouterLink} to={'/inventories/' + encodeURIComponent('character:' + character.id)}>What it carries</Link>],
             [status === 'dead' ? 'Last place' : 'Place', <ReadingValue reading={place}>{value => <PlaceValue place={value} />}</ReadingValue>],
           ]} />
           {status === 'alive' && <Fields title="Condition" fields={conditionFields(condition)} />}

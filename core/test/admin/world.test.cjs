@@ -79,8 +79,9 @@ test('long lists of characters and ships read little more than a page', { timeou
   await db.collection('characters').insertMany(many.map((n, at) => ({ _id: 'run-' + n, version: 1, accountId: 'account-' + n, status: at % 5 ? 'dead' : 'alive', ownedShipId: 'ship-' + n })))
   await db.collection('character_ship_ownership').insertMany(many.map(n => ({ _id: 'ship-' + n, version: 1, runId: 'run-' + n })))
   await db.collection('ship_custody').insertMany(many.map(n => ({ _id: `["r","ship-${n}"]`, regionId: 'r', shipId: 'ship-' + n })))
+  await db.collection('stasis_pods').insertMany(many.map((n, at) => ({ _id: 'pod-' + n, shipId: 'ship-' + n, status: at % 5 ? 'destroyed' : 'functional' })))
   await db.command({ profile: 2 })
-  for (const path of ['characters?', 'characters?status=alive', 'characters?id=run-0', 'ships?', 'ships?status=active', 'ships?status=active&id=ship-0']) {
+  for (const path of ['characters?', 'characters?status=alive', 'characters?id=run-0', 'ships?', 'ships?status=active', 'ships?status=active&id=ship-0', 'inventories?', 'inventories?owner=ship', 'stasis-pods?', 'stasis-pods?status=functional']) {
     const { nextCursor } = (await page.get(path)).body, since = new Date()
     assert.equal((await page.get(`${path}&cursor=${nextCursor}`)).body.items.length, 25, path)
     for (const { ns, docsExamined, keysExamined, hasSortStage, planSummary } of await db.collection('system.profile').find({ ts: { $gte: since }, op: 'query' }).toArray()) {

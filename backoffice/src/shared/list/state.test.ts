@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { readState, requestValues, type ListQuestions } from './state'
+import { isFiltered, readState, requestValues, type ListQuestions } from './state'
 
 const questions: ListQuestions = {
   filters: [{ kind: 'text', name: 'search', label: 'Name', maxLength: 5 }, { kind: 'choice', name: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }] }],
@@ -21,4 +21,11 @@ test('a search decides the sort and waits for a text that Core accepts', () => {
 test('what the list does not offer never reaches Core', () => {
   expect(read('search=toolong&status=root&sort=passwordHash&limit=100000&$where=1')).toEqual({ sort: '-createdAt', limit: 25, cursor: undefined })
   expect(read('sort=-name')).toMatchObject({ sort: '-createdAt' })
+})
+
+test('a required choice always asks for one of its options, and does not count as a filter', () => {
+  const filters = [{ kind: 'choice', name: 'owner', label: 'Held by', required: true, options: [{ value: 'character', label: 'Characters' }, { value: 'ship', label: 'Ships' }] }] as const
+  const ask = (query: string) => readState(new URLSearchParams(query), { filters, sorts: [] }).filters
+  expect([ask(''), ask('owner=wreck'), ask('owner=ship')]).toEqual([{ owner: 'character' }, { owner: 'character' }, { owner: 'ship' }])
+  expect(isFiltered(filters, ask('owner=ship'))).toBe(false)
 })

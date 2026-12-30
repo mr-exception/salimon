@@ -1,0 +1,48 @@
+import { expect, test } from '@playwright/test'
+import { enroll, enter, heading, picture } from './staff'
+
+test('a viewer reads what a character carries and what its ship stores', async ({ page }) => {
+  await page.goto('/characters/run:second')
+  await enroll(page)
+  await enter(page)
+  await page.getByRole('link', { name: 'What it carries' }).click()
+  await expect(heading(page)).toHaveText('Inventory')
+  const items = page.getByRole('table', { name: 'Items, Carried' }), gear = page.getByRole('table', { name: 'Gear, Carried' })
+  await expect(items.getByRole('row', { name: /^Banded mineral/ })).toHaveText('Banded mineral71,000 g7,000 g2')
+  await expect(page.getByText('8,000 g of 10,000 g, 3 of 12 slots')).toBeVisible()
+  await expect(gear.getByRole('row').nth(1)).toContainText('Worn')
+  await picture(page, 'inventory')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  await page.goto('/inventories')
+  const rows = page.getByRole('row')
+  // The dead character is not in this list.
+  await expect(rows).toHaveCount(26)
+  await expect(rows.nth(1)).toContainText('character:run:second')
+  await expect(page.getByRole('button', { name: 'Clear filters' })).toHaveCount(0)
+  await picture(page, 'inventories')
+  await page.getByRole('combobox', { name: 'Held by' }).click()
+  await expect(page.getByRole('option')).toHaveText(['Living characters', 'Ships'])
+  await page.getByRole('option', { name: 'Ships' }).click()
+  await page.getByRole('link', { name: 'inventory ship:ship:run:second' }).click()
+  await expect(page.getByRole('heading', { name: 'Cargo' })).toBeVisible()
+})
+
+test('a viewer reads a pod, its ship and its character', async ({ page }) => {
+  await page.goto('/stasis-pods')
+  await enroll(page)
+  await enter(page)
+  const rows = page.getByRole('row')
+  await expect(rows).toHaveCount(26)
+  await expect(rows.nth(1)).toContainText('Destroyed')
+  await expect(rows.nth(1)).toContainText('Nobody')
+  await picture(page, 'stasis-pods')
+  await page.getByRole('link', { name: 'pod pod-of-first' }).click()
+  await expect(heading(page)).toHaveText('Stasis Pod')
+  await expect(page.getByRole('heading', { name: 'State' })).toHaveCount(0)
+  await page.goto('/ships/ship:run:second')
+  await page.getByRole('link', { name: 'pod pod-of-second' }).click()
+  await expect(page.getByRole('link', { name: 'character run:second' })).toBeVisible()
+  await expect(page.getByText(/^Yes, draws/)).toBeVisible()
+  await picture(page, 'stasis-pod')
+})

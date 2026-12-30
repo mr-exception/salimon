@@ -718,7 +718,7 @@ test('gear is worn, fitted and switched only as the server allows', async ({ pag
 
 test('the equipment panel tells an empty load, a destroyed suit and the conditions outside as they are', async ({ page }, info) => {
   await open(page, 'equipment')
-  const dialog = page.getByRole('dialog', { name: 'Equipment' }), worn = dialog.getByRole('region', { name: 'Equipped gear' }), outside = dialog.getByRole('region', { name: 'Conditions outside' })
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), worn = dialog.getByRole('region', { name: 'Equipped gear' }), outside = dialog.getByRole('group', { name: /^Conditions outside/ })
   const show = (remaining: string | null, climate?: { temperatureC: number; radiation: number; toxicity: number }) => page.evaluate(([remaining, climate]) => {
     const { server } = window, { inventory } = server.goods
     const suit = { id: 'gear:0:worn', definitionId: 'suit:basic', remaining: remaining ?? '', location: { kind: 'equipped' } } as const
@@ -757,6 +757,71 @@ test('the equipment panel tells an empty load, a destroyed suit and the conditio
   await show('1000/1', { temperatureC: 24, radiation: 0, toxicity: 0 })
   await expect(outside).toContainText('Nothing outside harms you')
   expect(await requests(page)).toEqual([])
+})
+
+test('the player stats follow each snapshot, with what changes them and what waits outside', async ({ page }, info) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), stats = dialog.getByRole('region', { name: 'Player stats & active effects' })
+  const stat = (id: string) => stats.locator(`.stat-cells [data-stat="${id}"]`), effects = stats.getByRole('group', { name: 'Active effects' })
+  const set = (state: object) => page.evaluate(state => { Object.assign(window.server, state); window.server.publish() }, state)
+  await expect(stats.getByLabel('Health')).toHaveAttribute('aria-valuetext', '200 / 200 HP')
+  await expect(stat('movement-speed')).toHaveText('Movement speed2.4 m/s')
+  await expect(stat('poison-protection')).toHaveText('Poison0 HP/s')
+  await expect(effects).toContainText('Nothing changes your stats now.')
+  await expect(stats.getByRole('group', { name: /^Conditions outside/ })).toHaveCount(0)
+  // Worn gear protects at once, and names itself as the cause.
+  await tile(dialog, 'gear:0:spare-suit').click()
+  await dialog.getByRole('button', { name: 'Wear suit' }).click()
+  await expect(stat('poison-protection')).toHaveText('Poison2 HP/s')
+  await expect(effects.getByRole('list', { name: 'Effects on poison protection' })).toHaveText('+2 HP/s Poison module · Tier 1 · GearHelps')
+  await set({ health: 40, hunger: 0, fatigue: .15, surroundings: { climate: { temperatureC: -26, radiation: 1, toxicity: 0 }, exposure: { radiation: 100, poison: 12, harm: ['temperature', 'radiation'] } } })
+  await expect(stats).toContainText(/Health · Critical40 \/ 200 HP.*Hunger · Critical0 \/ 100.*Fatigue · Low15 \/ 100/)
+  await expect(stat('movement-speed')).toContainText('Normal: 2.4 m/s')
+  await expect(effects.getByRole('list', { name: 'Effects on health change' })).toContainText(/^−.* HP\/min Starvation.*Harms$/)
+  await expect(stat('radiation-exposure')).toHaveText('Radiation100 / 100Harms you now')
+  await expect(stat('poison-exposure')).toHaveText('Poison12 / 100')
+  await expect(stats.getByRole('group', { name: 'Conditions outside · -26°C' }).getByRole('listitem')).toHaveText([/^Temperature5 HP\/s outside · your suit stops up to 0 HP\/s · harms you nowMissing protection$/, /^Radiation1 HP\/s/])
+  // No reading speaks by itself. The warning above the panel does, once.
+  await expect(stats.locator('[aria-live], [role=status], [role=alert]')).toHaveCount(0)
+  await stats.getByRole('heading', { name: 'Player stats & active effects' }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('stats.png') })
+  await effects.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('stats-effects.png') })
+  // Eating changes hunger and leaves no effect behind.
+  await page.evaluate(() => { const { server } = window; server.goods = { ...server.goods, inventory: { ...server.goods.inventory, items: { 'ration:v1': 1 } } }; server.publish() })
+  await tile(dialog, 'ration:v1').click()
+  await dialog.getByRole('button', { name: 'Eat 1 Ration' }).click()
+  await expect(stats.getByLabel('Hunger', { exact: true })).toHaveAttribute('aria-valuetext', '40 / 100')
+  await expect(effects).not.toContainText(/Starvation|Food|remaining/)
+  // Without news the readings stay as last seen, and effects may have ended.
+  await page.evaluate(() => window.server.disconnect())
+  await expect(stats).toContainText('Last known')
+  await expect(effects).toContainText('Not known until the server answers.')
+  await expect(stat('poison-protection')).toHaveText('Poison2 HP/s')
+  await page.evaluate(() => window.server.reconnect())
+  await expect(effects).toContainText('Poison module')
+  await set({ health: 200, hunger: 1, fatigue: 1, surroundings: {} })
+  await expect(effects.getByRole('listitem').filter({ hasText: 'Condition' })).toHaveCount(0)
+})
+
+test('an effect with an end shows its time and leaves when it is over, and every stat has its sign', async ({ page }, info) => {
+  await page.goto(url + '?scene=effects')
+  // Core has no such effects. They exist only on this page.
+  const effects = page.getByRole('group', { name: 'Active effects' }), at = (seconds: number) => page.evaluate(seconds => { window.server.clock = { tick: 1 + seconds * 60, epochS: 0 }; window.server.publish() }, seconds)
+  await expect(effects.getByRole('list', { name: 'Effects on hunger drain rate' })).toHaveText('−50% Test gel · Food ·  2:30 remainingHelps')
+  await expect(effects.getByRole('list', { name: 'Effects on movement speed' })).toHaveText('+10% Test tonic × 2 · Potion ·  0:05 remainingHelps')
+  await expect(effects.getByRole('list', { name: 'Effects on rest recovery' })).toHaveText('−3 points/h Test pill · MedicineHarms')
+  await page.screenshot({ path: info.outputPath('effects.png'), fullPage: true })
+  await at(4)
+  await expect(effects).toContainText('0:01 remaining')
+  await at(5)
+  await expect(effects).not.toContainText('Test tonic')
+  await expect(effects).toContainText('2:25 remaining')
+  const signs = await page.getByRole('list', { name: 'Every sign' }).getByRole('listitem').evaluateAll(items => items.map(item => [item.textContent, item.querySelector('svg')?.innerHTML]))
+  expect(signs).toHaveLength(19)
+  expect(signs.filter(([, art]) => !art)).toEqual([])
+  // Only the rate of health and of rest share the sign of what they change.
+  expect(new Set(signs.map(([, art]) => art)).size).toBe(17)
 })
 
 test('a refused, changed or unanswered gear change moves nothing by itself', async ({ page }) => {

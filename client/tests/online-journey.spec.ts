@@ -99,6 +99,10 @@ test('AC-1 AC-2 a player mines, stores, fuels, crafts and dresses through Core',
   await test.step('change the suit, aboard only', async () => {
     await page.keyboard.press('i')
     const equipment = dialog(player, 'Equipment'), answer = equipment.getByLabel('Server feedback')
+    // What the bench taught shows at once, with its cause.
+    const stats = equipment.getByRole('region', { name: 'Player stats & active effects' })
+    await expect(stats.getByLabel('Health')).toBeVisible()
+    await expect(stats.getByRole('list', { name: 'Effects on gathering speed' })).toContainText(/^\+\d+% Gathering tool upgrade · Learned/)
     await equipment.getByRole('button', { name: /^Worn: Basic spacesuit/ }).click()
     await equipment.getByRole('button', { name: 'Take off' }).click()
     await expect(answer).toHaveText(/moved to your inventory/)

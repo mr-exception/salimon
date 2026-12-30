@@ -8,16 +8,16 @@ import type { CargoView, GearPlace, GearView } from '../../../core/src/gameplay-
 import { formatCargoKilograms } from '../metricFormat.ts'
 import { EquipmentIcon } from '../rendering/EquipmentIcon.tsx'
 import { StatusMessage } from '../ui/Feedback.tsx'
-import { BoxIcon, ShieldIcon, SuitIcon } from '../ui/icons.tsx'
+import { BoxIcon, SuitIcon } from '../ui/icons.tsx'
 import { itemIcon } from '../ui/itemIcons.tsx'
 import { Capacity, Field, PanelColumn, PanelColumns, PanelRow, PanelRows, PanelSection } from '../ui/panels.tsx'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
 import { denialOf, durabilityText, gearName, inventoryOf, isDestroyed, isStabilizer, isSuit, itemName, moduleName, wholeHp } from './cargo.ts'
-import { protectionOutside } from './condition.ts'
 import { emptySlot, emptySuit, EquippedGear, slots, ToolStatus } from './EquippedGear.tsx'
 import { ItemGrid, type Tile } from './ItemGrid.tsx'
 import { ItemQuantity } from './ItemQuantity.tsx'
-import type { OwnState } from './panelServer.ts'
+import { playerStats } from './playerStats.ts'
+import { StatsSection } from './StatsSection.tsx'
 import { PanelFeedback, RetryAction, UnavailablePanel, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 
 const title = 'Equipment', eyebrow = 'Scout / Survival equipment'
@@ -26,7 +26,7 @@ const title = 'Equipment', eyebrow = 'Scout / Survival equipment'
 const fullness = ({ grams, capacityGrams, slots, capacitySlots }: CargoView) => grams > capacityGrams || slots > capacitySlots ? 'Over the limit'
   : [grams === capacityGrams && 'Weight full', slots === capacitySlots && 'Slots full'].filter(Boolean).join(' · ')
 
-/** Everything carried is on the left as tiles, and the equipped gear is on the right. What can be done with the chosen piece stands below it. */
+/** Everything carried is on the left as tiles. The equipped gear is on the right, above the stats of the player. What can be done with the chosen piece stands below it. */
 export function OnlineEquipmentPanel({ requests, onClose, onCue }: OnlinePanelProps) {
   const state = usePanel({ requests, onCue })
   const [suitId, setSuitId] = useState(''), [selectedId, setSelectedId] = useState<string>()
@@ -175,19 +175,8 @@ export function OnlineEquipmentPanel({ requests, onClose, onCue }: OnlinePanelPr
           {equippedDetail()}
           <ToolStatus held={!!self.gathering} carried={!!cargo.items[GATHERING_TOOL_ID]} />
         </PanelSection>
-        <Outside climate={self.climate} cargo={cargo} />
+        <StatsSection self={self} stats={playerStats(state)!} tick={state.clock?.tick ?? 0} />
       </PanelColumn>
     </PanelColumns>
   </EquipmentDialog></div>
-}
-
-/** The published conditions outside against what the worn suit stops. */
-function Outside({ climate, cargo }: Pick<OwnState, 'climate' | 'cargo'>) {
-  if (!climate) return null
-  const rows = protectionOutside({ climate, cargo })
-  return <PanelSection title="Conditions outside" icon={<ShieldIcon />} status={`${climate.temperatureC}°C`}>
-    {rows.length ? <PanelRows label="Protection against the conditions outside">{rows.map(({ label, incoming, available, status }) =>
-      <PanelRow key={label} name={label} detail={`${incoming} HP/s outside · your suit stops up to ${available} HP/s`} value={status} />)}</PanelRows>
-      : <p>Nothing outside harms you, even without a suit.</p>}
-  </PanelSection>
 }

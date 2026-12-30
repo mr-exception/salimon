@@ -15,7 +15,7 @@ The [staff policies](#staff-policies-approved) are approved, too. A change to on
 
 [Delivery status](../../STATUS.md#backend) says what is delivered. Everything else on this page is still to be built.
 
-Companions: [B1 accounts](backend-authentication.md), [architecture](backend-architecture.md), [persistence](backend-persistence-recovery.md), [hosting](private-launch-hosting.md).
+Companions: [B1 accounts](backend-authentication.md), [architecture](backend-architecture.md), [persistence](backend-persistence-recovery.md), [hosting](private-launch-hosting.md) and [hosting of the Backoffice](backoffice-hosting.md).
 
 ## Scope (approved)
 
@@ -254,4 +254,4 @@ Permissions of the roles, part of the same approval. A permission of phase 2 exi
 - The site is static files in its own image and its own Coolify application. Its only build setting is the public address of Core. It holds no secret.
 - Order: Core with its indexes first, then the admin settings, then the first Super Admin, then the site. To go back, set `ADMIN_ENABLED=false`. This removes every admin route and leaves the game untouched.
 - An extra gate in front of the site, such as Cloudflare Access, is optional and the owner's choice. It never replaces Core's own checks.
-- DNS, TLS, Coolify, the secrets and the first Super Admin on the live server are the owner's steps. No issue of the roadmap performs them. [#1513](https://github.com/mr-exception/salimon/issues/1513) writes the guide.
+- DNS, TLS, Coolify, the secrets and the first Super Admin on the live server are the owner's steps. No issue of the roadmap performs them. The [hosting guide](backoffice-hosting.md) has the steps.

@@ -52,10 +52,13 @@ test('PR build retains domain and API checks while smoke runs stay off PRs and p
   const pullRequest = pr.split('\n  pull_request:')[1].split('\n  push:')[0];
   assert.doesNotMatch(pullRequest, /paths:/, 'Every PR must receive the required build check');
   assert.equal(require('./build-scope.cjs').scope(['automation/propr/example.json']).client, true);
-  assert.match(pr, /  build:\n[\s\S]*name: build[\s\S]*needs: \[scope, client, core\]/); assert.match(pr, /timeout-minutes: 15/);
+  assert.match(pr, /  build:\n[\s\S]*name: build[\s\S]*needs: \[scope, client, core, backoffice\]/); assert.match(pr, /timeout-minutes: 15/);
   assert.ok(pr.includes('run: npm test\n')); assert.ok(pr.includes('run: npm run build\n'));
   assert.match(pr, /run: npm run test:api\n/);
-  assert.doesNotMatch(pr, /playwright install|run: npm run test:(?:ui|visual|browser)\b/);
+  // Only the Backoffice, whose browser tests take about a minute, runs a browser on a PR.
+  const [before, rest] = pr.split('\n  backoffice:\n'), [backoffice, after] = rest.split('\n  build:\n');
+  assert.doesNotMatch(before + after, /playwright install|run: npm run test:(?:ui|visual|browser)\b/);
+  for (const command of ['npm test', 'npm run test:browser', 'backoffice/tests/packaged/check.sh']) assert.ok(backoffice.includes(`run: ${command}\n`), command);
   assert.doesNotMatch(pr, /issues: write/);
   const docker = read('.github/workflows/docker-client.yml');
   assert.match(docker, /schedule:\n\s+- cron:/);

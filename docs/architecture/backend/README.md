@@ -10,6 +10,7 @@
 - [backup and restore](backup-and-restore.md)
 - [client migration contract](client-migration-contract.md)
 - [private launch hosting](private-launch-hosting.md)
+- [Backoffice hosting](backoffice-hosting.md)
 
 
 

@@ -82,6 +82,7 @@ shared/
   game-core/                   # Pure deterministic simulation and game invariants
 docker/
   Dockerfile.client            # Already exists
+  Dockerfile.backoffice        # Already exists
   Dockerfile.server            # Proposed
 docker-compose.yml             # Extend, do not replace existing client deployment
 ```

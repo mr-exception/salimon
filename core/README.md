@@ -184,7 +184,7 @@ Staff are managed only in the container. Without a command it prints its usage:
 node dist/admin/staff.js add ada super-admin
 ```
 
-It prints an enrollment code once, for 30 minutes.
+It prints an enrollment code once, for 30 minutes. The [hosting guide of the Backoffice](../docs/architecture/backend/backoffice-hosting.md) has the steps for a server.
 
 ## Account persistence
 

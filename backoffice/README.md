@@ -18,7 +18,7 @@ The site opens at `http://127.0.0.1:5174`. `VITE_CORE_ORIGIN` is the only settin
 needs HTTPS. Its value is built into the page, so it is public. No other variable can get into the page.
 
 The site shows nothing before somebody signs in, so it needs a Core with [administration](../core/README.md#administration) turned on, whose `ADMIN_ORIGIN` is the HTTPS address of this site. Without one, use the browser tests below:
-they run the site with a local Core.
+they run the site with a local Core. The [packaged check](#check) does so with both images.
 
 ## Check
 
@@ -28,11 +28,29 @@ npm test
 npm run test:browser
 ```
 
-`test:browser` needs the [local MongoDB](../core/README.md) and a built Core: `cd core && npm ci && npm run build && docker compose up -d --wait mongo`. `sign-in.spec.ts` uses a [real Core](tests/core/server.cjs) with made-up staff, on a
-database of its own that is dropped at the end. The other files answer for Core themselves.
+`test:browser` needs the [local MongoDB](../core/README.md) and a built Core: `cd core && npm ci && npm run build && docker compose up -d --wait mongo`. The tests use a [real Core](tests/core/server.cjs) with made-up staff and
+[records](tests/core/records.cjs), on a database of its own that is dropped at the end. Only `shell` and `lists` answer for Core themselves.
 
 It builds the site and opens it in Chromium in a desktop and a narrow window. Set `CHROMIUM_PATH` to use a browser that is already installed, or run `npx playwright install chromium` once.
 Screenshots go to `test-results/`, which Git ignores. Answers of Core that a test makes up live only in the tests. The site never falls back to them.
+
+```sh
+npm run test:packaged
+```
+
+`test:packaged` needs Docker, `openssl` and the free port 8443. It builds the images of the site and of Core, starts them [behind an HTTPS proxy](tests/packaged/compose.yml) with new keys and an empty database, and without a way to any
+outside service. In Chromium it then checks the headers and the caching, the first sign-in, a list, and that nobody else gets in. It removes everything at the end. With `-- --no-build` it takes the images of the last run.
+A pull request that changes the site or the administration of Core runs all of these.
+
+## Host
+
+[`Dockerfile.backoffice`](../docker/Dockerfile.backoffice) builds the site into a web server without root rights on port 8080. From the root of the repository:
+
+```sh
+docker build -f docker/Dockerfile.backoffice --build-arg VITE_CORE_ORIGIN=https://core.example.com -t salimon-backoffice .
+```
+
+[`security-headers.ts`](scripts/security-headers.ts) writes its headers from the same address, so the page can talk to that Core only. The [hosting guide](../docs/architecture/backend/backoffice-hosting.md) has the steps for a server.
 
 ## Structure
 

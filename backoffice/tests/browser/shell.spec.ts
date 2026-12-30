@@ -21,7 +21,6 @@ test('every section opens from the menu, by its address and after a reload', asy
   await expect(heading).toHaveText('Stasis Pods')
   await expect(heading).toBeFocused()
   await expect(page).toHaveTitle('Stasis Pods · Salimon Backoffice')
-  await expect(page.getByText('This page is not built yet.')).toBeVisible()
   if (project.name === 'narrow') await expect(menu).toBeHidden()
   await page.reload()
   await expect(heading).toHaveText('Stasis Pods')
@@ -30,7 +29,8 @@ test('every section opens from the menu, by its address and after a reload', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: `test-results/shell-${project.name}.png` })
   expect(failures).toEqual([])
-  expect([...new Set(requests)]).toEqual([core + '/api/v1/admin/auth/me'])
+  expect(requests).toContain(core + '/api/v1/admin/auth/me')
+  expect(requests.filter(url => !url.startsWith(core + '/api/v1/admin/'))).toEqual([])
 })
 
 test('the keyboard reaches the content, the menu and an unknown address', async ({ page }, { project }) => {

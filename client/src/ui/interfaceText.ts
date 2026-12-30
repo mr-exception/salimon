@@ -19,6 +19,22 @@ export const menuText = {
   replaceWarning: 'This browser’s existing expedition will be replaced. Your settings will carry over.',
 }
 
+/** The page for phones and tablets. */
+export const deviceGuardText = {
+  title: 'Your journey awaits.',
+  explanation: 'Salimon is currently available on desktop and laptop computers only.',
+  coming: 'Mobile support is coming',
+  pending: 'Mobile support launch update pending',
+  planned: 'Planned for',
+  date: '12 June 2027, 12:00 UTC',
+  countdown: 'Time until mobile support',
+  days: 'Days',
+  hours: 'Hours',
+  minutes: 'Minutes',
+  seconds: 'Seconds',
+  footer: 'Until then, visit salimon.net on your computer to begin your expedition.',
+}
+
 export const settingsText = {
   graphics: 'Graphics',
   audio: 'Audio',

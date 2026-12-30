@@ -9,7 +9,7 @@ export default defineConfig({
   outputDir: process.env.SALIMON_EVIDENCE_DIR ?? 'test-results/menu',
   use: { baseURL: 'http://127.0.0.1:4493', viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC', colorScheme: 'dark', reducedMotion: 'reduce', launchOptions: { executablePath } },
   projects: [
-    { name: 'menu', testMatch: ['menu.spec.ts', 'menu-regression.spec.ts'], timeout: 90_000 },
+    { name: 'menu', testMatch: ['menu.spec.ts', 'menu-regression.spec.ts', 'device-guard.spec.ts'], timeout: 90_000 },
     // Only the fonts of the repository, so that another computer draws the same pixels.
     { name: 'references', testMatch: 'menu-visual.spec.ts', workers: 1, use: { launchOptions: { executablePath, args: ['--disable-lcd-text', '--disable-gpu', '--disable-partial-raster'],
       env: { ...process.env, FONTCONFIG_FILE: fileURLToPath(new URL('./tests/assets/fonts.conf', import.meta.url)) } as Record<string, string> } } },

@@ -1,0 +1,65 @@
+/* The page for phones and tablets. It loads without the styles of the game, and scrolls like any page. */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: #080e19; }
+
+.device-guard {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--ui-void);
+  text-align: center;
+  overflow-wrap: break-word;
+}
+.device-guard__hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  flex: 1 0 auto;
+  min-height: clamp(12rem, 38vh, 28rem);
+  padding: 32px max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left));
+}
+.device-guard__picture {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-position: 45% 30%;
+  background-size: cover;
+}
+/* Keeps the logo readable, and lets the picture end in the color of the page. */
+.device-guard__picture::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 -1px;
+  background: linear-gradient(#080e1940, #080e1980 60%, #080e19);
+}
+.device-guard .logo img { margin-inline: auto; }
+
+.device-guard__content {
+  container-type: inline-size;
+  width: 100%;
+  max-width: 36rem;
+  margin-inline: auto;
+  padding: 0 max(20px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+}
+.device-guard__laptop { display: block; width: 72px; margin: 0 auto 16px; fill: none; stroke: var(--ui-active); stroke-width: 2; stroke-linejoin: round; }
+.device-guard :is(h1, h2) { font-family: Orbitron, system-ui, sans-serif; font-weight: 600; letter-spacing: .02em; line-height: 1.3; text-wrap: balance; }
+.device-guard h1 { margin: 0 0 12px; font-size: 1.625rem; }
+.device-guard h2 { margin: 0 0 4px; color: var(--ui-active); font-size: 1.125rem; }
+.device-guard p { margin: 0; text-wrap: balance; }
+.device-guard hr { width: min(100%, 12rem); margin: 24px auto; border: 0; border-top: 1px solid #5cc8e840; }
+.device-guard :is(.device-guard__date, .device-guard__footer) { color: var(--ui-muted); }
+.device-guard .device-guard__footer { margin-top: 24px; }
+
+.device-guard__countdown { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.device-guard__countdown > div { padding: 12px 0; border: 1px solid #5cc8e859; border-radius: var(--ui-radius); background: var(--ui-panel); }
+.device-guard__countdown strong { display: block; font-size: 1.75rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.device-guard__countdown span { color: var(--ui-muted); font-size: .6875rem; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
+/* Very narrow, or with large text. */
+@container (max-width: 17rem) {
+  .device-guard__countdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (forced-colors: active) {
+  .device-guard__picture { display: none; }
+}

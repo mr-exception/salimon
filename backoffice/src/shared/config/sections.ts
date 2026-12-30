@@ -16,6 +16,10 @@ export const sectionGroups = [
     { path: '/system', title: 'System health', permission: 'system.read' },
     { path: '/mail', title: 'Mail', permission: 'mail.read' },
   ] },
+  { title: 'Administration', sections: [
+    { path: '/audit-logs', title: 'Audit log', permission: 'audit.read' },
+    { path: '/staff', title: 'Staff', permission: 'staff.manage' },
+  ] },
 ] as const
 
 export type SectionPath = (typeof sectionGroups)[number]['sections'][number]['path']

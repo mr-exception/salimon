@@ -34,6 +34,7 @@ export async function accountSessions(options: SessionOptions) {
   if (csrfKey.length !== 32 || csrfKey.equals(abuseKey)) throw new Error('Invalid session keys')
   const { accounts, sessions, refreshReceipts } = repository.models
   const jwt = accessTokens(keyring, clock)
+  const changes = accountAccess(repository.models, clock)
   const abuse = authAbuse(repository.models, abuseKey, clock)
   const security = accountSecurityNotices(repository.models, clock, options.securityOutbox)
   const dummy = await hash(randomUUID(), passwordHashOptions)
@@ -182,31 +183,48 @@ export async function accountSessions(options: SessionOptions) {
     },
 
     async revoke(accountId: string, sessionId: string) {
-      await repository.transaction(async session => {
-        changesAccess(accountId, session)
-        await sessions.updateOne({ _id: sessionId, accountId, revokedAt: null }, { $set: { revokedAt: clock.now() } }, { session })
-      })
+      await repository.transaction(session => changes.revoke(accountId, sessionId, session))
     },
 
     async revokeAll(accountId: string) {
-      await repository.transaction(async session => {
-        changesAccess(accountId, session)
-        const locked = await accounts.updateOne(activeAccount(accountId), { $inc: { sessionRevision: 1 } }, { session })
-        if (locked.matchedCount) await sessions.updateMany({ accountId, revokedAt: null }, { $set: { revokedAt: clock.now() } }, { session })
-      })
+      await repository.transaction(session => changes.revokeAll(accountId, session))
     },
   }
 }
 
-// Internal administrative capability. The local HTTP composition does not expose it.
+/** What an operator can do to the access of an account, each in a transaction of the caller. All of them say first that the access changes, and tell
+ * whether there was anything to change. */
+export function accountAccess({ accounts, sessions }: Pick<Repository['models'], 'accounts' | 'sessions'>, clock: Clock = utcClock) {
+  const end = async (filter: { accountId: string; _id?: string }, session: ClientSession) =>
+    (await sessions.updateMany({ ...filter, revokedAt: null }, { $set: { revokedAt: clock.now() } }, { session })).modifiedCount > 0
+  return {
+    async suspend(accountId: string, session: ClientSession) {
+      changesAccess(accountId, session)
+      const changed = await accounts.updateOne({ _id: accountId, status: 'active' }, { $set: { status: 'suspended' } }, { session })
+      if (!changed.matchedCount) return false
+      await end({ accountId }, session)
+      return true
+    },
+    /** Takes a suspension back. The sessions stay revoked. An account that was never verified and is past its deadline stays suspended,
+     * because an active one would end at once and lose its name. */
+    async reactivate(accountId: string, session: ClientSession) {
+      changesAccess(accountId, session)
+      const changed = await accounts.updateOne({ ...accessibleAccount(clock.now()), _id: accountId, status: 'suspended' },
+        { $set: { status: 'active' }, $inc: { sessionRevision: 1 } }, { session })
+      return changed.matchedCount > 0
+    },
+    async revoke(accountId: string, sessionId: string, session: ClientSession) {
+      changesAccess(accountId, session)
+      return end({ accountId, _id: sessionId }, session)
+    },
+    async revokeAll(accountId: string, session: ClientSession) {
+      changesAccess(accountId, session)
+      const locked = await accounts.updateOne({ _id: accountId, ...accessibleAccount(clock.now()) }, { $inc: { sessionRevision: 1 } }, { session })
+      return locked.matchedCount > 0 && end({ accountId }, session)
+    },
+  }
+}
+
 export function suspendAccount(repository: Repository, accountId: string, clock: Clock = utcClock) {
-  return repository.transaction(async session => {
-    changesAccess(accountId, session)
-    const changed = await repository.models.accounts.updateOne({ _id: accountId, status: 'active' }, {
-      $set: { status: 'suspended' },
-    }, { session })
-    if (!changed.matchedCount) return false
-    await repository.models.sessions.updateMany({ accountId, revokedAt: null }, { $set: { revokedAt: clock.now() } }, { session })
-    return true
-  })
+  return repository.transaction(session => accountAccess(repository.models, clock).suspend(accountId, session))
 }

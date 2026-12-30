@@ -9,8 +9,10 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   use: { baseURL: 'http://127.0.0.1:4174', locale: 'en-US', timezoneId: 'UTC', reducedMotion: 'reduce', launchOptions: { executablePath } },
   projects: [
-    { name: 'desktop', use: { viewport: { width: 1280, height: 800 } } },
-    { name: 'narrow', use: { viewport: { width: 390, height: 800 } } },
+    { name: 'desktop', testIgnore: /commands/, use: { viewport: { width: 1280, height: 800 } } },
+    { name: 'narrow', testIgnore: /commands/, use: { viewport: { width: 390, height: 800 } } },
+    // Changes records that the others count, so it comes after them. It sets its own windows.
+    { name: 'commands', testMatch: /commands/, dependencies: ['desktop', 'narrow'] },
   ],
   webServer: [{
     command: 'npm run build && npm run preview',

@@ -16,7 +16,7 @@ function repositories(connection: Connection) {
   const staff = new Schema({
     _id: id, name: { ...ref, immutable: true }, role: { type: String, enum: staffRoles, required: true },
     status: { type: String, enum: ['active', 'disabled'] as const, required: true }, createdAt: { ...date, immutable: true },
-    /** Raised by everything that ends the sessions of this member, and by each new session. */
+    /** Raised by everything that ends the sessions of this member, by each new session and by each command of the member. Two of these can therefore never pass each other. */
     revision: { type: Number, required: true, default: 0 },
     // Neither exists before the enrollment and after a reset.
     passwordHash: { type: String, select: false }, mfaSecret: { type: String, select: false },
@@ -43,8 +43,14 @@ function repositories(connection: Connection) {
   const audit = new Schema({
     _id: id, at: date, staffId: String, action: ref, targetKind: String, targetId: String,
     outcome: { type: String, enum: ['succeeded', 'denied', 'failed'] as const, required: true }, requestId: String,
+    reason: String, operationId: String,
   }, options)
   audit.index({ at: 1 }, { name: 'v1_admin_audit_retention', expireAfterSeconds: auditRetentionDays * 24 * 60 * 60 })
+
+  audit.index({ operationId: 1 }, { name: 'v1_admin_audit_operation_unique', unique: true, sparse: true })
+  // For the audit log, which is sorted by time with each of its filters.
+  audit.index({ at: 1, _id: 1 }, { name: 'v1_admin_audit_time' })
+  for (const field of ['outcome', 'action', 'staffId', 'targetId']) audit.index({ [field]: 1, at: 1, _id: 1 }, { name: `v1_admin_audit_${field}` })
 
   const limits = new Schema({ _id: id, key: ref, count: { type: Number, required: true }, expiresAt: date, nextEligibleAt: Date }, options)
   limits.index({ key: 1 }, { name: 'v1_admin_limit_key_unique', unique: true })

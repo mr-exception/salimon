@@ -175,6 +175,7 @@ The routes for the [Backoffice](../docs/architecture/backend/backoffice.md) are 
 | `ADMIN_ENABLED` | `true`. Needs `AUTH_ENABLED=true` |
 | `ADMIN_ORIGIN` | The one HTTPS origin of the Backoffice, without a path. It must not be in `CORS_ALLOWED_ORIGINS` |
 | `ADMIN_ABUSE_KEY`, `ADMIN_CSRF_KEY`, `ADMIN_MFA_KEY` | Each its own 32 random bytes in base64, such as from `openssl rand -base64 32`. None may repeat another key of Core |
+| `ADMIN_COMMANDS_ENABLED` | `true` turns on the [commands](../docs/architecture/backend/backoffice.md#commands-phase-2), which change accounts and staff. Off by default |
 
 Keep `ADMIN_MFA_KEY` together with the backups of the database. With another key no authenticator app and no recovery code works any more, and every member needs a reset.
 

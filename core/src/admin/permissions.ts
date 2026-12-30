@@ -6,9 +6,15 @@ const reads = ['accounts.read', 'sessions.read', 'characters.read', 'ships.read'
   'dashboard.read'] as const
 const operator = [...reads, 'accounts.read-address'] as const
 const superAdmin = [...operator, 'audit.read'] as const
-export type Permission = (typeof superAdmin)[number]
+const operatorCommands = ['accounts.suspend', 'accounts.reactivate', 'sessions.revoke'] as const
+const superAdminCommands = [...operatorCommands, 'staff.manage'] as const
+export type CommandPermission = (typeof superAdminCommands)[number]
+export type Permission = (typeof superAdmin)[number] | CommandPermission
 
 const permissions: Readonly<Record<StaffRole, readonly Permission[]>> = { viewer: reads, operator, 'super-admin': superAdmin }
+/** Nobody has these while the commands are off. */
+const commandPermissions: Readonly<Record<StaffRole, readonly Permission[]>> = { viewer: [], operator: operatorCommands, 'super-admin': superAdminCommands }
 
 /** A role that this version does not know has no permission. */
-export const permissionsOf = (role: string): readonly Permission[] => Object.hasOwn(permissions, role) ? permissions[role as StaffRole] : []
+export const permissionsOf = (role: string, commands = false): readonly Permission[] => !Object.hasOwn(permissions, role) ? []
+  : [...permissions[role as StaffRole], ...commands ? commandPermissions[role as StaffRole] : []]

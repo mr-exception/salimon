@@ -1,5 +1,7 @@
+import BadgeIcon from '@mui/icons-material/BadgeOutlined'
 import DashboardIcon from '@mui/icons-material/DashboardOutlined'
 import GroupIcon from '@mui/icons-material/GroupOutlined'
+import HistoryIcon from '@mui/icons-material/HistoryOutlined'
 import HotelIcon from '@mui/icons-material/HotelOutlined'
 import InventoryIcon from '@mui/icons-material/Inventory2Outlined'
 import MailIcon from '@mui/icons-material/MailOutlined'
@@ -21,7 +23,7 @@ import { sectionGroups, type SectionPath } from '@/shared/config/sections'
 
 const icons: Record<SectionPath, typeof DashboardIcon> = {
   '/': DashboardIcon, '/accounts': GroupIcon, '/characters': PersonIcon, '/ships': RocketIcon, '/inventories': InventoryIcon,
-  '/stasis-pods': HotelIcon, '/celestial-bodies': PublicIcon, '/system': MonitorHeartIcon, '/mail': MailIcon,
+  '/stasis-pods': HotelIcon, '/celestial-bodies': PublicIcon, '/system': MonitorHeartIcon, '/mail': MailIcon, '/audit-logs': HistoryIcon, '/staff': BadgeIcon,
 }
 
 export function Navigation({ onNavigate }: { onNavigate?: () => void }) {

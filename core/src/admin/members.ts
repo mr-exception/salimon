@@ -1,3 +1,4 @@
+import type { ClientSession } from 'mongoose'
 import { utcClock, type Clock } from '../accounts/lifecycle'
 import { hashToken, randomToken } from '../auth/tokens'
 import { adminAudit } from './audit'
@@ -12,20 +13,27 @@ export function staffName(value: string) {
   return name
 }
 
+type StaffUpdate = { readonly $set?: object; readonly $unset?: object }
+/** Every change of a member ends all of its sessions. */
+export async function changeStaff({ models: { staff, sessions } }: Pick<AdminRepository, 'models'>, filter: Record<string, unknown>, update: StaffUpdate, session: ClientSession) {
+  const member = await staff.findOneAndUpdate(filter, { ...update, $inc: { revision: 1 } }, { session, runValidators: true }).select('_id').lean()
+  if (member) await sessions.deleteMany({ staffId: member._id }, { session })
+  return member
+}
+
 /** Changes who is staff. Every change ends the member's sessions and leaves an audit event in the same transaction. */
 export function staffMembers(repository: AdminRepository, clock: Clock = utcClock) {
-  const { staff, sessions } = repository.models
+  const { staff } = repository.models
   const audit = adminAudit(repository, clock)
   function enrollment() {
     const code = randomToken()
     return { code, fields: { enrollmentHash: hashToken(code), enrollmentExpiresAt: new Date(+clock.now() + enrollmentLifetime) } }
   }
 
-  async function change(name: string, action: string, update: { $set?: object; $unset?: object }) {
+  async function change(name: string, action: string, update: StaffUpdate) {
     return repository.transaction(async session => {
-      const member = await staff.findOneAndUpdate({ name: staffName(name) }, { ...update, $inc: { revision: 1 } }, { session, runValidators: true }).lean()
+      const member = await changeStaff(repository, { name: staffName(name) }, update, session)
       if (!member) throw Error('There is no staff member with this name')
-      await sessions.deleteMany({ staffId: member._id }, { session })
       await audit.record({ action, outcome: 'succeeded', target: { kind: 'staff', id: member._id } }, session)
     })
   }
@@ -47,7 +55,7 @@ export function staffMembers(repository: AdminRepository, clock: Clock = utcCloc
       await change(name, 'staff.reset', { $set: fields, $unset: { passwordHash: 1, mfaSecret: 1, mfaStep: 1, recoveryHashes: 1 } })
       return code
     },
-    setRole: (name: string, role: StaffRole) => change(name, 'staff.role', { $set: { role } }),
+    setRole: (name: string, role: StaffRole) => change(name, 'staff.role.' + role, { $set: { role } }),
     disable: (name: string) => change(name, 'staff.disable', { $set: { status: 'disabled' } }),
     enable: (name: string) => change(name, 'staff.enable', { $set: { status: 'active' } }),
     async list() {

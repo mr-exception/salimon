@@ -99,3 +99,5 @@ at most twice, and never sooner than Core asks. The session is a cookie that scr
 held away, and a 403 leaves the member signed in. The site asks again each minute and when somebody returns to its tab, without making the session longer. `useSession()` gives the name, role, permissions and `csrf`, which every
 `api.post` needs. A section names its permission in [`sections.ts`](src/shared/config/sections.ts), and the menu and the routes offer only what the role has. That is a convenience: Core decides.
 A query that repeats by itself passes `background: true`.
+
+**A command** is a [`CommandButton`](src/features/command/index.tsx). It asks for a reason, and for a new code when Core wants one, and sends the same operation ID until it has an outcome. Never send a change in another way.

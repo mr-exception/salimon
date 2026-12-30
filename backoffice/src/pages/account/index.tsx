@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { AccountStatus, accountSchema, providerName } from '@/entities/account'
 import { CharacterStatus, deathCause } from '@/entities/character'
 import { useSession } from '@/entities/session'
+import { CommandButton } from '@/features/command'
 import { Address } from '@/features/reveal-address'
 import { EntityDetail, Fields } from '@/shared/detail'
 import { defineList, EntityList } from '@/shared/list'
@@ -39,7 +40,16 @@ export default function AccountPage() {
             ...account.deletionDeadline ? [['Removed after', <Time value={account.deletionDeadline} />] as const] : [],
             ['Linked sign-in', account.providers.map(providerName).join(', ') || <Missing>None</Missing>],
           ]} />
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            {account.status === 'active' && <CommandButton permission="accounts.suspend" path={path + '/suspend'} label="Suspend" danger title={`Suspend ${account.username}?`}>
+              The player is signed out everywhere, leaves the game at once and cannot come back until the account is reactivated. Characters and possessions stay. The player gets no mail about it.
+            </CommandButton>}
+            {account.status === 'suspended' && <CommandButton permission="accounts.reactivate" path={path + '/reactivate'} label="Reactivate" title={`Reactivate ${account.username}?`}>
+              The player can sign in and play again. The old sessions stay revoked. An account that was never verified in time cannot come back.
+            </CommandButton>}
+          </Box>
           {permissions.includes('sessions.read') && <Link component={RouterLink} to="sessions">Sessions of this account</Link>}
+          {permissions.includes('audit.read') && <Link component={RouterLink} to={'/audit-logs?target=' + encodeURIComponent(id)}>What staff did with this account</Link>}
           {permissions.includes('characters.read') && <Box component="section" aria-labelledby="characters">
             <Typography id="characters" variant="h2" sx={{ mb: 2 }}>Characters</Typography>
             <EntityList list={runs} />

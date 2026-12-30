@@ -94,7 +94,7 @@ export async function staffSessions({ repository, config, screenPassword, clock 
         : sessions.findOneAndUpdate(live, [{ $set: { expiresAt: { $min: ['$endsAt', after(staffSessionLimits.idleMs)] } } }], { updatePipeline: true })).lean()
       if (!session?.verifiedAt) return null
       const member = await staff.findOne({ _id: session.staffId, status: 'active' }).select('name role +recoveryHashes').lean()
-      return member && { staffId: member._id, sessionId: session._id, name: member.name, role: member.role, permissions: permissionsOf(member.role),
+      return member && { staffId: member._id, sessionId: session._id, name: member.name, role: member.role, permissions: permissionsOf(member.role, config.commands),
         recoveryCodesLeft: member.recoveryHashes?.length ?? 0, endsAt: session.endsAt, verifiedAt: session.verifiedAt }
     },
 
@@ -198,6 +198,26 @@ export async function staffSessions({ repository, config, screenPassword, clock 
       }
       await abuse.clearLoginFailures(member.name)
       return { kind: 'signed-in', ...issued, recoveryCodes } as const
+    },
+
+    /** A new code of the app in a running session. The proof of a command must be fresh. */
+    async prove({ staffId, sessionId, name }: StaffSession, code: string, caller: Caller) {
+      const refused = await allowed(caller.ip, name)
+      if (refused) return refused
+      const member = await staff.findOne({ _id: staffId, status: 'active' }).select('+mfaSecret').lean()
+      const step = member?.mfaSecret ? matchTotp(Buffer.from(secrets.open<string>(staffId, member.mfaSecret), 'base64'), code, clock.now()) : undefined
+      const proven = step !== undefined && await repository.transaction(async session => {
+        const changed = await staff.updateOne({ _id: staffId, status: 'active', mfaSecret: member!.mfaSecret, mfaStep: { $lt: step } }, { $set: { mfaStep: step }, $inc: { revision: 1 } }, { session })
+        if (!changed.modifiedCount || !(await sessions.updateOne({ _id: sessionId, stage: 'active' }, { $set: { verifiedAt: clock.now() } }, { session })).matchedCount) return false
+        await report(caller, 'auth.prove', 'succeeded', staffId, session)
+        return true
+      })
+      if (!proven) {
+        await report(caller, 'auth.prove', 'denied', staffId)
+        return denied
+      }
+      await abuse.clearLoginFailures(name)
+      return { kind: 'proven' } as const
     },
 
     async logout({ sessionId, staffId }: StaffSession, caller: Caller) {

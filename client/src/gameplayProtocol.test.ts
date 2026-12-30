@@ -6,7 +6,7 @@ import {
 
 test('browser and Core use the same lossless gameplay wire codec', () => {
   const snapshot = {
-    version: 22, kind: 'snapshot', tick: '90071992547409931234', epochS: 0, catalogRevision: 'world-v1',
+    version: 23, kind: 'snapshot', tick: '90071992547409931234', epochS: 0, catalogRevision: 'world-v1',
     entities: [{
       id: 'moving-scout', kind: 'ship', revision: '90071992547409931221',
       position: { frameId: 'inertial', cells: ['9900000000000000123', '-9007199254740998', '0'],
@@ -15,7 +15,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   } as const
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(snapshot)), snapshot)
   const command = {
-    version: 22, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
+    version: 23, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
     intent: { kind: 'interact', action: 'open', targetId: 'target-1' },
   } as const
   assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(command)), command)
@@ -132,7 +132,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { trade: { ...trade, other: { ...theirs, gear: [{ id: spareSuit.id }] } } }, { partners: 'run-2' }, { tradeEnd: { tradeId: 'trade:1', outcome: 'lost' } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
-  const envelope = { version: 22, kind: 'command', sequence: '1' } as const
+  const envelope = { version: 23, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',
     intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const
@@ -144,6 +144,11 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   for (const intent of [{ ...offer, items: { mineral: .5 } }, { ...offer, items: { mineral: 0 } }, { ...offer, gear: [spareSuit.id, spareSuit.id] }, { ...offer, gear: spareSuit.id }, { ...offer, characterId: 'run-2' },
     { kind: 'confirm-trade', tradeId: 'trade:1' }, { kind: 'accept-trade' }]) assert.throws(() => decodeGameplayCommand(asking(intent)), /Invalid/)
   const walk = { ...envelope, intent: { kind: 'walk-to', frameId: 'ship:one', x: 1, y: -2 } } as const
+  const approach = { ...envelope, intent: { kind: 'approach', targetId: 'ship:one:fabricator' } } as const
+  assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(approach)), approach)
+  for (const extra of [{ operationId: 'approach-1' }, { intent: { kind: 'approach' } }, { intent: { ...approach.intent, x: 1 } }, { intent: { kind: 'approach', targetId: '' } }]) {
+    assert.throws(() => decodeGameplayCommand(JSON.stringify({ ...approach, ...extra })), /Invalid/)
+  }
   const move = { ...envelope, operationId: 'move-1', intent: { kind: 'move-items', containerId: 'cargo:1', direction: 'store',
     itemId: 'mineral', count: 2, carriedRevision: '4', storedRevision: '0' } } as const
   const take = { ...envelope, operationId: 'take-1', intent: { kind: 'take-fuel', slot: 0, carriedRevision: '4', shipRevision: '2' } } as const

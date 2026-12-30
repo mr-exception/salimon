@@ -7,7 +7,6 @@ import { HelpIcon, LeaveIcon, MenuIcon, PodIcon, SettingsIcon } from '../ui/icon
 import { releaseClick } from '../ui/interaction.ts'
 import { Button, KeyHint } from '../ui/primitives.tsx'
 import { FirstUseTip } from '../FirstUseGuide.tsx'
-import { itemName } from './cargo.ts'
 import { cockpitDark } from './condition.ts'
 import { ConnectionLost } from './connection.ts'
 import { OnlineBenchPanel } from './OnlineBenchPanel.tsx'
@@ -32,6 +31,9 @@ import type { OnlineFrame, OnlineSession } from './session.ts'
 import type { ShipRequests } from './shipRequests.ts'
 import { RetryAction, useOutcomeCue, type OnlinePanelProps } from './usePanel.tsx'
 import { usesInReach, type Use } from './uses.ts'
+import { actionsFor, describe, noTool, type SceneObject } from './objects.ts'
+import type { ObjectCommands } from './objectCommands.ts'
+import { ObjectContextMenu } from '../ObjectContextMenu.tsx'
 import { atEdge } from './world.ts'
 
 // The world is drawn many times a second. An open panel only follows its own state.
@@ -40,26 +42,17 @@ const panels = {
   cockpit: memo(OnlineCockpitPanel), bench: memo(OnlineBenchPanel), equipment: memo(OnlineEquipmentPanel), loot: memo(OnlineLootPanel), locker: memo(OnlineLockerPanel),
   pod: memo(OnlinePodPanel), notebook: memo(OnlineNotebookPanel), transfer: memo(OnlineTransferPanel), trade: memo(OnlineTradePanel),
 } as const
-const fixtureNames = { storage: 'Scout Storage', core: 'Energy Core', fabricator: 'Fabricator', bench: 'Gear Crafting Bench', cockpit: 'Scout cockpit', locker: 'Utility locker' } as const
-
-const noTool = 'You carry no gathering tool. Take one from Scout Storage, or make one at the Fabricator from 1 Banded mineral.'
-
-function describe(use: Use): readonly [name: string, action: string] {
-  switch (use.kind) {
-    case 'door': return use.across ? ['Door of the other Scout', use.closed ? onlineText.openOtherDoor : onlineText.closeOtherDoor] : ['Aft boarding door', use.closed ? onlineText.openDoor : onlineText.closeDoor]
-    case 'fixture': return [fixtureNames[use.fixture], `Open ${fixtureNames[use.fixture]}`]
-    case 'pod': return ['Stasis pod', 'Open Stasis pod']
-    case 'trade': return ['Another traveler', 'Trade']
-    case 'loot': return ['Dropped belongings', 'Search dropped belongings']
-    case 'outcrop': return [itemName(use.itemId), `Gather ${itemName(use.itemId)}`]
-  }
-}
-
 const hints = [['Right-click · W A S D', 'Walk'], ['E', 'Use'], ['I', 'Equipment'], ['M', 'Notebook'], ['F1', 'Help'], ['Esc', 'Stop']] as const
 
+/** The object that the player clicked, and where. */
+export interface PickedObject { readonly object: SceneObject; readonly x: number; readonly y: number }
+const nothing = { subscribe: () => () => {}, state: () => undefined }
+
 /** Everything that the player does besides walking. */
-export function OnlineControls({ online, requests, notebook, chart, frame, live, quiet, showTips, showHints, onCue, onStop, onSettings, onLeave }: {
+export function OnlineControls({ commands, picked, onPicked, online, requests, notebook, chart, frame, live, quiet, showTips, showHints, onCue, onStop, onSettings, onLeave }: {
   online: OnlineSession; requests: ShipRequests; notebook: Notebook; chart: NavigationChart; frame: OnlineFrame; live: boolean; showHints: boolean
+  /** Actions with things in the world, and the menu that offers them. */
+  commands?: ObjectCommands; picked?: PickedObject | undefined; onPicked?: (picked: undefined) => void
   /** Another dialog needs the player's attention. */
   quiet: boolean
   showTips: boolean
@@ -68,6 +61,7 @@ export function OnlineControls({ online, requests, notebook, chart, frame, live,
   onStop: () => void; onSettings: () => void; onLeave: () => void
 }) {
   const state = useSyncExternalStore(requests.subscribe, requests.state)
+  const command = useSyncExternalStore(commands?.subscribe ?? nothing.subscribe, commands?.state ?? nothing.state)
   const [open, setOpen] = useState<keyof typeof panels>()
   // An open panel sounds its own outcomes.
   useOutcomeCue(state, open ? undefined : onCue)
@@ -86,6 +80,7 @@ export function OnlineControls({ online, requests, notebook, chart, frame, live,
   const show = (panel: keyof typeof panels) => {
     onStop()
     requests.clear()
+    commands?.clear()
     setOpen(panel)
   }
   const act = async (use: Use) => {
@@ -105,10 +100,22 @@ export function OnlineControls({ online, requests, notebook, chart, frame, live,
     requests.send({ kind: 'interact', action: 'gather', targetId: use.id }, '', denial)
   }
 
+  const latest = useRef(act)
+  latest.current = act
+  useEffect(() => {
+    if (!commands) return
+    commands.execute = use => { void latest.current(use) }
+    return () => { commands.execute = () => {} }
+  }, [commands])
+  const closeMenu = useCallback(() => onPicked?.(undefined), [onPicked])
+  const menu = live && picked && !open && !help && !quiet ? actionsFor(picked.object, frame, online.connection.ownedShipId) : undefined
+  // A menu never comes back by itself.
+  useEffect(() => { if (picked && !menu) closeMenu() }, [picked, menu, closeMenu])
+
   const keys = useRef<(code: string) => void>(() => {})
   keys.current = code => {
     if (!live || open || help || quiet) return
-    if (code === 'KeyE' && uses[0]) void act(uses[0])
+    if (code === 'KeyE' && uses[0]) { commands?.clear(); void act(uses[0]) }
     else if (code === 'KeyI') show('equipment')
     else if (code === 'KeyM') show('notebook')
     else if (code === 'F1') askHelp()
@@ -124,7 +131,8 @@ export function OnlineControls({ online, requests, notebook, chart, frame, live,
   }, [])
 
   const Panel = open && panels[open]
-  const situation = self?.route === 'failed' ? onlineText.routeFailed : atEdge(frame.own.spot, frame.view.chart) ? onlineText.edge : ''
+  const situation = command?.phase === 'approaching' ? command.message : self?.route === 'failed' ? onlineText.routeFailed : atEdge(frame.own.spot, frame.view.chart) ? onlineText.edge : ''
+  const failure = !open && command?.phase === 'failed' ? command.message : ''
   // A quick answer needs no notice that it is awaited.
   const answer = open || state.phase === 'waiting' ? '' : state.message
   /** A choice in the menu. With the keyboard, the focus goes back to the menu button first, so that the window returns it there. */
@@ -152,18 +160,20 @@ export function OnlineControls({ online, requests, notebook, chart, frame, live,
         <OnlineGathering gathering={self?.gathering} itemId={working && frame.view.objects.get(working)?.deposit?.itemId} onStop={targetId => requests.send({ kind: 'interact', action: 'stop-gathering', targetId }, '')} />
         <aside className="ui-context online-hud__nearby" aria-label="Nearby interaction">
           {self?.wreck && <Lifetime of={self.wreck} name="Wreck" state={state} />}
-          <StatusMessage priority={state.phase === 'refused' || state.phase === 'unanswered' ? 'error' : 'status'}>{answer || situation}</StatusMessage>
+          <StatusMessage priority={failure || state.phase === 'refused' || state.phase === 'unanswered' ? 'error' : 'status'}>{failure || answer || situation}</StatusMessage>
           {/* The first one answers to E. */}
           {uses.length > 0 && <ul aria-label="In reach">{uses.map((use, i) => {
             const [name, action] = describe(use), key = use.kind === 'outcrop' ? use.id : name
             return <li key={key}><Button variant={i ? 'secondary' : 'primary'} aria-label={action} aria-keyshortcuts={i ? undefined : 'E'} title={name}
-              onClick={event => { releaseClick(event); void act(use) }}>{!i && <KeyHint>E</KeyHint>} {action}{!action.includes(name) && <small>{name}</small>}</Button></li>
+              onClick={event => { releaseClick(event); commands?.clear(); void act(use) }}>{!i && <KeyHint>E</KeyHint>} {action}{!action.includes(name) && <small>{name}</small>}</Button></li>
           })}</ul>}
           {!open && <RetryAction requests={requests} state={state} />}
         </aside>
         {showHints && <footer className="ui-context">{hints.map(([keys, action]) => <span key={action}><strong>{keys}</strong> {action}</span>)}</footer>}
       </div>
     </div>}
+    {menu && <ObjectContextMenu key={`${picked!.x}:${picked!.y}`} selection={picked!} label={menu.name} actions={menu.actions} onClose={closeMenu}
+      onChoose={id => { requests.clear(); commands?.choose(picked!.object, id) }} />}
     {help && <OnlineHelp progress={guide.progress} onReset={guide.reset} onClose={() => setHelp(false)} />}
     {Panel && <Panel requests={requests} notebook={notebook} chart={chart} onClose={close} onCue={onCue} />}
   </>

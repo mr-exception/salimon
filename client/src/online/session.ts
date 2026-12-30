@@ -102,7 +102,7 @@ export class OnlineSession {
   /** The walk that the player asked for last, until it ends. Another walk's way is never shown for it. */
   get walk(): ShownWalk | undefined {
     const { target, seen } = this
-    if (!target || !seen?.self) return
+    if (!target || !seen?.self || target.sequence === this.connection.refused) return
     const answered = Number(seen.self.lastProcessedInputSequence) >= target.sequence
     if (answered && !this.routing) return
     const { spot: requested, sequence } = target
@@ -118,7 +118,20 @@ export class OnlineSession {
     if (!this.seen) return
     const place = placeAt(spot, this.seen.scouts)
     const sequence = this.connection.walkTo(frameOf(place, this.seen), place.point)
-    if (sequence === undefined) return
+    if (sequence !== undefined) this.follow(spot, sequence)
+  }
+
+  /** Walk to where something at a spot can be used. Returns the sequence of that walk. */
+  approach(targetId: string, spot: Spot): number | undefined {
+    const sequence = this.seen && this.connection.approach(targetId)
+    if (sequence !== undefined) this.follow(spot, sequence)
+    return sequence
+  }
+
+  /** The walk that the player asked for last, unless something else moved or stopped the character since. */
+  get asked() { return this.target?.sequence }
+
+  private follow(spot: Spot, sequence: number) {
     this.prediction.sent(sequence)
     this.target = { spot, sequence }
   }

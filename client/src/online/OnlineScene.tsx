@@ -163,9 +163,9 @@ function WalkCue({ walk: { requested, way }, own, scale }: { walk: ShownWalk; ow
 }
 
 /** The shared world around the player's character. Core owns everything shown here. */
-export function OnlineScene({ frame: { view, characters, own }, quality, reducedMotion, nowMs, walk, notebook, onGround }: {
+export function OnlineScene({ frame: { view, characters, own }, quality, reducedMotion, nowMs, walk, notebook, onPoint }: {
   frame: OnlineFrame; notebook: Notebook; quality: WorldQuality; reducedMotion: boolean; nowMs: number
-  walk: ShownWalk | undefined; onGround(spot: Spot): void
+  walk: ShownWalk | undefined; onPoint(spot: Spot, screen: { readonly x: number; readonly y: number }): void
 }) {
   const notes = useSyncExternalStore(notebook.subscribe, notebook.state)
   const viewport = useRef<SVGSVGElement>(null)
@@ -258,7 +258,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
         if (!matrix) return
         const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
         event.currentTarget.focus({ preventScroll: true })
-        onGround({ space, point: [x, y] })
+        onPoint({ space, point: [x, y] }, { x: event.clientX, y: event.clientY })
       }}>
       <g ref={world} transform={`scale(${scale}) ${at([-camera[0], -camera[1]])}`}>
         {grounded && <g data-layer="terrain">

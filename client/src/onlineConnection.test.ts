@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { decodeGameplayCommand, encodeGameplayMessage, type GameplayMessage, type GameplayReceipt, type VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
 import { ConnectionLost, OnlineConnection, type SessionState } from './online/connection.ts'
+import { ObjectCommands } from './online/objectCommands.ts'
 import { OnlineSession } from './online/session.ts'
+import type { Use } from './online/uses.ts'
 import { GROUND, onlineCatalog } from './online/world.ts'
 
 const settled = async () => { for (let turn = 0; turn < 20; turn++) await Promise.resolve() }
@@ -20,7 +22,7 @@ class FakeSocket {
   send(text: string) { this.sent.push(decodeGameplayCommand(text)) }
   close() { this.closed = true }
   raw(data: string) { this.onmessage?.call(this as unknown as WebSocket, { data } as MessageEvent) }
-  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 22, ...message } as GameplayMessage)) }
+  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 23, ...message } as GameplayMessage)) }
   end(code: number, reason = '') { this.onclose?.call(this as unknown as WebSocket, { code, reason } as CloseEvent) }
   async answer(status: GameplayReceipt, result?: Record<string, unknown>) {
     const { sequence, operationId } = this.sent.at(-1)!
@@ -273,6 +275,82 @@ test('a chosen destination shows from the request until the route ends', async t
   online.walkTo(spot)
   latest().end(1006)
   assert.equal(online.walk, undefined)
+})
+
+test('an action chosen from afar walks there, happens once, and ends with any other step', async t => {
+  const { online, latest, connection } = await play(t)
+  const commands = new ObjectCommands(online), done: Use[] = []
+  commands.execute = use => { done.push(use) }
+  const object = { kind: 'outcrop', id: 'ore' } as const
+  const at = (id: string, kind: 'character' | 'object', x: number, extra = {}) => ({ id, kind, revision: '0', ...extra,
+    position: { frameId: onlineCatalog.groundFrame, cells: ['0', '0', '0'] as [string, string, string], offsets: [String(x), '2741085', '40'] as [string, string, string] } })
+  let tick = 200
+  const world = async (self: Parameters<FakeSocket['world']>[1], x = 0, remaining: number | null = 3) => {
+    latest().world(tick += 3, self, { entities: [at('me', 'character', x, { posture: 'standing' }), ...remaining === null ? [] : [at('ore', 'object', 9, { deposit: { itemId: 'mineral', remaining } })]] })
+    await settled()
+  }
+  const { sent } = latest()
+  /** Choose, and return the sequence of the walk that this started. */
+  const choose = async () => {
+    await world({})
+    commands.choose(object, 'outcrop')
+    const { intent, sequence } = sent.at(-1)!
+    assert.deepEqual(intent, { kind: 'approach', targetId: 'ore' })
+    assert.equal(commands.state().phase, 'approaching')
+    await latest().answer('accepted')
+    return sequence
+  }
+
+  let sequence = await choose()
+  // An arrival that belongs to an earlier walk proves nothing.
+  await world({ lastProcessedInputSequence: '1', route: 'arrived' }, 8)
+  await world({ lastProcessedInputSequence: sequence, route: 'moving' }, 4)
+  assert.equal(done.length, 0)
+  await world({ lastProcessedInputSequence: sequence, route: 'arrived' }, 8)
+  await world({ lastProcessedInputSequence: sequence, route: 'arrived' }, 8)
+  assert.deepEqual(done, [{ kind: 'outcrop', id: 'ore', itemId: 'mineral' }])
+  assert.equal(commands.state().phase, 'idle')
+
+  // In reach already, it happens at once and without a step.
+  let { length } = sent
+  commands.choose(object, 'outcrop')
+  assert.deepEqual([done.length, sent.length], [2, length])
+
+  for (const [name, end, self, x, remaining, phase] of [
+    ['another click', () => online.walkTo({ space: GROUND, point: [5, 40] }), {}, 8, 3, 'idle'],
+    ['a key', () => online.frame(1e6, [0, 1]), {}, 8, 3, 'idle'],
+    ['Escape', () => commands.stop(), {}, 8, 3, 'idle'],
+    ['a failed walk', () => {}, { route: 'failed' }, 4, 3, 'failed'],
+    ['an empty outcrop', () => {}, {}, 8, 0, 'failed'],
+    ['an outcrop that is gone', () => {}, {}, 8, null, 'failed'],
+    ['an end out of reach', () => {}, {}, 4, 3, 'failed'],
+  ] as const) {
+    sequence = await choose()
+    end()
+    if (sent.at(-1)!.sequence !== sequence) await latest().answer('accepted')
+    await world({ lastProcessedInputSequence: sequence, route: 'arrived', ...self }, x, remaining)
+    if (sent.at(-1)!.sequence !== sequence) await latest().answer('accepted')
+    assert.equal(commands.state().phase, phase, name)
+    assert.equal(done.length, 2, name)
+    online.frame(2e6, [0, 0])
+    if (connection.halt() !== undefined) await latest().answer('accepted')
+    await settled()
+  }
+
+  // Core can turn the walk itself down.
+  await world({})
+  commands.choose(object, 'outcrop')
+  await latest().answer('rejected')
+  assert.equal(commands.state().phase, 'failed')
+
+  await choose()
+  latest().end(1006)
+  await settled()
+  assert.equal(commands.state().phase, 'idle')
+  length = sent.length
+  t.mock.timers.tick(5000)
+  await settled()
+  assert.deepEqual([done.length, sent.length], [2, length])
 })
 
 test('an exit whose answer was lost is settled before the character could enter again', async t => {

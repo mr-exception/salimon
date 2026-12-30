@@ -9,7 +9,7 @@ import type { Use } from './uses.ts'
 const topics = {
   needs: { category: 'Survival', title: 'Hunger and tiredness', text: 'Make a ration at the Fabricator and eat it from your inventory. Log out in your Stasis pod to rest. A starving character loses health, and an exhausted one cannot work.' },
   hazards: { category: 'Survival', title: 'Conditions outside', text: 'Radiation, heat and cold act on you away from the starting area. The modules in your suit absorb them and wear out. Radiation builds up to 100 and then harms you. Every Scout is a safe place.' },
-  movement: { category: 'Surface', title: 'Movement', text: 'Walk with W A S D or right-click the ground. Escape stops you.' },
+  movement: { category: 'Surface', title: 'Movement', text: 'Walk with W A S D or right-click the ground. Right-click a thing to choose what to do with it. You walk there first if you need to. Escape stops you.' },
   gathering: { category: 'Surface', title: 'Gathering', text: 'Carry a gathering tool, stand next to an outcrop and press E. Your character keeps working and takes one whole item at a time. Walking away or choosing Stop gathering ends the work. The Fabricator makes a new tool from one mineral.' },
   door: { category: 'Surface', title: 'The entry door', text: 'Every Scout has one door at its stern. Stand next to it and press E to open or close it. Other travelers can walk in through an open door.' },
   pod: { category: 'Survival', title: 'Logging out safely', text: 'Enter your Stasis pod and log out there. Your character keeps everything and rests. If you leave the world anywhere else, everything it carries and wears is dropped, and without a working pod it dies.' },

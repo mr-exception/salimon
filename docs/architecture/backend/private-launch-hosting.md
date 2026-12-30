@@ -50,12 +50,7 @@ Core is one Coolify application with the Dockerfile build pack, base directory `
    it during an update cannot become ready.
 2. Set the health check path to `/api/v1/health/ready` and the stop grace period to 60 seconds.
 3. Set the variables of the first table and deploy. Mark `AUTH_JWT_PRIVATE_KEY` as **Multiline** and the other values as **Literal**.
-4. Open the application's terminal and create the indexes. Both commands print nothing on success and can run again:
-
-   ```sh
-   node dist/accounts/migrate.js
-   node dist/characters/migrate.js
-   ```
+4. Search the application's log for `core.index_migration_completed`. It must be there for `accounts` and for `characters`. To add the indexes yourself instead, see [below](#database-indexes).
 
 | Variable | Value |
 | --- | --- |
@@ -63,9 +58,34 @@ Core is one Coolify application with the Dockerfile build pack, base directory `
 | `CLIENT_PUBLIC_URL`, `CORS_ALLOWED_ORIGINS` | `https://salimon.net` |
 | `MONGODB_URI` | The current one. It must use TLS and a password |
 | `MONGODB_DATABASE` | `salimon_private` |
+| `AUTO_MIGRATE_INDEXES` | `true`. Core adds [missing indexes](#database-indexes) by itself at each start |
 
 If Core runs from [`compose.staging.yml`](../../../core/compose.staging.yml) instead, the first four values are named `CORE_STAGING_API_URL`, `CORE_STAGING_CLIENT_URL`,
 `CORE_STAGING_MONGODB_URI` and `CORE_STAGING_MONGODB_DATABASE`. The file also needs `CORE_STAGING_IMAGE`. All other names are the same.
+
+### Database indexes
+
+A new version of Core can need indexes that the database does not have yet, and Core refuses to run without those of accounts. With `AUTO_MIGRATE_INDEXES=true` the image adds them before it
+starts the clock daemon and the game. It accepts only `true` or `false`, and without the variable it is off.
+
+- **What it changes.** It runs `migrate:accounts` and then `migrate:characters`. They create missing collections and indexes and one marker of the schema version. They never drop, rename or change an index, and never
+  touch a player's data. Existing indexes are kept, not built again. It never moves the world: `migrate:starter-world` stays a command that you run yourself.
+- **What it needs.** `readWrite` on the one database, which Core has anyway. In detail these are `createCollection`, `createIndex`, `find`, `insert` and `update`. It uses Core's own `MONGODB_URI`.
+- **How long it takes.** Well under a second when nothing is missing. An index on a large collection takes longer, and Core is not ready meanwhile.
+- **If the database does not answer**, it tries six times within about a minute and then ends the container. The restart policy starts it again.
+- **If MongoDB refuses an index**, it stops at once, and neither the clock daemon nor the game starts. [The table below](#when-it-does-not-start) tells what to do. An index that was added before the failure stays and does no harm.
+
+Make a [backup](backup-and-restore.md) before each update all the same.
+
+**Without it.** If the running Core may not create indexes, leave the variable out or set it to `false`. Then run both commands before the new version starts, with the image of that version and a database user
+who may create indexes. They print nothing on success and can run again:
+
+```sh
+node dist/accounts/migrate.js
+node dist/characters/migrate.js
+```
+
+With `compose.staging.yml` these are `docker compose -f compose.staging.yml run --rm account-migrate` and `character-migrate`, with that user in `CORE_STAGING_MIGRATION_URI`.
 
 ## 3. Turn on sign-in and the game
 
@@ -289,6 +309,12 @@ Core names the reason in its log, never a secret. [Find the cause of a failure](
 | Log or symptom | What to do |
 | --- | --- |
 | `core.invalid_configuration` with a variable | Correct that variable. `AUTH_JWT_KEYRING` means that the private and public key do not match |
+| `core.index_migration_retry` | The database does not answer. Core tries again by itself. Check the database if it goes on |
+| `core.index_migration_failed` with an `index` and `database_index_conflict` | `collection` has another index with the same name or the same fields. Compare it with `db.<collection>.getIndexes()` in `mongosh`. Core never replaces it. Make a backup, drop only that index by hand and deploy again |
+| `core.index_migration_failed` with `duplicate_key` | Two records of `collection` have a value that must be unique. Do not delete one by guess: find out first which one the game uses |
+| `core.index_migration_failed` with `database_permission_denied` | Give Core's database user `readWrite` on this database, or [add the indexes yourself](#database-indexes) |
+| `database_schema_outdated` | Indexes are missing. Set `AUTO_MIGRATE_INDEXES=true` or [add them yourself](#database-indexes) |
+| The container restarts again and again | Stop the application in Coolify, so that it stops asking the time servers and the database. Correct the cause in the last `error` line, then deploy. The previous version also runs with the new indexes |
 | `core.clock_unsynchronized` | Check the server's clock and outgoing UDP port 123 |
 | `downtime_exceeds_recovery_bound` | Core was off for longer than three days. Raise `simulation.tickDebt` to the downtime in seconds times 60. Starting takes about 1 s for each day and must stay within `simulation.clockGapMs`, so after more than about two weeks raise that and `simulation.leaseMs` for this start, too. At 30 s Core never opens the world, because its last checkpoint is then too old |
 | `core.startup_failed` in phase `gameplay_setup` for more than two minutes | Another Core still runs on this database, the first day in `GAMEPLAY_SETTINGS` changed, or the indexes are missing |

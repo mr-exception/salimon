@@ -108,7 +108,17 @@ async function database(t, clientOrigin = origin) {
 }
 
 /** Start the compiled entry point with a synthetic Chrony source. `advancing` lets the caller move Core's clock forward. */
-async function entryPoint(env, overrides, { advancing = false } = {}) {
+/** A stand-in for the clock daemon that tells when it was started. Without the daemon of the image this shows the order of a start. */
+async function fakeChronyd(directory) {
+  await writeFile(join(directory, 'chronyd'), `#!${process.execPath}
+console.error(JSON.stringify({ time: new Date().toISOString(), event: 'fake.chronyd_started' }))
+setInterval(() => undefined, 1000)
+`, { mode: 0o700 })
+  return directory + ':' + process.env.PATH
+}
+
+/** `hosting` starts Core as its image does. */
+async function entryPoint(env, overrides, { advancing = false, hosting = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'salimon-chrony-'))
   env.cleanups.push(() => rm(directory, { recursive: true, force: true }))
   const chronycPath = join(directory, 'tracking.cjs')
@@ -121,6 +131,7 @@ const offsetMs = Number(require('node:fs').readFileSync(${JSON.stringify(clockFi
 console.log(['C0000201', '192.0.2.1', 2, ((Date.now() + offsetMs) / 1000).toFixed(3), '0.001', 0, 0, 0, 0, 0, '0.0005', '0.00025', 1, 'Normal'].join(','))
 `, { mode: 0o700 })
   await writeFile(leapSecondsPath, '#@ ' + (Math.floor(Date.now() / 1000) + 30 * 86_400 + 2_208_988_800) + '\n3692217600 37\n')
+  const path = hosting && await fakeChronyd(directory)
   const probe = createServer().listen(0, '127.0.0.1')
   await once(probe, 'listening')
   const { port } = probe.address()
@@ -130,8 +141,8 @@ console.log(['C0000201', '192.0.2.1', 2, ((Date.now() + offsetMs) / 1000).toFixe
 
   async function start() {
     const child = spawn(process.execPath, [...(advancing ? ['--require', join(__dirname, 'advancing-clock.cjs')] : []),
-      join(__dirname, '../../dist/main.js')], { stdio: ['ignore', 'pipe', 'pipe', ...(advancing ? ['ipc'] : [])],
-      env: { ...env.env, ...(advancing && { TEST_CLOCK_FILE: clockFile, TEST_CLOCK_OFFSET_MS: String(offsetMs) }), GAMEPLAY_ENABLED: 'true', GAMEPLAY_TRANSFER_KEY: transferKey,
+      join(__dirname, '../../dist', hosting ? 'hosting.js' : 'main.js')], { stdio: ['ignore', 'pipe', 'pipe', ...(advancing ? ['ipc'] : [])],
+      env: { ...env.env, ...(path && { PATH: path }), ...(advancing && { TEST_CLOCK_FILE: clockFile, TEST_CLOCK_OFFSET_MS: String(offsetMs) }), GAMEPLAY_ENABLED: 'true', GAMEPLAY_TRANSFER_KEY: transferKey,
         NODE_ENV: 'test', HOST: '127.0.0.1', PORT: String(port), AWS_REGION: 'eu-central-1',
         API_PUBLIC_URL: env.config.apiPublicUrl, CLIENT_PUBLIC_URL: env.config.clientPublicUrl,
         CORS_ALLOWED_ORIGINS: env.config.clientPublicUrl, MONGODB_URI: env.mongodbUri, MONGODB_DATABASE: env.mongodbDatabase,
@@ -278,4 +289,4 @@ async function connect(url, token, protocol = 'https') {
 /** Loot of characters and crashed ships only. An abandoned Scout with its own cargo circles in every world. */
 const notInOrbit = { wreckId: { $not: /^wreck:orbital-/ } }
 
-module.exports = { notInOrbit, origin, briefLease, connect, database, editEntries, entryPoint, online, rewriteCheckpoint, settings, wholeZone, until, transport }
+module.exports = { notInOrbit, origin, briefLease, connect, database, editEntries, entryPoint, fakeChronyd, online, rewriteCheckpoint, settings, wholeZone, until, transport }

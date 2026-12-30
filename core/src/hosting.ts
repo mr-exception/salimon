@@ -2,6 +2,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { loadConfig, type CoreConfig } from './config'
+import { provisionIndexes } from './index-preflight'
 import { log, logCrashes } from './log'
 import { loadGameplayRuntimeConfig } from './online/runtime-config'
 import { openChronyClock } from './simulation/chrony-clock'
@@ -45,19 +47,39 @@ async function qualified({ chrony, clock }: NonNullable<ReturnType<typeof loadGa
 
 async function host() {
   logCrashes({ component: 'hosting' })
+  let config: CoreConfig | undefined
   let gameplay: ReturnType<typeof loadGameplayRuntimeConfig> = null
   // Core itself reports an invalid configuration.
-  try { gameplay = loadGameplayRuntimeConfig(process.env) } catch { /* see above */ }
+  try {
+    config = loadConfig(process.env)
+    gameplay = loadGameplayRuntimeConfig(process.env)
+  } catch { /* see above */ }
   let core: ChildProcess | undefined
   let clock: ChildProcess | undefined
   let stopping = false
+  let preflight: AbortController | undefined
   const stop = () => {
     stopping = true
-    if (!core) process.exit(0)
+    if (preflight) {
+      // It closes its database connection first. One without an answer cannot say goodbye, and ends with the process.
+      setTimeout(() => process.exit(0), 3000)
+      return preflight.abort()
+    }
+    if (!core) {
+      clock?.kill()
+      process.exit(0)
+    }
     core.kill('SIGTERM')
   }
   process.on('SIGTERM', stop)
   process.on('SIGINT', stop)
+
+  if (config?.autoMigrateIndexes) {
+    preflight = new AbortController()
+    const provisioned = await provisionIndexes(config, preflight.signal)
+    if (!provisioned) process.exit(stopping ? 0 : 1)
+    preflight = undefined
+  } else if (config) log('info', 'core.index_migration_skipped', { component: 'hosting' })
 
   if (gameplay) {
     const { monitorPort } = gameplay.settings.chrony

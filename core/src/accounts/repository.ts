@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { createConnection, Schema, type Connection, type ClientSession } from 'mongoose'
 import type { CoreConfig } from '../config'
+import { createIndex } from '../indexes'
 import { accessChanges } from './access-changes'
 import { normalizeEmail, normalizeUsername, utcClock, verificationDeadline, type Clock } from './lifecycle'
 import { releaseExpired } from './provisional'
@@ -153,10 +154,15 @@ export async function openAccountRepository(
       }
     },
     // Additive and idempotent. Existing indexes are never dropped implicitly.
-    async applyIndexes() {
-      for (const model of Object.values(models)) {
-        await model.createCollection()
-        await model.createIndexes()
+    async applyIndexes(signal?: AbortSignal) {
+      // Not through the models: Mongoose holds their commands back while the connection is lost.
+      const db = connection.db!
+      for (const { collection: { collectionName }, schema } of Object.values(models)) {
+        signal?.throwIfAborted()
+        await db.createCollection(collectionName)
+        for (const [key, options] of schema.indexes()) {
+          await createIndex(db.collection(collectionName), key as Record<string, 1 | -1>, options, signal)
+        }
       }
     },
     transaction<T>(work: (session: ClientSession) => Promise<T>) {

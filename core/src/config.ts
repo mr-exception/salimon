@@ -12,6 +12,8 @@ export interface CoreConfig {
   readonly openApi: boolean
   /** How often Core logs `core.health`. 0 turns it off. */
   readonly healthLogSeconds: number
+  /** Whether the entry point adds missing indexes before it starts anything else. */
+  readonly autoMigrateIndexes: boolean
 }
 
 export class ConfigError extends Error {
@@ -69,5 +71,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): CoreConfig {
   const healthLogText = env.HEALTH_LOG_SECONDS || '60'
   const healthLogSeconds = Number(healthLogText)
   if (!/^\d{1,4}$/.test(healthLogText) || healthLogSeconds && (healthLogSeconds < 5 || healthLogSeconds > 3600)) throw new ConfigError('HEALTH_LOG_SECONDS')
-  return { mode, host, port, apiPublicUrl, clientPublicUrl, corsOrigins, mongodbUri, mongodbDatabase, openApi: docs === 'true', healthLogSeconds }
+  const autoMigrateIndexes = env.AUTO_MIGRATE_INDEXES ?? 'false'
+  if (autoMigrateIndexes !== 'true' && autoMigrateIndexes !== 'false') throw new ConfigError('AUTO_MIGRATE_INDEXES')
+  return { mode, host, port, apiPublicUrl, clientPublicUrl, corsOrigins, mongodbUri, mongodbDatabase, openApi: docs === 'true', healthLogSeconds,
+    autoMigrateIndexes: autoMigrateIndexes === 'true' }
 }

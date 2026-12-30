@@ -50,6 +50,8 @@ test('AWS answers, missing credentials and server codes get their own category',
     [new DOMException('sentinel', 'TimeoutError'), 'timeout'],
     [new MongoServerError({ code: 26, message: 'sentinel' }), 'database_schema_outdated'],
     [new MongoServerError({ code: 10107, message: 'sentinel' }), 'no_writable_primary'],
+    [new MongoServerError({ code: 11602, message: 'sentinel' }), 'no_writable_primary'],
+    [new MongoServerError({ code: 86, message: 'sentinel' }), 'database_index_conflict'],
     [Object.assign(Error('x'), { code: 'SCHEMA_OUTDATED' }), 'database_schema_outdated'],
   ]) assert.equal(errorCategory(error), category, error.name);
 });

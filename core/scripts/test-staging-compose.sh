@@ -39,6 +39,7 @@ compose=(docker compose --env-file /dev/null -f compose.staging.yml)
   const config = loadConfig(core.environment)
   assert.equal(config.mode, "production")
   assert.equal(config.openApi, false)
+  assert.equal(config.autoMigrateIndexes, false)
   assert.equal(config.apiPublicUrl, process.env.CORE_STAGING_API_URL)
   assert.deepEqual(config.corsOrigins, [process.env.CORE_STAGING_CLIENT_URL])
   assert.equal(config.mongodbDatabase, process.env.CORE_STAGING_MONGODB_DATABASE)
@@ -140,6 +141,13 @@ env -u SES_SQS_QUEUE_URL "${compose[@]}" --profile mail-events config --format j
   const { services } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
   const { SES_SQS_QUEUE_URL: url, AWS_REGION: region } = services["mail-events"].environment
   require("node:assert/strict").equal(isMailQueueUrl(url, region), false)
+'
+AUTO_MIGRATE_INDEXES=true "${compose[@]}" --profile operations config --format json | node --input-type=commonjs -e '
+  const assert = require("node:assert/strict")
+  const { loadConfig } = require("./dist/config")
+  const { services } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+  assert.equal(loadConfig(services.core.environment).autoMigrateIndexes, true)
+  assert.equal(services["account-migrate"].environment.AUTO_MIGRATE_INDEXES, undefined)
 '
 GAMEPLAY_ENABLED=true AUTH_ENABLED=true GAMEPLAY_TRANSFER_KEY="$(printf %032d 0 | base64)" \
   GAMEPLAY_SETTINGS="$(tr -d '\n' < gameplay-settings.example.json)" "${compose[@]}" config --format json | node --input-type=commonjs -e '

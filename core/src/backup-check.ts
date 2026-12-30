@@ -120,7 +120,7 @@ export async function checkRestored(mongodbUri: string, mongodbDatabase: string)
       region => openCheckpointedSimulation(db, starterWorldPublication, { epoch, liveTick: String(latest + 60n), monotonicNs: process.hrtime.bigint() }, limits, [region]))
       const local = 'http://127.0.0.1'
       const app = await createRuntimeApp({ mode: 'test', host: '127.0.0.1', port: 0, apiPublicUrl: local, clientPublicUrl: local, corsOrigins: [local],
-        mongodbUri, mongodbDatabase, openApi: false, healthLogSeconds: 0 }, {}, simulation)
+        mongodbUri, mongodbDatabase, openApi: false, healthLogSeconds: 0, autoMigrateIndexes: false }, {}, simulation)
       try {
         await app.listen(0, '127.0.0.1')
         const { port } = app.getHttpServer().address() as AddressInfo

@@ -29,6 +29,12 @@ test('the health summary has a default interval, can be turned off and stays wit
   for (const value of ['1', '4', '3601', '-60', '60.5', '1e3', ' 60', 'off']) assert.throws(() => seconds(value), { variable: 'HEALTH_LOG_SECONDS' });
 });
 
+test('Core adds indexes at its start only after an exact opt-in', () => {
+  const enabled = value => loadConfig({ AUTO_MIGRATE_INDEXES: value }).autoMigrateIndexes;
+  assert.deepEqual([undefined, 'false', 'true'].map(enabled), [false, false, true]);
+  for (const value of ['', 'TRUE', 'yes', '1', ' true']) assert.throws(() => enabled(value), { variable: 'AUTO_MIGRATE_INDEXES' });
+});
+
 test('valid production configuration accepts explicit HTTPS and authenticated TLS MongoDB', () => {
   const config = loadConfig(production);
   assert.equal(config.host, '0.0.0.0');

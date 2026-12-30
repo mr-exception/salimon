@@ -102,7 +102,7 @@ The last line starts with `ok` and names the time of the backup. Only then is it
 | `does not match its checksum`, `cut off or changed` | Copy the file again from its source, or use an older backup |
 | `cannot be restored` | The file was damaged when it was written, or the tools have another version. Make a new backup |
 | `Not a complete backup of this database` | `--database` was wrong, or the game had not started yet |
-| `The indexes are not those of this version` | Use the Core image that ran at the time of the backup. Otherwise run the [migrations](private-launch-hosting.md#2-deploy-core-without-the-game) on the real server and back up again |
+| `The indexes are not those of this version` | Use the Core image that ran at the time of the backup. Otherwise run the [migrations](private-launch-hosting.md#database-indexes) on the real server and back up again |
 | `The newest checkpoint of the world is damaged`, `Core cannot open the world` | Keep this backup, check an older one, and look into it before you need it |
 | `exists already` | Choose another name. If an interrupted check left it, look at it first, then remove the container and network of that name |
 

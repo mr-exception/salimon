@@ -40,10 +40,15 @@ const serverCodes = new Map<unknown, string>([
   // A collection that no migration has made yet.
   [26, 'database_schema_outdated'],
   [50, 'timeout'],
+  // An index of the same name or fields exists with another definition.
+  [85, 'database_index_conflict'],
+  [86, 'database_index_conflict'],
   [91, 'no_writable_primary'],
   [189, 'no_writable_primary'],
   [10107, 'no_writable_primary'],
+  [11000, 'duplicate_key'],
   [11600, 'no_writable_primary'],
+  [11602, 'no_writable_primary'],
 ])
 
 /** Names of AWS errors, with the exception suffix and the namespace of the older protocol removed. */
@@ -115,7 +120,7 @@ export function errorCategory(error: unknown, caFile?: string): string {
     }
     const aws = awsCategory(name, $metadata)
     if (aws) hints.add(aws)
-    if (name === 'MongoServerSelectionError') fallback.add('server_selection_failed')
+    if (name === 'MongoServerSelectionError' || name === 'MongooseServerSelectionError') fallback.add('server_selection_failed')
     if (name === 'MongoNetworkError') fallback.add('network_error')
     if (name === 'MongoNetworkTimeoutError' || name === 'MongoOperationTimeoutError' ||
         // The deadline of a request, as `fetch` and the AWS client name it.

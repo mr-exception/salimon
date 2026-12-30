@@ -107,7 +107,9 @@ owns the startup order and staging tests for the auth API, mail worker,
 SNS consumer and explicit account migration. Use separate database
 identities for each process against the same isolated staging database.
 Give the migration identity index-management privileges and keep it out of
-the running services. Restrict the SNS consumer to index metadata reads and
+the running services, unless Core adds its own indexes with
+[`AUTO_MIGRATE_INDEXES=true`](private-launch-hosting.md#database-indexes) ([#1486](https://github.com/mr-exception/salimon/issues/1486)).
+Then Core's identity needs `readWrite` on its one database. Restrict the SNS consumer to index metadata reads and
 suppression/outbox writes. The live Core needs `find` and `changeStream` on
 `accounts` and `sessions` for [live access](backend-authentication.md#live-access-of-connected-players-1470). `readWrite` includes both. Give SES permissions only to the mail worker.
 Provision shared mail and abuse keys where the runbook requires them.

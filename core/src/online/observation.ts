@@ -18,6 +18,8 @@ export const placeOf = ({ kind, regionId, supportId, position }: LifecycleFrame,
 /** The live world for readers outside of it, as of its last publication. It only answers questions, so nobody gets hold of the state or its tick. */
 export interface LiveWorld {
   readonly observedAt: Date
+  /** How many characters are in the world with a player who is connected now. */
+  readonly connected: number
   /** Nothing if the character is not in the world. */
   character(runId: string): { readonly connected: boolean; readonly place: ReturnType<typeof placeOf>; readonly condition?: ReturnType<typeof conditionOf> } | undefined
   /** Nothing if the owner of the region does not run this ship. */
@@ -26,12 +28,14 @@ export interface LiveWorld {
 }
 
 export function liveWorld({ avatars, ships, machines }: OnlineState, fence: number, observedAt: Date): LiveWorld {
+  // After a restart nobody is connected to what an earlier owner attached.
+  const isConnected = (avatar: OnlineState['avatars'][string]) => !avatar.grace && avatar.fence === fence
   return {
     observedAt,
+    get connected() { return Object.values(avatars).filter(isConnected).length },
     character(runId) {
       const avatar = Object.hasOwn(avatars, runId) ? avatars[runId] : undefined
-      // After a restart nobody is connected to what an earlier owner attached.
-      return avatar && { connected: !avatar.grace && avatar.fence === fence, place: placeOf(avatar.frame), ...(avatar.vitals && { condition: conditionOf(avatar.vitals, avatar.exposure?.meters) }) }
+      return avatar && { connected: isConnected(avatar), place: placeOf(avatar.frame), ...(avatar.vitals && { condition: conditionOf(avatar.vitals, avatar.exposure?.meters) }) }
     },
     ship(shipId) {
       const ship = Object.hasOwn(ships, shipId) ? ships[shipId] : undefined

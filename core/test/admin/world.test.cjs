@@ -117,6 +117,7 @@ test('a running world gives its own values, and the administration does not stop
   const { position: { offsets } } = client.last().entities.find(({ id }) => id === runId)
   assert.deepEqual([one.place.source, one.place.value.position.map(String)], ['live', offsets])
   assert.deepEqual(recent(one.condition), { state: 'known', source: 'live', value: { ...one.condition.value, health: client.last().self.vitals.health } })
+  assert.deepEqual(recent((await get('dashboard')).connected), { state: 'known', source: 'live', value: 1 })
   const ship = await get('ships/' + shipId)
   assert.deepEqual([recent(ship.motion), ship.door.value, ship.systems.source], [{ state: 'known', source: 'live', value: { status: 'landed', velocityMps: [0, 0, 0] } }, 'open', 'live'])
   assert.equal((await get('ships')).items.find(({ id }) => id === shipId).motion.value, 'landed')
@@ -134,4 +135,5 @@ test('a running world gives its own values, and the administration does not stop
     await new Promise(resolve => setTimeout(resolve, 50))
   }
   assert.equal((await get('characters/' + runId)).presence.value, 'disconnected')
+  assert.deepEqual(recent((await get('dashboard')).connected), { state: 'known', source: 'live', value: 0 })
 })

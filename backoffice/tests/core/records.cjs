@@ -44,7 +44,7 @@ exports.health = {
 
 /** The answers of a world in which the second character is walking in its ship, in orbit. */
 exports.liveWorld = () => ({
-  observedAt: new Date(),
+  observedAt: new Date(), connected: 1,
   character: run => run === 'run:second' ? { connected: true, place: { kind: 'ship-local', regionId: 'starter-region', supportId: 'ship:run:second', position: [0.9, 0, -3.6] },
     condition: { health: 120, hunger: .25, fatigue: .75, radiation: 12.5, poison: 0 } } : undefined,
   ship: ship => ship === 'ship:run:second' ? { place: { kind: 'planet-fixed', regionId: 'starter-region', supportId: 'planet-1', position: [6471000.123456789, -0.0000001, 42] },

@@ -7,7 +7,6 @@ import { Failure, Page } from '@/shared/ui'
 import { Shell } from '@/widgets/shell'
 
 // Each page is its own file, loaded when somebody opens it.
-const NotReadyPage = lazy(() => import('@/pages/not-ready'))
 const AccountsPage = lazy(() => import('@/pages/accounts'))
 const AccountPage = lazy(() => import('@/pages/account'))
 const AccountSessionsPage = lazy(() => import('@/pages/account-sessions'))
@@ -24,11 +23,13 @@ const CelestialBodyPage = lazy(() => import('@/pages/celestial-body'))
 const WorldPublicationsPage = lazy(() => import('@/pages/world-publications'))
 const SystemPage = lazy(() => import('@/pages/system'))
 const MailPage = lazy(() => import('@/pages/mail'))
+const DashboardPage = lazy(() => import('@/pages/dashboard'))
 const NotFoundPage = lazy(() => import('@/pages/not-found'))
 
-/** The sections that have a page by now. */
-const built: Partial<Record<SectionPath, ReactNode>> = { '/accounts': <AccountsPage />, '/characters': <CharactersPage />, '/ships': <ShipsPage />, '/inventories': <InventoriesPage />,
-  '/stasis-pods': <StasisPodsPage />, '/celestial-bodies': <CelestialBodiesPage />, '/system': <SystemPage />, '/mail': <MailPage /> }
+const pages: Record<SectionPath, ReactNode> = {
+  '/': <DashboardPage />, '/accounts': <AccountsPage />, '/characters': <CharactersPage />, '/ships': <ShipsPage />, '/inventories': <InventoriesPage />,
+  '/stasis-pods': <StasisPodsPage />, '/celestial-bodies': <CelestialBodiesPage />, '/system': <SystemPage />, '/mail': <MailPage />,
+}
 
 /** A page that breaks leaves the frame and the menu usable. */
 function PageFailure() {
@@ -40,7 +41,7 @@ export const routes: RouteObject[] = [{
   children: [{
     errorElement: <PageFailure />,
     children: [
-      ...sections.map(({ path, title, permission }) => ({ path, element: <Allowed permission={permission} title={title}>{built[path] ?? <NotReadyPage title={title} />}</Allowed> })),
+      ...sections.map(({ path, title, permission }) => ({ path, element: <Allowed permission={permission} title={title}>{pages[path]}</Allowed> })),
       { path: '/accounts/:id', element: <Allowed permission="accounts.read" title="Account"><AccountPage /></Allowed> },
       { path: '/accounts/:id/sessions', element: <Allowed permission="sessions.read" title="Sessions"><AccountSessionsPage /></Allowed> },
       { path: '/characters/:id', element: <Allowed permission="characters.read" title="Character"><CharacterPage /></Allowed> },

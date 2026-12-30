@@ -9,6 +9,7 @@ import { AdminSystemController, SYSTEM_READER, systemReader } from './system'
 import type { openCelestialCatalog } from '../world/catalog'
 import { StaffAuthController, STAFF_SESSIONS } from './auth-controller'
 import { AdminBodiesController, AdminPublicationsController, CELESTIAL_READER, celestialReader } from './celestial'
+import { AdminDashboardController, DASHBOARD_READER, dashboardReader } from './dashboard'
 import { AdminInventoriesController, INVENTORY_READER, inventoryReader } from './inventories'
 import { AdminMailController, MAIL_READER, mailReader } from './mail'
 import { AdminPodsController, POD_READER, podReader } from './pods'
@@ -28,16 +29,17 @@ export interface AdminOptions extends StaffSessionOptions {
 export async function adminModule(options: AdminOptions): Promise<Required<Pick<DynamicModule, 'controllers' | 'providers'>> & { guard: AdminGuard; origin: string }> {
   const sessions = await staffSessions(options)
   const { records } = options.repository, live = options.live ?? (() => null)
+  const system = systemReader(options.health ?? { database: async () => { throw Error('No source') }, mail: () => ({}) })
   const audit = adminAudit(options.repository, options.clock ?? utcClock)
   return {
     origin: options.config.origin,
     guard: new AdminGuard(sessions, audit, options.config.origin),
     controllers: [StaffAuthController, AdminAccountsController, AdminCharactersController, AdminShipsController,
-      AdminInventoriesController, AdminPodsController, AdminBodiesController, AdminPublicationsController, AdminSystemController, AdminMailController],
+      AdminInventoriesController, AdminPodsController, AdminBodiesController, AdminPublicationsController, AdminSystemController, AdminMailController, AdminDashboardController],
     providers: [{ provide: STAFF_SESSIONS, useValue: sessions }, { provide: ADMIN_AUDIT, useValue: audit },
       { provide: ACCOUNT_READER, useValue: accountReader(records) }, { provide: CHARACTER_READER, useValue: characterReader(records, live) },
       { provide: SHIP_READER, useValue: shipReader(records, live) }, { provide: INVENTORY_READER, useValue: inventoryReader(records) }, { provide: POD_READER, useValue: podReader(records, live) },
       { provide: CELESTIAL_READER, useValue: celestialReader(options.catalog) }, { provide: MAIL_READER, useValue: mailReader(records) },
-      { provide: SYSTEM_READER, useValue: systemReader(options.health ?? { database: async () => { throw Error('No source') }, mail: () => ({}) }) }],
+      { provide: SYSTEM_READER, useValue: system }, { provide: DASHBOARD_READER, useValue: dashboardReader(records, live, system, options.clock) }],
   }
 }

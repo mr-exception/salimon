@@ -130,7 +130,7 @@ All are `GET` below `/api/v1/admin`, except the search by a mail address. Today'
 | `stasis-pods`, `stasis-pods/:id` | `pods.read` | `stasis_pods`, `spawn_bindings` by [D1](../../specifications/characters/character-lifecycle-d1.md) | `transfer_invitations`, `transfer_guess_limits`, any code or verifier |
 | `world-publications`, `celestial-bodies`, `celestial-bodies/:id` | `world.read` | The [verified catalog](../../../core/src/world/catalog.ts) in Core's image. There is no collection of it | Bodies that are not published |
 | `system/health` | `system.read` | Readiness, simulation metrics and [embedded mail states](../../../core/src/mail/embedded.ts) | Hosts, connection strings, configuration |
-| `mail` | `mail.read` | `mail_outbox`: kind, status, attempts, times and Core's own outcome words | Payload, recipient or its digest, provider message ID, `mail_suppression` |
+| `mail`, `mail/summary` | `mail.read` | `mail_outbox`: kind, status, attempts, times and Core's own outcome words | Payload, recipient or its digest, provider message ID, `mail_suppression` |
 | `dashboard` | `dashboard.read`, and the permission of each figure | Bounded counts of the owners above | Personal data |
 | `audit-logs` (phase 2) | `audit.read` | `admin_audit` | Secrets, request bodies |
 
@@ -177,6 +177,15 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 - Each value has its unit in its name and all digits of the document. `null` means that the document has no such value. The period and distance of the station follow from its published height and the mass of the planet, by the rule that moves it in the game.
 - An orbit starts at `phaseRadians` from the first axis towards the second at the reference epoch, around the centre of the parent, in the axes of the publication.
 - A list asks for one parent, type or start of an ID, comes in pages and gives no total, so a larger catalog can keep these routes. It will have to filter by its own index, not in memory like today's three bodies.
+
+### System health and mail
+
+- `system/health` gives each part one of `healthy`, `degraded`, `unavailable`, `unknown` or `off`. `off` is a part that this Core does not have, and `unknown` is one that it cannot see. The answer comes from the sources of the [health summary](../../../core/README.md#health-summary), read at that moment.
+- A region is `degraded` when it is more than 60 ticks behind or its last save is older than 15 seconds. Core normally saves every 5 seconds. These two limits only color the page. The game keeps its own.
+- Core only knows the mail roles inside its own process. One that runs elsewhere is `unknown`, and the queue then shows best whether mail goes out.
+- `mail` takes `status` (`pending`, `sent`, `failed`) and is sorted by `-createdAt` or `createdAt`. An outcome is one of Core's own words. Anything else is `other`, so no text of a provider gets out.
+- `mail/summary` counts each status, but never more than 10,000. `more` names those that have more. A pending mail whose link expires is deleted and so in no list.
+- The pages read again by themselves every 30 seconds and every minute, only while they are visible. Such a read has `X-Background: 1` and does not make the session last longer.
 
 ### The staff session
 

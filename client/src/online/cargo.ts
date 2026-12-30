@@ -7,6 +7,8 @@ import { resourceInventoryUsage, type ResourceInventory } from '../../../core/sr
 
 export const itemName = (id: string) => WHOLE_ITEM_CATALOG[id]?.name ?? id
 export { gearName }
+/** The short name of a module where its art already shows what it is. */
+export const moduleName = (definitionId: string) => gearName(definitionId).replace(' module · Tier ', ' T')
 
 export const looseGear = ({ gear = [] }: Pick<CargoView, 'gear'>): readonly GearView[] => gear.filter(({ location }) => location.kind === 'inventory')
 
@@ -16,6 +18,11 @@ export const isStabilizer = ({ definitionId }: Pick<GearView, 'definitionId'>) =
 export const wholeHp = (remaining: string) => Math.floor(q.number(q.decode(remaining)))
 /** Less than one HP is left of a suit that shows none and is not destroyed yet. */
 export const isDestroyed = ({ remaining }: Pick<GearView, 'remaining'>) => q.cmp(q.decode(remaining), q.ZERO) === 0
+/** How urgent the wear of a module is. */
+export function wearOf({ remaining }: Pick<GearView, 'remaining'>) {
+  const share = wholeHp(remaining) / 1000
+  return share > .2 ? undefined : share > .05 ? 'advisory' as const : 'warning' as const
+}
 export const durabilityText = (remaining: string) => `${wholeHp(remaining)} / 1000 HP`
 
 /** A shown load as the shared rules read it. Panels only use it to explain a refusal before asking. */

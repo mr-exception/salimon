@@ -22,6 +22,7 @@ test('two players trade items and a spacesuit, one gives a present, and a third 
   await travel(anna, inBay([.7, 4.2]))
   await travel(ben, inBay([-.7, 4.2]))
   await anna.page.keyboard.press('i')
+  await dialog(anna, 'Equipment').getByRole('button', { name: /^Worn: Basic spacesuit/ }).click()
   await dialog(anna, 'Equipment').getByRole('button', { name: 'Take off' }).click()
   await expect(dialog(anna, 'Equipment').getByLabel('Server feedback')).toHaveText(/moved to your inventory/)
   await dialog(anna, 'Equipment').getByRole('button', { name: 'Close Equipment' }).click()

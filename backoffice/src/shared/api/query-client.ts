@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query'
+import { QueryCache, QueryClient } from '@tanstack/react-query'
 import { ApiError } from './error'
 
 const attempts = 2
@@ -15,9 +15,13 @@ export function retryDelay(failures: number, error: Error) {
   return error instanceof ApiError ? Math.max(step, error.details.retryAfterMs ?? 0) : step
 }
 
-export function createQueryClient() {
-  return new QueryClient({ defaultOptions: {
+/** `onSignedOut` hears of every read that Core refused because the session is over. */
+export function createQueryClient(onSignedOut?: (queries: QueryClient) => void) {
+  const queries: QueryClient = new QueryClient({ queryCache: new QueryCache({ onError: error => {
+    if (error instanceof ApiError && error.kind === 'unauthenticated') onSignedOut?.(queries)
+  } }), defaultOptions: {
     queries: { retry: shouldRetry, retryDelay, staleTime: 10_000, refetchOnWindowFocus: false },
     mutations: { retry: false },
   } })
+  return queries
 }

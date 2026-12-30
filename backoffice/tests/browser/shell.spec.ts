@@ -1,5 +1,8 @@
 import { globSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import { core, session } from './session'
+
+test.beforeEach(({ page }) => page.route(core + '/**', route => route.fulfill({ json: session, headers: { 'access-control-allow-origin': 'http://127.0.0.1:4174', 'access-control-allow-credentials': 'true' } })))
 
 test('every section opens from the menu, by its address and after a reload', async ({ page }, { project }) => {
   const failures: string[] = []
@@ -27,7 +30,7 @@ test('every section opens from the menu, by its address and after a reload', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: `test-results/shell-${project.name}.png` })
   expect(failures).toEqual([])
-  expect(requests).toEqual([])
+  expect([...new Set(requests)]).toEqual([core + '/api/v1/admin/auth/me'])
 })
 
 test('the keyboard reaches the content, the menu and an unknown address', async ({ page }, { project }) => {
@@ -73,7 +76,7 @@ test('a page that cannot load leaves the menu and can be tried again', async ({ 
 test('the built files hold the address of Core and no other variable', ({}, { project }) => {
   test.skip(project.name !== 'desktop', 'The files do not depend on the window')
   const files = globSync('dist/**/*.{js,html,css}').map(file => readFileSync(file, 'utf8')).join('')
-  expect(files).toContain('https://core.example.test')
+  expect(files).toContain(core)
   expect(files).not.toContain('must-not-be-built-in')
   // The example records of the tests stay in the tests.
   expect(files).not.toMatch(/fixture|Start of the name/i)

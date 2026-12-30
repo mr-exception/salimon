@@ -1203,7 +1203,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
           const work = gathering.complete(state, at)
           return work.request ? work : { state: work.state, request: fieldwork.arrival(work.state, tick) ?? lifetimes.due(work.state, tick) ?? orbital.due(work.state, tick.tick) }
         })
-        let world = walking.walk(next.state, tick.fence, tick.tick)
+        let world = walking.walk(next.state, tick.fence, tick.tick, gathering.placeOf)
         for (const { command } of commands) {
           if (command.kind !== 'act') continue
           const acted = isStabilizerAction(command.action) ? stabilizing.act(world, tick.fence, command) : (['open', 'close', 'stand', 'allow-docking', 'refuse-docking'].includes(command.action) ? walking : gathering)

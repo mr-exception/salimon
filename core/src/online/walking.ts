@@ -1,7 +1,7 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
-import type { Machine } from '../gameplay-network/protocol'
 import { beyondHall, hallSolids, mooringAt } from '../movement/hall'
-import { planRoute } from '../movement/routing'
+import { approachParts, type ApproachPart, type Machine } from '../gameplay-network/protocol'
+import { planApproach, planRoute, type Approach } from '../movement/routing'
 import { SCOUT_CHAIR_EXITS, SCOUT_ENTRY_REACH_M, SCOUT_LOCKER, SCOUT_POD_BERTH, SCOUT_POD_EXITS, SCOUT_POINTS, type Point2 } from '../movement/scout-geometry'
 import { CONTACT_GAP_M, DOCKED, facesBack, into, minus, outOf, personObstacle, plus, scoutSolids, stepWalk, touching, type PlacedScout, type Placing } from '../movement/step'
 import type { SurfaceObstacle } from '../movement/surface-physics'
@@ -12,6 +12,8 @@ import { length, sub, type Vec3 } from '../world/vector'
 import { occupiesScoutEntry, slidingSweeps, WALK_SPEED_MPS, WALK_STEP_S, walkDisplacement } from '../movement/walking'
 import { abilities } from './vitals'
 import { hullById, inBerth, inWorld, type ActCommand, type Avatar, type LandedShip, type Machines, type OnlineState, type Walk, type World } from './region-state'
+
+type Everything = World & { readonly machines: Machines; readonly loot: OnlineState['loot'] }
 
 export interface WalkingGround {
   readonly regionId: string
@@ -27,6 +29,17 @@ const local = ({ position: [x, , z] }: LifecycleFrame): Point2 => [x, z]
 const stands = ({ kind, position: [x, , z] }: LifecycleFrame, point: Point2) => kind === 'ship-local' && x === point[0] && z === point[1]
 /** The axes that a planned walk uses in the station and aboard the Scouts docked with it: those of its deck. */
 const DECK = 'deck'
+/** How far from the middle of a door someone stands to use it. Neither its own door nor that of a docked ship closes on anyone there. */
+const doorStandM = [-.9, 1.2] as const
+/** How near someone walks to an outcrop, to dropped belongings or to another character, which are all usable from 1.9 m. */
+const thingStandM = 1.2, thingReachM = 1.8
+/** Whether a point in a Scout's own axes is inside its hull. */
+const inHull = ([x, y]: Point2) => Math.abs(x) < 2.65 && y > -6.1 && y < SCOUT_POINTS.entry[1]
+/** From where each fixture is used, as places in a Scout's own axes with their reach. */
+const fixtureReach = (fixture: Exclude<ApproachPart, 'entry'>): readonly (readonly [Point2, number])[] => fixture === 'pod' ? [[SCOUT_POD_BERTH, 1.9]]
+  : fixture === 'locker' ? [[[SCOUT_LOCKER.x, SCOUT_LOCKER.y], SCOUT_LOCKER.reachM]]
+  : fixture === 'cockpit' ? [[SCOUT_POINTS.chair, 1], [SCOUT_POINTS.cockpit, 1.9]]
+  : [[SCOUT_POINTS[fixture], 1.9]]
 /** The frame of a ship that stands on another site. */
 export const siteFrame = (frame: LifecycleFrame, position: Vec3): LifecycleFrame => ({ ...frame, position })
 export const posture = ({ frame, seated }: Pick<Avatar, 'frame' | 'seated'>): 'standing' | 'seated' | 'in-pod' =>
@@ -122,7 +135,53 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
     return around?.onShip && exit ? aboard(around.onShip.shipId, exit) : null
   }
 
-  function stepAvatar(world: World & { readonly machines: Machines }, avatar: Avatar, walk: Walk, mayPlan: () => boolean): { frame: LifecycleFrame; walk: Walk } {
+  /** Where to stand for using a thing, in the axes of a character's surroundings. Whether it may be used is decided when that is asked. */
+  function approachTo(world: Everything, avatar: Avatar, targetId: string, around: NonNullable<ReturnType<typeof surroundings>>, scouts: readonly PlacedScout[],
+    outcropAt: (id: string) => LifecycleFrame | undefined): Approach | undefined {
+    const { onShip, docked, deck, inFrame, people, start } = around
+    const free = (place: Point2) => !touching(place, people)
+    const other = Object.hasOwn(world.avatars, targetId) && targetId !== avatar.runId ? world.avatars[targetId] : undefined
+    const frame = outcropAt(targetId) ?? (Object.hasOwn(world.loot, targetId) ? world.loot[targetId]!.frame : undefined) ??
+      (other && inWorld(other, avatar.fence) && posture(other) === 'standing' ? other.frame : undefined)
+    if (frame) {
+      const centre = inFrame(frame)
+      if (!centre) return
+      const hull = frame.kind === 'ship-local' || frame.kind === 'wreck-local' ? frame.supportId : undefined
+      const away = (place: Point2) => Math.hypot(...minus(place, start))
+      return {
+        places: [thingStandM, thingStandM / 2].flatMap(radiusM => Array.from({ length: 16 }, (_, index): Point2 =>
+          plus(centre, [radiusM * Math.cos(index * Math.PI / 8), radiusM * Math.sin(index * Math.PI / 8)])).sort((a, b) => away(a) - away(b))),
+        // It is handed over on one floor only: not through a wall, nor over a threshold.
+        accepted: place => Math.hypot(...minus(place, centre)) <= thingReachM && free(place) && scouts.find(scout => inHull(into(scout, place)))?.shipId === hull,
+      }
+    }
+    const [, shipId = '', part] = /^(.*):([a-z]+)$/.exec(targetId) ?? []
+    const ship = Object.hasOwn(world.ships, shipId) ? world.ships[shipId] : undefined
+    const scout = ship && scouts.find(entry => entry.shipId === shipId)
+    if (!scout || !approachParts.includes(part as ApproachPart)) return
+    const spot = (x: number, y: number) => outOf(scout, [x, y])
+    if (part === 'entry') {
+      const [x, y] = SCOUT_POINTS.entry
+      // In flight a door only leads into another ship or the station.
+      if (ship.flight && !deck && !(docked && (ship === docked || ship === onShip))) return
+      // Nobody walks through the door just to use it from the other side.
+      const sides = inHull(into(scout, start)) ? doorStandM : [...doorStandM].reverse()
+      const places = sides.flatMap(beyondM => [0, -.4, .4].map(aside => spot(x + aside, y + beyondM)))
+      return { places, accepted: place => {
+        const at = into(scout, place)
+        return Math.hypot(...minus(at, SCOUT_POINTS.entry)) <= SCOUT_ENTRY_REACH_M && !occupiesScoutEntry(at) && free(place) &&
+          (at[1] > y || Math.abs(at[0]) < 2.5)
+      } }
+    }
+    const fixture = part as Exclude<ApproachPart, 'entry'>, reach = fixtureReach(fixture)
+    if (fixture === 'locker' && !world.machines[shipId]?.machines.locker) return
+    return { places: [], beside: outOf(scout, reach[0]![0]), accepted: place => {
+      const at = into(scout, place)
+      return inHull(at) && free(place) && reach.some(([point, reachM]) => Math.hypot(...minus(point, at)) <= reachM)
+    } }
+  }
+
+  function stepAvatar(world: Everything, avatar: Avatar, walk: Walk, mayPlan: () => boolean, outcropAt: (id: string) => LifecycleFrame | undefined): { frame: LifecycleFrame; walk: Walk } {
     const { frame } = avatar
     const idle = { frame, walk }
     const following = walk.route === 'planning' || walk.route === 'moving'
@@ -166,11 +225,15 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
     let sweeps: readonly Point2[]
     if (walk.route === 'planning') {
       if (!mayPlan()) return idle
-      const { shipId, chart: id = '', point } = walk.destination!
-      const support = shipId === null ? undefined : hullById(world, shipId), base = support && support.shipId !== docked?.shipId ? inFrame(support.frame) : undefined
-      const chosen = shipId === null ? ground.chartOf(id) : undefined, spot = chosen && ground.pointOn(chart, ground.directionOf(chosen, point))
-      const goal = deck ? shipId === station.id ? point : support && mooring(support) && outOf(mooring(support)!, point) : spot ? minus(spot, origin) : support && support.shipId === docked?.shipId ? outOf(DOCKED, point) : base && plus(base, point)
-      const waypoints = goal && planRoute(start, goal, [...hall ?? [], ...scouts.flatMap(scoutSolids)], point => beyond(point) <= 0)
+      const solids = [...hall ?? [], ...scouts.flatMap(scoutSolids)], permitted = (point: Point2) => beyond(point) <= 0
+      const planTo = ({ shipId, chart: id = '', point }: NonNullable<Walk['destination']>) => {
+        const support = shipId === null ? undefined : hullById(world, shipId), base = support && support.shipId !== docked?.shipId ? inFrame(support.frame) : undefined
+        const chosen = shipId === null ? ground.chartOf(id) : undefined, spot = chosen && ground.pointOn(chart, ground.directionOf(chosen, point))
+        const goal = deck ? shipId === station.id ? point : support && mooring(support) && outOf(mooring(support)!, point) : spot ? minus(spot, origin) : support && support.shipId === docked?.shipId ? outOf(DOCKED, point) : base && plus(base, point)
+        return goal && planRoute(start, goal, solids, permitted)
+      }
+      const approach = walk.approach === undefined ? undefined : approachTo(world, avatar, walk.approach, around, scouts, outcropAt)
+      const waypoints = walk.destination ? planTo(walk.destination) : approach && planApproach(start, approach, solids, permitted)
       if (!waypoints) return end('failed')
       // Waypoints stay valid across the aft opening because they use the axes of the ground.
       next = { ...walk, route: 'moving', chart: deck ? DECK : chart.id, waypoints: waypoints.map(waypoint => plus(origin, waypoint)) }
@@ -264,7 +327,7 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
     },
 
     /** Characters move in a stable order, and each one sees the moves before it. */
-    walk(state: OnlineState, fence: number, tick = '0'): OnlineState {
+    walk(state: OnlineState, fence: number, tick = '0', outcropAt: (id: string) => LifecycleFrame | undefined = () => undefined): OnlineState {
       let { avatars, walks } = state
       const runIds = Object.keys(walks).sort()
       // Planning is bounded to one route per tick. The first candidate rotates so that no one waits forever.
@@ -274,7 +337,7 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
         const avatar = avatars[runId]
         const walk = walks[runId]!
         if (!inWorld(avatar, fence) || avatar.grace || avatar.connectionId !== walk.connectionId) continue
-        const next = stepAvatar({ avatars, ships: state.ships, wrecks: state.wrecks, machines: state.machines, ...(state.stationM && { stationM: state.stationM }) }, avatar, walk, () => runId === planner)
+        const next = stepAvatar({ avatars, ships: state.ships, wrecks: state.wrecks, machines: state.machines, loot: state.loot, ...(state.stationM && { stationM: state.stationM }) }, avatar, walk, () => runId === planner, outcropAt)
         if (next.frame !== avatar.frame) avatars = { ...avatars, [runId]: { ...avatar, frame: next.frame } }
         if (next.walk !== walk) walks = { ...walks, [runId]: next.walk }
       }
@@ -284,11 +347,7 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
     /** Whether the character can use a fixture of the ship it is aboard. */
     reaches({ frame }: Avatar, shipId: string, fixture: 'pod' | 'cockpit' | 'storage' | 'core' | 'locker' | Machine) {
       if (frame.kind !== 'ship-local' || frame.supportId !== shipId) return false
-      const points: readonly (readonly [Point2, number])[] = fixture === 'pod' ? [[SCOUT_POD_BERTH, 1.9]]
-        : fixture === 'locker' ? [[[SCOUT_LOCKER.x, SCOUT_LOCKER.y], SCOUT_LOCKER.reachM]]
-        : fixture === 'cockpit' ? [[SCOUT_POINTS.cockpit, 1.9], [SCOUT_POINTS.chair, 1]]
-        : [[SCOUT_POINTS[fixture], 1.9]]
-      return points.some(([point, reachM]) => Math.hypot(...minus(point, local(frame))) <= reachM + 1e-9)
+      return fixtureReach(fixture).some(([point, reachM]) => Math.hypot(...minus(point, local(frame))) <= reachM + 1e-9)
     },
     seat: (shipId: string) => aboard(shipId, SCOUT_POINTS.chair),
 

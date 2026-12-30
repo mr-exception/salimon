@@ -21,7 +21,7 @@ test('every end of a connection names its cause and the ID in the log of Core', 
   const again = async (ms = 0) => {
     if (ms) t.mock.timers.tick(ms); else connection.connect()
     await settled()
-    hear(encodeGameplayMessage({ version: 22, kind: 'connected', connectionId: 'c1' }))
+    hear(encodeGameplayMessage({ version: 23, kind: 'connected', connectionId: 'c1' }))
   }
   const hear = (data: string) => socket.onmessage!.call(socket as WebSocket, { data } as MessageEvent)
   const end = (code: number, reason: string) => socket.onclose!.call(socket as WebSocket, { code, reason } as CloseEvent)
@@ -40,7 +40,7 @@ test('every end of a connection names its cause and the ID in the log of Core', 
   assert.deepEqual(seen.map(([level, event, details]) => [level, event, details]), [
     connected, ['warn', '[salimon] connection lost', { cause: 'closed', code: 1013, reason: 'Gameplay unavailable', ...known, failures: 1, retryMs: 500 }],
     connected, ['warn', '[salimon] connection lost', { cause: 'silence', withinMs: 5000, ...known, failures: 2, retryMs: 1000 }],
-    connected, ['error', '[salimon] message not understood', { ...known, protocol: 'salimon.gameplay.v22' }],
+    connected, ['error', '[salimon] message not understood', { ...known, protocol: 'salimon.gameplay.v23' }],
     ['error', '[salimon] connection ended', { reason: 'incompatible', ...known }],
     connected, ['error', '[salimon] connection ended', { reason: 'incompatible', ...known }],
   ])

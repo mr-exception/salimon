@@ -133,6 +133,8 @@ export interface Walk {
   readonly direction?: Point2
   /** A chosen spot, in the axes of a ship or wreck, which `shipId` names, or of a ground chart. */
   readonly destination?: { readonly shipId: string | null; readonly chart?: string; readonly point: Point2 }
+  /** Something to walk to instead of a spot, so that it can be used. */
+  readonly approach?: string
   readonly route?: 'planning' | 'moving' | 'arrived' | 'failed'
   /** The planned way, in the axes of the ground chart that it was planned on. */
   readonly waypoints?: readonly Point2[]

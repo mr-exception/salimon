@@ -104,7 +104,7 @@ test('AC-1 AC-3 two built clients walk one world, meet at a door and collide', a
   for (const { page, sent } of [pilot, guest]) {
     expect(await page.evaluate(key => localStorage.getItem(key), RESOURCE_SAVE_KEY)).toBe(localSave)
     const kinds = new Set(sent.map(text => decodeGameplayCommand(text).intent.kind))
-    expect([...kinds].filter(kind => !['enter', 'provision', 'move', 'walk-to', 'interact', 'read-notebook'].includes(kind))).toEqual([])
+    expect([...kinds].filter(kind => !['enter', 'provision', 'move', 'walk-to', 'approach', 'interact', 'read-notebook'].includes(kind))).toEqual([])
   }
 })
 
@@ -129,22 +129,22 @@ test('a chosen spot shows the way there, and one inside something solid leads be
     expect(distance(canonical(player, id), goal)).toBeLessThan(.05)
   })
 
-  await test.step('the Fabricator leads beside it, through the aft door', async () => {
-    const fabricator: Point2 = [scout[0] + SCOUT_POINTS.fabricator[0], scout[1] + SCOUT_POINTS.fabricator[1]]
-    await clickGround(player, fabricator)
+  await test.step('the crate in the cabin leads beside it, through the aft door', async () => {
+    const crate: Point2 = [scout[0], scout[1] - .6]
+    await clickGround(player, crate)
     await expect(end).toBeVisible()
     await expect(wish).toBeVisible()
-    expect(distance(await translated(wish), fabricator)).toBeLessThan(.05)
+    expect(distance(await translated(wish), crate)).toBeLessThan(.05)
     const goal = await translated(end), planned = await corners()
     expect(outsideSolids(goal)).toBe(true)
-    expect(distance(goal, fabricator)).toBeLessThan(1.5)
+    expect(distance(goal, crate)).toBeLessThan(1.5)
     expect(planned.length).toBeGreaterThan(2)
     // The line never runs through anything solid.
     planned.slice(1).forEach((to, index) => {
       const [x, y] = planned[index]!
       expect(samplePhysicalSurface({ x, y, radiusM: WALK_RADIUS_M, motion: [to[0] - x, to[1] - y] }, solids).moveFraction).toBeGreaterThan(.99)
     })
-    await page.screenshot({ path: info.outputPath('way-to-the-fabricator-1600x1000.png') })
+    await page.screenshot({ path: info.outputPath('way-to-the-crate-1600x1000.png') })
     expect(player.view().self!.way!.points.length).toBeGreaterThan(0)
     // Nobody else learns where the character is going.
     await expect(guest.page.locator('[data-layer="walk"]')).toHaveCount(0)
@@ -191,6 +191,108 @@ test('a chosen spot shows the way there, and one inside something solid leads be
     await server(player, true)
     await live(player)
     await expect(cue).toHaveCount(0)
+  })
+})
+
+test('a right-click on a thing offers its actions, walks there first and does the chosen one once', async ({ browser }, info) => {
+  const player = await join(browser, 'Worker', { width: 1600, height: 1000 }), { page } = player, id = ownId(player)
+  const start = canonical(player, id), scout: Point2 = [start[0], start[1] - 14]
+  const inside = ([x, y]: Point2): Point2 => [scout[0] + x, scout[1] + y]
+  const menu = page.getByRole('menu'), cue = page.locator('[data-layer="walk"]'), nearby = page.getByLabel('Nearby interaction')
+  const panel = (name: string) => page.getByRole('dialog', { name, exact: true })
+  const asked = (kind: string) => player.sent.map(text => decodeGameplayCommand(text).intent).filter(intent => intent.kind === kind)
+  const place = () => canonical(player, id)
+  const actionsOf = (name: string) => page.getByRole('menu', { name: 'Actions for ' + name })
+
+  await test.step('the menu alone moves nobody, and closes with Escape or a click elsewhere', async () => {
+    await clickGround(player, inside(SCOUT_POINTS.fabricator))
+    await expect(actionsOf('Fabricator')).toBeVisible()
+    const row = menu.getByRole('menuitem')
+    await expect(row).toContainText('Approach, then open fabricator')
+    await expect(row).toBeFocused()
+    await page.screenshot({ path: info.outputPath('fabricator-menu-1600x1000.png') })
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await clickGround(player, inside(SCOUT_POINTS.fabricator))
+    await page.mouse.click(5, 500)
+    await expect(menu).toHaveCount(0)
+    expect([asked('approach'), asked('walk-to')]).toEqual([[], []])
+    expect(distance(place(), start)).toBeLessThan(1e-9)
+  })
+
+  await test.step('from afar the character walks there and the panel opens once', async () => {
+    await clickGround(player, inside(SCOUT_POINTS.fabricator))
+    await page.keyboard.press('Enter')
+    await expect(nearby).toContainText('Walking to: Fabricator')
+    await expect(cue.locator('[data-destination]')).toBeVisible()
+    await page.screenshot({ path: info.outputPath('approaching-the-fabricator-1600x1000.png') })
+    await expect(panel('Fabricator')).toBeVisible()
+    expect(asked('approach')).toHaveLength(1)
+    expect(distance(place(), inside(SCOUT_POINTS.fabricator))).toBeLessThanOrEqual(1.9)
+    await expect(cue).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(panel('Fabricator')).toHaveCount(0)
+    await page.waitForTimeout(500)
+    await expect(panel('Fabricator')).toHaveCount(0)
+  })
+
+  await test.step('in reach it opens without a step', async () => {
+    const before = place()
+    await clickGround(player, inside(SCOUT_POINTS.fabricator))
+    await expect(menu).not.toContainText('Approach')
+    await menu.getByRole('menuitem').click()
+    await expect(panel('Fabricator')).toBeVisible()
+    expect([asked('approach').length, distance(place(), before)]).toEqual([1, 0])
+    await page.keyboard.press('Escape')
+  })
+
+  await test.step('a key, a click on the ground, Escape and a lost connection each end it for good', async () => {
+    const storage = inside(SCOUT_POINTS.storage), bay = inside([0, 11])
+    for (const end of [() => held(player, 's', 200), () => clickGround(player, bay), () => page.keyboard.press('Escape'), async () => {
+      await server(player, false)
+      await expect(cue).toHaveCount(0)
+      await server(player, true)
+      await live(player)
+    }]) {
+      await travel(player, bay)
+      await clickGround(player, storage)
+      await menu.getByRole('menuitem').click()
+      await expect(nearby).toContainText('Walking to: Scout Storage')
+      const { length } = asked('approach')
+      await end()
+      await expect(nearby).not.toContainText('Walking to')
+      await page.waitForTimeout(2500)
+      await expect(panel('Scout Storage')).toHaveCount(0)
+      expect(asked('approach')).toHaveLength(length)
+    }
+  })
+
+  await test.step('the door is worked from its own side, once', async () => {
+    const door = page.locator(`[data-scout] [data-door-state]`).first(), count = asked('interact').length
+    await clickGround(player, inside(SCOUT_POINTS.entry))
+    await menu.getByRole('menuitem', { name: /Close door/ }).click()
+    await expect.poll(() => asked('interact').length).toBe(count + 1)
+    await expect(door).toHaveAttribute('data-door-state', 'closed')
+    expect(place()[1]).toBeGreaterThan(inside(SCOUT_POINTS.entry)[1])
+    // Behind the closed door nothing can be reached, and the page says so.
+    await clickGround(player, inside(SCOUT_POINTS.storage))
+    await menu.getByRole('menuitem').click()
+    await expect(nearby).toContainText('You cannot get there: Scout Storage')
+    await page.screenshot({ path: info.outputPath('storage-behind-the-door-1600x1000.png') })
+  })
+
+  await test.step('an outcrop is gathered, or says what is missing', async () => {
+    const near = [...player.view().objects.values()].filter(({ deposit }) => deposit?.remaining).map(({ place: { point } }) => point)
+      .sort((a, b) => distance(a, place()) - distance(b, place()))[0]!
+    await travel(player, [near[0], near[1] + 4])
+    await clickGround(player, near)
+    const row = menu.getByRole('menuitem', { name: /Gather/ }), started = () => asked('interact').filter(intent => 'action' in intent && intent.action === 'gather')
+    await expect(row).toHaveAttribute('aria-disabled', 'false')
+    await row.click()
+    await expect(page.getByRole('progressbar', { name: 'Next item' })).toBeVisible()
+    // The tool is taken in hand first, as with E.
+    expect(started()).toHaveLength(1)
+    await page.screenshot({ path: info.outputPath('gathering-1600x1000.png') })
   })
 })
 

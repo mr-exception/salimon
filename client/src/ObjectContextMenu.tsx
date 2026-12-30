@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useDismissLayer } from './ui/interaction.ts'
-import type { ObjectAction, ObjectActionId } from './topDownActions.ts'
 
 export interface ObjectMenuSelection { targetId: string; x: number; y: number; sequence: number }
-export function ObjectContextMenu({ selection, label, actions, onClose, onChoose }: {
-  selection: ObjectMenuSelection; label: string; actions: ObjectAction[]
-  onClose: () => void; onChoose: (id: ObjectActionId) => void
+/** One row. An action that needs a walk first says so. */
+export interface MenuAction<Id extends string> { readonly id: Id; readonly label: string; readonly available: boolean; readonly reason: string | null; readonly requiresApproach: boolean }
+export function ObjectContextMenu<Id extends string>({ selection, label, actions, onClose, onChoose }: {
+  selection: Pick<ObjectMenuSelection, 'x' | 'y'>; label: string; actions: readonly MenuAction<Id>[]
+  onClose: () => void; onChoose: (id: Id) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const [point, setPoint] = useState({ x: selection.x, y: selection.y })

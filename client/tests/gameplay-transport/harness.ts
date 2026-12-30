@@ -35,7 +35,7 @@ declare global { interface Window { harness: Harness } }
 
 const canvas = document.querySelector<HTMLCanvasElement>('#map')!
 const status = document.querySelector<HTMLPreElement>('#status')!
-const operations = new Set<GameplayIntent['kind']>(['enter', 'move', 'walk-to', 'sync'])
+const operations = new Set<GameplayIntent['kind']>(['enter', 'move', 'walk-to', 'approach', 'sync'])
 const waiting = new Map<string, (receipt: Receipt) => void>()
 const held = new Set<string>()
 let journal: Frame[] = []

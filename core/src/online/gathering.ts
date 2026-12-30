@@ -59,6 +59,7 @@ export function openGathering(published: readonly PlacedDeposit[]) {
 
   return {
     deposits: published,
+    placeOf: (id: string) => deposits.get(id)?.frame,
     remaining,
 
     /** Settle a tool or gathering action at its tick. Null refuses it and changes nothing. */

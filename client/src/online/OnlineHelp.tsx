@@ -14,7 +14,7 @@ export function useOnlineGuide({ enabled, ...scene }: GuideScene & { readonly en
 
 const keys = (...names: string[]) => <span className="help-keys">{names.map(name => <KeyHint key={name}>{name}</KeyHint>)}</span>
 const controls: readonly { readonly name: string; readonly value: ReactNode; readonly detail?: string }[] = [
-  { name: 'Walk', value: keys('W', 'A', 'S', 'D'), detail: 'Or right-click the ground. Walking stops gathering.' },
+  { name: 'Walk', value: keys('W', 'A', 'S', 'D'), detail: 'Or right-click the ground. Right-click a thing to choose what to do with it. Walking stops gathering.' },
   { name: 'Use the nearest thing', value: keys('E'), detail: 'Everything else in reach has a button.' },
   { name: 'Equipment', value: keys('I') },
   { name: 'Field notebook', value: keys('M') },

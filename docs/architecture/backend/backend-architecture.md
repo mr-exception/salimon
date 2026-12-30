@@ -237,6 +237,11 @@ shorter walk counts, then the smaller coordinates. The planner first fills the o
 solids from the character's place, so a room behind a closed door does not count and costs no search. It plans at
 most eight places within the same budget. Without such a place, and for a free spot that cannot be reached, the walk fails.
 
+`approach` names a thing instead of a spot: an outcrop, dropped belongings, a standing character, or a part of a Scout as `<ship ID>:<part>` with `entry`, `pod`,
+`cockpit`, `storage`, `core`, `fabricator`, `bench` or `locker`. Core chooses the place where the character can use it. It lies inside the same hull, on the character's own side
+of a door and where nobody stands. Someone who already stands in such a place arrives without a step. The walk then follows the same rules as `walk-to`. `approach` only walks: it
+says nothing about who may use the thing, and the request that uses it is checked on its own.
+
 While the character walks a route, `self.way` holds the turns that are left, in order and at most 64, in the axes of
 the ground chart, of the ship or wreck in flight around the character, or of the station. The last one is where the walk ends. It belongs
 to the walk that `self.lastProcessedInputSequence` names. Only the walking player receives it, and it is never stored.

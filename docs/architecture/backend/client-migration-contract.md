@@ -53,7 +53,7 @@ subprotocol `salimon.gameplay.v21`, the session cookie and the exact client orig
 1. Core sends `connected`, a `window` and then snapshots. A new `window` follows every ten minutes. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
 3. `provision` creates a character once, and `enter` puts it into the world. A new connection always enters again.
-4. `move`, `walk-to`, `enter`, `read-notebook`, `read-chart` and `follow-marker` belong to the connection. Every other request except `sync` carries an operation ID: the latest window, a colon and a new name. Asking
+4. `move`, `walk-to`, `approach`, `enter`, `read-notebook`, `read-chart` and `follow-marker` belong to the connection. Every other request except `sync` carries an operation ID: the latest window, a colon and a new name. Asking
    again with the same ID and content, also from a new connection, returns the first outcome. Receipts are kept for seven
    days, and definitive refusals for 24 hours. Doors, standing up and the gathering tool also carry an ID, but only name the wanted state
    and keep no receipt. A window takes new operations for an hour. Later its IDs only find the outcome that they already have, and are

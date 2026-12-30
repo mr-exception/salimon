@@ -214,14 +214,14 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     async admit(connection, { intent, sequence, operationId }) {
       if (!connection.current()) return 'rejected'
       const { accountId, sessionId, connectionId } = connection
-      if (intent.kind === 'move' || intent.kind === 'walk-to') {
+      if (intent.kind === 'move' || intent.kind === 'walk-to' || intent.kind === 'approach') {
         const support = intent.kind === 'walk-to' ? supportOf(intent.frameId, region.id) : { shipId: null }
         if (!playing.has(connectionId) || support === undefined) return 'rejected'
-        const point = [intent.x, intent.y] as const
         // Walking never waits for a lifecycle request to settle.
         try {
           simulation.admit(region.id, { kind: 'move', connectionId, sequence,
-            ...(intent.kind === 'move' ? { direction: point } : { destination: { ...support, point }, route: 'planning' }) }, ['walk:' + connectionId])
+            ...(intent.kind === 'approach' ? { approach: intent.targetId, route: 'planning' as const } : intent.kind === 'move' ? { direction: [intent.x, intent.y] as const }
+              : { destination: { ...support, point: [intent.x, intent.y] as const }, route: 'planning' as const }) }, ['walk:' + connectionId])
         } catch (error) { return unavailable(connectionId, intent.kind, error) }
         return 'accepted'
       }

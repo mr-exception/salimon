@@ -8,11 +8,15 @@ import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 22
-export const gameplaySubprotocol = 'salimon.gameplay.v22'
+export const gameplayVersion = 23
+export const gameplaySubprotocol = 'salimon.gameplay.v23'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
+
+/** Parts of a Scout that one can walk to. */
+export const approachParts = ['entry', 'pod', 'cockpit', 'storage', 'core', 'fabricator', 'bench', 'locker'] as const
+export type ApproachPart = typeof approachParts[number]
 
 /** Steps of a direct trade with someone in reach. Nothing changes hands before both confirmed the same revision. */
 export type TradeIntent =
@@ -206,6 +210,9 @@ export type GameplayIntent =
   | { readonly kind: 'move'; readonly x: number; readonly y: number }
   /** Walk around obstacles to a spot, given by its x and z offsets in a visible frame. */
   | { readonly kind: 'walk-to'; readonly frameId: string; readonly x: number; readonly y: number }
+  /** Walk to where something can be used, and do nothing there. `targetId` names an outcrop, dropped belongings, a character, or a part
+   * of a Scout as `<ship>:<part>` with one of `approachParts`. It is answered like `walk-to`. */
+  | { readonly kind: 'approach'; readonly targetId: string }
   /** `open` and `close` use `<shipId>:entry`, `sit`, `stand`, `allow-docking`, `refuse-docking` and everything about stabilizers use `<shipId>:cockpit`, `enter-pod` uses the pod ID.
    * Entering a pod that is not the character's own claims it, or asks first with `confirm-claim` when that would kill someone.
    * `equip-tool` and `stow-tool` use `gathering-tool`, `gather` and `stop-gathering` use the outcrop's entity ID.
@@ -703,6 +710,7 @@ function readIntention(value: unknown): GameplayIntent {
       metres(intent.x) && metres(intent.y)) {
     return intent as unknown as GameplayIntent
   }
+  if (intent?.kind === 'approach' && exact(intent, ['kind', 'targetId']) && id(intent.targetId)) return intent as unknown as GameplayIntent
   if (intent?.kind === 'interact' && exact(intent, ['kind', 'action', 'targetId']) && id(intent.targetId) &&
       ['sit', 'enter-pod', ...physicalActions].includes(intent.action as string)) {
     return intent as unknown as GameplayIntent

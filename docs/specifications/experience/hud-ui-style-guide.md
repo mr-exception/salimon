@@ -391,6 +391,8 @@ The online HUD is a set of compact context surfaces over the world, which reache
 - **Top:** one first-use tip. A long one scrolls, so that it stays above the character.
 - **In the world:** a walk to a chosen spot shows a thin dashed cyan line with a dark edge and a diamond where it ends. The dashes stand still on the ground and
   vanish as the character passes them, so nothing is animated. A chosen spot that is not the end keeps a fainter cross. None of it takes clicks.
+  A right-click on a thing opens the shared object menu. A row that needs a walk says so in a second line, and one that cannot be used says why. **Nearby** names the thing while the
+  character walks there, and the reason if it does not work out.
 - **Overlays:** help, settings and leaving use `OverlayDialog`. It has the equipment shape with cyan accents and no equipment identity, and says that the world goes on.
   Help has the real keys on the left and the field manual on the right, where each topic opens on demand and a search opens what it finds.
 - **Warnings:** every open window repeats the critical conditions (`dangersOf` in `online/condition.ts`), because it covers the HUD. Milder ones stay in the HUD.

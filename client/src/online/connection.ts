@@ -81,6 +81,8 @@ export class OnlineConnection {
   private window: string | undefined
   private lastSeen: OnlineView | undefined
   private shipId: string | undefined
+  /** The latest movement that Core did not take. No snapshot will ever confirm it. */
+  refused: number | undefined
   /** An exit without an answer. It is settled before anything enters the world again. */
   private exiting: { readonly intent: ExitIntent; readonly operationId: string; asked?: true; resolve(receipt: Receipt): void; reject(error: Error): void } | undefined
   binding: PodBinding | undefined
@@ -95,6 +97,8 @@ export class OnlineConnection {
   /** The character's own latest state, kept as last known while not live. */
   get self() { return this.lastSeen?.self }
   get clock() { return this.lastSeen }
+  /** The Scout that Core assigned to the character. */
+  get ownedShipId() { return this.shipId }
   get scout() { return this.lastSeen && aboardScout(this.lastSeen, this.shipId) }
   get ground() { return this.lastSeen && groundOf(this.lastSeen) }
   get partners() { return this.lastSeen ? partnersOf(this.lastSeen) : [] }
@@ -136,7 +140,7 @@ export class OnlineConnection {
 
   /** Send one operation of the live character and wait for its receipt. Repeat an unanswered one with the same ID.
    * Leaving is the exception. Its promise outlasts a lost connection and settles once the outcome is known. */
-  request(intent: Exclude<GameplayIntent, { kind: 'enter' | 'move' | 'walk-to' | 'sync' | QuickIntent['kind'] }>, operationId: string): Promise<Receipt> {
+  request(intent: Exclude<GameplayIntent, { kind: 'enter' | 'move' | 'walk-to' | 'approach' | 'sync' | QuickIntent['kind'] }>, operationId: string): Promise<Receipt> {
     if (!this.live) return Promise.reject(new ConnectionLost())
     const exit = intent.kind === 'leave' ? { kind: intent.kind } : intent.kind === 'confirm-logout' ? intent as ExitIntent : undefined
     if (!exit) return this.transmit(intent, operationId).then(receipt => this.learn(intent, receipt))
@@ -204,11 +208,16 @@ export class OnlineConnection {
   }
 
   /** Let Core walk the character to a spot in a visible frame. */
-  walkTo(frameId: string, [x, y]: Point2): number | undefined {
+  walkTo(frameId: string, [x, y]: Point2) { return this.route({ kind: 'walk-to', frameId, x, y }) }
+
+  /** Let Core walk the character to where it can use something. */
+  approach(targetId: string) { return this.route({ kind: 'approach', targetId }) }
+
+  private route(intent: GameplayIntent): number | undefined {
     if (!this.live || this.waiting.size >= maxUnanswered) return
     this.held = standing
     this.routed = true
-    this.forget({ kind: 'walk-to', frameId, x, y })
+    this.forget(intent)
     return this.sequence
   }
 
@@ -350,8 +359,15 @@ export class OnlineConnection {
     })
   }
 
-  /** Movement is confirmed by snapshots, so its receipt only frees the queue. */
-  private forget(intent: GameplayIntent) { this.transmit(intent).catch(ignoreLoss) }
+  /** Movement is confirmed by snapshots, so its receipt only frees the queue or says that no snapshot will follow. */
+  private forget(intent: GameplayIntent) {
+    const { attempt } = this
+    this.transmit(intent).then(({ status, sequence }) => {
+      if (status === 'accepted' || attempt !== this.attempt) return
+      this.refused = Number(sequence)
+      this.changed()
+    }).catch(ignoreLoss)
+  }
 
   private expect(withinMs: number, otherwise: string) {
     clearTimeout(this.timer)
@@ -387,6 +403,7 @@ export class OnlineConnection {
     this.connectionId = undefined
     this.view = undefined
     this.sequence = 0
+    this.refused = undefined
     this.release()
     this.movedAtMs = -Infinity
     const unanswered = [...this.waiting.values()]

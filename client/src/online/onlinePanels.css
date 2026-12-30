@@ -33,3 +33,18 @@
 /* A long reason wraps below its button instead of taking the place of the next one. */
 .expedition-ui .gear-rows .ui-reason { width: 0; min-width: 24ch; }
 .expedition-ui .bench-modes .ui-section-body > .ui-choices + .ui-field { margin-top: var(--ui-space-3); }
+/* Tiles of the inventory. A tile is a kind of item or one piece of gear, never a slot. */
+.expedition-ui .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: var(--ui-space-2); margin: var(--ui-space-3) 0 0; padding: 0; list-style: none; }
+.expedition-ui .item-tile { display: flex; flex-direction: column; align-items: center; box-sizing: border-box; width: 100%; height: 100%; min-height: 104px; padding: var(--ui-space-2) var(--ui-space-1) var(--ui-space-1); border: 1px solid var(--ui-surface); border-radius: 4px; background: var(--ui-void); color: var(--ui-text); font: inherit; font-size: .75rem; line-height: 1.25; cursor: pointer; }
+.expedition-ui .item-tile:hover { border-color: var(--ui-muted); }
+.expedition-ui .item-tile[aria-pressed=true] { border-color: var(--ui-active); background: var(--ui-surface); box-shadow: inset 0 -3px var(--ui-active); }
+.expedition-ui .item-tile__icon { flex: none; width: 40px; height: 40px; }
+.expedition-ui .item-tile__icon > svg { display: block; width: 100%; height: 100%; }
+.expedition-ui .item-tile__name { display: grid; flex: 1; align-content: center; overflow-wrap: anywhere; }
+.expedition-ui .item-tile__count { display: flex; justify-content: center; gap: var(--ui-space-1); font-size: var(--ui-small); }
+.expedition-ui .item-tile__count small { color: var(--ui-muted); font-size: .75rem; white-space: nowrap; }
+.expedition-ui .item-tile[aria-pressed=true] small { color: var(--ui-text); }
+.expedition-ui .item-detail { margin-top: var(--ui-space-3); padding-top: var(--ui-space-3); border-top: 1px solid var(--ui-edge); }
+.expedition-ui .item-detail > .ui-rows { margin-top: 0; }
+.expedition-ui .item-detail > p { margin: var(--ui-space-2) 0 0; color: var(--ui-muted); font-size: var(--ui-small); }
+@media (forced-colors: active) { .expedition-ui .item-tile[aria-pressed=true] { border-width: 3px; } }

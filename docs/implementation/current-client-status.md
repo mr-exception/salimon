@@ -176,7 +176,7 @@ a lost connection end that review without a request. Everyone nearby sees a depl
 notes and the guidance are only for its owner.
 
 Gear changes in the online panel happen at once, without the local panel's second confirmation, because each can be
-undone. Item transfers keep theirs. The panel also shows the conditions outside against what the worn suit stops, and says when
+undone. Item transfers keep theirs. The panel also shows the stats of the character, their active effects and the conditions outside against what the worn suit stops, and says when
 a destroyed suit makes its modules useless.
 
 The condition panel shows the temperature, radiation and poison outside, also from inside a Scout on the ground, what the worn suit does against them,
@@ -184,8 +184,8 @@ and the buildup. It warns while something takes health, while exposure builds up
 and says when one is used up. A death outside names its cause.
 
 [`online/playerStats.ts`](../../client/src/online/playerStats.ts) reads the stats of the character, their active effects and the conditions outside from the latest snapshot, by
-[Core's own rules](../architecture/backend/backend-architecture.md#live-hazards). It keeps "nothing active" apart from "not known", and drops the effects while the connection is down. No panel shows them yet
-([#1492](https://github.com/mr-exception/salimon/issues/1492)).
+[Core's own rules](../architecture/backend/backend-architecture.md#live-hazards). It keeps "nothing active" apart from "not known", and drops the effects while the connection is down.
+The lower right of the Equipment panel shows them ([`online/StatsSection.tsx`](../../client/src/online/StatsSection.tsx), [layout](../specifications/experience/hud-ui-style-guide.md#equipment-and-carried-inventory-layout-1438)).
 
 The cockpit asks Core for a plan before each flight program and shows its duration, energy, wear and touchdown
 speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Steering by hand and

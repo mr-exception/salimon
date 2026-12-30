@@ -249,8 +249,7 @@ Deploying uses `Decision`, because the kit cannot be taken back. The guidance ov
 
 **Owner-approved 2026-12-30 ([#1489](https://github.com/mr-exception/salimon/issues/1489) to [#1492](https://github.com/mr-exception/salimon/issues/1492)).**
 It replaces the first arrangement of #1438. Left: everything carried, as a grid of icons. Upper right: the equipped gear. Lower right: the
-player's stats and active effects. The issues deliver it in this order. Until the last one is done, the conditions outside stand
-below the equipped gear. The columns stack like in the pod panel.
+player's stats and active effects. The columns stack like in the pod panel.
 
 - The weight, the slots and what is full stand above the grid. The capacities are the ones that Core publishes.
 - One tile stands for one kind of item with its whole count, or for one loose piece of gear with its condition. A tile is not a slot:
@@ -265,10 +264,18 @@ below the equipped gear. The columns stack like in the pod panel.
 - Gear changes only while the character stands inside a Scout. Elsewhere each action says that, and nothing is asked.
 - Below the cards, one line says whether the gathering tool is in hand and that it still uses the inventory. It is no equipment slot.
 - A carried suit names its empty slots.
-- The conditions outside use the published climate and the assessment of the survival HUD (`protectionOutside` in `online/condition.ts`).
-  A suit has no protection of its own, so none is shown for it. At exactly 0 HP it says that its modules do not protect.
+- A suit has no protection of its own, so none is shown for it. At exactly 0 HP it says that its modules do not protect.
+- The lower right starts with health, hunger and fatigue, drawn by the same component as in the HUD, with "Low" and "Critical" in words. One line says that higher is better.
+  Below stand the abilities, the suit protection and the exposure as numbers, then the conditions outside, then the active effects.
+- What the suit stops, what the place does, what has built up and what does harm now are four separate things. The assessment of each hazard outside is the one of the survival HUD.
+- Active effects are grouped by the stat that they change. Each has its signed change with a unit, its source, the kind of source, and "Helps" or "Harms" in words.
+  Food, medicine and potions have a dashed line. Only an effect with an end shows a clock and the time left. No food, medicine or potion has a lasting effect yet, so none is shown.
+- "Nothing changes your stats now." is only said when it is known. While the connection is down the readings stay with "Last known", and the effects are not known.
+- The section announces nothing by itself. Urgent conditions stay in the warning above every panel.
+- `ui/statIcons.tsx` has the one sign of each stat for the HUD, panels and effects, and the sign of each kind of source. A new stat or kind does not compile without one.
+  A shield around the sign of a hazard means protection against it. The heart with a pulse is only for health, and the segmented shield (`ConditionIcon`) is for the condition of things.
 - A piece of gear keeps its identity in `data-gear-id`, `data-tile` and `data-card`. The focus and the choice follow it to its new place after a change.
-- `online/ItemGrid.tsx` is the grid and `online/EquippedGear.tsx` the cards. `online/ItemQuantity.tsx` is the shared row to drop, take or offer some of one kind of item. Use it inside `PanelRows`.
+- `online/ItemGrid.tsx` is the grid, `online/EquippedGear.tsx` the cards and `online/StatsSection.tsx` the stats. `online/ItemQuantity.tsx` is the shared row to drop, take or offer some of one kind of item. Use it inside `PanelRows`.
 - Set `--ui-row-icon` where the art of gear stands in place of an outline icon.
 
 ## Dropped belongings layout (#1441)

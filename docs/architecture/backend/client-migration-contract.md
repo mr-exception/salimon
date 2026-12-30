@@ -163,7 +163,7 @@ Not run: hosted network and TLS, a real identity provider or CAPTCHA, a database
 
 ## Cutover
 
-The shipped client opens the online game at every address since [#1219](https://github.com/mr-exception/salimon/issues/1219).
+The shipped client opens the online game at every address since [#1219](https://github.com/mr-exception/salimon/issues/1219). Phones and tablets get a [welcome page](../../specifications/experience/player-experience.md#phones-and-tablets-owner-approved-2026-12-29) instead.
 Playing needs a sign-in and Core's admission. The build fails if the local game gets into it, and the Docker build fails
 without Core's origin. The local game remains a [development and test build](backend-b1-configuration.md#client-build-for-online-play).
 Of the features that only the local game had ([#1308](https://github.com/mr-exception/salimon/issues/1308)), all are playable online except the

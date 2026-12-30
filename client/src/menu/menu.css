@@ -1,18 +1,6 @@
-/* Only for headings. The license is in public/branding. Names, text and controls keep the readable interface font. */
-@font-face {
-  font-family: Orbitron;
-  font-weight: 600;
-  font-display: swap;
-  src: url("./fonts/orbitron-latin-600-normal.woff2") format("woff2");
-}
+@import "./palette.css";
 /* The Deep Space look of the online menu. Everything is scoped to .menu-page: the game and the local test menu keep theirs. */
 .expedition-ui.menu-page {
-  --ui-void: #080e19;
-  --ui-panel: #15253b;
-  --ui-surface: #1d3650;
-  --ui-text: #e6edf5;
-  --ui-muted: #a9bccf;
-  --ui-active: #5cc8e8;
   --menu-line: #5cc8e840;
   --menu-edge: clamp(24px, 7vw, 150px);
   position: fixed;

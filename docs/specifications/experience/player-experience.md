@@ -14,7 +14,7 @@ Self-directed immediate needs, personal objectives and narrative leads; no compu
 Narrative through physical places, records, signals, Archive and rare sites; distinguish confirmed, incomplete, unverified and corrupted; no forced explanations. Searchable structured Archive (recovered facts) separate from expedition journal (player observations/visits); respect scanner knowledge. Discovery confirmation scaled to significance, optional notes, restrained music for major discoveries, no confetti or artificial rewards. During travel support existing onboard actions, truthful location, velocity, destination, estimated duration if calculable, energy and warnings; no new autopilot/time acceleration. Jump Drive quantum staging follows approved separate contract.
 Initial loading truthful progress/error/retry, no artificial delay; seamless ordinary movement/door/flight, short sensor transition. Pause menu Resume, Settings, Controls/help, Return to main; preserve current pause semantics, future multiplayer separate. Settings independent of journey: graphics, audio, controls, accessibility, general/tutorial/language. Persistent preferences, accessible scale, key/mouse settings subject to existing controls. Autosaves use existing persistence, temporary verified saving indicator, truthful failure and recovery, Continue, confirmation before destruction; no new slots/cloud checkpoints. Refresh restores valid save, single-writer tabs, compatible update, GPU recovery, missing asset fallback/essential error, unsupported browser explanation, corrupted save safe options; never silently reset/overwrite. 
 Death restrained Journey ended with actual cause and available location/duration/visited/distance stats, no invented metrics, explicit new journey and existing terminal/reset rules; no resurrection/rollback. Absenat/Hall distinctive ending with actual record, closure and music; no spoilers, mechanics separate.
-In-game dialogs, interaction containers and utility HUD follow the [approved chamfered industrial/projected presentation](hud-ui-style-guide.md#owner-approved-stasis-pod-reference-and-shared-layout-direction-2026-12-29); out-of-game menus retain their distinct Deep Space direction below. UI consistent empty/loading/unavailable/error states with explanation/action, no raw exceptions. Desktop-first CSS viewport design reference/minimum normal layout 1280x720 (retain the HUD guide's 960x600 compact regression/fallback), 1366x768, 1920x1080 reference, 2560x1440, 3440x1440, 3840x2160; no stretch, bounded HUD scale, usable panels, mobile deferred. Readable sans-serif, tabular numerals, existing adaptive SI formats authoritative; locale-ready strings separate from art/domain, variable length, number formatting, future direction/fonts; English initially, translations separate.
+In-game dialogs, interaction containers and utility HUD follow the [approved chamfered industrial/projected presentation](hud-ui-style-guide.md#owner-approved-stasis-pod-reference-and-shared-layout-direction-2026-12-29); out-of-game menus retain their distinct Deep Space direction below. UI consistent empty/loading/unavailable/error states with explanation/action, no raw exceptions. Desktop-first CSS viewport design reference/minimum normal layout 1280x720 (retain the HUD guide's 960x600 compact regression/fallback), 1366x768, 1920x1080 reference, 2560x1440, 3440x1440, 3840x2160; no stretch, bounded HUD scale, usable panels, mobile gameplay deferred: phones and tablets get the [welcome page](#phones-and-tablets-owner-approved-2026-12-29). Readable sans-serif, tabular numerals, existing adaptive SI formats authoritative; locale-ready strings separate from art/domain, variable length, number formatting, future direction/fonts; English initially, translations separate.
 Branding: the approved [Salimon: Echoes of Absenat logo](../../../art/references/branding.md) (#1433; the orbital S is the lasting mark, the subtitle belongs to this game), mono variant, favicon, app icon, social preview, typography/spacing, owner-approved reference package, no spoilers. Website shares identity but prioritizes usability, actual gameplay screenshots vs clearly labeled concept, description/version/credits; no misleading marketing. Avoid engagement pressure, FOMO, login rewards, artificial timers, excessive notifications, intrusive promotion; business model separate.
 Acceptance: built actual-control start → guidance → gather/store → Core/manufacture → protection → exposure → safe return → cockpit → takeoff/travel/land → second environment → save/reload → accessibility/death; future narrative/endgame only when underlying contracts delivered. Actual screenshot/audio/functional evidence, not unit tests alone.
 
@@ -109,8 +109,9 @@ paint. Missing artwork must not prevent use of any control.
 visible focus, announcements, pending and error/empty states, password-manager compatible
 forms and safe destructive confirmations. At the supported desktop viewport sizes and
 interface scales, layouts must reflow without cropped controls or horizontal overflow;
-at smaller widths, prioritize an accessible form/scrollable settings over artwork (mobile
-gameplay remains deferred). Collect actual built-client captures for signed-out, manual and
+at smaller widths, prioritize an accessible form/scrollable settings over artwork. This is for
+narrow desktop windows and the isolated account preview, because phones and tablets get
+[their own page](#phones-and-tablets-owner-approved-2026-12-29) instead of the menu. Collect actual built-client captures for signed-out, manual and
 Google registration, authenticated lobby, each account section, settings, loading/errors,
 and reduced motion. Verify the isolated Core/synthetic-provider workflow, admission,
 recovery, account actions, session expiry, preference persistence and no local-game
@@ -118,6 +119,35 @@ production regression. Live Google qualification remains owner-run. Use the exis
 [acceptance](../../engineering/acceptance-policy.md) and
 [verification](../../engineering/verification-workflow.md) policies; generated design art
 does not approve a screenshot baseline or establish implemented behavior.
+
+### Phones and tablets (owner-approved, 2026-12-29)
+
+The game needs a mouse and a keyboard. Until mobile support is delivered, a phone or tablet gets one welcome
+page (#1478) at every address of the shipped game, also at the return address of Google, instead of the sign-in, the
+menu and the world. The About page, the policies and the account preview keep their own addresses and stay open. The page is
+presentation only: it asks Core for nothing, stores nothing and offers no way to continue anyway.
+
+**Page.** From top to bottom: the authentication artwork with the logo, a laptop outline, "Your journey awaits.",
+"Salimon is currently available on desktop and laptop computers only.", a divider, "Mobile support is coming", the
+date, four tiles for days, hours, minutes and seconds, and "Until then, visit salimon.net on your computer to begin
+your expedition." It uses the Deep Space colors, fits portrait and landscape, puts the tiles in two rows where four
+do not fit, scrolls where the window is too low, and stays complete without its picture. Nothing on it is animated.
+
+**Countdown.** The announced date is fixed: **12 June 2027, 12:00 UTC** (`2027-06-12T12:00:00Z`, 13:00 in London), the same
+instant in every timezone. The time left is always read from that instant and the device's clock, at the start, every second and when the
+tab comes back. It never goes below zero. Screen readers can read it, but the seconds are not announced. At the
+target "Mobile support launch update pending" replaces the countdown, and the page stays. The date is an
+announcement and not a delivery: only separate work that delivers mobile support may remove this page.
+
+**Which devices.** The browser's own signals decide, once, while the page loads:
+
+- A browser that names a phone or tablet system, or says that it is mobile, gets the page.
+- A browser that claims to be a Mac or a Linux computer gets it only with a touchscreen whose finger is the main pointer. iPads and many
+  Android tablets ask for desktop sites like this.
+- Everything else counts as a computer: a narrow or zoomed window, a laptop with a touchscreen, a Windows hybrid, a Chromebook and every
+  unclear device. The size of the window never decides.
+
+This is a best guess and no security boundary. No signal is stored or sent.
 
 ### Local development/test menu and pause
 

@@ -7,6 +7,8 @@
 The shipped client is the online game. It requires a sign-in and a running
 [Core](../core/README.md), set with `VITE_ONLINE_API_ORIGIN` when the client is
 [built](../docs/architecture/backend/backend-b1-configuration.md#client-build-for-online-play).
+Phones and tablets get a [welcome page](../docs/specifications/experience/player-experience.md#phones-and-tablets-owner-approved-2026-12-29)
+instead. To see it, emulate one in the developer tools of the browser and reload.
 
 The local game with saves in the browser is a development and test build. It
 needs no server: `npm run dev:offline`. The sections below describe that build

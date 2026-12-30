@@ -10,7 +10,7 @@ For the current cross-project capability and integration summary, start with [de
 
 > **Navigation redesign (2026-12-08):** This guide records the existing browser implementation or retained integration contract. The future 3D celestial world view and physically funded takeoff-to-orbit, orbital insertion, landing and programmed maneuver target are in [navigation design](../specifications/navigation/navigation-design.md). Current scripted assists, manual controls and infinite-energy flight are predecessor behavior, not approved future flight mechanics. No implementation status is changed by the redesign.
 
-**Shipped client (#1219):** every address opens the online game, which requires a sign-in and a Core
+**Shipped client (#1219):** on a computer, every address opens the online game, which requires a sign-in and a Core
 [set in the build](../architecture/backend/backend-b1-configuration.md#client-build-for-online-play). The start screen
 ([`OnlinePlay.tsx`](../../client/src/online/OnlinePlay.tsx)) also leads to Settings, Credits and the About page. The [sign-in screens](../architecture/backend/client-migration-contract.md#sign-in-screens-1402)
 are in `client/src/authPreview`, and the draft policies at `/terms` and `/privacy` in `client/policies`. The build fails if the local game gets into it. The local
@@ -33,8 +33,16 @@ Both show the approved [logo](../../art/references/branding.md) (#1433) through 
 Hosting keeps files below `/assets/` for a year, so a changed picture needs a new name. `npm run test:browser:menu` checks
 the built menu without Core, with answers that the [test](../../client/tests/menu/core.ts) gives itself. Its
 [list of pages](../../client/tests/menu/screens.ts) holds every page and the errors that a player can meet (#1420). Each one is checked from
-390×844 to 3840×2160 at 100%, 115% and 125%, and compared with a [reference](../../client/tests/menu-baselines/README.md) that waits for the owner's
+390×844 (a narrow desktop window, since phones get the page below) to 3840×2160 at 100%, 115% and 125%, and compared with a [reference](../../client/tests/menu-baselines/README.md) that waits for the owner's
 review. A new page of the menu belongs in that list. The daily client workflow runs these checks.
+
+**Phones and tablets (#1478):** [`main.tsx`](../../client/src/main.tsx) asks [`device.ts`](../../client/src/deviceGuard/device.ts) for the kind of device before
+it loads anything else. A phone or tablet gets [`DeviceGuard.tsx`](../../client/src/deviceGuard/DeviceGuard.tsx), the
+[welcome page](../specifications/experience/player-experience.md#phones-and-tablets-owner-approved-2026-12-29) with the countdown from
+[`countdown.ts`](../../client/src/deviceGuard/countdown.ts), and never downloads the game. A computer gets [`Game.tsx`](../../client/src/Game.tsx). `main.tsx` also
+imports the shared styles first, because the game's own styles must come after them. `deviceGuard.test.ts` checks the
+devices and the countdown, and `tests/device-guard.spec.ts` the built page, as part of `npm run test:browser:menu`. These are emulated devices in Chromium. No
+real phone or tablet, Safari or Firefox has been checked. Mobile gameplay is not delivered.
 
 **Online client (#1217):** `client/src/online` owns the shared world.
 It uses the shared [message codec](../../core/src/gameplay-network/protocol.ts) and [walking step](../../core/src/movement/step.ts)

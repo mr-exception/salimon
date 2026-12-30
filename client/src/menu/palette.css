@@ -1,0 +1,16 @@
+/* Only for headings. The license is in public/branding. Names, text and controls keep the readable interface font. */
+@font-face {
+  font-family: Orbitron;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/orbitron-latin-600-normal.woff2") format("woff2");
+}
+/* The Deep Space colors and heading font, for the online menu and the page for phones and tablets. */
+.expedition-ui:is(.menu-page, .device-guard) {
+  --ui-void: #080e19;
+  --ui-panel: #15253b;
+  --ui-surface: #1d3650;
+  --ui-text: #e6edf5;
+  --ui-muted: #a9bccf;
+  --ui-active: #5cc8e8;
+}

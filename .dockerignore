@@ -1,4 +1,4 @@
-# Keep the production build context limited to the client, the Core sources it shares, art and server config.
+# Keep the production build context limited to the client, the Core sources it shares, art, the Backoffice and server config.
 **
 !client/
 !client/**
@@ -8,6 +8,8 @@
 !art/
 !art/sources/
 !art/sources/**
+!backoffice/
+!backoffice/**
 !docker/
 !docker/**
 
@@ -20,3 +22,9 @@ client/playwright-report/
 client/coverage/
 client/*.tsbuildinfo
 client/**/.DS_Store
+backoffice/node_modules/
+backoffice/dist/
+backoffice/tests/
+backoffice/test-results/
+backoffice/.env*
+backoffice/**/.DS_Store

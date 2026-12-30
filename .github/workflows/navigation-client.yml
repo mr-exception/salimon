@@ -8,6 +8,9 @@ on:
     paths:
       - 'client/**'
       - 'core/**'
+      - 'backoffice/**'
+      - 'docker/*backoffice*'
+      - '.dockerignore'
       - '.github/workflows/core-full.yml'
       - '.github/workflows/navigation-client.yml'
       - '.github/workflows/navigation-client-full.yml'
@@ -27,6 +30,7 @@ jobs:
     outputs:
       client: ${{ steps.paths.outputs.client }}
       core: ${{ steps.paths.outputs.core }}
+      backoffice: ${{ steps.paths.outputs.backoffice }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,10 +96,52 @@ jobs:
         if: always()
         run: docker compose -p salimon-core-pr down -v
 
+  backoffice:
+    name: Backoffice build, browser and image
+    needs: scope
+    if: needs.scope.outputs.backoffice == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            backoffice/package-lock.json
+            core/package-lock.json
+      - name: Build Core
+        working-directory: core
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Install locked dependencies
+        working-directory: backoffice
+        run: npm ci --no-audit --no-fund
+      - name: Unit tests
+        working-directory: backoffice
+        run: npm test
+      - name: Install the browser
+        working-directory: backoffice
+        run: npx playwright install --with-deps chromium
+      - name: Start isolated MongoDB replica set
+        working-directory: core
+        run: docker compose -p salimon-core-backoffice up -d --wait --wait-timeout 90 mongo
+      - name: Build, typecheck and browser tests with a real Core
+        working-directory: backoffice
+        run: npm run test:browser
+      - name: Stop isolated MongoDB
+        if: always()
+        working-directory: core
+        run: docker compose -p salimon-core-backoffice down -v
+      - name: Check the images behind HTTPS
+        run: backoffice/tests/packaged/check.sh
+
   build:
     # Exact GitHub Actions context required by main's repository ruleset.
     name: build
-    needs: [scope, client, core]
+    needs: [scope, client, core, backoffice]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -107,6 +153,8 @@ jobs:
           SCOPE: ${{ needs.scope.result }}
           CLIENT_SELECTED: ${{ needs.scope.outputs.client }}
           CORE_SELECTED: ${{ needs.scope.outputs.core }}
+          BACKOFFICE_SELECTED: ${{ needs.scope.outputs.backoffice }}
           CLIENT_RESULT: ${{ needs.client.result }}
           CORE_RESULT: ${{ needs.core.result }}
-        run: node .github/scripts/build-scope.cjs gate "$SCOPE" "$CLIENT_SELECTED" "$CORE_SELECTED" "$CLIENT_RESULT" "$CORE_RESULT"
+          BACKOFFICE_RESULT: ${{ needs.backoffice.result }}
+        run: node .github/scripts/build-scope.cjs gate "$SCOPE" "$CLIENT_SELECTED" "$CLIENT_RESULT" "$CORE_SELECTED" "$CORE_RESULT" "$BACKOFFICE_SELECTED" "$BACKOFFICE_RESULT"

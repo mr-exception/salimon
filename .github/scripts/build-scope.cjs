@@ -12,13 +12,17 @@ function scope(paths) {
     client: shared || paths.some(path => path.startsWith('client/') || sharedCore.some(directory => path.startsWith('core/src/' + directory + '/')) || path === 'core/src/gameplay-network/protocol.ts' || path.startsWith('automation/propr/') ||
       path === '.github/workflows/navigation-client-full.yml'),
     core: shared || paths.some(path => path.startsWith('core/') || path === '.github/workflows/core-full.yml'),
+    // Its tests run against the routes of Core, and its image comes from the shared build context.
+    backoffice: shared || paths.some(path => ['backoffice/', 'core/src/admin/', 'core/test/admin/'].some(directory => path.startsWith(directory)) ||
+      ['docker/Dockerfile.backoffice', 'docker/nginx.backoffice.conf', '.dockerignore', 'core/Dockerfile'].includes(path)),
   };
 }
 
-function gate(scopeResult, clientSelected, coreSelected, clientResult, coreResult) {
+/** `jobs` holds whether a job was selected and its result, in turn. */
+function gate(scopeResult, ...jobs) {
   const matches = (selected, result) =>
     selected === 'true' && result === 'success' || selected === 'false' && result === 'skipped';
-  return scopeResult === 'success' && matches(clientSelected, clientResult) && matches(coreSelected, coreResult);
+  return scopeResult === 'success' && jobs.length === 6 && [0, 2, 4].every(index => matches(jobs[index], jobs[index + 1]));
 }
 
 if (require.main === module) {
@@ -26,11 +30,11 @@ if (require.main === module) {
   if (command === 'scope') {
     const [before, after] = args;
     if (![before, after].every(sha => /^[0-9a-f]{40}$/.test(sha))) throw new Error('Invalid workflow comparison revision');
-    // A first push without a before revision conservatively runs both.
-    const target = /^0+$/.test(before) ? { client: true, core: true } : scope(
+    // A first push without a before revision conservatively runs everything.
+    const target = /^0+$/.test(before) ? { client: true, core: true, backoffice: true } : scope(
       execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', before, after, '--'], { encoding: 'utf8' }).split('\0'),
     );
-    appendFileSync(process.env.GITHUB_OUTPUT, `client=${target.client}\ncore=${target.core}\n`);
+    appendFileSync(process.env.GITHUB_OUTPUT, `client=${target.client}\ncore=${target.core}\nbackoffice=${target.backoffice}\n`);
     console.log(JSON.stringify(target));
   } else if (command === 'gate') {
     if (!gate(...args)) {

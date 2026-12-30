@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { isDeepStrictEqual } from 'node:util'
 import { createConnection, Schema, type Connection, type ClientSession } from 'mongoose'
 import type { CoreConfig } from '../config'
-import { createIndex } from '../indexes'
+import { applySchemaIndexes, verifySchemaIndexes } from '../indexes'
 import { accessChanges } from './access-changes'
 import { normalizeEmail, normalizeUsername, utcClock, verificationDeadline, type Clock } from './lifecycle'
 import { releaseExpired } from './provisional'
@@ -130,41 +129,14 @@ export async function openAccountRepository(
   const access = accessChanges()
   return {
     models,
+    connection,
     database: connection.db!,
     /** Be told about every transaction that can take access away, from before its write until after its end. */
     onAccessChange: access.listen,
     close: () => connection.close(),
-    async verifyRuntimeSchema() {
-      const hello = await connection.db!.command({ hello: 1 })
-      if (!hello.setName || hello.isWritablePrimary !== true) {
-        throw Object.assign(Error('Writable account replica unavailable'), { code: hello.setName ? 'NO_WRITABLE_PRIMARY' : 'NOT_REPLICA_SET' })
-      }
-      for (const model of Object.values(models)) {
-        const installed = await model.collection.listIndexes().toArray()
-        for (const [key, expected] of model.schema.indexes()) {
-          const actual = installed.find(index => index.name === expected.name)
-          if (!actual || !isDeepStrictEqual(Object.entries(actual.key), Object.entries(key)) ||
-              !!actual.unique !== !!expected.unique || !!actual.sparse !== !!expected.sparse ||
-              actual.expireAfterSeconds !== expected.expireAfterSeconds || actual.partialFilterExpression) {
-            // Both names are fixed in the schemas above.
-            throw Object.assign(Error(`Account schema requires explicit provisioning of ${expected.name} in ${model.collection.collectionName}`),
-              { code: 'SCHEMA_OUTDATED' })
-          }
-        }
-      }
-    },
+    verifyRuntimeSchema: () => verifySchemaIndexes(connection.db!, Object.values(models), 'Account'),
     // Additive and idempotent. Existing indexes are never dropped implicitly.
-    async applyIndexes(signal?: AbortSignal) {
-      // Not through the models: Mongoose holds their commands back while the connection is lost.
-      const db = connection.db!
-      for (const { collection: { collectionName }, schema } of Object.values(models)) {
-        signal?.throwIfAborted()
-        await db.createCollection(collectionName)
-        for (const [key, options] of schema.indexes()) {
-          await createIndex(db.collection(collectionName), key as Record<string, 1 | -1>, options, signal)
-        }
-      }
-    },
+    applyIndexes: (signal?: AbortSignal) => applySchemaIndexes(connection.db!, Object.values(models), signal),
     transaction<T>(work: (session: ClientSession) => Promise<T>) {
       return access.track(begin => connection.transaction(session => { begin(session); return work(session) }, {
         readPreference: 'primary', readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' },

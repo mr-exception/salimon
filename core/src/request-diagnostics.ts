@@ -27,11 +27,13 @@ export class RequestDiagnostics extends BaseExceptionFilter {
       this.logOverload('overload', 'warn', 'core.auth_overloaded', { status, reason: overload.message })
     } else if ((failed || cause !== undefined) && !(exception instanceof ReadinessUnavailable)) {
       const http = host.switchToHttp(), request = http.getRequest<{ method: string, route?: { path: unknown } }>()
-      const response = http.getResponse<{ headersSent: boolean, setHeader(name: string, value: string): void }>()
+      const response = http.getResponse<{ headersSent: boolean, getHeader(name: string): unknown, setHeader(name: string, value: string): void }>()
       const path = request.route?.path
       // Express supplies the registered template here, independent of URL and parameter values.
       const route = typeof path === 'string' && /^\/[\w/:.-]{0,160}$/.test(path) ? path : null
-      const requestId = randomUUID()
+      // An admin request has its ID from the start.
+      const given = response.getHeader(requestIdHeader)
+      const requestId = typeof given === 'string' ? given : randomUUID()
       if (!response.headersSent) response.setHeader(requestIdHeader, requestId)
       log(failed ? 'error' : 'warn', failed ? 'core.request_failed' : 'core.request_refused', {
         status, method: methods.has(request.method) ? request.method : 'OTHER', route, requestId,

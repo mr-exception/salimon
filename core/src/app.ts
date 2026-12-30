@@ -38,6 +38,10 @@ import { ReadinessUnavailable, RequestDiagnostics, requestIdHeader } from './req
 
 import { ACCOUNT_LIFECYCLE, LIFECYCLE_API_ORIGIN, AccountLifecycleController } from './account-lifecycle/controller'
 import { accountLifecycle, type LifecycleOptions } from './account-lifecycle/service'
+import { adminAnswers, isAdminPath } from './admin/access'
+import { loadAdminConfig } from './admin/config'
+import { adminModule, type AdminOptions } from './admin/module'
+import { adminRepository } from './admin/repository'
 import { attachGameplayGateway, type GameplayTransport } from './gameplay-network/gateway'
 import type { CoreSimulation } from './simulation/runtime'
 
@@ -46,6 +50,8 @@ const EMBEDDED_MAIL = Symbol('Core embedded mail')
 const SIMULATION = Symbol('Core simulation')
 const HEALTH_LOG = Symbol('Core health log')
 const prefix = 'api/v1'
+/** Admin requests at once, in all and for one client address. A page of the Backoffice asks for a few things together. */
+const adminLoad = { requestsPerClientPerMinute: 480, concurrentRequests: 12, concurrentRequestsPerClient: 8 }
 
 class Database implements OnApplicationShutdown {
   private readonly client: MongoClient
@@ -136,23 +142,26 @@ class CoreModule {}
 
 export async function createApp(
   config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions, passwords?: PasswordOptions,
-  emailChange?: EmailChangeOptions, lifecycle?: LifecycleOptions,
+  emailChange?: EmailChangeOptions, lifecycle?: LifecycleOptions, admin?: AdminOptions,
 ) {
   if ((registration || sessions) && (config.mode === 'production' || config.host !== '127.0.0.1')) {
     throw Error('Injected auth composition requires a local Core process')
   }
-  return assembleApp(config, registration, sessions, oidc, passwords, emailChange, lifecycle)
+  return assembleApp(config, registration, sessions, oidc, passwords, emailChange, lifecycle, undefined, undefined, undefined, admin)
 }
 
 export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEnv, simulation?: CoreSimulation,
   gameplay?: GameplayTransport) {
   const auth = loadAuthRuntimeConfig(env, config)
   const mailConfig = loadEmbeddedMailConfig(env, config)
+  const adminConfig = loadAdminConfig(env, config)
   if (gameplay && (!auth || !simulation)) throw Error('Gameplay transport requires authentication and live simulation')
   if (!auth) return assembleApp(config, undefined, undefined, undefined, undefined, undefined, undefined, undefined, simulation)
   const repository = await openAccountRepository(config)
   try {
     await repository.verifyRuntimeSchema()
+    const staff = adminConfig && adminRepository(repository)
+    await staff?.verifyRuntimeSchema()
     const secrets = auth.secrets
     const abuseKey = secrets.AUTH_ABUSE_KEY
     const outbox = createOutbox(repository.models, secrets.MAIL_PAYLOAD_KEY, secrets.MAIL_SUPPRESSION_KEY)
@@ -177,7 +186,8 @@ export async function createRuntimeApp(config: CoreConfig, env: NodeJS.ProcessEn
     const trustProxy = (address: string, hop: number) => hop === 0 &&
       trusted.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4')
     return await assembleApp(config, registration, sessions, oidc, lifecycle, { outbox }, lifecycle,
-      { close: repository.close, trustProxy, load: auth.load, mail: embeddedMail(mailConfig, { repository, outbox, apiOrigin: config.apiPublicUrl }) }, simulation, gameplay)
+      { close: repository.close, trustProxy, load: auth.load, mail: embeddedMail(mailConfig, { repository, outbox, apiOrigin: config.apiPublicUrl }) }, simulation, gameplay,
+      staff ? { repository: staff, config: adminConfig, screenPassword } : undefined)
   } catch (error) {
     await repository.close().catch(() => undefined)
     throw error
@@ -190,11 +200,12 @@ async function assembleApp(
   config: CoreConfig, registration?: Omit<RegistrationOptions, 'apiOrigin'>, sessions?: SessionOptions, oidc?: OidcOptions,
   passwords?: PasswordOptions, emailChange?: EmailChangeOptions, lifecycle?: LifecycleOptions,
   runtime?: { close: () => Promise<void>; trustProxy: (address: string, hop: number) => boolean; load: AuthLoadLimits; mail: EmbeddedMail },
-  simulation?: CoreSimulation, gameplay?: GameplayTransport,
+  simulation?: CoreSimulation, gameplay?: GameplayTransport, adminOptions?: AdminOptions,
 ) {
   if (lifecycle && !sessions) throw new Error('Account lifecycle composition requires local account sessions')
   if (emailChange && !sessions) throw new Error('Email change composition requires local account sessions')
   if (passwords && !sessions) throw new Error('Password composition requires local account sessions')
+  if (adminOptions && !sessions) throw new Error('Administration requires account sessions')
   if (oidc && (!sessions || sessions.repository !== oidc.repository)) {
     throw new Error('OIDC requires the local session repository')
   }
@@ -280,21 +291,37 @@ async function assembleApp(
         localOidc(oidc, auth, config.apiPublicUrl, sessions.abuseKey, sessions.validateCaptcha, lifecycleService?.offerRecovery),
     })
   }
+  const admin = adminOptions && await adminModule(adminOptions)
+  if (admin) {
+    module.controllers!.push(...admin.controllers)
+    module.providers!.push(...admin.providers)
+  }
   // Keep the default Nest logger disabled, because it prints messages as they are. The filter logs safe fields and delegates responses to Nest.
   const app = await NestFactory.create<NestExpressApplication>(module, { logger: false, abortOnError: false, bodyParser: false })
   app.useGlobalFilters(new RequestDiagnostics(app.getHttpAdapter()))
   app.getHttpAdapter().getInstance().disable('x-powered-by')
   // First, so that a browser can read every refusal. A preflight ends here.
-  app.enableCors({ origin: config.corsOrigins, exposedHeaders: [requestIdHeader, 'Retry-After'], ...(sessions ? { credentials: true } : {}) })
+  const cors = { origin: config.corsOrigins, exposedHeaders: [requestIdHeader, 'Retry-After'], ...(sessions ? { credentials: true } : {}) }
+  // Neither side's origin gets an answer from the routes of the other.
+  if (admin) app.enableCors((request: { path: string }, done: (error: null, options: typeof cors) => void) =>
+    done(null, isAdminPath(request.path) ? { ...cors, origin: [admin.origin] } : cors))
+  else app.enableCors(cors)
+  if (admin) {
+    app.use('/' + prefix + '/admin', adminAnswers)
+    app.useGlobalGuards(admin.guard)
+  }
   if (runtime) {
     app.set('trust proxy', runtime.trustProxy)
     app.useGlobalInterceptors(new AuthWork())
-    app.use('/' + prefix + '/auth', authAdmission(runtime.load, runtime.trustProxy))
-    app.use('/' + prefix + '/auth', (request: { secure: boolean },
-      response: { status(code: number): { json(body: unknown): void } }, next: () => void) => {
-      if (request.secure) next()
-      else response.status(403).json({ statusCode: 403, message: 'HTTPS required.' })
-    })
+    // Staff have places of their own, so neither side can use up those of the other.
+    for (const [path, load] of [['/auth', runtime.load], ...admin ? [['/admin', { ...runtime.load, ...adminLoad }] as const] : []] as const) {
+      app.use('/' + prefix + path, authAdmission(load, runtime.trustProxy))
+      app.use('/' + prefix + path, (request: { secure: boolean },
+        response: { status(code: number): { json(body: unknown): void } }, next: () => void) => {
+        if (request.secure) next()
+        else response.status(403).json({ statusCode: 403, message: 'HTTPS required.' })
+      })
+    }
   }
   if (registration || sessions) app.useBodyParser('json', { limit: '8kb' })
   app.setGlobalPrefix(prefix)

@@ -65,10 +65,10 @@ If Core runs from [`compose.staging.yml`](../../../core/compose.staging.yml) ins
 
 ### Database indexes
 
-A new version of Core can need indexes that the database does not have yet, and Core refuses to run without those of accounts. With `AUTO_MIGRATE_INDEXES=true` the image adds them before it
+A new version of Core can need indexes that the database does not have yet, and Core refuses to run without those of accounts, and with administration on also without those of staff. With `AUTO_MIGRATE_INDEXES=true` the image adds them before it
 starts the clock daemon and the game. It accepts only `true` or `false`, and without the variable it is off.
 
-- **What it changes.** It runs `migrate:accounts` and then `migrate:characters`. They create missing collections and indexes and one marker of the schema version. They never drop, rename or change an index, and never
+- **What it changes.** It runs `migrate:accounts`, `migrate:characters` and then `migrate:admin`, which is for the [Backoffice](backoffice.md) and is harmless without it. They create missing collections and indexes and one marker of the schema version. They never drop, rename or change an index, and never
   touch a player's data. Existing indexes are kept, not built again. It never moves the world: `migrate:starter-world` stays a command that you run yourself.
 - **What it needs.** `readWrite` on the one database, which Core has anyway. In detail these are `createCollection`, `createIndex`, `find`, `insert` and `update`. It uses Core's own `MONGODB_URI`.
 - **How long it takes.** Well under a second when nothing is missing. An index on a large collection takes longer, and Core is not ready meanwhile.
@@ -77,15 +77,16 @@ starts the clock daemon and the game. It accepts only `true` or `false`, and wit
 
 Make a [backup](backup-and-restore.md) before each update all the same.
 
-**Without it.** If the running Core may not create indexes, leave the variable out or set it to `false`. Then run both commands before the new version starts, with the image of that version and a database user
+**Without it.** If the running Core may not create indexes, leave the variable out or set it to `false`. Then run these commands before the new version starts, with the image of that version and a database user
 who may create indexes. They print nothing on success and can run again:
 
 ```sh
 node dist/accounts/migrate.js
 node dist/characters/migrate.js
+node dist/admin/migrate.js
 ```
 
-With `compose.staging.yml` these are `docker compose -f compose.staging.yml run --rm account-migrate` and `character-migrate`, with that user in `CORE_STAGING_MIGRATION_URI`.
+With `compose.staging.yml` these are `docker compose -f compose.staging.yml run --rm account-migrate`, `character-migrate` and `admin-migrate`, with that user in `CORE_STAGING_MIGRATION_URI`.
 
 ## 3. Turn on sign-in and the game
 

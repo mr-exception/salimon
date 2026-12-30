@@ -4,6 +4,7 @@ import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
 import { RESOURCE_SAVE_KEY } from '../../src/resourceCatalog.ts'
 import { observeAudio } from '../audioCapture.ts'
+import { objectAt } from '../../src/online/objects.ts'
 import { ground, GROUND, readSnapshot, spotOf, type OnlineView } from '../../src/online/world.ts'
 
 export const localSave = 'a local expedition that online play must not touch'
@@ -109,6 +110,9 @@ const onScreen = ({ page }: Player, spot: Point2) => page.evaluate(([x, y]) => {
 
 /** Right-click a spot of the ground, or of the Scouts in flight. */
 export async function clickGround(player: Player, spot: Point2) {
+  // The page draws a snapshot a little after it arrives, and until then a click by somebody who just stood up does nothing.
+  const id = ownId(player)
+  if (player.view().characters.get(id)!.posture === 'standing') await expect(player.page.locator(`[data-character="${id}"]`)).toHaveAttribute('data-posture', 'standing')
   const { left, top } = await onScreen(player, spot)
   await player.page.mouse.click(left, top, { button: 'right' })
 }
@@ -138,6 +142,19 @@ export function free(player: Player, spot: Point2): boolean {
   }
   return [...scouts.values()].every(({ space, at }) => space !== GROUND || Math.abs(spot[0] - at[0]) >= 5 || Math.abs(spot[1] - at[1]) >= 9) &&
     [...objects.values()].every(({ deposit, place }) => !deposit || distance(place.point, spot) >= 2)
+}
+
+/** The nearest spot where a right-click walks. On a thing, such as the doorway of a Scout, it opens the menu of that thing. */
+function besideThings(player: Player, spot: Point2): Point2 {
+  const view = player.view(), plain = (point: Point2) => !objectAt(view, { space: GROUND, point })
+  if (plain(spot)) return spot
+  for (let radiusM = .2; radiusM < 3; radiusM += .2) {
+    for (let turn = 0; turn < 16; turn++) {
+      const beside: Point2 = [spot[0] + radiusM * Math.cos(turn * Math.PI / 8), spot[1] + radiusM * Math.sin(turn * Math.PI / 8)]
+      if (plain(beside)) return beside
+    }
+  }
+  throw Error(`${player.name} finds only things around ${spot}`)
 }
 
 /** A click hits a spot only to the pixel. */
@@ -170,6 +187,7 @@ export async function travel(player: Player, goal: Point2) {
     last = from
     // In a small window the help at the bottom covers part of the ground.
     while (distance(from, to) > 2 && !(await onScreen(player, to)).open) to = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]
+    to = besideThings(player, to)
     const round = (spot: Point2) => spot.map(value => value.toFixed(2)).join()
     const people = [...player.view().characters.values()].filter(other => other.id !== id).map(({ place }) => spotOf(place, scouts)).map(spot => spot && round(spot.point)).join(' ')
     legs.push(`from ${round(from)} to ${round(to)}, others at ${people}`)

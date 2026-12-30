@@ -116,12 +116,13 @@ The Backoffice never takes the game down: readiness of Core does not depend on i
 
 ## Read routes (technical contract)
 
-All are `GET` below `/api/v1/admin`. Today's owners are real collections and modules in Core. This table grants no access to any other collection.
+All are `GET` below `/api/v1/admin`, except the search by a mail address. Today's owners are real collections and modules in Core. This table grants no access to any other collection.
 
 | Route | Permission | Owner today | Never returned |
 | --- | --- | --- | --- |
 | `accounts`, `accounts/:id` | `accounts.read` | `accounts`, provider type from `auth_identities` | Password hash, deletion proof, raw provider subject. The address only as described in [P5](#staff-policies-approved) |
-| `accounts/:id/characters` | `characters.read` | `characters` | Operation receipts |
+| `accounts/:id/address`, `POST accounts/find-by-address` | `accounts.read-address` | `accounts` | Anything but the one address or ID |
+| `accounts/:id/characters` | `characters.read` | `characters`, cause from `character_terminal_outcomes` | Operation receipts |
 | `accounts/:id/sessions` | `sessions.read` | `sessions`: created, last refresh, expiry, revoked | Refresh hash, family ID |
 | `characters`, `characters/:id` | `characters.read` | `characters`, `character_terminal_outcomes`, `character_ship_ownership`, `spawn_bindings` | Raw state |
 | `ships`, `ships/:id` | `ships.read` | `ship_custody`, `ship_terminal_outcomes`, `wreck_custody` | Checkpoint contents, crafting grants |
@@ -134,9 +135,18 @@ All are `GET` below `/api/v1/admin`. Today's owners are real collections and mod
 | `audit-logs` (phase 2) | `audit.read` | `admin_audit` | Secrets, request bodies |
 
 **Collections of the administration**: `admin_staff`, `admin_sessions`, which also holds the short-lived steps of a sign-in and an enrollment, `admin_audit` and the short-lived `admin_limits`. Their indexes are added like those of [accounts](private-launch-hosting.md#database-indexes): additive,
-repeatable, and never by dropping or changing one. An older Core ignores them, so going back needs no migration. Lists of accounts, characters and mail need further indexes on existing collections. Each arrives with the route that uses it and with a query plan as evidence.
+repeatable, and never by dropping or changing one. An older Core ignores them, so going back needs no migration. Lists of existing collections need further indexes there. Each arrives with the route that uses it and with a query plan as evidence, and `migrate:admin` adds them all.
 
 **Not available now:** a galaxy beyond the published starter system, a history of retention, deaths or resource use, and a count of players across several Cores. Do not show a number for them.
+
+### Accounts and their sessions
+
+- `accounts` takes `status` (`active`, `suspended`, `deleted`, or `unverified` for every address that was never verified) and `search`, the start of a username with 3 to 24 letters. A search is sorted by `username` and by nothing else. Otherwise the sort is
+  `-createdAt` or `createdAt`.
+- `find-by-address` is a `POST`, because an address of a page or a request ends up in histories and logs. It takes `address` and answers with the `id` or `null`.
+- An unverified account past its deadline and a deleted one past its own are still listed until Core removes them. After that there is no record: 404. A name that stays reserved is not an account.
+- A run stores no time of its birth or death, so the characters of an account have none. The living one comes first.
+- The routes only read. The [reader](../../../core/src/admin/read.ts) asks the database for named fields, and its [indexes](../../../core/src/admin/indexes.ts) come with `migrate:admin`, so a Core without administration does not need them.
 
 ### The staff session
 
@@ -168,7 +178,7 @@ Commands stay off until they are built and the owner turns them on. Their rules 
 
 ## Staff policies (approved)
 
-The owner approved all of these on 2026-12-30. P1 to P7 and the roles are built in Core ([#1503](https://github.com/mr-exception/salimon/issues/1503)), except P5 and the reads in P6, which arrive with their routes. P8 belongs to phase 2 ([#1512](https://github.com/mr-exception/salimon/issues/1512)).
+The owner approved all of these on 2026-12-30. P1 to P7 and the roles are built in Core ([#1503](https://github.com/mr-exception/salimon/issues/1503), [#1506](https://github.com/mr-exception/salimon/issues/1506)). P8 belongs to phase 2 ([#1512](https://github.com/mr-exception/salimon/issues/1512)).
 
 | | Question | Rule |
 | --- | --- | --- |

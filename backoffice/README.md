@@ -70,6 +70,7 @@ export default function ThingsPage() {
 
 **A list** is one [`defineList`](src/shared/list/list.tsx) outside of the component and `<EntityList list={…} />` inside. The definition names the path, the fields of a row, the columns, the filters and the sorts that Core offers.
 Core filters, sorts and divides. The page holds only the rows of one page, and its address holds the question, so it can be shared and reloaded. A field that the definition does not name is dropped.
+A text filter can name a `pattern` that Core accepts and the column by which Core then sorts (`sortedBy`). Personal data such as a mail address never goes into a filter, because filters are in the address bar.
 [`EntityDetail`](src/shared/detail/index.tsx) and `Fields` do the same for one record. Use `Id`, `Time`, `Missing`, `ReadingValue` and `quantity` for the values. The [test page](tests/fixture/main.tsx) shows all of them together, with
 made-up records. It is built only for the browser tests.
 

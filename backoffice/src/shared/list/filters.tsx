@@ -3,7 +3,7 @@ import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import { useEffect, useRef, useState } from 'react'
-import type { Filter } from './state'
+import { fits, type Filter } from './state'
 
 const pauseMs = 300
 
@@ -15,19 +15,20 @@ function TextFilter({ filter, value, onChange }: { filter: Extract<Filter, { kin
     sent.current = value
     setText(value)
   }
+  const typed = text.trim(), wrong = !!typed && !fits(typed, filter)
   const change = useRef(onChange)
   change.current = onChange
   useEffect(() => {
-    const next = text.trim()
+    const next = wrong ? '' : typed
     if (next === sent.current) return
     const timer = setTimeout(() => {
       sent.current = next
       change.current(next)
     }, pauseMs)
     return () => clearTimeout(timer)
-  }, [text])
+  }, [typed, wrong])
   return (
-    <TextField size="small" type="search" label={filter.label} helperText={filter.help} value={text} onChange={event => setText(event.target.value)}
+    <TextField size="small" type="search" label={filter.label} error={wrong} helperText={filter.help} value={text} onChange={event => setText(event.target.value)}
       autoComplete="off" slotProps={{ htmlInput: { maxLength: filter.maxLength ?? 100, spellCheck: false } }} />
   )
 }

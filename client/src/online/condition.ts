@@ -2,7 +2,7 @@ import { MAX_HEALTH } from '../../../core/src/survival/survival.ts'
 import type { WarningEvent } from '../audio/interfaceAudio.ts'
 import { assessHazardProtection, temperatureHazardRate } from '../hazardProtection.ts'
 import type { FeedbackMessage } from '../ui/feedback.ts'
-import { gearName, inventoryOf, wholeHp } from './cargo.ts'
+import { gearName, inventoryOf, wearOf, wholeHp } from './cargo.ts'
 import type { OwnState } from './panelServer.ts'
 import type { OnlineCharacter } from './world.ts'
 
@@ -28,9 +28,8 @@ function exposureOf(self: OwnState): readonly Condition[] {
     ...harm.map(type => ({ id: 'live-exposure', level: 'warning', text: `${harms[type]} is harming you. Get into a Scout.` }) as const),
     ...building.map(([type]) => ({ id: 'exposure-buildup', level: 'advisory', text: `${harms[type]} builds up. At 100 it starts to harm you.` }) as const),
     ...wornModules(self).flatMap(({ definitionId, remaining }): Condition[] => {
-      const share = wholeHp(remaining) / 1000
-      return share > .2 ? [] : [{ id: 'module-wear', level: share > .05 ? 'advisory' : 'warning',
-        text: `${gearName(definitionId)} has ${Math.ceil(share * 100)}% left.` }]
+      const level = wearOf({ remaining })
+      return level ? [{ id: 'module-wear', level, text: `${gearName(definitionId)} has ${Math.ceil(wholeHp(remaining) / 10)}% left.` }] : []
     }),
   ]
 }

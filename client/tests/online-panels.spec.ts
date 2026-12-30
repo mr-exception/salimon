@@ -8,6 +8,12 @@ const feedback = (page: Page) => page.getByRole('status', { name: 'Server feedba
 const row = (side: Locator, name: string) => side.getByRole('list', { name: /items$/ }).getByRole('listitem').filter({ hasText: name })
 const requests = (page: Page) => page.evaluate(() => window.server.requests.map(({ intent }) => intent))
 
+/** One tile of the inventory in the equipment panel. */
+const tile = (dialog: Locator, id: string) => dialog.locator(`[data-tile="${id}"]`)
+
+/** One piece of worn gear there, or an empty place for it. */
+const card = (dialog: Locator, id: string) => dialog.locator(`[data-card="${id}"]`)
+
 async function open(page: Page, name: string) {
   await page.goto(url)
   await page.getByRole('button', { name: 'Open ' + name }).click()
@@ -348,6 +354,7 @@ test('one mineral makes a gathering tool, which can be stored, dropped and weigh
   await page.screenshot({ path: info.outputPath('tool.png') })
   await page.getByRole('button', { name: 'Close Fabricator' }).click()
   await page.getByRole('button', { name: 'Open equipment' }).click()
+  await page.locator('[data-tile="gathering-tool"]').click()
   await page.getByRole('button', { name: 'Drop 1 Gathering tool' }).click()
   await expect(feedback(page)).toHaveText('You dropped 1 Gathering tool.')
   expect(await requests(page)).toMatchObject([{ kind: 'start-job', recipeId: 'gathering-tool' }, { kind: 'claim-output' }, { kind: 'drop-items', itemId: 'gathering-tool', count: 1 }])
@@ -660,14 +667,21 @@ test('gear is worn, fitted and switched only as the server allows', async ({ pag
   const dialog = page.getByRole('dialog', { name: 'Equipment' })
   const suit = dialog.locator('[data-gear-id="gear:0:spare-suit"]'), module = dialog.locator('[data-gear-id="gear:0:spare-module"]')
   await expect(dialog).toContainText('No spacesuit worn')
+  await tile(dialog, 'gear:0:spare-suit').click()
   await suit.getByRole('button', { name: 'Wear suit' }).click()
-  const worn = dialog.getByRole('region', { name: 'Worn suit' }), slot = (number: number) => worn.getByRole('listitem').filter({ hasText: new RegExp(`Slot ${number}`) })
-  await expect(slot(1)).toContainText('Poison module · Tier 1')
-  // The focus follows the gear to where it is now.
-  await expect(suit.getByRole('button', { name: 'Take off' })).toBeFocused()
+  const worn = dialog.getByRole('region', { name: 'Equipped gear' }), slot = (number: number) => worn.getByRole('button', { name: new RegExp(`^Slot ${number}`) })
+  await expect(slot(1)).toHaveAccessibleName('Slot 1: Poison module · Tier 1, 1000 / 1000 HP, stops 2 HP/s')
+  // The focus and the choice follow the gear to where it is now.
+  await expect(card(dialog, 'gear:0:spare-suit')).toBeFocused()
+  await expect(card(dialog, 'gear:0:spare-suit')).toHaveAttribute('aria-pressed', 'true')
+  await expect(suit.getByRole('button', { name: 'Take off' })).toBeVisible()
+  await slot(1).click()
   await module.getByRole('button', { name: 'Install in slot 2' }).click()
-  await expect(slot(1)).toHaveText('EmptySlot 1')
-  await expect(slot(2)).toContainText('2 HP/s protection')
+  await expect(slot(1)).toHaveAccessibleName('Slot 1: empty')
+  await expect(slot(2)).toContainText('2 HP/s')
+  await expect(card(dialog, 'gear:0:spare-module')).toBeFocused()
+  // What is worn or installed is not carried, so it has no tile.
+  await expect(dialog.locator('[data-tile^="gear:"]')).toHaveCount(0)
   await page.evaluate(() => {
     const { server } = window, { inventory } = server.goods, equipment = inventory.equipment!
     server.goods = { ...server.goods, inventory: { ...inventory, equipment: { ...equipment, instances: [...equipment.instances,
@@ -677,15 +691,25 @@ test('gear is worn, fitted and switched only as the server allows', async ({ pag
     server.publish()
   })
   const loose = dialog.locator('[data-gear-id="gear:0:loose"]')
+  await tile(dialog, 'gear:0:loose').click()
   await expect(loose).toContainText('That slot is occupied')
+  await tile(dialog, 'gear:0:second-suit').click()
+  await expect(loose).toHaveCount(0)
   await dialog.locator('[data-gear-id="gear:0:second-suit"]').getByRole('button', { name: 'Switch to this suit' }).click()
   await expect(worn).toContainText('Suit 2')
-  await expect(worn.locator('[data-gear-id="gear:0:second-suit"]')).toContainText('Condition: 999 / 1000 HP')
-  // The other suit keeps its module, and both are carried now.
-  await expect(dialog.getByRole('region', { name: 'Carried gear' }).locator('[data-gear-id="gear:0:spare-module"]')).toContainText('Slot 2 of Suit 1')
+  await expect(card(dialog, 'gear:0:second-suit')).toContainText('999 / 1000 HP')
+  // The other suit keeps its module, and both are carried now as one tile.
+  await expect(tile(dialog, 'gear:0:spare-module')).toHaveCount(0)
+  await tile(dialog, 'gear:0:spare-suit').click()
+  await expect(suit).toContainText('3 kg · 3.5 kg with its modules')
+  await expect(dialog.getByRole('group', { name: 'Selected: Basic spacesuit · Suit 1' }).locator('[data-gear-id="gear:0:spare-module"]')).toContainText('Slot 2 of Suit 1')
+  // An empty slot offers what is carried for it.
+  await slot(1).click()
+  await expect(dialog.getByRole('group', { name: 'Selected: empty slot 1' }).getByRole('button')).toHaveText(['Install in slot 1'])
   await loose.getByRole('button', { name: 'Install in slot 1' }).click()
   await expect(feedback(page)).toHaveText('Radiation module · Tier 2 installed in slot 1.')
   await page.screenshot({ path: info.outputPath('equipment.png') })
+  await tile(dialog, 'gear:0:spare-suit').click()
   await page.evaluate(() => { window.server.fatigue = 0; window.server.publish() })
   await expect(feedback(page)).toHaveText(/too exhausted/)
   await expect(suit.getByRole('button').first()).toHaveAttribute('aria-disabled', 'true')
@@ -694,7 +718,7 @@ test('gear is worn, fitted and switched only as the server allows', async ({ pag
 
 test('the equipment panel tells an empty load, a destroyed suit and the conditions outside as they are', async ({ page }, info) => {
   await open(page, 'equipment')
-  const dialog = page.getByRole('dialog', { name: 'Equipment' }), worn = dialog.getByRole('region', { name: 'Worn suit' }), outside = dialog.getByRole('region', { name: 'Conditions outside' })
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), worn = dialog.getByRole('region', { name: 'Equipped gear' }), outside = dialog.getByRole('region', { name: 'Conditions outside' })
   const show = (remaining: string | null, climate?: { temperatureC: number; radiation: number; toxicity: number }) => page.evaluate(([remaining, climate]) => {
     const { server } = window, { inventory } = server.goods
     const suit = { id: 'gear:0:worn', definitionId: 'suit:basic', remaining: remaining ?? '', location: { kind: 'equipped' } } as const
@@ -705,23 +729,28 @@ test('the equipment panel tells an empty load, a destroyed suit and the conditio
     server.publish()
   }, [remaining, climate] as const)
   await show(null)
-  await expect(worn).toContainText('No spacesuit worn · no protection')
-  await expect(worn.getByRole('listitem')).toHaveCount(0)
-  await expect(dialog).toContainText('You carry no gear.')
-  await expect(dialog).toContainText('You carry no items.')
+  await expect(worn.getByRole('button')).toHaveText(['No spacesuit wornNo protection. Module slots come with a suit.'])
+  await expect(worn).toContainText('Gathering tool: none')
+  await worn.getByRole('button').click()
+  await expect(worn).toContainText('You carry no spacesuit.')
+  await expect(dialog).toContainText('You carry nothing.')
+  await expect(dialog.getByRole('list', { name: 'Carried items and gear' })).toHaveCount(0)
   await expect(dialog).toContainText('0 / 12 slots · 10 kg free')
   await expect(outside).toHaveCount(0)
   await page.screenshot({ path: info.outputPath('equipment-empty.png') })
 
   const cold = { temperatureC: -26, radiation: 1, toxicity: 0 }
   await show('1000/1', cold)
-  await expect(worn.locator('[data-gear-id="gear:0:shield"]')).toContainText('Condition: 333 / 1000 HP')
+  await expect(card(dialog, 'gear:0:shield')).toContainText('333 / 1000 HP')
   await expect(outside.getByRole('listitem')).toHaveText([/^Temperature5 HP\/s outside · .* up to 0 HP\/sMissing protection$/, /^Radiation1 HP\/s outside · .* up to 2 HP\/sProtection sufficient$/])
   await show('1/2', cold)
   await expect(worn).toContainText('less than 1 HP left')
   await expect(worn).not.toContainText('destroyed')
   await show('0/1', cold)
   await expect(worn).toContainText('This suit is destroyed, so its modules do not protect you.')
+  await expect(card(dialog, 'gear:0:worn')).toContainText('Broken, inactive')
+  await expect(card(dialog, 'gear:0:shield')).toHaveAccessibleName('Slot 2: Radiation module · Tier 1, 333 / 1000 HP, No protection')
+  await card(dialog, 'gear:0:shield').click()
   await expect(worn).toContainText('2 HP/s protection once the suit is repaired')
   await expect(outside.getByRole('listitem').last()).toContainText('Missing protection')
   await page.screenshot({ path: info.outputPath('equipment-destroyed.png') })
@@ -733,7 +762,8 @@ test('the equipment panel tells an empty load, a destroyed suit and the conditio
 test('a refused, changed or unanswered gear change moves nothing by itself', async ({ page }) => {
   await open(page, 'equipment')
   const dialog = page.getByRole('dialog', { name: 'Equipment' }), suit = dialog.locator('[data-gear-id="gear:0:spare-suit"]'), wear = suit.getByRole('button', { name: 'Wear suit' })
-  const worn = dialog.getByRole('region', { name: 'Worn suit' })
+  const worn = dialog.getByRole('region', { name: 'Equipped gear' })
+  await tile(dialog, 'gear:0:spare-suit').click()
   // The load changes on the server while the request is on its way.
   await page.evaluate(() => { window.server.network = 'hold' })
   await wear.click()
@@ -750,10 +780,52 @@ test('a refused, changed or unanswered gear change moves nothing by itself', asy
   await expect(worn).toContainText('No spacesuit worn')
   await page.evaluate(() => window.server.reconnect())
   await expect(feedback(page)).toHaveText('Basic spacesuit on.')
-  await expect(worn.locator('[data-gear-id="gear:0:spare-suit"]')).toHaveCount(1)
-  await expect(worn.locator('[data-gear-id="gear:0:spare-module"]')).toHaveCount(1)
+  await expect(card(dialog, 'gear:0:spare-suit')).toHaveCount(1)
+  await expect(card(dialog, 'gear:0:spare-module')).toHaveCount(1)
   const operations = await page.evaluate(() => window.server.requests.map(({ operationId }) => operationId))
   expect([operations.length, new Set(operations).size]).toEqual([3, 2])
+})
+
+test('equipped gear says why it cannot change, shows its wear and what a chosen place can take', async ({ page }, info) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), worn = dialog.getByRole('region', { name: 'Equipped gear' })
+  const show = (cold: string | undefined, posture: 'standing' | 'seated' | 'outdoors') => page.evaluate(([cold, posture]) => {
+    const { server } = window, gear = (id: string, definitionId: string, remaining: string, location: object) => ({ id: 'gear:0:' + id, definitionId, remaining, location }), at = { kind: 'inventory' }
+    if (posture === 'outdoors') Object.assign(server, { scout: undefined })
+    else server.scout = { positionM: [0, 0, 0], owned: true, posture, closed: false }
+    server.gathering = {}
+    server.goods = { ...server.goods, inventory: { ...server.goods.inventory, capacityGrams: 20_000, items: { 'gathering-tool': 1 }, equipment: { version: 1, generation: 0, instances: [gear('worn', 'suit:basic', '1000/1', { kind: 'equipped' }),
+      ...cold ? [gear('cold', 'module:temperature:t1', cold, { kind: 'installed', suitId: 'gear:0:worn', slot: 0 })] : [], gear('same', 'module:temperature:t1', '1000/1', { kind: 'installed', suitId: 'gear:0:worn', slot: 1 }),
+      gear('mask', 'module:poison:t2', '1000/1', at), gear('spare', 'suit:basic', '1000/1', at), gear('unit', 'stabilizer:basic', '1000/1', at)] as never } } }
+    server.carriedRevision++
+    server.publish()
+  }, [cold, posture] as const)
+  await show('150/1', 'standing')
+  // Two modules of one kind keep their own condition. A tool in hand stays in the inventory, once.
+  await expect(card(dialog, 'gear:0:cold')).toContainText('150 / 1000 HPLow')
+  await expect(card(dialog, 'gear:0:same')).toContainText('1000 / 1000 HP')
+  await expect(worn).toContainText('Gathering tool: in hand')
+  await expect(tile(dialog, 'gathering-tool')).toHaveCount(1)
+  await card(dialog, 'gear:0:cold').click()
+  await expect(dialog.getByRole('button', { name: 'Install in slot 2' })).toHaveCount(0)
+  await tile(dialog, 'gear:0:mask').click()
+  for (const slot of ['1', '2']) await expect(dialog.getByRole('button', { name: 'Install in slot ' + slot })).toHaveAccessibleDescription('That slot is occupied. Remove its module first.')
+  await card(dialog, 'gear:0:worn').click()
+  await expect(worn.getByRole('button', { name: 'Switch to this suit' })).toBeEnabled()
+  await page.screenshot({ path: info.outputPath('equipped.png') })
+  await card(dialog, 'gear:0:cold').click()
+  // It wears out while it is chosen, and leaves its slot empty.
+  await show(undefined, 'standing')
+  await expect(dialog.getByRole('group', { name: /^Selected/ })).toHaveCount(0)
+  await card(dialog, 'empty:slot:0').click()
+  await expect(dialog.getByRole('group', { name: 'Selected: empty slot 1' }).getByRole('listitem')).toHaveCount(1)
+  const install = dialog.getByRole('button', { name: 'Install in slot 1' })
+  await show(undefined, 'seated')
+  await expect(install).toHaveAccessibleDescription('Stand up to change gear.')
+  await show(undefined, 'outdoors')
+  await expect(install).toHaveAccessibleDescription('Stand inside a Scout to change gear.')
+  await install.press('Enter')
+  expect(await requests(page)).toEqual([])
 })
 
 test('a full load keeps the worn suit on, and the equipment panel fits every desktop size', async ({ page }, info) => {
@@ -781,9 +853,16 @@ test('a full load keeps the worn suit on, and the equipment panel fits every des
     })
     expect(fit, where).toEqual({ inside: true, sideways: 0, columns: width === 960 && scale === '125' ? 1 : 2 })
     await page.screenshot({ path: info.outputPath(`equipment-${width}-${scale}.png`) })
+    await expect(dialog.getByRole('region', { name: 'Inventory' })).toContainText('Weight full')
+    await card(dialog, 'gear:0:worn').press('Enter')
+    await expect(dialog.getByRole('group', { name: 'Selected: Basic spacesuit' }).getByRole('listitem').first(), where).toBeInViewport({ ratio: .95 })
+    await page.screenshot({ path: info.outputPath(`equipment-worn-${width}-${scale}.png`) })
     const off = dialog.getByRole('button', { name: 'Take off' })
     await expect(off).toHaveAccessibleDescription('This does not fit. There is too little weight or too few slots left.')
     await off.press('Enter')
+    await tile(dialog, 'gathering-tool').press('Enter')
+    await expect(dialog.getByRole('listitem').filter({ hasText: 'Gathering tool × 1' }), where).toBeInViewport({ ratio: .95 })
+    await page.screenshot({ path: info.outputPath(`equipment-selected-${width}-${scale}.png`) })
     const drop = dialog.getByRole('button', { name: 'Drop 1 Gathering tool' })
     await drop.focus()
     await expect(drop, where).toBeInViewport({ ratio: 1 })
@@ -936,7 +1015,8 @@ test('the loot panel fits every desktop size, with everything in reach of the ke
 
 test('carried items and loose gear can be dropped, and then lie there for anyone', async ({ page }, info) => {
   await open(page, 'equipment')
-  const dialog = page.getByRole('dialog', { name: 'Equipment' }), carried = dialog.getByRole('region', { name: 'Carried items' })
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), carried = dialog.getByRole('region', { name: 'Inventory' })
+  await tile(dialog, 'mineral').click()
   await carried.getByLabel('Banded mineral quantity').selectOption('2')
   await carried.getByRole('button', { name: 'Drop 2 Banded mineral' }).click()
   await expect(feedback(page)).toHaveText('You dropped 2 Banded mineral.')
@@ -945,12 +1025,15 @@ test('carried items and loose gear can be dropped, and then lie there for anyone
   await carried.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('drop.png') })
   const suit = dialog.locator('[data-gear-id="gear:0:spare-suit"]')
+  await tile(dialog, 'gear:0:spare-suit').click()
   // A module in a suit goes with the suit.
   await expect(dialog.locator('[data-gear-id="gear:0:spare-module"]').getByRole('button', { name: 'Drop', exact: true })).toHaveCount(0)
   await suit.getByRole('button', { name: 'Wear suit' }).click()
   await expect(suit.getByRole('button', { name: 'Take off' })).toBeVisible()
   await expect(suit.getByRole('button', { name: 'Drop', exact: true })).toHaveCount(0)
   await suit.getByRole('button', { name: 'Take off' }).click()
+  // The suit is carried again, and stays chosen.
+  await expect(tile(dialog, 'gear:0:spare-suit')).toBeFocused()
   await suit.getByRole('button', { name: 'Drop', exact: true }).click()
   await expect(feedback(page)).toHaveText('You dropped the Basic spacesuit.')
   await expect(dialog.locator('[data-gear-id]')).toHaveCount(0)
@@ -961,6 +1044,80 @@ test('carried items and loose gear can be dropped, and then lie there for anyone
   const loot = page.getByRole('dialog', { name: 'Dropped belongings' })
   await expect(loot).toContainText('Banded mineral × 2')
   await expect(loot).toContainText('with Poison module · Tier 1')
+})
+
+test('the inventory shows one tile for each kind of item and each loose piece of gear, whatever the stacks', async ({ page }, info) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), grid = dialog.getByRole('list', { name: 'Carried items and gear' })
+  await page.evaluate(() => {
+    const { server } = window, at = { kind: 'inventory' } as const, gear = (id: string, definitionId: string, remaining: string, location: object = at) => ({ id: 'gear:0:' + id, definitionId, remaining, location })
+    server.goods = { ...server.goods, inventory: { ...server.goods.inventory, capacityGrams: 40_000, items: { mineral: 7, biomass: 12, 'gathering-tool': 1, 'ration:v1': 2, 'field-marker-kit:v1': 1 },
+      equipment: { version: 1, generation: 0, instances: [gear('one', 'suit:basic', '1000/1'), gear('two', 'suit:basic', '0/1'), gear('in', 'module:temperature:t1', '1000/1', { kind: 'installed', suitId: 'gear:0:one', slot: 0 }),
+        gear('a', 'module:radiation:t3', '1000/1'), gear('b', 'module:radiation:t3', '1999/2'), gear('s', 'stabilizer:basic', '1000/1')] as never } } }
+    server.carriedRevision++
+    server.publish()
+  })
+  await expect(grid.getByRole('button')).toHaveCount(10)
+  // Seven minerals take two slots, and still have one tile.
+  await expect(dialog).toContainText('12 / 12 slots')
+  await expect(dialog.getByRole('region', { name: 'Inventory' })).toContainText('Slots full')
+  for (const name of ['Banded mineral × 7', 'Plate biomass × 12', 'Ration × 2', 'Basic spacesuit · Suit 1 × 1, 1000 HP', 'Basic spacesuit · Suit 2 × 1, Destroyed', 'Radiation module · Tier 3 × 1, 999 HP', 'Stabilizer × 1, 1000 HP']) {
+    await expect(grid.getByRole('button', { name, exact: true })).toHaveCount(1)
+  }
+  await page.screenshot({ path: info.outputPath('inventory-full.png') })
+  // Choosing asks for nothing. The arrows move inside the grid, and it is one step for Tab.
+  await tile(dialog, 'mineral').focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(tile(dialog, 'biomass')).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowUp')
+  await expect(tile(dialog, 'biomass')).toBeFocused()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await expect(dialog.getByRole('group', { name: 'Selected: Stabilizer' })).toContainText('works from Scout Storage')
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Drop', exact: true })).toBeFocused()
+  // The choice stays while the count changes, and goes with the item.
+  await tile(dialog, 'mineral').click()
+  const have = (count: number) => page.evaluate(count => {
+    const { server } = window, { mineral: _, ...rest } = server.goods.inventory.items!
+    server.goods = { ...server.goods, inventory: { ...server.goods.inventory, items: count ? { ...rest, mineral: count } : rest } }
+    server.carriedRevision++
+    server.publish()
+  }, count)
+  await have(3)
+  await expect(tile(dialog, 'mineral')).toHaveAttribute('aria-pressed', 'true')
+  await expect(dialog.getByLabel('Banded mineral quantity').locator('option')).toHaveCount(3)
+  await have(0)
+  await expect(dialog.getByRole('group', { name: /^Selected/ })).toHaveCount(0)
+  await have(1)
+  await expect(tile(dialog, 'mineral')).toHaveAttribute('aria-pressed', 'false')
+  expect(await requests(page)).toEqual([])
+})
+
+test('a ration is eaten from the inventory once the server says so, also by an exhausted character', async ({ page }) => {
+  await open(page, 'equipment')
+  const dialog = page.getByRole('dialog', { name: 'Equipment' }), eat = dialog.getByRole('button', { name: 'Eat 1 Ration' }), ration = tile(dialog, 'ration:v1')
+  await page.evaluate(() => {
+    const { server } = window
+    server.goods = { ...server.goods, inventory: { ...server.goods.inventory, items: { mineral: 1, 'ration:v1': 2 } } }
+    Object.assign(server, { hunger: .3, fatigue: 0, network: 'hold' })
+    server.publish()
+  })
+  await tile(dialog, 'mineral').click()
+  await expect(eat).toHaveCount(0)
+  await ration.click()
+  expect(await requests(page)).toEqual([])
+  await eat.click()
+  await expect(eat).toHaveAttribute('aria-disabled', 'true')
+  await expect(ration).toContainText('×2')
+  await page.evaluate(() => window.server.release())
+  await expect(ration).toContainText('×1')
+  expect(await page.evaluate(() => window.server.self!.vitals!.hunger)).toBeCloseTo(.7)
+  await eat.click()
+  await expect(ration).toHaveCount(0)
+  await expect(dialog).toBeFocused()
+  expect(await requests(page)).toEqual([{ kind: 'eat', itemId: 'ration:v1', carriedRevision: '4' }, { kind: 'eat', itemId: 'ration:v1', carriedRevision: '5' }])
 })
 
 /** Everything in a dialog that is wider than its place. */

@@ -180,6 +180,10 @@ The condition panel shows the temperature, radiation and poison outside, also fr
 and the buildup. It warns while something takes health, while exposure builds up, and when a worn module has 20% and 5% left,
 and says when one is used up. A death outside names its cause.
 
+[`online/playerStats.ts`](../../client/src/online/playerStats.ts) reads the stats of the character, their active effects and the conditions outside from the latest snapshot, by
+[Core's own rules](../architecture/backend/backend-architecture.md#live-hazards). It keeps "nothing active" apart from "not known", and drops the effects while the connection is down. No panel shows them yet
+([#1492](https://github.com/mr-exception/salimon/issues/1492)).
+
 The cockpit asks Core for a plan before each flight program and shows its duration, energy, wear and touchdown
 speed. Core flies the ship, also while the page is closed. The HUD shows the reported state, height and speed. Steering by hand and
 jumps have no server rules, so the page does not offer them.

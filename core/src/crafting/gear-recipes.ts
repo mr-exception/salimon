@@ -1,6 +1,7 @@
 import { countedRepairIngredients, type CountedRepairRecipe, type Ingredients } from './counted-maintenance.ts'
 import { GEAR_DEFINITIONS } from './equipment.ts'
 import * as q from './exact.ts'
+import { BASE_MINING_WORK } from './resourceGathering.ts'
 
 export const BENCH_WATTS = 2000
 export interface GearRecipe { readonly definitionId: string; readonly mineral: number; readonly biomass: number; readonly ticks: number }
@@ -37,6 +38,10 @@ export const SUIT_REPAIR_RECIPE: CountedRepairRecipe = Object.freeze({ id: 'r1-p
 export const TOOL_UPGRADES: readonly ToolUpgradeRecipe[] = Object.freeze([
   Object.freeze({ id: 'r1-playtest-gathering-tool-v1', ingredients: Object.freeze({ mineral: 2 }), workUnitsPerTick: 24 }),
 ])
+
+/** Work units of one tick of gathering. Tiredness and hunger slow it, rounded down to whole units. */
+export const gatheringWork = (upgrades: number, miningUnits = BASE_MINING_WORK) =>
+  Math.floor((TOOL_UPGRADES[upgrades - 1]?.workUnitsPerTick ?? BASE_MINING_WORK) * miningUnits / BASE_MINING_WORK)
 
 /** The next upgrade after those already made. */
 export function nextToolUpgrade(made: readonly string[]) {

@@ -19,7 +19,7 @@ export const freshSurvival = (now = 0): SurvivalState => ({ hunger: METER, fatig
 export function validateSurvival(value: unknown): SurvivalState {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid survival')
   const s = value as SurvivalState
-  const limits = { hunger: METER, fatigue: METER, health: MAX_HEALTH, activeTicks: Number.MAX_SAFE_INTEGER, starvationTicks: 599, recoveryTicks: 3599, offlineAtMs: Number.MAX_SAFE_INTEGER }
+  const limits = { hunger: METER, fatigue: METER, health: MAX_HEALTH, activeTicks: Number.MAX_SAFE_INTEGER, starvationTicks: STARVATION_TICKS - 1, recoveryTicks: 3599, offlineAtMs: Number.MAX_SAFE_INTEGER }
   if (s.actionReadyTick !== undefined && (!Number.isSafeInteger(s.actionReadyTick) || s.actionReadyTick < 0 || s.actionReadyTick > Number.MAX_SAFE_INTEGER - 15 || s.actionReadyTick > s.activeTicks + 15)) throw new Error('Invalid action recovery')
   if (Object.keys(s).length !== Object.keys(limits).length + (s.healthExact === undefined ? 0 : 1) + (s.actionReadyTick === undefined ? 0 : 1)) throw new Error('Unknown survival metadata')
   for (const [key, max] of Object.entries(limits)) {
@@ -36,6 +36,8 @@ export function validateSurvival(value: unknown): SurvivalState {
 }
 /** Hunger units spent per tick: a full stomach lasts 30 minutes. */
 export const HUNGER_PER_TICK = 36
+/** Starving takes one HP each time this many ticks have passed. */
+export const STARVATION_TICKS = 600
 export function advanceSurvival(state: SurvivalState, ticks: number, damage?: (state: SurvivalState) => void | boolean,
   hungerPerTick = HUNGER_PER_TICK): SurvivalState {
   if (!Number.isSafeInteger(ticks) || ticks < 0) throw new RangeError('Invalid survival ticks')
@@ -47,7 +49,7 @@ export function advanceSurvival(state: SurvivalState, ticks: number, damage?: (s
     s.hunger = Math.max(0, s.hunger - hungerPerTick)
     s.fatigue = Math.max(0, s.fatigue - 1)
     s.activeTicks++
-    if (starving && ++s.starvationTicks === 600) { setHealth(s, exact.sub(healthValue(s), exact.ONE)); s.starvationTicks = 0 }
+    if (starving && ++s.starvationTicks === STARVATION_TICKS) { setHealth(s, exact.sub(healthValue(s), exact.ONE)); s.starvationTicks = 0 }
     const damaged = s.health > 0 && damage?.(s) === true
     if (!damaged && s.hunger >= METER * .7 && s.fatigue >= METER * .5) {
       if (++s.recoveryTicks === 3600) { if (s.health > 0) setHealth(s, exact.add(healthValue(s), exact.ONE)); s.recoveryTicks = 0 }
@@ -61,11 +63,18 @@ export function recoverOffline(state: SurvivalState, now: number): SurvivalState
   if (!Number.isSafeInteger(now) || now < 0) throw new RangeError('Invalid UTC time')
   return { ...s, fatigue: s.health === 0 ? s.fatigue : Math.min(METER, s.fatigue + Math.floor(Math.min(21_600_000, Math.max(0, now - s.offlineAtMs)) * 9 / 50)), offlineAtMs: Math.max(now, s.offlineAtMs) }
 }
-export function survivalPolicy(s: SurvivalState) {
+type Needs = Pick<SurvivalState, 'health' | 'hunger' | 'fatigue'>
+/** What hunger and tiredness each leave of the walking pace and of the gathering pace. Work counts in quarters. */
+export function needFactors(s: Pick<Needs, 'hunger' | 'fatigue'>) {
   const hunger = s.hunger / METER * 100, fatigue = s.fatigue / METER * 100
-  const hungerRate = hunger >= 50 ? 1 : hunger >= 20 ? .9 : .75
-  const fatigueRate = fatigue > 50 ? 1 : fatigue > 20 ? .85 : fatigue > 0 ? .65 : .3
-  return { movement: s.health === 0 ? 0 : Math.max(.1, hungerRate * fatigueRate), miningUnits: s.health === 0 || s.fatigue === 0 ? 0 : (s.hunger < METER / 5 ? 3 : 4) * (s.fatigue <= METER / 5 ? 3 : 4), canWork: s.health > 0 && s.fatigue > 0 }
+  return {
+    hunger: { movement: hunger >= 50 ? 1 : hunger >= 20 ? .9 : .75, workQuarters: s.hunger < METER / 5 ? 3 : 4 },
+    fatigue: { movement: fatigue > 50 ? 1 : fatigue > 20 ? .85 : fatigue > 0 ? .65 : .3, workQuarters: s.fatigue === 0 ? 0 : s.fatigue <= METER / 5 ? 3 : 4 },
+  }
+}
+export function survivalPolicy(s: Needs) {
+  const { hunger, fatigue } = needFactors(s)
+  return { movement: s.health === 0 ? 0 : Math.max(.1, hunger.movement * fatigue.movement), miningUnits: s.health === 0 ? 0 : hunger.workQuarters * fatigue.workQuarters, canWork: s.health > 0 && s.fatigue > 0 }
 }
 
 export const healthValue = (s: SurvivalState) => s.healthExact === undefined ? exact.decimal(s.health) : exact.decode(s.healthExact)

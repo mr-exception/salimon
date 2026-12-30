@@ -302,6 +302,11 @@ and in flight, whatever its door and power do.
   so it never refuses a player's request.
 - Wear and buildup live in the checkpointed character. The next committed change of the character, and every way out of the
   world, stores them. A crash can take back up to the newest five seconds.
+- [`player-stats.ts`](../../../core/src/survival/player-stats.ts) turns the published condition into named values and their causes, by the rules that Core applies at each
+  tick: the walking and gathering pace, the protection by hazard, and what hunger, tiredness, starvation, worn modules and the learned tool upgrade change. The client reads it from its own snapshot, so
+  the protocol has no field for it, and nobody else learns it. What is missing in a snapshot has no value.
+- The same file defines a described effect: a stat, a signed amount with its unit, its source, and an end by Core's tick where it has one. Nothing with an end exists yet. A ration only
+  restores hunger. A later source has to publish its effects in the owner's snapshot and pass `readStatEffects`.
 - A death in a hazard ends the run with the cause `hazard`, once, and leaves the belongings where it happened.
 - No hazard acts on a character that is out of the world, and downtime of Core adds none.
 

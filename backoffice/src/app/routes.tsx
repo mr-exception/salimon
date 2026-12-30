@@ -22,11 +22,13 @@ const StasisPodPage = lazy(() => import('@/pages/stasis-pod'))
 const CelestialBodiesPage = lazy(() => import('@/pages/celestial-bodies'))
 const CelestialBodyPage = lazy(() => import('@/pages/celestial-body'))
 const WorldPublicationsPage = lazy(() => import('@/pages/world-publications'))
+const SystemPage = lazy(() => import('@/pages/system'))
+const MailPage = lazy(() => import('@/pages/mail'))
 const NotFoundPage = lazy(() => import('@/pages/not-found'))
 
 /** The sections that have a page by now. */
 const built: Partial<Record<SectionPath, ReactNode>> = { '/accounts': <AccountsPage />, '/characters': <CharactersPage />, '/ships': <ShipsPage />, '/inventories': <InventoriesPage />,
-  '/stasis-pods': <StasisPodsPage />, '/celestial-bodies': <CelestialBodiesPage /> }
+  '/stasis-pods': <StasisPodsPage />, '/celestial-bodies': <CelestialBodiesPage />, '/system': <SystemPage />, '/mail': <MailPage /> }
 
 /** A page that breaks leaves the frame and the menu usable. */
 function PageFailure() {

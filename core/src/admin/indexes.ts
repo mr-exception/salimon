@@ -10,6 +10,7 @@ const listIndexes: Readonly<Record<string, readonly [IndexDefinition, IndexOptio
   sessions: [[{ accountId: 1, createdAt: 1, _id: 1 }, { name: 'v1_admin_account_created' }]],
   characters: [[{ accountId: 1, status: 1, _id: 1 }, { name: 'v1_admin_account_runs' }], [{ status: 1, _id: 1 }, { name: 'v1_admin_status' }]],
   ship_custody: [[{ shipId: 1, _id: 1 }, { name: 'v1_admin_ship' }]],
+  mail_outbox: [[{ createdAt: 1, _id: 1 }, { name: 'v1_admin_created' }], [{ status: 1, createdAt: 1, _id: 1 }, { name: 'v1_admin_status_created' }]],
   stasis_pods: [[{ status: 1, _id: 1 }, { name: 'v1_admin_status' }]],
   wreck_custody: [[{ shipId: 1 }, { name: 'v1_admin_ship' }]],
 }

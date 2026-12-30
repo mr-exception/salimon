@@ -2,12 +2,12 @@
 const { createServer } = require('node:http')
 const { adminCore } = require('../../../core/test/admin/fixture.cjs')
 
-const { liveWorld, seed } = require('./records.cjs')
+const { health, liveWorld, seed } = require('./records.cjs')
 
 const cleanups = []
 void (async () => {
   // No simulation runs here. The tests of Core read a real one.
-  const core = await adminCore({ after: cleanup => cleanups.push(cleanup) }, { origin: 'http://127.0.0.1:4174', port: 4176, live: liveWorld })
+  const core = await adminCore({ after: cleanup => cleanups.push(cleanup) }, { origin: 'http://127.0.0.1:4174', port: 4176, live: liveWorld, health })
   await seed(core.db)
   // What a person with access to the container does, and what only time does. Never a part of Core.
   const actions = {

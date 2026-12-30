@@ -32,7 +32,7 @@ import { OIDC, OIDC_CLIENT_ORIGIN, OidcController } from './oidc/controller'
 import { localOidc, type OidcOptions } from './oidc/service'
 
 import { databaseErrorCategory, readinessCategory } from './diagnostics'
-import { healthLog } from './health-log'
+import { healthLog, type HealthSources } from './health-log'
 import { log, occasionalLog } from './log'
 import { ReadinessUnavailable, RequestDiagnostics, requestIdHeader } from './request-diagnostics'
 
@@ -211,10 +211,13 @@ async function assembleApp(
   }
   let gameplayGateway: ReturnType<typeof attachGameplayGateway> | undefined
   let access: ReturnType<typeof liveAccess> | undefined
+  let opened: Database | undefined
+  const openDatabase = () => opened ??= new Database(config)
+  const healthSources: HealthSources = { database: () => openDatabase().ready(), simulation, mail: () => runtime?.mail.states() ?? {} }
   const module: DynamicModule = {
     module: CoreModule,
     controllers: [HealthController],
-    providers: [{ provide: DATABASE, useFactory: () => new Database(config) }],
+    providers: [{ provide: DATABASE, useFactory: openDatabase }],
   }
   if (simulation) module.providers!.push({ provide: SIMULATION, useValue: {
     ready: () => simulation.ready(),
@@ -237,8 +240,8 @@ async function assembleApp(
   module.providers!.push({ provide: EMBEDDED_MAIL, useValue: {
     start: () => runtime?.mail.start(), states: () => runtime?.mail.states() ?? {}, beforeApplicationShutdown: () => runtime?.mail.close(),
   } })
-  module.providers!.push({ provide: HEALTH_LOG, inject: [DATABASE], useFactory: (database: Database) => {
-    const health = healthLog({ database: () => database.ready(), simulation, mail: () => runtime?.mail.states() ?? {} })
+  module.providers!.push({ provide: HEALTH_LOG, useFactory: () => {
+    const health = healthLog(healthSources)
     return { start: health.start, beforeApplicationShutdown: health.stop }
   } })
   if (registration) {
@@ -291,7 +294,7 @@ async function assembleApp(
         localOidc(oidc, auth, config.apiPublicUrl, sessions.abuseKey, sessions.validateCaptcha, lifecycleService?.offerRecovery),
     })
   }
-  const admin = adminOptions && await adminModule(adminOptions)
+  const admin = adminOptions && await adminModule({ health: healthSources, ...adminOptions })
   if (admin) {
     module.controllers!.push(...admin.controllers)
     module.providers!.push(...admin.providers)

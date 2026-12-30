@@ -1,5 +1,7 @@
 import { lazy } from 'react'
 import { useRouteError, type RouteObject } from 'react-router'
+import { Allowed } from '@/entities/session'
+import { SignOut } from '@/features/sign-out'
 import { sections } from '@/shared/config/sections'
 import { Failure, Page } from '@/shared/ui'
 import { Shell } from '@/widgets/shell'
@@ -14,11 +16,11 @@ function PageFailure() {
 }
 
 export const routes: RouteObject[] = [{
-  element: <Shell />,
+  element: <Shell actions={<SignOut />} />,
   children: [{
     errorElement: <PageFailure />,
     children: [
-      ...sections.map(({ path, title }) => ({ path, element: <NotReadyPage title={title} /> })),
+      ...sections.map(({ path, title, permission }) => ({ path, element: <Allowed permission={permission} title={title}><NotReadyPage title={title} /></Allowed> })),
       { path: '*', element: <NotFoundPage /> },
     ],
   }],

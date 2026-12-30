@@ -15,8 +15,9 @@ const decode = text => {
   return Buffer.from(bits.match(/.{8}/g).map(byte => parseInt(byte, 2)))
 }
 
-/** A Core with administration and player accounts on an own database, with a clock that can be moved. */
-async function adminCore(t, { screenPassword = async () => 'A'.repeat(35) + ':0' } = {}) {
+/** Also runs behind the browser tests of `backoffice/`.
+ * A Core with administration and player accounts on an own database, with a clock that can be moved. */
+async function adminCore(t, { origin: site = origin, port = 0, screenPassword = async () => 'A'.repeat(35) + ':0' } = {}) {
   const mongodbUri = localAuthMongoUri(), mongodbDatabase = 'salimon_admin_test_' + randomUUID().replaceAll('-', '')
   let ahead = 0
   const clock = { now: () => new Date(Date.now() + ahead) }
@@ -39,8 +40,8 @@ async function adminCore(t, { screenPassword = async () => 'A'.repeat(35) + ':0'
   const sessions = { repository: accounts, clock, abuseKey: randomBytes(32), csrfKey: randomBytes(32), validateCaptcha: async () => true,
     keyring: { issuer: config.apiPublicUrl, audience: playerOrigin, activeKeyId: 'one', privateKey, publicKeys: new Map([['one', publicKey]]) } }
   app = await createApp(config, undefined, sessions, undefined, undefined, undefined, undefined, { repository, clock, screenPassword,
-    config: { origin, abuseKey: randomBytes(32), csrfKey: randomBytes(32), mfaKey: randomBytes(32) } })
-  await app.listen(0, '127.0.0.1')
+    config: { origin: site, abuseKey: randomBytes(32), csrfKey: randomBytes(32), mfaKey: randomBytes(32) } })
+  await app.listen(port, '127.0.0.1')
   const base = `http://127.0.0.1:${app.getHttpServer().address().port}/api/v1`
   const members = staffMembers(repository, clock)
 

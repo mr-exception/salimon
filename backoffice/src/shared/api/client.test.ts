@@ -57,3 +57,20 @@ test('tries only temporary failures again, and waits as long as Core asks', () =
   expect(retryDelay(0, new ApiError('limited', { retryAfterMs: 5000 }))).toBe(5000)
   expect(retryDelay(1, new ApiError('unreachable'))).toBe(2000)
 })
+
+test('sends a change with the CSRF value and marks what the page asks by itself', async () => {
+  const { api, fetch } = core((_, { method }) => method === 'POST' ? new Response(null, { status: 204 }) : answer(200, '{"name":"Ada"}'))
+  expect(await api.post('things', { schema: z.undefined(), csrf: 'c', body: { a: 1 } })).toBeUndefined()
+  await api.get('things', { schema, background: true })
+  expect(fetch.mock.calls.map(([, { method, headers, body }]) => [method, headers, body])).toEqual([
+    ['POST', { accept: 'application/json', 'content-type': 'application/json', 'x-csrf-token': 'c' }, '{"a":1}'],
+    ['GET', { accept: 'application/json', 'x-background': '1' }, undefined],
+  ])
+})
+
+test('tells the application when a read finds the session over', async () => {
+  const over = vi.fn(), { api } = core(() => answer(401, ''))
+  const queries = createQueryClient(over)
+  await expect(queries.fetchQuery({ queryKey: ['things'], queryFn: () => api.get('things', { schema }) })).rejects.toMatchObject({ kind: 'unauthenticated' })
+  expect(over).toHaveBeenCalledExactlyOnceWith(queries)
+})

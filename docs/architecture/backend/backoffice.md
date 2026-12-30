@@ -67,7 +67,7 @@ These rules hold for every route below `/api/v1/admin`:
 7. Input is an explicit DTO. Unknown fields and parameters are refused.
 8. Output is an explicit list of fields. A stored document is never returned, so a new field in the database stays invisible until somebody adds it here.
 9. Every answer has `Cache-Control: no-store` and its request ID in `X-Request-Id`.
-10. A `GET` that the page sends by itself, such as a repeated refresh, carries `X-Background: 1`. It does not make the session last longer.
+10. A `GET` that the page sends by itself, such as a repeated refresh, carries `X-Background: 1`. It does not make the session last longer. The site checks the session in this way each minute.
 
 | Status | Meaning |
 | --- | --- |

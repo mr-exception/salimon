@@ -9,7 +9,7 @@ export const STAFF_SESSIONS = Symbol('Staff sessions')
 type Response = Pick<ServerResponse, 'setHeader' | 'getHeader'>
 
 /** Exactly these text fields. Lengths are bounded here, because hashing and counting depend on them. */
-function texts<Name extends string>(body: unknown, ...names: Name[]) {
+export function texts<Name extends string>(body: unknown, ...names: Name[]) {
   const given = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {}
   if (Object.keys(given).length !== names.length || names.some(name => typeof given[name] !== 'string' || (given[name] as string).length > 256)) {
     throw new BadRequestException(adminFailure)
@@ -60,6 +60,16 @@ export class StaffAuthController {
   confirm(@Body() body: unknown, @Req() request: AdminRequest, @Res({ passthrough: true }) response: Response) {
     const { code } = texts(body, 'code')
     return this.step(request, response, caller => this.sessions.confirmEnrollment(cookie(request, adminCookie), header(request, 'x-csrf-token'), code, caller))
+  }
+
+  /** Refused with 400 and not 401, because the session itself is still good. */
+  @Post('prove') @HttpCode(200) @Admin('signed-in')
+  async prove(@Body() body: unknown, @Staff() staff: StaffSession, @Req() request: AdminRequest, @Res({ passthrough: true }) response: Response) {
+    const { code } = texts(body, 'code')
+    const outcome = await available(response, () => this.sessions.prove(staff, code, { ip: request.ip, requestId: requestIdOf(response) }))
+    if (outcome.kind === 'limited') throw tooMany(response, outcome.retryAfterMs)
+    if (outcome.kind === 'denied') throw new BadRequestException(adminFailure)
+    return {}
   }
 
   @Get('me') @Admin('signed-in')

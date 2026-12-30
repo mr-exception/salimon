@@ -6,6 +6,8 @@ export interface AdminConfig {
   readonly abuseKey: Buffer
   readonly csrfKey: Buffer
   readonly mfaKey: Buffer
+  /** Whether the commands of phase 2 exist at all. */
+  readonly commands: boolean
 }
 
 const keyNames = ['ADMIN_ABUSE_KEY', 'ADMIN_CSRF_KEY', 'ADMIN_MFA_KEY'] as const
@@ -29,8 +31,10 @@ export function loadAdminConfig(env: NodeJS.ProcessEnv, core: CoreConfig): Admin
   try { url = new URL(origin) } catch { throw new ConfigError('ADMIN_ORIGIN') }
   // A player's origin may also open gameplay connections, so the two must stay apart.
   if (url.origin !== origin || url.protocol !== 'https:' || core.corsOrigins.includes(origin) || origin === core.apiPublicUrl) throw new ConfigError('ADMIN_ORIGIN')
+  const commands = env.ADMIN_COMMANDS_ENABLED || 'false'
+  if (commands !== 'true' && commands !== 'false') throw new ConfigError('ADMIN_COMMANDS_ENABLED')
   const values = keyNames.map(name => secret(env, name))
   if (new Set(values).size !== values.length || otherKeys.some(name => env[name] && values.includes(env[name]))) throw new ConfigError('ADMIN_KEYS')
   const [abuseKey, csrfKey, mfaKey] = values.map(value => Buffer.from(value, 'base64')) as [Buffer, Buffer, Buffer]
-  return { origin, abuseKey, csrfKey, mfaKey }
+  return { origin, abuseKey, csrfKey, mfaKey, commands: commands === 'true' }
 }

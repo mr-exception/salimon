@@ -96,6 +96,11 @@ and their recovery codes. Each change ends the sessions of that member at once.
 
 Record the commit and the results in [#1513](https://github.com/mr-exception/salimon/issues/1513).
 
+## Turn on the commands
+
+So far staff can only read. When you want them to suspend accounts, revoke sessions and manage roles in the site, set `ADMIN_COMMANDS_ENABLED=true` on Core and deploy. The [contract](backoffice.md#commands-phase-2) says who may do what.
+Try it first with an account of your own, and look at **Audit log** afterwards. To take it back, set `false`: the site can only read again, and what was done stays.
+
 ## Updates and going back
 
 - **Updates.** Deploy Core first, then the site from the same commit. An older site keeps working with a newer Core for reading, and shows an error where an answer changed.

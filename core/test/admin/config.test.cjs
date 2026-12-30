@@ -16,6 +16,8 @@ test('administration is off by default and needs everything once it is on', () =
   for (const ADMIN_ENABLED of [undefined, '', 'false']) assert.equal(loadAdminConfig({ ...valid(), ADMIN_ENABLED }, core), null)
   assert.equal(loadAdminConfig(valid(), core).origin, 'https://backoffice.example.test')
   refuses({ ...valid(), ADMIN_ENABLED: 'yes' }, 'ADMIN_ENABLED')
+  for (const [ADMIN_COMMANDS_ENABLED, commands] of [[undefined, false], ['', false], ['false', false], ['true', true]]) assert.equal(loadAdminConfig({ ...valid(), ADMIN_COMMANDS_ENABLED }, core).commands, commands)
+  refuses({ ...valid(), ADMIN_COMMANDS_ENABLED: 'yes' }, 'ADMIN_COMMANDS_ENABLED')
   refuses({ ...valid(), AUTH_ENABLED: 'false' }, 'ADMIN_ENABLED')
   for (const name of ['ADMIN_ABUSE_KEY', 'ADMIN_CSRF_KEY', 'ADMIN_MFA_KEY']) for (const bad of [undefined, 'short', key() + ' ']) refuses({ ...valid(), [name]: bad }, name)
 })
@@ -46,12 +48,16 @@ test('codes follow RFC 6238', () => {
 })
 
 test('the approved roles', () => {
-  const [viewer, operator, superAdmin] = ['viewer', 'operator', 'super-admin'].map(permissionsOf)
+  const [viewer, operator, superAdmin] = ['viewer', 'operator', 'super-admin'].map(role => permissionsOf(role))
   assert.equal(viewer.length, 10)
   assert.ok(viewer.every(permission => permission.endsWith('.read')) && !viewer.includes('audit.read'))
   assert.deepEqual(operator, [...viewer, 'accounts.read-address'])
   assert.deepEqual(superAdmin, [...operator, 'audit.read'])
-  for (const unknown of ['', 'admin', 'constructor', '__proto__']) assert.deepEqual(permissionsOf(unknown), [])
+  const commands = ['accounts.suspend', 'accounts.reactivate', 'sessions.revoke']
+  assert.deepEqual(permissionsOf('viewer', true), viewer)
+  assert.deepEqual(permissionsOf('operator', true), [...operator, ...commands])
+  assert.deepEqual(permissionsOf('super-admin', true), [...superAdmin, ...commands, 'staff.manage'])
+  for (const unknown of ['', 'admin', 'constructor', '__proto__']) assert.deepEqual(permissionsOf(unknown, true), [])
 })
 
 test('the staff command opens the database only for a complete command', async () => {

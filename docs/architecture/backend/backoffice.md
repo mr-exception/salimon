@@ -13,7 +13,7 @@ This page owns the internal administration site of Salimon and the part of Core 
 
 The [staff policies](#staff-policies-approved) are approved, too. A change to one of them needs the owner again.
 
-[Delivery status](../../STATUS.md#backend) says what is delivered. Everything else on this page is still to be built.
+[Delivery status](../../STATUS.md#backend) says what is delivered. Hosting it is left to the owner.
 
 Companions: [B1 accounts](backend-authentication.md), [architecture](backend-architecture.md), [persistence](backend-persistence-recovery.md), [hosting](private-launch-hosting.md) and [hosting of the Backoffice](backoffice-hosting.md).
 
@@ -74,7 +74,9 @@ These rules hold for every route below `/api/v1/admin`:
 | 400 | Invalid parameter, filter, sort or cursor |
 | 401 | No live staff session. The site shows the sign-in |
 | 403 | Signed in, but not allowed. Also a wrong origin or CSRF token. The site keeps the session |
-| 404 | No such record, or administration is off |
+| 404 | No such record, or administration or this command is off |
+| 409 | The operation ID belongs to another command |
+| 428 | A command needs a new code of the second factor |
 | 429 | Too many requests, with `Retry-After` |
 | 503 | A source that the request needs does not answer, with `Retry-After` |
 
@@ -132,7 +134,7 @@ All are `GET` below `/api/v1/admin`, except the search by a mail address. Today'
 | `system/health` | `system.read` | Readiness, simulation metrics and [embedded mail states](../../../core/src/mail/embedded.ts) | Hosts, connection strings, configuration |
 | `mail`, `mail/summary` | `mail.read` | `mail_outbox`: kind, status, attempts, times and Core's own outcome words | Payload, recipient or its digest, provider message ID, `mail_suppression` |
 | `dashboard` | `dashboard.read`, and the permission of each figure | Bounded counts of the owners above | Personal data |
-| `audit-logs` (phase 2) | `audit.read` | `admin_audit` | Secrets, request bodies |
+| `audit-logs` | `audit.read` | `admin_audit`, names from `admin_staff` | Operation IDs, request bodies |
 
 **Collections of the administration**: `admin_staff`, `admin_sessions`, which also holds the short-lived steps of a sign-in and an enrollment, `admin_audit` and the short-lived `admin_limits`. Their indexes are added like those of [accounts](private-launch-hosting.md#database-indexes): additive,
 repeatable, and never by dropping or changing one. An older Core ignores them, so going back needs no migration. Lists of existing collections need further indexes there. Each arrives with the route that uses it and with a query plan as evidence, and `migrate:admin` adds them all.
@@ -205,28 +207,53 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 | `POST auth/enroll` | The enrollment `code` and a new `password` | `csrf`, `name`, and the TOTP `secret` and `uri`. The member stays as it is until the next step |
 | `POST auth/enroll/confirm` | The first `code` of the app | `csrf`, a new cookie for the full session and the ten `recoveryCodes`, shown only here |
 | `GET auth/me` | | `name`, `role`, `permissions`, `recoveryCodesLeft`, `endsAt` and `csrf` |
+| `POST auth/prove` | A new `code` of the app | `{}`. The [commands](#commands-phase-2) need it |
 | `POST auth/logout` | | 204 |
 
 A wrong proof gets 401 without saying which part was wrong. Only an unacceptable new password gets 400 with its reason. The site uses the permissions only to choose what to show. Core decides. The code is in [`core/src/admin`](../../../core/src/admin/access.ts).
 
 ## Audit (technical contract)
 
-An audit event has an ID, a time, the staff member, the action, the kind and ID of the target, the outcome (`succeeded`, `denied` or `failed`) and the request ID. Phase 2 adds the reason that was entered. It never has a password, code, token, address, search text or
+An audit event has an ID, a time, the staff member, the action, the kind and ID of the target, the outcome (`succeeded`, `denied` or `failed`) and the request ID. A command adds its reason and its operation ID. It never has a password, code, token, address, search text or
 the content of what was read.
 
 - Recorded: each end of a sign-in attempt, MFA, enrollment, recovery, sign-out and revocation, every refusal for a missing permission, and each [sensitive read](#staff-policies-approved).
 - A sensitive read is recorded **before** its answer. Without the record there is no answer.
-- A command of phase 2 and its event are one transaction.
+- A [command](#commands-phase-2) and its event are one transaction.
+- `audit-logs` takes `outcome`, `action`, `staff` (a whole name) and `target` (a whole ID), and is sorted by `-at` or `at`. An event without a member comes from the command in the container, or from a sign-in that names nobody known.
+- Core writes the words of the actions. A refusal for a missing permission has the name of the permission. The reason is the only text of a member, and the site asks to leave personal data out of it.
 - Nothing in the Backoffice changes or deletes an event. Only their retention removes them.
 
-## Commands (approved boundary, phase 2)
+## Commands (phase 2)
 
-Commands stay off until they are built and the owner turns them on. Their rules are in [P8](#staff-policies-approved). Each is one route with one meaning that calls the owning B1 operation, such as [`suspendAccount`](../../../core/src/sessions/service.ts), and so announces the change to
-[live access](backend-authentication.md#live-access-of-connected-players-1470) before it writes. Each needs its own permission, a confirmation, a reason and an operation ID that makes a repeated request return the first outcome. Core has no reactivation today.
+The boundary and the rules in [P8](#staff-policies-approved) are approved. The rest of this section is the technical contract. The code is in [`commands.ts`](../../../core/src/admin/commands.ts).
+
+**Off by default.** Without `ADMIN_COMMANDS_ENABLED=true` these routes answer 404, no role has their permissions, and the site shows no button. Turning it on is the owner's decision and needs only a restart of Core.
+
+| `POST` below `/api/v1/admin` | Permission | What it does |
+| --- | --- | --- |
+| `accounts/:id/suspend` | `accounts.suspend` | An active account becomes suspended, and all of its sessions are revoked |
+| `accounts/:id/reactivate` | `accounts.reactivate` | A suspended account becomes active. Its old sessions stay revoked |
+| `accounts/:id/sessions/revoke` | `sessions.revoke` | Revokes all sessions of an account. Signing in again stays possible |
+| `accounts/:id/sessions/:session/revoke` | `sessions.revoke` | Revokes one session |
+| `staff/:id/role`, with `role` | `staff.manage` | Changes the role of a member |
+| `staff/:id/disable`, `staff/:id/enable` | `staff.manage` | Ends the access of a member, or gives it back |
+
+`GET staff` lists the members for `staff.manage`. New members and resets stay with the command in the container ([P1 and P3](#staff-policies-approved)).
+
+- **Body:** `operationId`, a random UUID, and `reason`, one line of 5 to 300 characters. The site asks for the reason in a dialog that says what will happen, and sends nothing before a second click.
+- **Answer:** `{ outcome, at }`. `succeeded` is a change. `failed` means that the record was not in the state that the command needs, and nothing changed. `denied` is a command of a Super Admin on their own record.
+- **Once:** the audit event holds the operation ID. A repeated request, also one at the same time, gets the first outcome and does nothing. The same ID for another command or record gets 409. If the transaction fails, there is no event, the answer is 503, and the same request can be sent again.
+- **Fresh second factor:** a command needs one that is at most 10 minutes old. Otherwise the answer is 428. `POST auth/prove` with a new `code` of the app renews it for this session. Its limits are those of the sign-in, and a wrong code gets 400, because the session itself is still good.
+- **One owner:** the changes of accounts are the [same functions](../../../core/src/sessions/service.ts) that players and Core use. They announce the change to [live access](backend-authentication.md#live-access-of-connected-players-1470) before they write, so a connected player leaves the game at once.
+  Characters, ships and possessions are not touched, and the player gets no mail.
+- **Never without a Super Admin:** each command locks the record of the member who gives it and checks role and session again. That member is an active Super Admin and cannot change their own record, so one always stays, also when two act against each other at the same moment. The command in the
+  container has no such check, because it is the way back in.
+- **An account that was never verified and is past its deadline** cannot be reactivated: it would be [over at once](backend-authentication.md#provisional-accounts-owner-approved-1467-2026-12-29) and lose its name. It stays suspended. What should happen to it is not decided.
 
 ## Staff policies (approved)
 
-The owner approved all of these on 2026-12-30. P1 to P7 and the roles are built in Core ([#1503](https://github.com/mr-exception/salimon/issues/1503), [#1506](https://github.com/mr-exception/salimon/issues/1506)). P8 belongs to phase 2 ([#1512](https://github.com/mr-exception/salimon/issues/1512)).
+The owner approved all of these on 2026-12-30. P1 to P7 and the roles are built in Core ([#1503](https://github.com/mr-exception/salimon/issues/1503), [#1506](https://github.com/mr-exception/salimon/issues/1506)). P8 is built, too, and [off by default](#commands-phase-2) ([#1512](https://github.com/mr-exception/salimon/issues/1512)).
 
 | | Question | Rule |
 | --- | --- | --- |
@@ -239,7 +266,7 @@ The owner approved all of these on 2026-12-30. P1 to P7 and the roles are built 
 | P7 | Passwords and limits for staff | The [player rules](backend-authentication.md#credentials-and-sessions) for passwords. Five wrong passwords or codes in 15 minutes for one member, then a growing delay of up to a minute, and 20 attempts in 15 minutes for one client address. Each attempt counts, and a completed sign-in clears the count of the member. Never a permanent lock |
 | P8 | The rules of commands | Operators may suspend, reactivate and revoke sessions. Only Super Admins manage staff. Each command needs a second-factor code that is at most 10 minutes old. Nobody can change their own role, and the last active Super Admin cannot be disabled or demoted |
 
-Permissions of the roles, part of the same approval. A permission of phase 2 exists in Core only once its command does:
+Permissions of the roles, part of the same approval. Nobody has a permission of phase 2 while the commands are off:
 
 | Permission | Viewer | Operator | Super Admin |
 | --- | --- | --- | --- |

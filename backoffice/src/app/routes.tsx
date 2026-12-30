@@ -23,12 +23,14 @@ const CelestialBodyPage = lazy(() => import('@/pages/celestial-body'))
 const WorldPublicationsPage = lazy(() => import('@/pages/world-publications'))
 const SystemPage = lazy(() => import('@/pages/system'))
 const MailPage = lazy(() => import('@/pages/mail'))
+const AuditPage = lazy(() => import('@/pages/audit-logs'))
+const StaffPage = lazy(() => import('@/pages/staff'))
 const DashboardPage = lazy(() => import('@/pages/dashboard'))
 const NotFoundPage = lazy(() => import('@/pages/not-found'))
 
 const pages: Record<SectionPath, ReactNode> = {
   '/': <DashboardPage />, '/accounts': <AccountsPage />, '/characters': <CharactersPage />, '/ships': <ShipsPage />, '/inventories': <InventoriesPage />,
-  '/stasis-pods': <StasisPodsPage />, '/celestial-bodies': <CelestialBodiesPage />, '/system': <SystemPage />, '/mail': <MailPage />,
+  '/stasis-pods': <StasisPodsPage />, '/celestial-bodies': <CelestialBodiesPage />, '/system': <SystemPage />, '/mail': <MailPage />, '/audit-logs': <AuditPage />, '/staff': <StaffPage />,
 }
 
 /** A page that breaks leaves the frame and the menu usable. */

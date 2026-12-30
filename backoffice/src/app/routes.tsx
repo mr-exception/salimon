@@ -15,10 +15,15 @@ const CharactersPage = lazy(() => import('@/pages/characters'))
 const CharacterPage = lazy(() => import('@/pages/character'))
 const ShipsPage = lazy(() => import('@/pages/ships'))
 const ShipPage = lazy(() => import('@/pages/ship'))
+const InventoriesPage = lazy(() => import('@/pages/inventories'))
+const InventoryPage = lazy(() => import('@/pages/inventory'))
+const StasisPodsPage = lazy(() => import('@/pages/stasis-pods'))
+const StasisPodPage = lazy(() => import('@/pages/stasis-pod'))
 const NotFoundPage = lazy(() => import('@/pages/not-found'))
 
 /** The sections that have a page by now. */
-const built: Partial<Record<SectionPath, ReactNode>> = { '/accounts': <AccountsPage />, '/characters': <CharactersPage />, '/ships': <ShipsPage /> }
+const built: Partial<Record<SectionPath, ReactNode>> = { '/accounts': <AccountsPage />, '/characters': <CharactersPage />, '/ships': <ShipsPage />, '/inventories': <InventoriesPage />,
+  '/stasis-pods': <StasisPodsPage /> }
 
 /** A page that breaks leaves the frame and the menu usable. */
 function PageFailure() {
@@ -35,6 +40,8 @@ export const routes: RouteObject[] = [{
       { path: '/accounts/:id/sessions', element: <Allowed permission="sessions.read" title="Sessions"><AccountSessionsPage /></Allowed> },
       { path: '/characters/:id', element: <Allowed permission="characters.read" title="Character"><CharacterPage /></Allowed> },
       { path: '/ships/:id', element: <Allowed permission="ships.read" title="Ship"><ShipPage /></Allowed> },
+      { path: '/inventories/:id', element: <Allowed permission="inventories.read" title="Inventory"><InventoryPage /></Allowed> },
+      { path: '/stasis-pods/:id', element: <Allowed permission="pods.read" title="Stasis Pod"><StasisPodPage /></Allowed> },
       { path: '*', element: <NotFoundPage /> },
     ],
   }],

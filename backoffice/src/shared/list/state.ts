@@ -10,7 +10,9 @@ export type Filter =
     readonly pattern?: RegExp
     /** Core sorts by this column as long as the filter is used, and by nothing else. */
     readonly sortedBy?: string }
-  | { readonly kind: 'choice'; readonly name: string; readonly label: string; readonly options: readonly { readonly value: string; readonly label: string }[] }
+  | { readonly kind: 'choice'; readonly name: string; readonly label: string; readonly options: readonly { readonly value: string; readonly label: string }[]
+    /** The list is always one of the options. Without a choice it is the first. */
+    readonly required?: true }
 
 export interface ListQuestions {
   readonly filters: readonly Filter[]
@@ -36,8 +38,8 @@ export function readState(params: URLSearchParams, { filters, sorts }: ListQuest
   const values: Record<string, string> = {}
   for (const filter of filters) {
     const value = params.get(filter.name)?.trim()
-    if (!value) continue
-    if (filter.kind === 'choice' ? filter.options.some(option => option.value === value) : fits(value, filter)) values[filter.name] = value
+    if (value && (filter.kind === 'choice' ? filter.options.some(option => option.value === value) : fits(value, filter))) values[filter.name] = value
+    else if (filter.kind === 'choice' && filter.required) values[filter.name] = filter.options[0]!.value
   }
   const column = filters.flatMap(filter => filter.kind === 'text' && filter.sortedBy && values[filter.name] ? filter.sortedBy : [])[0]
   const limit = Number(params.get('limit'))
@@ -49,6 +51,9 @@ export function readState(params: URLSearchParams, { filters, sorts }: ListQuest
     cursor: params.get('cursor') || undefined,
   }
 }
+
+/** A required choice asks for one kind of record and leaves none of them out. */
+export const isFiltered = (filters: readonly Filter[], values: ListState['filters']) => filters.some(filter => values[filter.name] && !(filter.kind === 'choice' && filter.required))
 
 /** What Core is asked. The same values are the key of the cached answer. */
 export function requestValues({ filters, sort, limit, cursor }: ListState) {

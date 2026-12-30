@@ -21,7 +21,7 @@ import { z } from 'zod'
 import { ApiError, pageSchema, useApi } from '../api'
 import { Failure, Loading } from '../ui'
 import { Filters } from './filters'
-import { pageSizes, requestValues, useListState, type ListQuestions } from './state'
+import { isFiltered, pageSizes, requestValues, useListState, type ListQuestions } from './state'
 
 const features = tableFeatures({ rowSortingFeature })
 const noRows: never[] = []
@@ -77,7 +77,7 @@ export function EntityList<Schema extends z.ZodType<{ id: string }>>({ list }: {
 
   const old = page.isPlaceholderData
   const wrongCursor = page.error instanceof ApiError && page.error.kind === 'invalid' && actions.first
-  const filtered = Object.keys(state.filters).length > 0
+  const filtered = isFiltered(list.filters, state.filters)
   return (
     <Box>
       <Filters filters={list.filters} values={state.filters} onChange={actions.setFilter} onClear={actions.clearFilters} />

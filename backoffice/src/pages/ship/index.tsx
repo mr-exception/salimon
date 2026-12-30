@@ -1,5 +1,6 @@
 import Box from '@mui/material/Box'
-import { useParams } from 'react-router'
+import Link from '@mui/material/Link'
+import { Link as RouterLink, useParams } from 'react-router'
 import { z } from 'zod'
 import { placeSchema, PlaceValue } from '@/entities/place'
 import { motionName, shipStatuses, ShipStatus } from '@/entities/ship'
@@ -45,7 +46,8 @@ export default function ShipPage() {
             ['ID', <Id value={ship.id} name="ship" />], ['Status', <ShipStatus status={status} />],
             ['Character', characterId ? <Id value={characterId} name="character" to={'/characters/' + encodeURIComponent(characterId)} /> : <Missing>Not recorded</Missing>],
             ['Region', regionId ?? <Missing>Not recorded</Missing>],
-            ['Pods', podIds.length ? podIds.map(pod => <Box key={pod} component="span" sx={{ display: 'block' }}><Id value={pod} name="pod" /></Box>) : <Missing>None</Missing>],
+            ['Pods', podIds.length ? podIds.map(pod => <Box key={pod} component="span" sx={{ display: 'block' }}><Id value={pod} name="pod" to={'/stasis-pods/' + encodeURIComponent(pod)} /></Box>) : <Missing>None</Missing>],
+            ...status === 'active' ? [['Inventory', <Link component={RouterLink} to={'/inventories/' + encodeURIComponent('ship:' + ship.id)}>What it stores</Link>] as const] : [],
             ...place ? [['Place', <ReadingValue reading={place}>{value => <PlaceValue place={value} />}</ReadingValue>] as const] : [],
             ...motion ? [['Motion', <ReadingValue reading={motion}>{({ status, velocityMps }) => `${motionName(status)}, ${quantity(Math.hypot(...velocityMps), 'm/s')}`}</ReadingValue>] as const] : [],
             ...door ? [['Door', <ReadingValue reading={door}>{value => value === 'open' ? 'Open' : 'Closed'}</ReadingValue>] as const] : [],

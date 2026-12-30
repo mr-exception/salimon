@@ -1,4 +1,5 @@
 // Made-up game records for the browser tests, in the shape that Core stores.
+const { freshEquipment } = require('../../../core/dist/crafting/equipment')
 const { insertRecords, planetFrame, starterRecords } = require('../../../core/test/admin/records.cjs')
 
 const id = (kind, number) => `0000000${kind}-0000-4000-8000-` + String(number).padStart(12, '0')
@@ -23,7 +24,8 @@ exports.seed = async db => {
   const vitals = { hunger: 1_944_000, fatigue: 3_888_000, health: 150, activeTicks: 0, starvationTicks: 0, recoveryTicks: 0, offlineAtMs: 0 }
   const run = (name, values, owner = 100) => starterRecords({ runId: 'run:' + name, shipId: 'ship:run:' + name, podId: 'pod-of-' + name, accountId: id(1, owner), run: values })
   const first = await run('first', { status: 'dead' }), second = await run('second', { vitals })
-  Object.assign(first, { ship_custody: undefined, spawn_bindings: undefined, stasis_pods: undefined })
+  Object.assign(first, { ship_custody: undefined, spawn_bindings: undefined, stasis_pods: { ...first.stasis_pods, status: 'destroyed' } })
+  Object.assign(second.characters.carried.inventory, { items: { mineral: 7, 'gathering-tool': 1 }, equipment: freshEquipment() })
   await insertRecords(db, [first, second, ...await Promise.all(Array.from({ length: 30 }, (_, number) => run('third-' + String(number).padStart(2, '0'), {}, number)))])
   await db.collection('ship_terminal_outcomes').insertOne({ _id: 'ship:run:first', version: 1, regionId: 'starter-region', wreckId: 'wreck:first' })
   await db.collection('wreck_custody').insertOne({ _id: 'wreck:first', version: 1, shipId: 'ship:run:first', regionId: 'starter-region', pose: planetFrame([10.5, 6371000.25, -3]), parts: [] })

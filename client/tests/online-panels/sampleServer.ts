@@ -222,7 +222,8 @@ export class SampleServer implements PanelServer, NotebookServer {
       ...(this.partners.length && { partners: this.partners.map(({ id }) => id) }), ...this.trading,
       ...(this.inReach && { storage: opened.map(({ id, items = {}, equipment, capacityGrams, capacitySlots = 0 }) =>
         ({ id, ...cargoView({ items, quantities: {}, capacityGrams, capacitySlots, ...(equipment && { equipment }) }, this.shipRevision) })) }) }
-    if (this.scout.owned && this.scout.posture === 'seated' && this.scout.scanner) {
+    // A test can put the character outdoors by taking the Scout away.
+    if (this.scout?.owned && this.scout.posture === 'seated' && this.scout.scanner) {
       const { bodies, powered } = this.scout.scanner
       Object.assign(self, { scanner: { bodies, powered, chart: { bodies: this.chart.bodies.revision, routes: this.chart.routes.revision } } })
     }

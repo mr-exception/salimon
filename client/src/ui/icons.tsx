@@ -38,6 +38,10 @@ export const HungerIcon = () => <Icon><path d="M7 3v7M4 3v4a3 3 0 006 0V3M7 10v1
 export const RestIcon = () => <Icon><path d="M20 14.5A8.500 8.500 0 019.500 4 8.500 8.500 0 1020 14.500z" /></Icon>
 export const ToolIcon = () => <Icon><path d="M5 20L15 8M8 5c5-2 10 1 12 6M12.500 6.500l4.500 3.500" /></Icon>
 export const TemperatureIcon = () => <Icon><path d="M10 14V5a2 2 0 014 0v9a4 4 0 11-4 0zM12 9v8" /></Icon>
+/** Three lobes around a centre. */
+export const RadiationIcon = () => <Icon><circle cx="12" cy="12" r="1.5" /><path d="M9.750 8.100L7.250 3.770a9.500 9.500 0 019.500 0L14.250 8.100a4.500 4.500 0 00-4.500 0zM16.500 12h5a9.500 9.500 0 01-4.750 8.230L14.250 15.900A4.500 4.500 0 0016.500 12zM9.750 15.900l-2.500 4.330A9.500 9.500 0 012.500 12h5a4.500 4.500 0 002.250 3.900z" /></Icon>
+/** A droplet with a small cross. */
+export const PoisonIcon = () => <Icon><path d="M12 3s-7 7-7 11.500a7 7 0 0014 0C19 10 12 3 12 3zM9.750 12.250l4.500 4.500M14.250 12.250l-4.500 4.500" /></Icon>
 export const WarningIcon = () => <Icon><path d="M12 4l9 16H3zM12 10v5M12 17.500v.5" /></Icon>
 export const MenuIcon = () => <Icon><path d="M4 7h16M4 12h16M4 17h16" /></Icon>
 export const HelpIcon = () => <Icon><circle cx="12" cy="12" r="9" /><path d="M9.500 9.500a2.500 2.500 0 115 0c0 2-2.500 2-2.500 4M12 16.500v.5" /></Icon>

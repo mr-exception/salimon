@@ -249,8 +249,8 @@ Deploying uses `Decision`, because the kit cannot be taken back. The guidance ov
 
 **Owner-approved 2026-12-30 ([#1489](https://github.com/mr-exception/salimon/issues/1489) to [#1492](https://github.com/mr-exception/salimon/issues/1492)).**
 It replaces the first arrangement of #1438. Left: everything carried, as a grid of icons. Upper right: the equipped gear. Lower right: the
-player's stats and active effects. The issues deliver it in this order. Until the last ones are done, the right side has the worn
-suit with its two slots and the conditions outside. The columns stack like in the pod panel.
+player's stats and active effects. The issues deliver it in this order. Until the last one is done, the conditions outside stand
+below the equipped gear. The columns stack like in the pod panel.
 
 - The weight, the slots and what is full stand above the grid. The capacities are the ones that Core publishes.
 - One tile stands for one kind of item with its whole count, or for one loose piece of gear with its condition. A tile is not a slot:
@@ -258,11 +258,17 @@ suit with its two slots and the conditions outside. The columns stack like in th
 - A click on a tile, or Enter, chooses it and asks for nothing. Its details and everything that can be done with it stand below the grid.
   The grid is one step for Tab, and the arrow keys move inside it. The choice stays while the count changes, and ends when the last one is gone.
 - Counted items keep the shared quantity control. **Eat** follows the rules of the HUD, also for an exhausted character.
-- Worn gear has a condition bar, and carried gear only the exact number. An empty slot of the worn suit has its own row. A carried suit names its empty slots.
+- The equipped gear is the worn suit across, and its two slots below it, each as a card with its art, condition bar and exact number. A module also shows the sign of
+  its hazard with what it stops, or that it stops nothing in a broken suit. It says "Low" from 20% and "Nearly used up" from 5%, like the warnings of the HUD.
+  Without a suit there is one empty place for it and no slots.
+- A card is chosen like a tile, and one choice holds for the whole dialog. An empty place lists what is carried for it, and the worn suit lists the suits to switch to. Nothing is replaced: an occupied slot says so.
+- Gear changes only while the character stands inside a Scout. Elsewhere each action says that, and nothing is asked.
+- Below the cards, one line says whether the gathering tool is in hand and that it still uses the inventory. It is no equipment slot.
+- A carried suit names its empty slots.
 - The conditions outside use the published climate and the assessment of the survival HUD (`protectionOutside` in `online/condition.ts`).
   A suit has no protection of its own, so none is shown for it. At exactly 0 HP it says that its modules do not protect.
-- A piece of gear keeps its identity in `data-gear-id`, and a tile in `data-tile`. The focus follows a piece to its new place after a change. A piece that is carried again is chosen there.
-- `online/ItemGrid.tsx` is the grid. `online/ItemQuantity.tsx` is the shared row to drop, take or offer some of one kind of item. Use it inside `PanelRows`.
+- A piece of gear keeps its identity in `data-gear-id`, `data-tile` and `data-card`. The focus and the choice follow it to its new place after a change.
+- `online/ItemGrid.tsx` is the grid and `online/EquippedGear.tsx` the cards. `online/ItemQuantity.tsx` is the shared row to drop, take or offer some of one kind of item. Use it inside `PanelRows`.
 - Set `--ui-row-icon` where the art of gear stands in place of an outline icon.
 
 ## Dropped belongings layout (#1441)

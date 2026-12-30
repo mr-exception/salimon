@@ -16,3 +16,5 @@ export function ago(time: string, now = Date.now()) {
 const numbers = new Intl.NumberFormat('en', { maximumFractionDigits: 3 })
 /** A number always carries its unit. */
 export const quantity = (value: number, unit: string) => numbers.format(value) + ' ' + unit
+/** All digits that Core has, for physical values that staff compare with a publication. */
+export const exact = (value: number, unit: string) => `${value} ${unit}`

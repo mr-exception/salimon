@@ -4,7 +4,9 @@ import { AdminGuard } from './access'
 import { ACCOUNT_READER, accountReader, ADMIN_AUDIT, AdminAccountsController } from './accounts'
 import { adminAudit } from './audit'
 import { AdminCharactersController, CHARACTER_READER, characterReader, type Live } from './characters'
+import type { openCelestialCatalog } from '../world/catalog'
 import { StaffAuthController, STAFF_SESSIONS } from './auth-controller'
+import { AdminBodiesController, AdminPublicationsController, CELESTIAL_READER, celestialReader } from './celestial'
 import { AdminInventoriesController, INVENTORY_READER, inventoryReader } from './inventories'
 import { AdminPodsController, POD_READER, podReader } from './pods'
 import { SHIP_READER, shipReader, AdminShipsController } from './ships'
@@ -13,6 +15,8 @@ import { staffSessions, type StaffSessionOptions } from './sessions'
 export interface AdminOptions extends StaffSessionOptions {
   /** Absent without a simulation. */
   readonly live?: Live
+  /** Only a test gives another one. */
+  readonly catalog?: typeof openCelestialCatalog
 }
 
 /** The administration of one Core: its routes, and the guard that stands before all of them. */
@@ -24,9 +28,10 @@ export async function adminModule(options: AdminOptions): Promise<Required<Pick<
     origin: options.config.origin,
     guard: new AdminGuard(sessions, audit, options.config.origin),
     controllers: [StaffAuthController, AdminAccountsController, AdminCharactersController, AdminShipsController,
-      AdminInventoriesController, AdminPodsController],
+      AdminInventoriesController, AdminPodsController, AdminBodiesController, AdminPublicationsController],
     providers: [{ provide: STAFF_SESSIONS, useValue: sessions }, { provide: ADMIN_AUDIT, useValue: audit },
       { provide: ACCOUNT_READER, useValue: accountReader(records) }, { provide: CHARACTER_READER, useValue: characterReader(records, live) },
-      { provide: SHIP_READER, useValue: shipReader(records, live) }, { provide: INVENTORY_READER, useValue: inventoryReader(records) }, { provide: POD_READER, useValue: podReader(records, live) }],
+      { provide: SHIP_READER, useValue: shipReader(records, live) }, { provide: INVENTORY_READER, useValue: inventoryReader(records) }, { provide: POD_READER, useValue: podReader(records, live) },
+      { provide: CELESTIAL_READER, useValue: celestialReader(options.catalog) }],
   }
 }

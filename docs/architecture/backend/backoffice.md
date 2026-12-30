@@ -170,6 +170,14 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 - The condition of a pod is `live` while its ship is, because the owner of a live ship runs the pod. Otherwise it is `durable`. A destroyed pod has neither condition nor occupant.
 - An invitation to transfer a pod is never read, also not whether there is one.
 
+### Celestial bodies and publications
+
+- `celestial-bodies` takes `type` (`star`, `planet`, `station`), `parent`, the whole ID of the body that it moves around, and `id`, the start of an ID. `world-publications` takes `status` (`current`, `superseded`). Both are sorted by `id`.
+- The values come from the [documents in Core's image](../../../core/src/world/catalog.ts), each checked against its pinned digest when somebody first asks. If that fails the answer is 503, and the next request tries again. Superseded documents are listed by their digest only.
+- Each value has its unit in its name and all digits of the document. `null` means that the document has no such value. The period and distance of the station follow from its published height and the mass of the planet, by the rule that moves it in the game.
+- An orbit starts at `phaseRadians` from the first axis towards the second at the reference epoch, around the centre of the parent, in the axes of the publication.
+- A list asks for one parent, type or start of an ID, comes in pages and gives no total, so a larger catalog can keep these routes. It will have to filter by its own index, not in memory like today's three bodies.
+
 ### The staff session
 
 | Route | Takes | Answers |

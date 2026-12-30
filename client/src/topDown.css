@@ -102,6 +102,7 @@ body:has(.panoramic) .vital-meters { gap:6px }
 .expedition-ui .command-feedback .ui-status { margin:0; min-width:0; overflow-wrap:anywhere; }
 .expedition-ui .command-feedback button { flex-shrink:0; }
 .command-destination { opacity:.8; }
+.command-requested { opacity:.7; }
 
 .audio-volume {
   display: grid;

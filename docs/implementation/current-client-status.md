@@ -48,7 +48,8 @@ real phone or tablet, Safari or Firefox has been checked. Mobile gameplay is not
 It uses the shared [message codec](../../core/src/gameplay-network/protocol.ts) and [walking step](../../core/src/movement/step.ts)
 and draws snapshots with the existing Scout and surface art. Core decides every position, door and outcome. The page predicts only its
 own walk, draws others 150 ms in the past and stops all input while the connection is down. It never reads or writes a
-local expedition. [Two built browsers](../../core/README.md#checks) check this against the compiled Core. Everything else that the page offers is described under [online panels](#online-ship-and-inventory-panels).
+local expedition. Right-click walks to a spot, and a click on a wall or fixture walks to the nearest place beside it that can be reached (#1487). A dashed line shows
+the turns that Core still has ahead, with a diamond at its end and a faint cross at a chosen spot that is inside something solid. [Two built browsers](../../core/README.md#checks) check this against the compiled Core. Everything else that the page offers is described under [online panels](#online-ship-and-inventory-panels).
 
 Celestial art (#906) adds deterministic triangular surface facets and distinct
 planet, moon, asteroid and stellar palettes to the existing panoramic optical

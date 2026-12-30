@@ -382,6 +382,8 @@ The online HUD is a set of compact context surfaces over the world, which reache
 - **Lower left:** the reported flight, the gathering with its source and progress, and what is in reach. The nearest action comes first and shows **E**. Nothing
   is shown where nothing can be done. The shortcut strip can be hidden in the settings.
 - **Top:** one first-use tip. A long one scrolls, so that it stays above the character.
+- **In the world:** a walk to a chosen spot shows a thin dashed cyan line with a dark edge and a diamond where it ends. The dashes stand still on the ground and
+  vanish as the character passes them, so nothing is animated. A chosen spot that is not the end keeps a fainter cross. None of it takes clicks.
 - **Overlays:** help, settings and leaving use `OverlayDialog`. It has the equipment shape with cyan accents and no equipment identity, and says that the world goes on.
   Help has the real keys on the left and the field manual on the right, where each topic opens on demand and a search opens what it finds.
 - **Warnings:** every open window repeats the critical conditions (`dangersOf` in `online/condition.ts`), because it covers the HUD. Milder ones stay in the HUD.

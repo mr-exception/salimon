@@ -231,6 +231,16 @@ axes of a visible frame. The [route planner](../../../core/src/movement/routing.
 has a fixed search budget, and the region plans one route per tick. `self.route`
 reports progress. A blocked route ends as `failed` where the character stands.
 
+A free spot is taken exactly. A spot inside a wall, a fixture or a closed door leads to the nearest place beside
+it, at most 2.5 m away, that has the usual clearance and can be reached. Of equally near places the one with the
+shorter walk counts, then the smaller coordinates. The planner first fills the open cells between all
+solids from the character's place, so a room behind a closed door does not count and costs no search. It plans at
+most eight places within the same budget. Without such a place, and for a free spot that cannot be reached, the walk fails.
+
+While the character walks a route, `self.way` holds the turns that are left, in order and at most 64, in the axes of
+the ground chart, of the ship or wreck in flight around the character, or of the station. The last one is where the walk ends. It belongs
+to the walk that `self.lastProcessedInputSequence` names. Only the walking player receives it, and it is never stored.
+
 `interact` names the wanted state, so a repeated request never undoes itself:
 
 - `open` and `close` operate a Scout's aft door within 1.3 m, for any character.

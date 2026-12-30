@@ -173,13 +173,50 @@ test('walking to a spot goes around the hull and through the aft door, and stops
     assert.equal(after.avatars.a.frame, state.avatars.a.frame)
   }
   refused(closed(start))
-  for (const destination of [{ shipId: 'scout', point: [1.9, 1.8] }, { shipId: 'other', point: [0, 0] },
+  for (const destination of [{ shipId: 'other', point: [0, 0] },
     { shipId: null, point: [40, -12] }, { shipId: null, point: [-30, -79.995] }]) {
     refused(world([avatar('a', outside([-30, -12]))], route(destination)))
   }
   const stopped = steps(world([avatar('a', outside([0, 0])), avatar('b', outside([5, 0]))], route({ shipId: null, point: [8, 0] })), 300)
   assert.equal(stopped.walks.a.route, 'failed')
   assert.ok(Math.abs(tangent(stopped.avatars.a.frame)[0] - 4.08) < 1e-5)
+})
+
+const wayOf = state => walking.way(state, state.avatars.a, state.walks.a)
+
+test('a chosen wall or fixture leads to the nearest legal spot, and its way is told in a visible frame', () => {
+  const start = world([avatar('a', outside([-30, 12]))], route({ shipId: 'scout', point: [1.9, 1.8] }))
+  assert.equal(wayOf(start), undefined)
+  let state = steps(start, 1)
+  const planned = wayOf(state), [last] = planned.points.slice(-1)
+  assert.deepEqual([planned.frame.kind, planned.chart], ['planet-fixed', ''])
+  // The chosen Energy Core stands at the starboard wall, so the way ends in the passage beside it.
+  near(last, [-30 + 1.9 - .4 - .46 - .04, 1.8], 1e-6)
+  let left = planned.points.length
+  while (state.walks.a.route === 'moving') {
+    const way = wayOf(state)
+    // Turns only disappear, and the end stays, also through the door.
+    assert.ok(way.points.length <= left)
+    near(way.points.at(-1), last, 1e-6)
+    left = way.points.length
+    const { frame } = state.avatars.a, [x, y] = frame.kind === 'ship-local' ? local(frame) : [9, 9]
+    if (frame.kind === 'ship-local') assert.equal(samplePhysicalSurface({ x, y, radiusM: WALK_RADIUS_M }, SCOUT_FIXTURES).collision, false)
+    state = steps(state, 1)
+  }
+  assert.equal(state.walks.a.route, 'arrived')
+  assert.equal(wayOf(state), undefined)
+  near(local(state.avatars.a.frame), [1.9 - .4 - .46 - .04, 1.8])
+
+  // Behind the closed door the same request has no legal spot nearby, and one at the hull ends outside it.
+  assert.equal(steps(closed(start), 1).walks.a.route, 'moving')
+  const outsideOnly = steps(closed(world([avatar('a', outside([-30, 12]))], route({ shipId: 'scout', point: [0, -.6] }))), 1)
+  assert.equal(outsideOnly.walks.a.route, 'failed')
+  const hull = steps(closed(start), 900)
+  assert.deepEqual([hull.walks.a.route, hull.avatars.a.frame.kind], ['arrived', 'planet-fixed'])
+  // A door that closes on the way ends it.
+  const shut = steps(closed(steps(start, 60)), 300)
+  assert.equal(shut.walks.a.route, 'failed')
+  assert.equal(wayOf(shut), undefined)
 })
 
 test('one route is planned per tick, and every waiting character gets its turn', () => {
@@ -321,7 +358,13 @@ test('two docked Scouts are one floor: people walk, collide and use doors across
 
   // A chosen spot in the other ship is reached around everything on the way, and the walk goes on after a turn of axes.
   let routed = docked([avatar('a', aboard([0, -3]))], { a: { connectionId: 'a', sequence: '1', destination: { shipId: 'other', point: [0, -3] }, route: 'planning' } })
-  for (let step = 0; step < 900 && routed.walks.a.route !== 'arrived'; step++) routed = walk(routed, fence, String(step))
+  for (let step = 0; step < 900 && routed.walks.a.route !== 'arrived'; step++) {
+    routed = walk(routed, fence, String(step))
+    // The way is told in the axes of the ship around the character, so it turns with them at the threshold.
+    const way = wayOf(routed), { supportId } = routed.avatars.a.frame
+    if (way) assert.equal(way.frame.supportId, supportId)
+    if (way) near(way.points.at(-1), supportId === 'other' ? [0, -3] : [0, 11.3 + 3])
+  }
   assert.deepEqual([routed.walks.a.route, routed.avatars.a.frame.supportId], ['arrived', 'other'])
   near(local(routed.avatars.a.frame), [0, -3])
 
@@ -402,7 +445,11 @@ test('the station is one floor with every Scout docked there: people walk, colli
 
   // A route leads from one ship through the hall into another one.
   let routed = docked([avatar('a', aboard([0, -3]))], { a: { connectionId: 'a', sequence: '1', destination: { shipId: 'other', point: [0, -3] }, route: 'planning' } })
-  for (let step = 0; step < 1800 && !['arrived', 'failed'].includes(routed.walks.a.route); step++) routed = walk(routed, fence, String(step))
+  for (let step = 0; step < 1800 && !['arrived', 'failed'].includes(routed.walks.a.route); step++) {
+    routed = walk(routed, fence, String(step))
+    const way = wayOf(routed)
+    if (way) assert.deepEqual([way.frame.supportId, way.points.length > 0], [station.id, true])
+  }
   assert.deepEqual([routed.walks.a.route, routed.avatars.a.frame.supportId], ['arrived', 'other'])
   near(local(routed.avatars.a.frame), [0, -3])
 

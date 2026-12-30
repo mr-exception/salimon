@@ -263,6 +263,20 @@ export function frameOf({ shipId }: Place, { chart, scouts }: Pick<OnlineView, '
   return shipId === null ? groundFrameOf(chart) : (shipId === station.id ? 'station:' : scouts.get(shipId)?.wreck ? 'wreck:' : 'ship:') + shipId
 }
 
+/** Where the turns of a planned walk are drawn, or nothing when this view does not show their frame. */
+export function wayOf({ self, chart, scouts }: OnlineView): { readonly space: string; readonly points: readonly Point2[] } | undefined {
+  if (!self?.way) return
+  const { frameId, points } = self.way, zone = onlineCatalog.groundFrame
+  const axes = frameId === zone ? ground.chartOf('') : frameId.startsWith(zone + ':') ? ground.chartOf(frameId.slice(zone.length + 1)) : undefined
+  const spots = points.map(point => {
+    if (!axes) return spotOf({ shipId: frameId.slice(frameId.indexOf(':') + 1), point }, scouts)
+    const there = axes.id === chart.id ? point : ground.pointOn(chart, ground.directionOf(axes, point))
+    return there && { space: GROUND, point: there }
+  })
+  const space = spots[0]?.space
+  return space !== undefined && spots.every(spot => spot?.space === space) ? { space, points: spots.map(spot => spot!.point) } : undefined
+}
+
 /** Metres to the aft door of a Scout in the same space. */
 export const doorAwayM = (scout: OnlineScout, { point }: Spot) => {
   const [x, y] = into(scout, point), [doorX, doorY] = SCOUT_POINTS.entry

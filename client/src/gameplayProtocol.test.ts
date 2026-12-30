@@ -6,7 +6,7 @@ import {
 
 test('browser and Core use the same lossless gameplay wire codec', () => {
   const snapshot = {
-    version: 21, kind: 'snapshot', tick: '90071992547409931234', epochS: 0, catalogRevision: 'world-v1',
+    version: 22, kind: 'snapshot', tick: '90071992547409931234', epochS: 0, catalogRevision: 'world-v1',
     entities: [{
       id: 'moving-scout', kind: 'ship', revision: '90071992547409931221',
       position: { frameId: 'inertial', cells: ['9900000000000000123', '-9007199254740998', '0'],
@@ -15,7 +15,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
   } as const
   assert.deepEqual(decodeGameplayMessage(encodeGameplayMessage(snapshot)), snapshot)
   const command = {
-    version: 21, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
+    version: 22, kind: 'command', sequence: '90071992547409931224', operationId: 'attempt-1',
     intent: { kind: 'interact', action: 'open', targetId: 'target-1' },
   } as const
   assert.deepEqual(decodeGameplayCommand(encodeGameplayCommand(command)), command)
@@ -104,6 +104,11 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { gathering: { targetId: 'ore' } }, { gathering: { targetId: 'ore', progress: 2 } }, { gathering: { stopped: 'tired' } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
+  const way = { frameId: 'planet:zone:zn:40:-7', points: [[1, 2.5], [-3, 4]] }
+  assert.doesNotThrow(() => decodeGameplayMessage(own({ route: 'moving', way })))
+  for (const value of [{ way }, { route: 'arrived', way }, { route: 'moving', way: { ...way, points: [] } }, { route: 'moving', way: { ...way, points: [[1]] } },
+    { route: 'moving', way: { ...way, points: [[1, '2']] } }, { route: 'moving', way: { ...way, points: Array(65).fill([0, 0]) } }, { route: 'moving', way: { ...way, characterId: 'run-2' } },
+    { route: 'moving', way: { points: way.points } }]) assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   const notebook = { marks: '1', visits: '2', markers: '0' }
   for (const value of [{ notebook }, { guidance: { markerId: 'marker:1', unavailable: true } }, { guidance: { markerId: 'marker:1', distanceM: 12.5, direction: [0, -1] } }]) {
     assert.doesNotThrow(() => decodeGameplayMessage(own(value)))
@@ -127,7 +132,7 @@ test('browser and Core use the same lossless gameplay wire codec', () => {
     { trade: { ...trade, other: { ...theirs, gear: [{ id: spareSuit.id }] } } }, { partners: 'run-2' }, { tradeEnd: { tradeId: 'trade:1', outcome: 'lost' } }]) {
     assert.throws(() => decodeGameplayMessage(own(value)), /Invalid/)
   }
-  const envelope = { version: 21, kind: 'command', sequence: '1' } as const
+  const envelope = { version: 22, kind: 'command', sequence: '1' } as const
   const enter = { ...envelope, intent: { kind: 'enter' } } as const
   const review = { ...envelope, operationId: 'review-1',
     intent: { kind: 'review-transfer', proposalId: 'proposal-1', decision: 'approve' } } as const

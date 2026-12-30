@@ -5,7 +5,7 @@ import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { Gait } from './online/gait.ts'
 import { INTERPOLATION_TICKS, SnapshotHistory } from './online/interpolation.ts'
 import { MovementPrediction, predictStep } from './online/prediction.ts'
-import { atEdge, doorsInReach, frameOf, ground, GROUND, groundFrameOf, homePlanet, onlineCatalog, placeAt, readSnapshot, spotOf, station, type OnlineView, type Place } from './online/world.ts'
+import { atEdge, doorsInReach, frameOf, ground, GROUND, groundFrameOf, homePlanet, onlineCatalog, placeAt, readSnapshot, spotOf, station, wayOf, type OnlineView, type Place } from './online/world.ts'
 
 const step = 2.4 / 60
 type Extra = Partial<Pick<VisibleEntity, 'posture' | 'door' | 'flight' | 'locker' | 'wreck'>>
@@ -177,6 +177,25 @@ test('a drawn spot leads to the Scout floor under it, and a door answers only in
   assert.deepEqual(doorsInReach({ space: GROUND, point: [-30, 6.7] }, scouts).map(({ closed }) => closed), [true])
   assert.deepEqual(doorsInReach({ space: GROUND, point: [-30, 7] }, scouts), [])
   assert.deepEqual(doorsInReach({ space: 'scout', point: [0, 5] }, scouts), [])
+})
+
+test('the way of a walk is drawn in the axes of the picture, wherever Core planned it', () => {
+  const moving = (frameId: string, ...points: Point2[]) => ({ route: 'moving', way: { frameId, points } } as const)
+  const on = (view: OnlineView) => wayOf(view)
+  assert.equal(on(snapshot(1, [me([0, 0])], 0, { route: 'arrived' })), undefined)
+  assert.deepEqual(on(snapshot(1, [me([0, 0])], 0, moving(onlineCatalog.groundFrame, [1, 2], [3, 4]))), { space: GROUND, points: [[1, 2], [3, 4]] })
+  // Another chart names the same ground.
+  const other = ground.chartOf('yp:1:0')!, there = ground.pointOn(other, ground.directionOf(ground.chartOf('')!, [5, 6]))!
+  near(on(snapshot(1, [me([0, 0])], 0, moving(groundFrameOf(other), there)))!.points[0], [5, 6], 1e-6)
+  // Two docked Scouts share the axes of the first one, and the way leads across.
+  const flight = (dockedTo: string) => ({ status: 'docked', velocity: [0, 0, 0], heading: [0, 1, 0], dockedTo } as const)
+  const docked = snapshot(1, [entity('alpha', 'ship', [0, 0], { door: 'open', flight: flight('scout') }), entity('scout', 'ship', [11.3, 0], { door: 'open', flight: flight('alpha') }),
+    me([.3, 4.6], 'ship:scout')], 0, moving('ship:scout', [.3, 5], [0, 8]))
+  const way = on(docked)!
+  assert.equal(way.space, 'alpha')
+  near(way.points[0], [-.3, 6.3])
+  near(way.points[1], [0, 3.3])
+  assert.equal(on(snapshot(1, [me([0, 0])], 0, moving('ship:gone', [1, 2]))), undefined)
 })
 
 test('a character faces where it walks, keeps walking through a late snapshot, and faces the bow at rest', () => {

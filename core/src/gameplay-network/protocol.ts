@@ -3,12 +3,13 @@ import type { ObservedRoute } from '../exploration/chart.ts'
 import { validMarkText } from '../exploration/field-marks.ts'
 import type { FieldMark, RegionVisit } from '../exploration/surface-field.ts'
 import type { Vec3 } from '../world/vector.ts'
+import { MAX_WAYPOINTS } from '../movement/routing.ts'
 import { MAX_HEALTH } from '../survival/survival.ts'
 import type { Climate } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
-export const gameplayVersion = 21
-export const gameplaySubprotocol = 'salimon.gameplay.v21'
+export const gameplayVersion = 22
+export const gameplaySubprotocol = 'salimon.gameplay.v22'
 /** Core closes a signed-in page of another version with 1008 and this reason. Every version must keep it. */
 export const unsupportedVersion = 'Unsupported version'
 export const gameplayPath = '/api/v1/gameplay'
@@ -489,6 +490,14 @@ export interface ExposureView {
   readonly harm: readonly HazardType[]
 }
 
+/** The turns that a walk still takes, in order. The last one is where it ends, which is beside the chosen spot if that is
+ * inside something solid. */
+export interface WayView {
+  /** A visible ship, wreck or station, or a ground chart, as in `walk-to`. Points can lie outside the hull that gives the axes. */
+  readonly frameId: string
+  readonly points: readonly (readonly [number, number])[]
+}
+
 export interface VisibleSnapshot {
   readonly tick: string
   /** The universe clock at this tick, in seconds from the reference epoch of the published motion. It goes on at the speed of real time. */
@@ -500,8 +509,10 @@ export interface VisibleSnapshot {
     readonly characterId: string
     /** Sequence of the latest move applied at this tick, or 0. Clients replay only later input. */
     readonly lastProcessedInputSequence: string
-    /** Progress of the latest walk-to. */
+    /** Progress of the latest walk-to, which `lastProcessedInputSequence` names. */
     readonly route?: 'planning' | 'moving' | 'arrived' | 'failed'
+    /** What is left of its way. Present only while the character walks it, and nobody else sees it. */
+    readonly way?: WayView
     readonly cargo?: CargoView
     /** Upgrades of the character's own gathering tool, when it has any. */
     readonly toolUpgrades?: readonly string[]
@@ -977,6 +988,12 @@ function validTradeEnd(value: unknown) {
   return end !== null && exact(end, ['tradeId', 'outcome']) && id(end.tradeId) && (end.outcome === 'completed' || end.outcome === 'ended')
 }
 
+function validWay(value: unknown) {
+  const way = fields(value)
+  return way !== null && exact(way, ['frameId', 'points']) && id(way.frameId) && Array.isArray(way.points) && way.points.length > 0 && way.points.length <= MAX_WAYPOINTS &&
+    way.points.every(point => Array.isArray(point) && point.length === 2 && point.every(metres))
+}
+
 function validSelf(value: unknown) {
   const self = fields(value)
   if (!self || !id(self.characterId) || !counter(self.lastProcessedInputSequence)) return false
@@ -985,7 +1002,8 @@ function validSelf(value: unknown) {
     if (!['planning', 'moving', 'arrived', 'failed'].includes(self.route as string)) return false
     expected.push('route')
   }
-  for (const [name, valid] of [['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['wreck', validWreck], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance], ['transferRequest', validTransferRequest], ['podOffer', validPodOffer], ['partners', (value: unknown) => Array.isArray(value) && value.every(id)], ['trade', validTrade], ['tradeEnd', validTradeEnd]] as const) {
+  if (Object.hasOwn(self, 'way') && self.route !== 'moving') return false
+  for (const [name, valid] of [['way', validWay], ['cargo', (cargo: unknown) => validCargo(cargo)], ['storage', validStorage], ['loot', (value: unknown) => Array.isArray(value) && value.every(validLoot)], ['wreck', validWreck], ['toolUpgrades', (value: unknown) => Array.isArray(value) && value.every(id)], ['ship', validShip], ['podId', id], ['pod', validPod], ['gathering', validGathering], ['vitals', validVitals], ['climate', validClimate], ['exposure', validExposure], ['scanner', validScanner], ['notebook', validNotebook], ['guidance', validGuidance], ['transferRequest', validTransferRequest], ['podOffer', validPodOffer], ['partners', (value: unknown) => Array.isArray(value) && value.every(id)], ['trade', validTrade], ['tradeEnd', validTradeEnd]] as const) {
     if (!Object.hasOwn(self, name)) continue
     if (!valid(self[name])) return false
     expected.push(name)

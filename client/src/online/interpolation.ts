@@ -25,11 +25,14 @@ export class SnapshotHistory {
   private views: OnlineView[] = []
   private clock = new TickClock()
   private shown = 0
+  /** The snapshot that the latest sample leads to. */
+  drawn: OnlineView | undefined
 
   reset() {
     this.views = []
     this.clock = new TickClock()
     this.shown = 0
+    this.drawn = undefined
   }
 
   /** Keep a snapshot. Returns false for one that is older than what was already received. */
@@ -53,6 +56,7 @@ export class SnapshotHistory {
     this.shown = Math.min(latest.tick, Math.max(this.shown, now - INTERPOLATION_TICKS))
     const next = this.views.findIndex(({ tick }) => tick >= this.shown)
     const to = this.views[next]!, from = this.views[next - 1] ?? to
+    this.drawn = to
     const share = to === from ? 1 : (this.shown - from.tick) / (to.tick - from.tick)
     const spots = new Map<string, Spot>()
     // Who is present follows the latest snapshot. Anyone new appears at once.

@@ -306,6 +306,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const markers = region.nearest(world, own, distanceM, Object.values(world.markers), maxVisible)
       const held = world.walks[own.runId]
       const walk = held?.connectionId === connectionId ? held : undefined
+      const way = walk && region.way(world, own, walk)
       const scanning = region.scannerInUse(own)
       const { pulsedAt = '0', contacts = [] } = scanning === undefined ? {} : region.scanner.contacts(world, scanning) ?? {}
       const seen = [
@@ -339,7 +340,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const tool = gathering.progress(world, own.runId), offer = offerOf(world, fence, own.runId)
       const trade = tradeView(world, own.runId), tradeEnd = world.tradeEnds[own.runId], others = partners(world, fence, own)
       return { snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
-        lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }),
+        lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }), ...(way && { way: { frameId: frameId(way.frame) + (way.chart ? ':' + way.chart : ''), points: way.points } }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
           storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world, region.scanner.contactId) }), ...(assigned && { podId: assigned.podId }), ...(pod && { pod }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(container => lootView(container, wreck ?? region.lifetimes.ofLoot(container))) }), ...(wreck && { wreck }),
         ...(own.vitals && { vitals: { health: own.vitals.health, hunger: own.vitals.hunger / METER, fatigue: own.vitals.fatigue / METER } }),

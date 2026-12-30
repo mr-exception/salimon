@@ -127,7 +127,7 @@ export function OnlineWorld({ origin, session, onMenu }: WorldProps) {
       <h1 className="top-down-sr-only">Salimon online</h1>
       <section className="top-down-stage" inert={!live}>
         {client && frame && <OnlineScene frame={frame} notebook={client.notebook} nowMs={shown.nowMs} quality={graphics.quality} reducedMotion={player.reducedMotion}
-          destination={online?.destination} onGround={spot => {
+          walk={online?.walk} onGround={spot => {
             if (!online || !live || !frame || frame.own.posture === 'seated') return
             input.clear()
             client?.requests.clear()

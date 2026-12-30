@@ -38,7 +38,8 @@ export function openStation({ version, id, orbit, spin, hall, ports }: StationPu
   const { up, along } = orbit, axis = normal(cross(up, along))
   const orbitM = radiusM + orbit.altitudeM, rate = Math.sqrt(muM3PerS2 / orbitM ** 3), spinRadPerS = spin.degreesPerS * Math.PI / 180
   return {
-    id, hall, ports,
+    id, hall, ports, orbitM,
+    periodS: 2 * Math.PI / rate,
     /** From the centre to the outside of an opening, which is where a Scout docks. */
     portM: hall.halfM + hall.wallM,
     poseAt(epochS: number): StationPose {

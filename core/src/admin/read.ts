@@ -67,8 +67,14 @@ export async function readPage(db: AdminDatabase, collection: string, { limit, s
     .sort(unique ? { [field]: direction } : { [field]: direction, _id: direction }).limit(limit + 1).project<Doc>(projection([...fields, field])).toArray()
   const items = found.slice(0, limit), last = items.at(-1)
   if (found.length <= limit || !last) return { items, nextCursor: null }
-  const value = last[field]
-  return { items, nextCursor: Buffer.from(JSON.stringify(value instanceof Date ? [question, 'd', +value, last._id] : [question, 'v', value, last._id])).toString('base64url') }
+  return { items, nextCursor: cursorAt(question, last[field], last._id) }
+}
+const cursorAt = (question: string, value: unknown, id: string) => Buffer.from(JSON.stringify(value instanceof Date ? [question, 'd', +value, id] : [question, 'v', value, id])).toString('base64url')
+
+/** One page of records that Core has in memory, sorted by their IDs. */
+export function pageOf<Item extends { readonly id: string }>(all: readonly Item[], { limit, after, question }: ListQuery<string>) {
+  const rest = all.filter(({ id }) => !after || id > after[1]).sort((a, b) => a.id < b.id ? -1 : 1), items = rest.slice(0, limit), last = items.at(-1)
+  return { items, nextCursor: rest.length > limit && last ? cursorAt(question, last.id, last.id) : null }
 }
 
 /** Core asks the database only for the fields that an answer needs. */

@@ -20,7 +20,7 @@ import { ScatterStone } from '../rendering/SurfaceScatter.tsx'
 import { ExteriorShadows, InteriorContactShadow, ScoutLighting } from '../rendering/WorldLighting.tsx'
 import { groundStones, stoneCells } from './groundArt.ts'
 import type { Notebook } from './notebook.ts'
-import type { OnlineFrame, ShownCharacter } from './session.ts'
+import type { OnlineFrame, ShownCharacter, ShownWalk } from './session.ts'
 import { dockedPorts, GROUND, ground, spotOf, station, type OnlineObject, type OnlineScout, type Spot } from './world.ts'
 
 type SpriteRequest = Parameters<typeof useWorldSprites>[0][number]
@@ -121,10 +121,51 @@ function characterRequest({ posture }: ShownCharacter, dynamicShadow: boolean): 
     character: characterArt(undefined, false, posture === 'seated' ? 'seated' : 'standing', dynamicShadow) }
 }
 
+/** The line starts at the edge of the character, not on top of it. */
+const lineGapM = .5
+/** The way that is left, from its end to the character. Its dashes keep their places on the ground while the character walks along it. */
+function wayLine(from: Point2, points: readonly Point2[]): string {
+  const line = [...points]
+  let last = from, gapM = lineGapM
+  while (line.length) {
+    const [x, y] = minus(line[0]!, last), lengthM = Math.hypot(x, y)
+    if (lengthM > gapM) {
+      line.unshift([last[0] + x * gapM / lengthM, last[1] + y * gapM / lengthM])
+      break
+    }
+    gapM -= lengthM
+    last = line.shift()!
+  }
+  return line.length ? 'M' + line.reverse().map(point => point.map(value => value.toFixed(3)).join(' ')).join('L') : ''
+}
+
+/** Where the character walks: Core's way with its end, and the chosen spot while that is only a wish or lies inside something solid. */
+function WalkCue({ walk: { requested, way }, own, scale }: { walk: ShownWalk; own: Spot; scale: number }) {
+  const { space } = own, end = way?.space === space ? way.points.at(-1) : undefined
+  const line = end && wayLine(own.point, way!.points), dash = `${7 / scale} ${7 / scale}`
+  return <g data-layer="walk" pointerEvents="none" fill="none">
+    {end && <g data-way={way!.points.length} strokeLinecap="round" strokeLinejoin="round">
+      <path d={line} stroke="#162227" strokeWidth={5 / scale} strokeDasharray={dash} />
+      <path d={line} stroke="var(--ui-active)" strokeWidth={2 / scale} strokeDasharray={dash} />
+    </g>}
+    {requested.space === space && (!way || way.beside) && <g data-requested="" className="command-requested" stroke="var(--ui-text)" strokeWidth="2"
+      transform={`${at(requested.point)} scale(${1 / scale})`}>
+      <title>Chosen spot</title>
+      <path stroke="#162227" strokeWidth="5" d="M-5-5L5 5M5-5L-5 5" />
+      <path d="M-5-5L5 5M5-5L-5 5" />
+    </g>}
+    {end && <g className="command-destination" data-destination="" stroke="var(--ui-active)" strokeWidth="2" transform={`${at(end)} scale(${1 / scale})`}>
+      <title>Walking destination</title>
+      <path stroke="#162227" strokeWidth="5" d="M0-10L10 0L0 10L-10 0Z" />
+      <path d="M0-10L10 0L0 10L-10 0Z" />
+    </g>}
+  </g>
+}
+
 /** The shared world around the player's character. Core owns everything shown here. */
-export function OnlineScene({ frame: { view, characters, own }, quality, reducedMotion, nowMs, destination, notebook, onGround }: {
+export function OnlineScene({ frame: { view, characters, own }, quality, reducedMotion, nowMs, walk, notebook, onGround }: {
   frame: OnlineFrame; notebook: Notebook; quality: WorldQuality; reducedMotion: boolean; nowMs: number
-  destination: Spot | undefined; onGround(spot: Spot): void
+  walk: ShownWalk | undefined; onGround(spot: Spot): void
 }) {
   const notes = useSyncExternalStore(notebook.subscribe, notebook.state)
   const viewport = useRef<SVGSVGElement>(null)
@@ -260,12 +301,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
           <ScoutFittings artwork={steadyArtwork} faded={fadedIn(scout)} occupied={occupied(scout)} powered={!scout.wreck} lighting={quality.lighting} />
         </g>)}
         {drawPeople(resting)}
-        {destination?.space === space && <g className="command-destination" data-destination="" pointerEvents="none" fill="none" stroke="var(--ui-active)" strokeWidth="2"
-          transform={`${at(destination.point)} scale(${1 / scale})`}>
-          <title>Walking destination</title>
-          <path stroke="#162227" strokeWidth="5" d="M0-10L10 0L0 10L-10 0Z" />
-          <path d="M0-10L10 0L0 10L-10 0Z" />
-        </g>}
+        {walk && <WalkCue walk={walk} own={own.spot} scale={scale} />}
       </g>
     </svg>
   </>

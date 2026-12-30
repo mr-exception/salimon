@@ -34,12 +34,13 @@ Do not intercept clicks/wheel over HUD, inventory, dialog, editable field or bro
 ## Ground movement / navigation
 
 1. Convert the pointer from viewport/SVG coordinates through the **current 2D camera transform** into the proper ship-local or planet-fixed point. Zoom, pan, resize and device pixel ratio must not corrupt targeting.
-2. Reject blocked/out-of-world destinations with comprehensible feedback. If a nearest valid approach point is substituted, visibly distinguish it from the requested point and ensure it is genuinely reachable.
+2. Take a free, reachable point exactly. A click inside solid geometry (wall, hull, fixture, closed door) leads to the nearest genuinely reachable point beside it, ranked by distance to the click ([#1487](https://github.com/mr-exception/salimon/issues/1487)). Visibly distinguish that point from the requested one. Never substitute a distant point or one behind a closed door. Reject every other blocked or out-of-world destination with comprehensible feedback.
 3. Plan a collision-aware route using the existing avatar clearance and true world collision geometry (hull, walls, fixtures, door, terrain). Route around obstacles; never teleport, tunnel, pass through closed doors, or create a second collision authority.
 4. Follow waypoints on deterministic fixed steps, with stable arrival tolerance and no jitter at corners. Replan or fail safely when a dynamic obstacle/door changes. Prevent unbounded replan loops and stuck movement.
 5. Clicking another ground point replaces the current command. WASD, Escape, focus/scene loss, an applicable gameplay interruption and new mutually exclusive action cancel it. A world click while a context menu is open dismisses it and commands ground movement only if it is a right-click on navigable ground.
-6. Ship-interior and planet-surface transitions use the existing doorway crossing/anchor conversion. No exterior navigation while airborne, and no navigation through a locked aft door.
-7. Persist ordinary location/checkpoints via the existing ResourceSession rules, **not** queued routes, waypoints, selected UI actions or camera offsets. Reload never resumes a pending command.
+6. While the character walks, draw a restrained dashed line from it through the remaining waypoints of the authoritative route to the destination. Traversed parts disappear. The line and its markers end with arrival, failure, a stop, a new command or a lost connection, and no client invents a path.
+7. Ship-interior and planet-surface transitions use the existing doorway crossing/anchor conversion. No exterior navigation while airborne, and no navigation through a locked aft door.
+8. Persist ordinary location/checkpoints via the existing ResourceSession rules, **not** queued routes, waypoints, selected UI actions or camera offsets. Reload never resumes a pending command.
 
 ## Context-menu behavior
 
@@ -80,7 +81,7 @@ Built-production browser/Playwright: actual right-click outdoor path around hull
 4. [#893](https://github.com/mr-exception/salimon/issues/893): unified approach/execution, depends on #890 and #892.
 5. [#894](https://github.com/mr-exception/salimon/issues/894): HUD, help, quality and end-to-end integration, depends on previous steps.
 
-Ground movement implementation and verification are described in the [client guide](../../../client/README.md#right-click-ground-movement-890). The [camera guide](../../../client/README.md#2d-camera-controls-891) documents #891. Remaining sections describe approved future behavior until their owning issues have code-backed evidence and are merged.
+The online game walks by [Core's routes](../../architecture/backend/backend-architecture.md#live-character-admission) and draws them as described in [client status](../../implementation/current-client-status.md). The rest of this section describes the offline predecessor. Its ground movement implementation and verification are described in the [client guide](../../../client/README.md#right-click-ground-movement-890). The [camera guide](../../../client/README.md#2d-camera-controls-891) documents #891. Remaining sections describe approved future behavior until their owning issues have code-backed evidence and are merged.
 
 The [context-menu guide](../../../client/README.md#object-context-menus-892) describes implemented menus and current proximity behavior.
 

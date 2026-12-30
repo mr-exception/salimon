@@ -4,9 +4,9 @@ import type { GroundChart } from '../../../core/src/world/ground.ts'
 import type { OnlineConnection } from './connection.ts'
 import { SnapshotHistory } from './interpolation.ts'
 import { correction, MovementPrediction, settle } from './prediction.ts'
-import { plus } from '../../../core/src/movement/step.ts'
+import { minus, plus } from '../../../core/src/movement/step.ts'
 import { Gait } from './gait.ts'
-import { ground, GROUND, frameOf, placeAt, spotOf, type OnlineCharacter, type OnlineView, type Spot } from './world.ts'
+import { ground, GROUND, frameOf, placeAt, spotOf, wayOf, type OnlineCharacter, type OnlineView, type Spot } from './world.ts'
 
 export interface ShownCharacter extends Pick<OnlineCharacter, 'id' | 'posture'> {
   readonly spot: Spot
@@ -23,6 +23,21 @@ export interface OnlineFrame {
   readonly own: ShownCharacter
 }
 
+/** A walk to a chosen spot, from the request until it ends. */
+export interface ShownWalk {
+  readonly requested: Spot
+  /** Core's way there, once it is planned. */
+  readonly way?: {
+    readonly space: string
+    /** The turns that are left. The last one is where the walk ends. */
+    readonly points: readonly Point2[]
+    /** It ends beside the requested spot, which is inside something solid. */
+    readonly beside: boolean
+  }
+}
+
+/** Rounding between two charts moves a spot less than this. */
+const sameSpotM = .02
 const maxStepsPerFrame = 15
 
 /** Combines the connection with prediction for the player's own character and interpolation for everyone else. */
@@ -84,12 +99,19 @@ export class OnlineSession {
     return route === 'planning' || route === 'moving'
   }
 
-  /** Where the character is walking to, from the request until the route ends. */
-  get destination() {
+  /** The walk that the player asked for last, until it ends. Another walk's way is never shown for it. */
+  get walk(): ShownWalk | undefined {
     const { target, seen } = this
     if (!target || !seen?.self) return
     const answered = Number(seen.self.lastProcessedInputSequence) >= target.sequence
-    return !answered || this.routing ? target.spot : undefined
+    if (answered && !this.routing) return
+    const { spot: requested, sequence } = target
+    // The character is drawn a little in the past, so its way comes from the same moment.
+    for (const view of [this.history.drawn, seen]) {
+      const way = Number(view?.self?.lastProcessedInputSequence) === sequence ? wayOf(view!) : undefined
+      if (way) return { requested, way: { ...way, beside: Math.hypot(...minus(way.points.at(-1)!, requested.point)) > sameSpotM } }
+    }
+    return { requested }
   }
 
   walkTo(spot: Spot) {

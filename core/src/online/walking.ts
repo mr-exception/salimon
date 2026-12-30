@@ -209,6 +209,21 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
   return {
     rise,
 
+    /** What is left of a planned walk, in the axes of the ship, wreck or station around the character, or of the ground. */
+    way(world: World, { frame }: Avatar, { route, waypoints, chart }: Walk): { readonly frame: Pick<LifecycleFrame, 'kind' | 'regionId' | 'supportId'>; readonly chart?: string; readonly points: readonly Point2[] } | undefined {
+      if (route !== 'moving' || !waypoints?.length || chart === undefined) return
+      const hull = hullOf(world, frame)
+      // A ship that docked or left meanwhile ends the walk at the next step.
+      if ((chart === DECK) !== !!(mooring(hull) || inHall(frame))) return
+      if (chart === DECK) return { frame: aboard(station.id, [0, 0], 'station-local'), points: waypoints }
+      const axes = ground.chartOf(chart)
+      if (!axes) return
+      if (!hull?.flight) return { frame: { kind: 'planet-fixed', regionId, supportId: planetId }, chart, points: waypoints }
+      // Aboard a ship in flight the way was planned around the site that it left.
+      const origin = ground.pointOn(axes, hull.frame.position)
+      return origin && { frame, points: waypoints.map(point => minus(point, origin)) }
+    },
+
     /** Characters, Scouts and wrecks within a distance of one character, inside or outside any hull.
      * Whatever holds a listed character or thing is always listed, so every frame can be resolved. */
     nearby<Fixed extends { readonly frame: LifecycleFrame }>(world: World, fence: number, viewer: Avatar, distanceM: number,

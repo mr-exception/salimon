@@ -20,7 +20,7 @@ class FakeSocket {
   send(text: string) { this.sent.push(decodeGameplayCommand(text)) }
   close() { this.closed = true }
   raw(data: string) { this.onmessage?.call(this as unknown as WebSocket, { data } as MessageEvent) }
-  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 21, ...message } as GameplayMessage)) }
+  say(message: Body<GameplayMessage>) { this.raw(encodeGameplayMessage({ version: 22, ...message } as GameplayMessage)) }
   end(code: number, reason = '') { this.onclose?.call(this as unknown as WebSocket, { code, reason } as CloseEvent) }
   async answer(status: GameplayReceipt, result?: Record<string, unknown>) {
     const { sequence, operationId } = this.sent.at(-1)!
@@ -234,16 +234,45 @@ test('a chosen destination shows from the request until the route ends', async t
   online.walkTo(spot)
   const { sequence, intent } = latest().sent.at(-1)!
   assert.deepEqual(intent, { kind: 'walk-to', frameId: onlineCatalog.groundFrame, x: 3, y: 40 })
-  latest().world(103)
-  assert.deepEqual(online.destination, spot)
-  latest().world(106, { lastProcessedInputSequence: sequence, route: 'moving' })
-  assert.deepEqual(online.destination, spot)
+  const way = (...points: [number, number][]) => ({ frameId: onlineCatalog.groundFrame, points })
+  // What Core still reports about an earlier walk says nothing about this one.
+  latest().world(103, { lastProcessedInputSequence: '1', route: 'moving', way: way([-9, 40]) })
+  assert.deepEqual(online.walk, { requested: spot })
+  latest().world(105, { lastProcessedInputSequence: sequence, route: 'planning' })
+  assert.deepEqual(online.walk, { requested: spot })
+  latest().world(106, { lastProcessedInputSequence: sequence, route: 'moving', way: way([1, 42], [3, 40]) })
+  assert.deepEqual(online.walk, { requested: spot, way: { space: GROUND, points: [[1, 42], [3, 40]], beside: false } })
+  latest().world(107, { lastProcessedInputSequence: sequence, route: 'moving', way: way([3, 41]) })
+  assert.deepEqual(online.walk?.way, { space: GROUND, points: [[3, 41]], beside: true })
+  // A late snapshot does not bring the earlier turn back.
+  latest().world(106, { lastProcessedInputSequence: sequence, route: 'moving', way: way([1, 42], [3, 41]) })
+  assert.equal(online.walk?.way?.points.length, 1)
   latest().world(109, { lastProcessedInputSequence: sequence, route: 'arrived' })
-  assert.equal(online.destination, undefined)
+  assert.equal(online.walk, undefined)
+  await latest().answer('accepted')
 
   online.walkTo(spot)
+  const again = latest().sent.at(-1)!.sequence
+  latest().world(112, { lastProcessedInputSequence: again, route: 'moving', way: way([3, 40]) })
+  assert.equal(online.connection.view?.self?.way?.points.length, 1)
+  // Another click, a key, Escape, a failure and a lost connection each end it at once.
+  online.walkTo({ space: GROUND, point: [5, 40] })
+  assert.deepEqual(online.walk, { requested: { space: GROUND, point: [5, 40] } })
+  await latest().answer('accepted')
+  online.frame(1000, [0, 1])
+  assert.equal(online.walk, undefined)
+  await latest().answer('accepted')
+  online.walkTo(spot)
   online.halt()
-  assert.equal(online.destination, undefined)
+  assert.equal(online.walk, undefined)
+  await latest().answer('accepted')
+  online.walkTo(spot)
+  latest().world(115, { lastProcessedInputSequence: latest().sent.at(-1)!.sequence, route: 'failed' })
+  assert.equal(online.walk, undefined)
+  await latest().answer('accepted')
+  online.walkTo(spot)
+  latest().end(1006)
+  assert.equal(online.walk, undefined)
 })
 
 test('an exit whose answer was lost is settled before the character could enter again', async t => {

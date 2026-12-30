@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test'
 import { decodeGameplayCommand } from '../../core/src/gameplay-network/protocol.ts'
 import { SCOUT_POINTS, type Point2 } from '../../core/src/movement/scout-geometry.ts'
-import { WALK_RADIUS_M } from '../../core/src/movement/surface-physics.ts'
+import { samplePhysicalSurface, WALK_RADIUS_M } from '../../core/src/movement/surface-physics.ts'
+import { scoutSolids } from '../../core/src/movement/step.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
 import { agrees, canonical, clickGround, distance, drawn, freshWorld, join, live, localSave, network, ownId, server, status, travel, watch, type Player } from './online-world/players.ts'
 
@@ -105,6 +106,92 @@ test('AC-1 AC-3 two built clients walk one world, meet at a door and collide', a
     const kinds = new Set(sent.map(text => decodeGameplayCommand(text).intent.kind))
     expect([...kinds].filter(kind => !['enter', 'provision', 'move', 'walk-to', 'interact', 'read-notebook'].includes(kind))).toEqual([])
   }
+})
+
+test('a chosen spot shows the way there, and one inside something solid leads beside it', async ({ browser }, info) => {
+  const player = await join(browser, 'Walker', { width: 1600, height: 1000 }), guest = await join(browser, 'Onlooker', { width: 900, height: 600 })
+  const { page } = player, id = ownId(player)
+  const start = canonical(player, id), scout: Point2 = [start[0], start[1] - 14]
+  const cue = page.locator('[data-layer="walk"]'), end = cue.locator('[data-destination]'), wish = cue.locator('[data-requested]'), line = cue.locator('[data-way]')
+  const translated = async (locator: typeof end) => (await locator.getAttribute('transform'))!.match(/translate\((\S+) (\S+)\)/)!.slice(1).map(Number) as unknown as Point2
+  const solids = scoutSolids({ shipId: 'own', at: scout, closed: false })
+  const outsideSolids = ([x, y]: Point2) => !samplePhysicalSurface({ x, y, radiusM: WALK_RADIUS_M }, solids).collision
+  /** The corners of the drawn line, from its end to the character. */
+  const corners = async () => (await line.locator('path').first().getAttribute('d'))!.slice(1).split('L').map(point => point.split(' ').map(Number) as unknown as Point2)
+
+  await test.step('free ground is taken exactly', async () => {
+    const goal: Point2 = [start[0] + 6, start[1] - 7]
+    await clickGround(player, goal)
+    await expect(line).toHaveAttribute('data-way', '1')
+    await expect(wish).toHaveCount(0)
+    expect(distance(await translated(end), goal)).toBeLessThan(.05)
+    await expect(cue).toHaveCount(0)
+    expect(distance(canonical(player, id), goal)).toBeLessThan(.05)
+  })
+
+  await test.step('the Fabricator leads beside it, through the aft door', async () => {
+    const fabricator: Point2 = [scout[0] + SCOUT_POINTS.fabricator[0], scout[1] + SCOUT_POINTS.fabricator[1]]
+    await clickGround(player, fabricator)
+    await expect(end).toBeVisible()
+    await expect(wish).toBeVisible()
+    expect(distance(await translated(wish), fabricator)).toBeLessThan(.05)
+    const goal = await translated(end), planned = await corners()
+    expect(outsideSolids(goal)).toBe(true)
+    expect(distance(goal, fabricator)).toBeLessThan(1.5)
+    expect(planned.length).toBeGreaterThan(2)
+    // The line never runs through anything solid.
+    planned.slice(1).forEach((to, index) => {
+      const [x, y] = planned[index]!
+      expect(samplePhysicalSurface({ x, y, radiusM: WALK_RADIUS_M, motion: [to[0] - x, to[1] - y] }, solids).moveFraction).toBeGreaterThan(.99)
+    })
+    await page.screenshot({ path: info.outputPath('way-to-the-fabricator-1600x1000.png') })
+    expect(player.view().self!.way!.points.length).toBeGreaterThan(0)
+    // Nobody else learns where the character is going.
+    await expect(guest.page.locator('[data-layer="walk"]')).toHaveCount(0)
+    expect(guest.view().self!.way).toBeUndefined()
+    let turns = Number(await line.getAttribute('data-way')), left = Infinity
+    while (await line.count()) {
+      const now = Number(await line.getAttribute('data-way', { timeout: 500 }).catch(() => turns)), own = await drawn(player, id)
+      expect(now).toBeLessThanOrEqual(turns)
+      turns = now
+      expect(outsideSolids(own!)).toBe(true)
+      left = Math.min(left, distance(own!, goal))
+      await page.waitForTimeout(100)
+    }
+    expect(left).toBeLessThan(.6)
+    await expect(cue).toHaveCount(0)
+    await agrees(player, id)
+    expect(distance(canonical(player, id), goal)).toBeLessThan(.05)
+  })
+
+  await test.step('the way around the hull follows the wheel, and a new spot, a key and Escape each end it', async () => {
+    await clickGround(player, [scout[0] + 4.5, scout[1] + 1])
+    await expect.poll(async () => Number(await line.getAttribute('data-way'))).toBeGreaterThan(1)
+    const goal = await translated(end)
+    await page.mouse.wheel(0, 200)
+    expect(distance(await translated(end), goal)).toBeLessThan(1e-6)
+    await page.screenshot({ path: info.outputPath('way-around-the-hull-1600x1000.png') })
+    const next: Point2 = [scout[0], scout[1] + 8]
+    await clickGround(player, next)
+    await expect.poll(async () => distance(await translated(end), next)).toBeLessThan(.06)
+    await page.keyboard.press('Escape')
+    await expect(cue).toHaveCount(0)
+    await clickGround(player, next)
+    await expect(end).toBeVisible()
+    await held(player, 's', 200)
+    await expect(cue).toHaveCount(0)
+    await agrees(player, id)
+  })
+
+  await test.step('a lost connection leaves no way behind', async () => {
+    await clickGround(player, [scout[0] + 3, scout[1] + 14])
+    await expect(end).toBeVisible()
+    await server(player, false)
+    await expect(cue).toHaveCount(0)
+    await server(player, true)
+    await live(player)
+    await expect(cue).toHaveCount(0)
+  })
 })
 
 test('AC-3 edits to browser storage change nothing in the world', async ({ browser }) => {

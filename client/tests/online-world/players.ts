@@ -2,6 +2,7 @@ import { expect, test, type APIRequestContext, type Browser, type Page } from '@
 import { decodeGameplayCommand, decodeGameplayMessage, type GameplayResult } from '../../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { minus } from '../../../core/src/movement/step.ts'
+import { WALK_RADIUS_M } from '../../../core/src/movement/surface-physics.ts'
 import { RESOURCE_SAVE_KEY } from '../../src/resourceCatalog.ts'
 import { observeAudio } from '../audioCapture.ts'
 import { objectAt } from '../../src/online/objects.ts'
@@ -144,17 +145,26 @@ export function free(player: Player, spot: Point2): boolean {
     [...objects.values()].every(({ deposit, place }) => !deposit || distance(place.point, spot) >= 2)
 }
 
-/** The nearest spot where a right-click walks. On a thing, such as the doorway of a Scout, it opens the menu of that thing. */
-function besideThings(player: Player, spot: Point2): Point2 {
+/** The nearest spot where a right-click walks. On a thing, such as the doorway of a Scout, it opens the menu of that thing.
+ * One where nobody stands in the way comes first. */
+function besideThings(player: Player, from: Point2, spot: Point2): Point2 {
   const view = player.view(), plain = (point: Point2) => !objectAt(view, { space: GROUND, point })
   if (plain(spot)) return spot
+  const people = [...view.characters.values()].flatMap(({ id, place }) => {
+    const other = id === ownId(player) ? undefined : spotOf(place, view.scouts)
+    return other?.space === GROUND ? [other.point] : []
+  })
+  const passes = ([x, y]: Point2) => people.every(other => Math.max(Math.abs(x - other[0]), Math.abs(y - other[1])) > 2 * WALK_RADIUS_M + .04)
+  let blocked: Point2 | undefined
   for (let radiusM = .2; radiusM < 3; radiusM += .2) {
     for (let turn = 0; turn < 16; turn++) {
       const beside: Point2 = [spot[0] + radiusM * Math.cos(turn * Math.PI / 8), spot[1] + radiusM * Math.sin(turn * Math.PI / 8)]
-      if (plain(beside)) return beside
+      if (![[0, 0], [.1, .1], [.1, -.1], [-.1, .1], [-.1, -.1]].every(([x, y]) => plain([beside[0] + x!, beside[1] + y!]))) continue
+      if ([.25, .5, .75, 1].every(share => passes([from[0] + (beside[0] - from[0]) * share, from[1] + (beside[1] - from[1]) * share]))) return beside
+      blocked ??= beside
     }
   }
-  throw Error(`${player.name} finds only things around ${spot}`)
+  return blocked ?? spot
 }
 
 /** A click hits a spot only to the pixel. */
@@ -166,6 +176,8 @@ export async function travel(player: Player, goal: Point2) {
   let last: Point2 | undefined, stuck = 0
   // In a small window the HUD leaves room for legs of 4 m only, and a landing zone is more than 100 m wide.
   for (let leg = 0; leg < 60; leg++) {
+    // While the picture still follows the character, a click lands beside the spot that it was meant for.
+    await agrees(player, id)
     const from = canonical(player, id)
     const left = distance(from, goal)
     if (left < reachedM) return
@@ -187,7 +199,7 @@ export async function travel(player: Player, goal: Point2) {
     last = from
     // In a small window the help at the bottom covers part of the ground.
     while (distance(from, to) > 2 && !(await onScreen(player, to)).open) to = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]
-    to = besideThings(player, to)
+    to = besideThings(player, from, to)
     const round = (spot: Point2) => spot.map(value => value.toFixed(2)).join()
     const people = [...player.view().characters.values()].filter(other => other.id !== id).map(({ place }) => spotOf(place, scouts)).map(spot => spot && round(spot.point)).join(' ')
     legs.push(`from ${round(from)} to ${round(to)}, others at ${people}`)

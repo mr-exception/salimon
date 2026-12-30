@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { ClientSession, Db, Document } from 'mongodb'
+import type { ClientSession, CreateIndexesOptions, Db, Document, IndexSpecification } from 'mongodb'
+import { createIndex } from '../indexes'
 import { validatePodPower, type PodPowerState } from './pod-power'
 import { nonnegative, shipKey, shipTransaction, verifyShipTick, type LiveTick } from '../ship/ship-custody'
 import type { PodUpgrade } from '../ship/live-pod'
@@ -133,30 +134,29 @@ export interface LifecycleAuthority {
 
 const schemaId = 'character-lifecycle-v1'
 
-export async function applyLifecycleIndexes(db: Db) {
-  await db.collection('characters').createIndexes([
-    { key: { accountId: 1 }, name: 'v1_living_account', unique: true,
-      partialFilterExpression: { version: 1, status: 'alive' } },
-    { key: { accountId: 1, status: 1 }, name: 'v1_run_history' },
-  ])
-  await db.collection('spawn_bindings').createIndexes([
-    { key: { runId: 1 }, name: 'v1_active_run', unique: true, partialFilterExpression: { active: true } },
-    { key: { podId: 1 }, name: 'v1_active_pod', unique: true, partialFilterExpression: { active: true } },
-  ])
-  await db.collection('character_ship_ownership').createIndex({ runId: 1 }, { name: 'v1_owned_ship', unique: true })
-  await db.collection('pod_loss_confirmations').createIndex({ accountId: 1, actorId: 1 }, { name: 'v1_confirmation_owner' })
-  await db.collection('stasis_pods').createIndex({ shipId: 1 }, { name: 'v1_ship_modules' })
+const lifecycleIndexes: readonly [collection: string, key: IndexSpecification, options: CreateIndexesOptions][] = [
+  ['characters', { accountId: 1 }, { name: 'v1_living_account', unique: true, partialFilterExpression: { version: 1, status: 'alive' } }],
+  ['characters', { accountId: 1, status: 1 }, { name: 'v1_run_history' }],
+  ['spawn_bindings', { runId: 1 }, { name: 'v1_active_run', unique: true, partialFilterExpression: { active: true } }],
+  ['spawn_bindings', { podId: 1 }, { name: 'v1_active_pod', unique: true, partialFilterExpression: { active: true } }],
+  ['character_ship_ownership', { runId: 1 }, { name: 'v1_owned_ship', unique: true }],
+  ['pod_loss_confirmations', { accountId: 1, actorId: 1 }, { name: 'v1_confirmation_owner' }],
+  ['stasis_pods', { shipId: 1 }, { name: 'v1_ship_modules' }],
+  ['character_operation_receipts', { removeAt: 1 }, { name: 'v2_receipt_removal', expireAfterSeconds: 0 }],
+  ['safe_logout_confirmations', { runId: 1 }, { name: 'v1_logout_run' }],
+  ['transfer_invitations', { verifier: 1 }, { name: 'v1_transfer_verifier', unique: true }],
+  ['transfer_invitations', { 'proposal.hostRunId': 1, 'proposal.expiresAt': 1 }, { name: 'v1_transfer_host_proposals' }],
+]
+
+/** Additive and idempotent. Existing indexes are never dropped or changed. */
+export async function applyLifecycleIndexes(db: Db, signal?: AbortSignal) {
   for (const name of ['character_terminal_outcomes', 'character_operation_receipts', 'character_loot_outcomes',
-    'presence_records', 'ship_terminal_outcomes', 'wreck_custody']) {
+    'presence_records', 'ship_terminal_outcomes', 'wreck_custody', 'transfer_guess_limits']) {
+    signal?.throwIfAborted()
     await db.createCollection(name)
   }
-  await db.collection('character_operation_receipts').createIndex({ removeAt: 1 }, { name: 'v2_receipt_removal', expireAfterSeconds: 0 })
-  await db.collection('safe_logout_confirmations').createIndex({ runId: 1 }, { name: 'v1_logout_run' })
-  await db.collection('transfer_invitations').createIndexes([
-    { key: { verifier: 1 }, name: 'v1_transfer_verifier', unique: true },
-    { key: { 'proposal.hostRunId': 1, 'proposal.expiresAt': 1 }, name: 'v1_transfer_host_proposals' },
-  ])
-  await db.createCollection('transfer_guess_limits')
+  for (const [collection, key, options] of lifecycleIndexes) await createIndex(db.collection(collection), key, options, signal)
+  signal?.throwIfAborted()
   await db.collection<{ _id: string }>('lifecycle_schema').updateOne({ _id: schemaId },
     { $setOnInsert: { _id: schemaId } }, { upsert: true, writeConcern: shipTransaction.writeConcern })
 }

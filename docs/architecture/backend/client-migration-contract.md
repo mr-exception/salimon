@@ -180,7 +180,7 @@ Before that client is deployed for players:
 
 The [hosting guide](private-launch-hosting.md) gives the owner's steps. Order of the first activation, on a **new test database (proposed)**:
 
-1. Take a [backup and check it](backup-and-restore.md), then run `migrate:accounts` and `migrate:characters`. Both only add indexes and can run again.
+1. Take a [backup and check it](backup-and-restore.md), then run `migrate:accounts` and `migrate:characters`, or let Core [do it at its start](private-launch-hosting.md#database-indexes). Both only add indexes and can run again.
 2. Start one Core with `GAMEPLAY_ENABLED=true`. The first start fixes the universe's `epoch` in the database.
 3. Check readiness and play one journey with two accounts.
 4. Deploy the client from the same revision.

@@ -67,7 +67,7 @@ owner activation so the durable timeline and checkpoint are verified again.
 
 `GAMEPLAY_ENABLED=true` makes the entry point own the starter region and accept
 gameplay connections. It requires `AUTH_ENABLED=true`, a synchronized Chrony
-daemon and both migrations (`migrate:accounts` and `migrate:characters`). The
+daemon and both migrations (`migrate:accounts` and `migrate:characters`, or `AUTO_MIGRATE_INDEXES=true`). The
 default is `false`. Supply:
 
 - `GAMEPLAY_TRANSFER_KEY`: a base64 32-byte secret for Stasis Transfer codes.
@@ -176,8 +176,10 @@ node --env-file=.env dist/accounts/migrate.js
 
 With configuration already supplied in the environment, use
 `npm run migrate:accounts`. Run this before using the account repository.
-The additive v1 migration can be rerun and never drops indexes. Core startup
-does not perform schema changes.
+The additive migration can be rerun and never drops indexes. `npm start` performs no
+schema changes. The image's [entry point](src/hosting.ts) runs this migration and the one of characters before
+anything else if `AUTO_MIGRATE_INDEXES=true`, and [tries again](src/index-preflight.ts) when the database does not answer.
+The [hosting guide](../docs/architecture/backend/private-launch-hosting.md#database-indexes) has its rights, limits and the manual way.
 
 Core uses the MongoDB driver 7.10 and Mongoose 9, which brings its own driver 7.9. Both need
 Node.js 20.19 or newer and are tested here against MongoDB 8.0 and 9.0. Keep both drivers at
@@ -569,7 +571,8 @@ Core starts in the phases `configuration`, `gameplay_setup`, `application_setup`
 | `database_authentication_failed`, `database_permission_denied` | MongoDB rejected the login, or its role lacks a right | User, password, `authSource` and roles of this application's `MONGODB_URI` |
 | `tls_…` | The certificate or the CA file | The mounted CA file and the names in the certificate |
 | `database_not_replica_set`, `no_writable_primary` | MongoDB answered, but cannot take transactions | The replica set |
-| `database_schema_outdated` | The indexes of this version are missing | Run the [migrations](../docs/architecture/backend/private-launch-hosting.md) with the operator's account |
+| `database_schema_outdated` | The indexes of this version are missing | Set `AUTO_MIGRATE_INDEXES=true` or run the [migrations](../docs/architecture/backend/private-launch-hosting.md#database-indexes) with the operator's account |
+| `database_index_conflict`, `duplicate_key` | MongoDB refused an index, because another one is in its place or because two records share a value that must be unique | `collection` and `index` of the same record, and [what to do](../docs/architecture/backend/private-launch-hosting.md#when-it-does-not-start) |
 | `aws_credentials_missing`, `aws_credentials_rejected`, `aws_credentials_expired` | No, wrong or old AWS credentials | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` |
 | `aws_access_denied` | The identity is known but may not do this | Its IAM policy: SES sending or the SQS queue |
 | `aws_resource_missing` | The queue or configuration set does not exist in this region | `SES_SQS_QUEUE_URL`, `SES_CONFIGURATION_SET`, `AWS_REGION` |
@@ -598,7 +601,7 @@ In Coolify, open **Logs** of the application and look for the last record with `
 | Sign-in or registration fails | `core.request_failed`, `core.request_refused`, `core.captcha_refused`, `core.captcha_check_failed` | The failed dependency. `codes` are the error codes of Turnstile |
 | The mail application restarts | `core.mail_command_failed` | The `phase` that failed, the `category` and, for the configuration, the `variable` |
 | Mail does not arrive | `core.mail_delivery_failed`, `core.mail_dropped`, `core.mail_unreadable` | The outcome for one `mailId`, which is also the `outbox_id` tag in SES |
-| The container restarts | `core.crashed`, `core.process_ended`, `core.simulation_restart` | The fatal error, the signal that ended Core, or why it was restarted |
+| The container restarts | `core.index_migration_failed`, `core.crashed`, `core.process_ended`, `core.simulation_restart` | The index that could not be added, the fatal error, the signal that ended Core, or why it was restarted |
 
 ## B1 integrated validation
 

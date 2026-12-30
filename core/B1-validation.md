@@ -137,7 +137,9 @@ the immediate ingress. It is required when listening on all interfaces. The
 ingress must replace client forwarding headers, and direct access to Core must
 be restricted by the deployment. Core will accept forwarded IPs only from a
 listed immediate peer and rejects insecure auth requests. Authentication startup checks the writable replica and
-required account index definitions without applying changes.
+required account index definitions without applying changes. Only the image's
+entry point adds missing indexes before that, and only with
+[`AUTO_MIGRATE_INDEXES=true`](../docs/architecture/backend/private-launch-hosting.md#database-indexes).
 
 ### Overload limits (#1465)
 
@@ -190,8 +192,9 @@ Follow the steps below to prepare the services for [owner qualification](#owner-
    database, secrets, provider identities and allowed HTTPS origins. Verify
    immediate-peer IP configuration and real cookie, origin and callback
    behavior before staging sign-off.
-2. Apply the account index migration explicitly before enabling Core auth,
-   the worker or SNS intake. Run
+2. Apply the account index migration before enabling Core auth, the worker or
+   SNS intake. Core does it at its start with `AUTO_MIGRATE_INDEXES=true`.
+   Otherwise run
    `docker compose -f compose.staging.yml run --rm account-migrate` using
    `CORE_STAGING_MIGRATION_URI` only for this operation. Verify the additive
    indexes and rehearse restore against a disposable database.

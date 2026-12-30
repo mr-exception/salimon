@@ -165,6 +165,27 @@ changes still trigger the existing build, tests and browser smoke. Shared CI
 changes validate both. The scheduled Navigation client full suite remains
 independent of Core.
 
+## Administration
+
+The routes for the [Backoffice](../docs/architecture/backend/backoffice.md) are off by default. Its contract owns their rules. To try them locally, add the indexes with
+`npm run migrate:admin` and set these variables next to the [auth settings](B1-validation.md):
+
+| Variable | Value |
+| --- | --- |
+| `ADMIN_ENABLED` | `true`. Needs `AUTH_ENABLED=true` |
+| `ADMIN_ORIGIN` | The one HTTPS origin of the Backoffice, without a path. It must not be in `CORS_ALLOWED_ORIGINS` |
+| `ADMIN_ABUSE_KEY`, `ADMIN_CSRF_KEY`, `ADMIN_MFA_KEY` | Each its own 32 random bytes in base64, such as from `openssl rand -base64 32`. None may repeat another key of Core |
+
+Keep `ADMIN_MFA_KEY` together with the backups of the database. With another key no authenticator app and no recovery code works any more, and every member needs a reset.
+
+Staff are managed only in the container. Without a command it prints its usage:
+
+```sh
+node dist/admin/staff.js add ada super-admin
+```
+
+It prints an enrollment code once, for 30 minutes.
+
 ## Account persistence
 
 After starting the local replica set and building Core, apply the initial
@@ -177,7 +198,7 @@ node --env-file=.env dist/accounts/migrate.js
 With configuration already supplied in the environment, use
 `npm run migrate:accounts`. Run this before using the account repository.
 The additive migration can be rerun and never drops indexes. `npm start` performs no
-schema changes. The image's [entry point](src/hosting.ts) runs this migration and the one of characters before
+schema changes. The image's [entry point](src/hosting.ts) runs this migration and those of characters and staff before
 anything else if `AUTO_MIGRATE_INDEXES=true`, and [tries again](src/index-preflight.ts) when the database does not answer.
 The [hosting guide](../docs/architecture/backend/private-launch-hosting.md#database-indexes) has its rights, limits and the manual way.
 

@@ -10,7 +10,8 @@ This page owns the internal administration site of Salimon and the part of Core 
 
 - **Approved:** decided by the owner in the Backoffice roadmap of 2026-12-30 ([#1501](https://github.com/mr-exception/salimon/issues/1501) to [#1513](https://github.com/mr-exception/salimon/issues/1513)).
 - **Technical contract:** how Core and the site meet the approved scope. Defined under #1501.
-- **Proposed:** a security or privacy policy that the owner has not approved. [All of them are listed below](#proposed-policies-waiting-for-the-owner). Nothing that depends on one may be built before its approval.
+
+The [staff policies](#staff-policies-approved) are approved, too. A change to one of them needs the owner again.
 
 [Delivery status](../../STATUS.md#backend) says what is delivered. Everything else on this page is still to be built.
 
@@ -51,7 +52,7 @@ Staff are not players. No staff record refers to an account, and no field of an 
 ### Off by default
 
 `ADMIN_ENABLED` is `false` without a value. Then Core has no admin routes, and they answer 404. With `true` Core needs `AUTH_ENABLED=true`, the exact HTTPS origin, separate admin keys and the admin indexes. It refuses to
-start when one is missing or when a key repeats another one. Enabling administration never enables commands: phase 2 has a second switch, `ADMIN_COMMANDS_ENABLED`, also `false` by default.
+start when one is missing or when a key repeats another one. The [settings](../../../core/README.md#administration) are in Core's guide. Enabling administration never enables commands: phase 2 has a second switch, `ADMIN_COMMANDS_ENABLED`, also `false` by default.
 
 ## Requests (technical contract)
 
@@ -60,12 +61,13 @@ These rules hold for every route below `/api/v1/admin`:
 1. HTTPS through the trusted proxy, as for [player sign-in](backend-authentication.md#credentials-and-sessions).
 2. A present `Origin` must be the Backoffice origin. Every request that is not a `GET` needs it.
 3. A live staff session that has completed MFA. Only the sign-in and MFA steps work without one.
-4. Every request that is not a `GET` carries the CSRF token of its session, except the sign-in itself.
+4. Every request that is not a `GET` carries the CSRF token of its session in `X-CSRF-Token`. Only `auth/login` and `auth/enroll` have none, because they begin a session. Each answers with the token of the next step.
 5. The route names its permission. **A route without one is refused**, and a test walks through all routes to prove it.
 6. Core reads the staff record at each request. A disabled member, a changed role or a revoked session therefore counts at the next request.
 7. Input is an explicit DTO. Unknown fields and parameters are refused.
 8. Output is an explicit list of fields. A stored document is never returned, so a new field in the database stays invisible until somebody adds it here.
-9. Every answer has `Cache-Control: no-store` and a request ID.
+9. Every answer has `Cache-Control: no-store` and its request ID in `X-Request-Id`.
+10. A `GET` that the page sends by itself, such as a repeated refresh, carries `X-Background: 1`. It does not make the session last longer.
 
 | Status | Meaning |
 | --- | --- |
@@ -76,7 +78,7 @@ These rules hold for every route below `/api/v1/admin`:
 | 429 | Too many requests, with `Retry-After` |
 | 503 | A source that the request needs does not answer, with `Retry-After` |
 
-An error body has the status, a fixed message and the request ID. It never has a database message, a query or a value from a record.
+An error body has the status and a fixed message. It never has a database message, a query or a value from a record.
 
 ### Lists
 
@@ -118,7 +120,7 @@ All are `GET` below `/api/v1/admin`. Today's owners are real collections and mod
 
 | Route | Permission | Owner today | Never returned |
 | --- | --- | --- | --- |
-| `accounts`, `accounts/:id` | `accounts.read` | `accounts`, provider type from `auth_identities` | Password hash, deletion proof, raw provider subject. The address only as described in [P5](#proposed-policies-waiting-for-the-owner) |
+| `accounts`, `accounts/:id` | `accounts.read` | `accounts`, provider type from `auth_identities` | Password hash, deletion proof, raw provider subject. The address only as described in [P5](#staff-policies-approved) |
 | `accounts/:id/characters` | `characters.read` | `characters` | Operation receipts |
 | `accounts/:id/sessions` | `sessions.read` | `sessions`: created, last refresh, expiry, revoked | Refresh hash, family ID |
 | `characters`, `characters/:id` | `characters.read` | `characters`, `character_terminal_outcomes`, `character_ship_ownership`, `spawn_bindings` | Raw state |
@@ -131,45 +133,55 @@ All are `GET` below `/api/v1/admin`. Today's owners are real collections and mod
 | `dashboard` | `dashboard.read`, and the permission of each figure | Bounded counts of the owners above | Personal data |
 | `audit-logs` (phase 2) | `audit.read` | `admin_audit` | Secrets, request bodies |
 
-**New collections** (none exists yet): `admin_staff`, `admin_sessions`, `admin_audit`, and short-lived records for enrollment and for limits. Their indexes are added like those of [accounts](private-launch-hosting.md#database-indexes): additive,
+**Collections of the administration**: `admin_staff`, `admin_sessions`, which also holds the short-lived steps of a sign-in and an enrollment, `admin_audit` and the short-lived `admin_limits`. Their indexes are added like those of [accounts](private-launch-hosting.md#database-indexes): additive,
 repeatable, and never by dropping or changing one. An older Core ignores them, so going back needs no migration. Lists of accounts, characters and mail need further indexes on existing collections. Each arrives with the route that uses it and with a query plan as evidence.
 
 **Not available now:** a galaxy beyond the published starter system, a history of retention, deaths or resource use, and a count of players across several Cores. Do not show a number for them.
 
-`GET auth/me`, `POST auth/login`, `POST auth/mfa`, `POST auth/enroll`, `POST auth/logout` serve the staff session itself. `auth/me` returns the name, role and permissions of the session and its CSRF token. The site uses the permissions only to choose what to show. Core decides.
+### The staff session
+
+| Route | Takes | Answers |
+| --- | --- | --- |
+| `POST auth/login` | `name`, `password` | `csrf`. The cookie is good only for the second step, for five minutes |
+| `POST auth/mfa` | `code` or `recoveryCode` | `csrf` and a new cookie for the full session |
+| `POST auth/enroll` | The enrollment `code` and a new `password` | `csrf`, `name`, and the TOTP `secret` and `uri`. The member stays as it is until the next step |
+| `POST auth/enroll/confirm` | The first `code` of the app | `csrf`, a new cookie for the full session and the ten `recoveryCodes`, shown only here |
+| `GET auth/me` | | `name`, `role`, `permissions`, `recoveryCodesLeft`, `endsAt` and `csrf` |
+| `POST auth/logout` | | 204 |
+
+A wrong proof gets 401 without saying which part was wrong. Only an unacceptable new password gets 400 with its reason. The site uses the permissions only to choose what to show. Core decides. The code is in [`core/src/admin`](../../../core/src/admin/access.ts).
 
 ## Audit (technical contract)
 
 An audit event has an ID, a time, the staff member, the action, the kind and ID of the target, the outcome (`succeeded`, `denied` or `failed`) and the request ID. Phase 2 adds the reason that was entered. It never has a password, code, token, address, search text or
 the content of what was read.
 
-- Recorded: each end of a sign-in attempt, MFA, enrollment, recovery, sign-out and revocation, every refusal for a missing permission, and each [sensitive read](#proposed-policies-waiting-for-the-owner).
+- Recorded: each end of a sign-in attempt, MFA, enrollment, recovery, sign-out and revocation, every refusal for a missing permission, and each [sensitive read](#staff-policies-approved).
 - A sensitive read is recorded **before** its answer. Without the record there is no answer.
 - A command of phase 2 and its event are one transaction.
 - Nothing in the Backoffice changes or deletes an event. Only their retention removes them.
 
 ## Commands (approved boundary, phase 2)
 
-Commands stay off until the owner approves their rules in [P8](#proposed-policies-waiting-for-the-owner). Each is one route with one meaning that calls the owning B1 operation, such as [`suspendAccount`](../../../core/src/sessions/service.ts), and so announces the change to
+Commands stay off until they are built and the owner turns them on. Their rules are in [P8](#staff-policies-approved). Each is one route with one meaning that calls the owning B1 operation, such as [`suspendAccount`](../../../core/src/sessions/service.ts), and so announces the change to
 [live access](backend-authentication.md#live-access-of-connected-players-1470) before it writes. Each needs its own permission, a confirmation, a reason and an operation ID that makes a repeated request return the first outcome. Core has no reactivation today.
 
-## Proposed policies waiting for the owner
+## Staff policies (approved)
 
-**None of these is approved.** They are also in the [register of open questions](../../pending/project-qa.md#decisions-needed-for-the-integration-path). [#1503](https://github.com/mr-exception/salimon/issues/1503) needs P1 to P7 and [#1512](https://github.com/mr-exception/salimon/issues/1512) needs P8. The frame of the site
-([#1502](https://github.com/mr-exception/salimon/issues/1502)) and its tables ([#1505](https://github.com/mr-exception/salimon/issues/1505)) need none of them.
+The owner approved all of these on 2026-12-30. P1 to P7 and the roles are built in Core ([#1503](https://github.com/mr-exception/salimon/issues/1503)), except P5 and the reads in P6, which arrive with their routes. P8 belongs to phase 2 ([#1512](https://github.com/mr-exception/salimon/issues/1512)).
 
-| | Question | Proposal |
+| | Question | Rule |
 | --- | --- | --- |
-| P1 | How does the first Super Admin come into being, and how do others? | Only by a command in the Core container: `node dist/admin/staff.js add <name> <role>`. It prints a one-time enrollment code that is valid for 30 minutes. The person then chooses a password and sets up MFA. No route creates staff in phase 1 |
+| P1 | How does the first Super Admin come into being, and how do others? | Only by a command in the Core container: `node dist/admin/staff.js add <name> <role>`. It prints a one-time enrollment code that is valid for 30 minutes. The person then chooses a password and sets up MFA. No route creates staff in phase 1. The same command has `role`, `disable`, `enable` and `list` |
 | P2 | Which second factor? | An authenticator app (TOTP, six digits, 30 seconds), each code usable once, and ten single-use recovery codes. The secret is encrypted with its own key. Passkeys can follow later |
 | P3 | What if somebody loses the password or the factor? | A recovery code replaces the factor for one sign-in. For everything else a person with access to the container runs `staff.js reset <name>`, which ends all sessions and prints a new enrollment code. No recovery by mail |
 | P4 | How long does a session last? | It ends after 30 minutes without a request and after 8 hours in any case. There is no refresh token and no "remember me". Disabling a member, a new role, a reset and a new password end all of the member's sessions |
 | P5 | Who sees mail addresses? | Lists show a masked address, such as `a***@example.com`, to everybody. Operators and Super Admins can reveal one full address at a time, and each time is audited. A search needs the whole address and is also only for them |
 | P6 | Which reads are sensitive, and how long are audit events kept? | Opening an account, its sessions, or a full address, and a search by address. Events stay for 365 days. Client addresses are not stored, only a keyed digest for the limits, for at most a day |
-| P7 | Passwords and limits for staff | The [player rules](backend-authentication.md#credentials-and-sessions) for passwords. Five wrong passwords or codes in 15 minutes for one member, then a growing delay, and 20 attempts in 15 minutes for one client address. Never a permanent lock |
+| P7 | Passwords and limits for staff | The [player rules](backend-authentication.md#credentials-and-sessions) for passwords. Five wrong passwords or codes in 15 minutes for one member, then a growing delay of up to a minute, and 20 attempts in 15 minutes for one client address. Each attempt counts, and a completed sign-in clears the count of the member. Never a permanent lock |
 | P8 | The rules of commands | Operators may suspend, reactivate and revoke sessions. Only Super Admins manage staff. Each command needs a second-factor code that is at most 10 minutes old. Nobody can change their own role, and the last active Super Admin cannot be disabled or demoted |
 
-Proposed permissions of the roles, part of the same approval:
+Permissions of the roles, part of the same approval. A permission of phase 2 exists in Core only once its command does:
 
 | Permission | Viewer | Operator | Super Admin |
 | --- | --- | --- | --- |

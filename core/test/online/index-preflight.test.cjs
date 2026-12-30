@@ -77,8 +77,9 @@ test('an earlier database gets its missing indexes before the clock daemon and t
   const { start } = await entryPoint({ ...env, env: { ...env.env, AUTO_MIGRATE_INDEXES: 'true' } }, undefined, { hosting: true })
   const first = await start()
   const records = parse(first.output()).sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0)
-  assert.deepEqual(names(records).slice(0, 5), ['core.index_migration_started accounts', 'core.index_migration_completed accounts',
-    'core.index_migration_started characters', 'core.index_migration_completed characters', 'fake.chronyd_started'])
+  assert.deepEqual(names(records).slice(0, 7), ['core.index_migration_started accounts', 'core.index_migration_completed accounts',
+    'core.index_migration_started characters', 'core.index_migration_completed characters',
+    'core.index_migration_started admin', 'core.index_migration_completed admin', 'fake.chronyd_started'])
   assert.ok(names(records).includes('core.listening'))
   assert.ok((await indexes('accounts')).includes('v7_unverified_expiry'))
   assert.ok((await indexes('characters')).includes('v1_run_history'))

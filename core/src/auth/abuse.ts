@@ -5,7 +5,8 @@ import { utcClock, type Clock } from '../accounts/lifecycle'
 import type { openAccountRepository } from '../accounts/repository'
 import { hashToken } from './tokens'
 
-type Models = Awaited<ReturnType<typeof openAccountRepository>>['models']
+/** Staff have limits of their own, by the same rules. */
+type Models = Pick<Awaited<ReturnType<typeof openAccountRepository>>['models'], 'limits' | 'events'>
 const minute = 60_000
 const hour = 60 * minute
 

@@ -27,7 +27,7 @@ services:
       HOST: 0.0.0.0
       PORT: "3000"
       HEALTH_LOG_SECONDS: ${HEALTH_LOG_SECONDS:-60}
-      # With `true` Core adds missing indexes at its start with its own database user, and account-migrate and character-migrate are not needed.
+      # With `true` Core adds missing indexes at its start with its own database user, and account-migrate, character-migrate and admin-migrate are not needed.
       AUTO_MIGRATE_INDEXES: ${AUTO_MIGRATE_INDEXES:-false}
       AUTH_ENABLED: ${AUTH_ENABLED:-false}
       AUTH_TRUSTED_PROXY_IPS: ${AUTH_TRUSTED_PROXY_IPS:-}
@@ -50,6 +50,11 @@ services:
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       TERMS_VERSION: ${TERMS_VERSION:-}
       PRIVACY_POLICY_VERSION: ${PRIVACY_POLICY_VERSION:-}
+      ADMIN_ENABLED: ${ADMIN_ENABLED:-false}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-}
+      ADMIN_ABUSE_KEY: ${ADMIN_ABUSE_KEY:-}
+      ADMIN_CSRF_KEY: ${ADMIN_CSRF_KEY:-}
+      ADMIN_MFA_KEY: ${ADMIN_MFA_KEY:-}
       GAMEPLAY_ENABLED: ${GAMEPLAY_ENABLED:-false}
       GAMEPLAY_TRANSFER_KEY: ${GAMEPLAY_TRANSFER_KEY:-}
       GAMEPLAY_SETTINGS: ${GAMEPLAY_SETTINGS:-}
@@ -119,6 +124,14 @@ services:
     <<: *staging-image
     profiles: [operations]
     command: ["node", "dist/characters/migrate.js"]
+    environment:
+      <<: *staging-database
+      MONGODB_URI: ${CORE_STAGING_MIGRATION_URI:-}
+
+  admin-migrate:
+    <<: *staging-image
+    profiles: [operations]
+    command: ["node", "dist/admin/migrate.js"]
     environment:
       <<: *staging-database
       MONGODB_URI: ${CORE_STAGING_MIGRATION_URI:-}

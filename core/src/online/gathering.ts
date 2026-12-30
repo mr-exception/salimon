@@ -1,7 +1,7 @@
 import type { LifecycleFrame } from '../characters/run-persistence'
 import { RESOURCE_CATALOG, WHOLE_ITEM_CATALOG } from '../crafting/catalog'
-import { TOOL_UPGRADES } from '../crafting/gear-recipes'
-import { BASE_MINING_WORK, extractionWork, gatherItem, GATHERING_REACH_M } from '../crafting/resourceGathering'
+import { gatheringWork } from '../crafting/gear-recipes'
+import { extractionWork, gatherItem, GATHERING_REACH_M } from '../crafting/resourceGathering'
 import type { CountedSource } from '../crafting/resourceInventory'
 import { GATHERING_TOOL_ID } from '../crafting/scoutFabricator'
 import { depositItems, holdsTool, type Deposit } from '../ship/item-custody'
@@ -23,10 +23,8 @@ export function openGathering(published: readonly PlacedDeposit[]) {
   const required = (state: OnlineState, deposit: Deposit) => extractionWork(source(state, deposit))
   const worked = (state: OnlineState, runId: string, depositId: string) => state.deposits[depositId]?.work[runId] ?? 0
 
-  /** Tiredness slows work, rounded down to whole units. */
   const workPerTick = ({ cargo }: OnlineState, avatar: Avatar) =>
-    Math.floor((TOOL_UPGRADES[(cargo[avatar.runId]?.toolUpgrades?.length ?? 0) - 1]?.workUnitsPerTick ?? BASE_MINING_WORK) *
-      abilities(avatar).miningUnits / BASE_MINING_WORK)
+    gatheringWork(cargo[avatar.runId]?.toolUpgrades?.length ?? 0, abilities(avatar).miningUnits)
 
   function reaches(avatar: Avatar, deposit: PlacedDeposit) {
     const { frame } = avatar

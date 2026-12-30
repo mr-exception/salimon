@@ -12,7 +12,7 @@ This page owns the internal administration site of Salimon and the part of Core 
 - **Technical contract:** how Core and the site meet the approved scope. Defined under #1501.
 - **Proposed:** a security or privacy policy that the owner has not approved. [All of them are listed below](#proposed-policies-waiting-for-the-owner). Nothing that depends on one may be built before its approval.
 
-**Nothing on this page is delivered yet.** [Delivery status](../../STATUS.md#backend) says what is.
+[Delivery status](../../STATUS.md#backend) says what is delivered. Everything else on this page is still to be built.
 
 Companions: [B1 accounts](backend-authentication.md), [architecture](backend-architecture.md), [persistence](backend-persistence-recovery.md), [hosting](private-launch-hosting.md).
 

@@ -35,6 +35,7 @@ Open http://localhost:8080 (override with `SALIMON_PORT=3000`). Stop with `docke
 
 - `client/`: React/TypeScript browser, domain and rendering, tests.
 - `core/`: NestJS/TypeScript game server; see [B1 configuration](docs/architecture/backend/backend-b1-configuration.md).
+- `backoffice/`: internal administration site for staff; see [its setup](backoffice/README.md).
 - `docs/`: categorized knowledge base; start at [the index](docs/README.md).
 - `AGENTS.md`: mandatory retrieval and independent review instructions.
 - `art/`: current art sources and reference assets.

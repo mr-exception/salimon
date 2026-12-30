@@ -88,7 +88,7 @@ An error body has the status, a fixed message and the request ID. It never has a
 
 ### Freshness
 
-A value that can be old says where it comes from and when it was read: `{ source, observedAt }`.
+A value that can be old says where it comes from and when it was read.
 
 | `source` | Meaning |
 | --- | --- |
@@ -96,6 +96,8 @@ A value that can be old says where it comes from and when it was read: `{ source
 | `durable` | The current committed record |
 | `checkpoint` | The last stored physical state. Always shown with its time |
 | `catalog` | The verified publication that Core loaded |
+
+Such a value is one of `{ state: 'known', value, source, observedAt }`, `{ state: 'unknown' }`, when Core has no evidence of it, and `{ state: 'unavailable' }`, when its source does not answer now.
 
 What is missing is `unknown` or `unavailable`, never zero, empty or an old value without its time. Admin code reads a copy that the region owner offers. It never holds the tick, takes the owner's lease or decodes a checkpoint itself.
 

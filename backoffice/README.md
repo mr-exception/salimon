@@ -62,5 +62,10 @@ export default function ThingsPage() {
 }
 ```
 
+**A list** is one [`defineList`](src/shared/list/list.tsx) outside of the component and `<EntityList list={…} />` inside. The definition names the path, the fields of a row, the columns, the filters and the sorts that Core offers.
+Core filters, sorts and divides. The page holds only the rows of one page, and its address holds the question, so it can be shared and reloaded. A field that the definition does not name is dropped.
+[`EntityDetail`](src/shared/detail/index.tsx) and `Fields` do the same for one record. Use `Id`, `Time`, `Missing`, `ReadingValue` and `quantity` for the values. The [test page](tests/fixture/main.tsx) shows all of them together, with
+made-up records. It is built only for the browser tests.
+
 **The API client** checks each answer against its schema, stops a request that nobody waits for, and turns every failure into an [`ApiError`](src/shared/api/error.ts) with a fixed text. Only temporary failures are tried again,
 at most twice, and never sooner than Core asks. The session is a cookie that scripts cannot read, so never store or pass a token.

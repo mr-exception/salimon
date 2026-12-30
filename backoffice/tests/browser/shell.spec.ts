@@ -75,5 +75,7 @@ test('the built files hold the address of Core and no other variable', ({}, { pr
   const files = globSync('dist/**/*.{js,html,css}').map(file => readFileSync(file, 'utf8')).join('')
   expect(files).toContain('https://core.example.test')
   expect(files).not.toContain('must-not-be-built-in')
+  // The example records of the tests stay in the tests.
+  expect(files).not.toMatch(/fixture|Start of the name/i)
   expect(globSync('dist/**/*.map')).toEqual([])
 })

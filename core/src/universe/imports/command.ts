@@ -3,15 +3,17 @@ import { MongoClient } from 'mongodb'
 import { loadConfig } from '../../config'
 import { logCommandFailure } from '../../log'
 import type { Adapter } from './adapter'
+import { exoplanetAdapter } from './exoplanets'
 import { gaiaAdapter } from './gaia'
+import { horizonsAdapter } from './horizons'
 import { universeImports, type ImportJob } from './jobs'
 
-export const adapters = [gaiaAdapter] as unknown as readonly Adapter<never>[]
+export const adapters = [gaiaAdapter, exoplanetAdapter, horizonsAdapter] as unknown as readonly Adapter<never>[]
 
 /** What an operator has to record about an import. */
-export const importReport = ({ _id, adapter, parameters, status, rows, expected, bytes, pages, attempts, lastFailure, nextAttemptAt, result, createdAt, updatedAt }: ImportJob) => {
+export const importReport = ({ _id, adapter, parameters, base, status, rows, expected, bytes, pages, attempts, lastFailure, nextAttemptAt, result, createdAt, updatedAt }: ImportJob) => {
   const seconds = (updatedAt.getTime() - createdAt.getTime()) / 1000
-  return { name: _id, adapter, parameters, status, rows, expected, pages: pages.length, artifacts: pages.map(({ artifact }) => artifact), bytes, seconds, rowsPerSecond: seconds > 0 ? Math.round(rows / seconds) : null, attempts, lastFailure, nextAttemptAt, result }
+  return { name: _id, adapter, parameters, base, status, rows, expected, pages: pages.length, artifacts: pages.map(({ artifact }) => artifact), bytes, seconds, rowsPerSecond: seconds > 0 ? Math.round(rows / seconds) : null, attempts, lastFailure, nextAttemptAt, result }
 }
 
 async function main() {

@@ -12,13 +12,15 @@ export type BodyKind = typeof kinds[number]
 /** The unit belongs to the name, so that no value travels without it. */
 export const quantityNames = ['massKg', 'minimumMassKg', 'radiusM', 'temperatureK', 'luminosityW', 'ageS', 'metallicityDex', 'surfacePressurePa', 'apparentMagnitudeG', 'distanceM',
   // What is known of an orbit when its plane or its phase is not.
-  'semiMajorAxisM', 'orbitalPeriodS', 'eccentricity', 'inclinationRad', 'periapsisArgumentRad',
+  'semiMajorAxisM', 'orbitalPeriodS', 'eccentricity', 'inclinationRad', 'periapsisArgumentRad', 'periapsisTimeJd',
+  // The star in the same published solution. It is kept with the planet, because another paper can give the same star another mass.
+  'hostMassKg', 'hostRadiusM',
   // What a telescope measured, at the epoch of its release.
   'rightAscensionDeg', 'declinationDeg', 'parallaxMas', 'properMotionRaMasPerYr', 'properMotionDecMasPerYr', 'radialVelocityMps'] as const
 export type QuantityName = typeof quantityNames[number]
 const signed = new Set<QuantityName>(['metallicityDex', 'apparentMagnitudeG', 'periapsisArgumentRad',
   'declinationDeg', 'parallaxMas', 'properMotionRaMasPerYr', 'properMotionDecMasPerYr', 'radialVelocityMps'])
-const positive = new Set<QuantityName>(['massKg', 'minimumMassKg', 'radiusM', 'distanceM', 'semiMajorAxisM', 'orbitalPeriodS'])
+const positive = new Set<QuantityName>(['massKg', 'minimumMassKg', 'radiusM', 'distanceM', 'semiMajorAxisM', 'orbitalPeriodS', 'periapsisTimeJd', 'hostMassKg', 'hostRadiusM'])
 
 export interface Quantity {
   readonly value: number

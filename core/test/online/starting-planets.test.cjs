@@ -177,6 +177,10 @@ test('a stopped database gets the new planets and keeps everything, and loses th
   // A Core that may run one region says so instead of starting a part of the universe.
   await assert.rejects(openConfiguredGameplay(world.config, { AUTH_ENABLED: 'true', GAMEPLAY_ENABLED: 'true', GAMEPLAY_TRANSFER_KEY: world.transferKey.toString('base64'),
     GAMEPLAY_SETTINGS: JSON.stringify(settings) }), ({ variable }) => variable === 'GAMEPLAY_SETTINGS.simulation.regions')
+  // Nor does it open a planet that the database does not have.
+  await assert.rejects(openConfiguredGameplay(world.config, { AUTH_ENABLED: 'true', GAMEPLAY_ENABLED: 'true', GAMEPLAY_TRANSFER_KEY: world.transferKey.toString('base64'),
+    GAMEPLAY_SETTINGS: JSON.stringify({ ...settings, simulation: { ...settings.simulation, regions: 4 }, startingRegions: ['starter-s000002-p00'] }) }),
+  ({ variable }) => variable === 'GAMEPLAY_SETTINGS.startingRegions')
   // Core with one planet cannot open it any more.
   await assert.rejects(world.start(), /timeline unavailable/)
 

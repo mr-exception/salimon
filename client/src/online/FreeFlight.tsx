@@ -9,6 +9,7 @@ import { Button } from '../ui/primitives.tsx'
 import { momentAt } from './cockpitWorld.ts'
 import { axisNames, describe, draftOf, emptyQueue, endText, heights, outdated, planOf, programOf, refusalText, seenFrom, span, startOf, type FreeDraft, type FreeKind, type FreePlan } from './freeFlight.ts'
 import { meetable, MeetingTargets } from './MeetingTargets.tsx'
+import type { PublishedWorld } from './worlds.ts'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
 import { clockTime, duration } from './time.ts'
 
@@ -120,7 +121,7 @@ export function FreePrograms({ state, requests, aim: { draft, setDraft, plannedF
     </>}
     {draft.kind === 'coast' && <div className="cockpit-fields"><Entry label="Minutes" value={draft.coastMin} onChange={coastMin => change({ coastMin })} /></div>}
     {draft.kind === 'capture' && <p>The Scout returns to the round default orbit. From there it can land or meet someone.</p>}
-    <Present flight={flight} kind={framed ? draft.frame : 'orbit'} target={target} />
+    <Present world={scout!.world} flight={flight} kind={framed ? draft.frame : 'orbit'} target={target} />
     <Choices label="Start" choices={starts} chosen={draft.start} onChoice={start => change({ start })} />
     {draft.start === 'later' && <><div className="cockpit-fields"><Entry label="Minutes from now" value={draft.startMin} onChange={startMin => change({ startMin })} /></div>
       {typeof start !== 'string' && <p>{`Not before ${atTick(state, Number(start.when))}.`}</p>}</>}
@@ -147,8 +148,8 @@ function Vector({ label, kind, value, onChange, children }: { label: string; kin
 
 const signed = (value: number, text: string) => value < 0 ? '−' + text.replace('-', '') : text
 /** What the last report says, along the same axes. */
-function Present({ flight, kind, target }: { flight: Parameters<typeof seenFrom>[1]; kind: FreeFlightFrame['kind']; target: Parameters<typeof seenFrom>[2] }) {
-  const now = seenFrom(kind, flight, target)
+function Present({ world: { planet }, flight, kind, target }: { world: PublishedWorld; flight: Parameters<typeof seenFrom>[1]; kind: FreeFlightFrame['kind']; target: Parameters<typeof seenFrom>[2] }) {
+  const now = seenFrom(kind, flight, target, planet)
   if (!now) return null
   const row = (vector: Vec3, text: (value: number) => string) => axisNames[kind].map(([name], axis) => `${name} ${signed(vector[axis]!, text(vector[axis]!))}`).join(' · ')
   return <dl className="flight-plan" aria-label="Now">
@@ -158,7 +159,7 @@ function Present({ flight, kind, target }: { flight: Parameters<typeof seenFrom>
 }
 
 function Forecast({ plan: { when, forecast }, state, title, children }: { plan: FreePlan; state: PanelState; title: string; children: ReactNode }) {
-  const { startTick, seconds, energyJ, reserveJ, returnJ, freeJ, thrusterWear, ended, path, lap } = forecast, start = Number(startTick)
+  const { startTick, seconds, energyJ, reserveJ, returnJ, freeJ, thrusterWear, ended, path, lap } = forecast, { planet } = state.scout!.world, start = Number(startTick)
   return <section aria-label="Planned program" className="cockpit-forecast">
     <h4>{title}</h4>
     <dl className="flight-plan">
@@ -168,8 +169,8 @@ function Forecast({ plan: { when, forecast }, state, title, children }: { plan: 
       <div><dt>Set aside with margin</dt><dd>{formatEnergy(reserveJ)} of {formatEnergy(freeJ)} free</dd></div>
       <div><dt>Kept for the way back</dt><dd>{formatEnergy(returnJ)}</dd></div>
       <div><dt>Thruster wear</dt><dd>{Math.ceil(thrusterWear)} points</dd></div>
-      <div><dt>Height on the way</dt><dd>{heights(path)}</dd></div>
-      <div><dt>Height during the lap after it</dt><dd>{heights(lap)}</dd></div>
+      <div><dt>Height on the way</dt><dd>{heights(path, planet)}</dd></div>
+      <div><dt>Height during the lap after it</dt><dd>{heights(lap, planet)}</dd></div>
     </dl>
     {ended === 'limits' && <StatusMessage priority="status">{`It stops early, at the limits of free flight, after ${duration(seconds)}. Then the rest of the queue waits for you.`}</StatusMessage>}
     <p>This is what the server expects now. It checks everything again when the program starts.</p>

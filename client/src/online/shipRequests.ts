@@ -18,6 +18,7 @@ export interface RequestProgress {
 export interface PanelState extends RequestProgress {
   readonly self: OwnState | undefined
   readonly clock: PanelServer['clock']
+  readonly world: PanelServer['world']
   readonly scout: PanelServer['scout']
   readonly ground: PanelServer['ground']
   readonly partners: PanelServer['partners']
@@ -276,9 +277,9 @@ export class ShipRequests {
   }
 
   #read(): PanelState {
-    const { self, clock, scout, ground, partners, binding, live } = this.#server
+    const { self, clock, world, scout, ground, partners, binding, live } = this.#server
     const closed = closedReason(this.#server, this.#progress.phase)
-    return { ...this.#progress, self, clock, scout, ground, partners, binding, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
+    return { ...this.#progress, self, clock, world, scout, ground, partners, binding, live, closed, blocked: closed ?? (self?.vitals?.fatigue === 0 ? 'You are too exhausted to work. Rest first.' : undefined) }
   }
 
   #publish() {

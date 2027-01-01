@@ -1,35 +1,16 @@
-import publication from '../../../core/src/world/publications/starter-zone-s000007-v4.json' with { type: 'json' }
-import motion from '../../../core/src/world/publications/starter-zone-s000007-motion-v4.json' with { type: 'json' }
-import stationPublication from '../../../core/src/world/publications/starter-zone-s000007-station-v1.json' with { type: 'json' }
 import type { FlightStatus, ScannerContact, VisibleEntity, VisibleSnapshot } from '../../../core/src/gameplay-network/protocol.ts'
 import { dot, sub, type Vec3 } from '../math.ts'
 import { beyondHall, mooringAt } from '../../../core/src/movement/hall.ts'
 import { DOCKED, facesBack, into, minus, outOf, type Placing } from '../../../core/src/movement/step.ts'
-import { LANDING_SITE } from '../../../core/src/world/landing-pad.ts'
-import { openGround, type GroundChart } from '../../../core/src/world/ground.ts'
-import { openStation, type StationPublication } from '../../../core/src/world/station.ts'
+import type { GroundChart } from '../../../core/src/world/ground.ts'
 import { SCOUT_ENTRY_REACH_M, SCOUT_POINTS, SCOUT_PORT_M, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import type { Partner } from './panelServer.ts'
+import { worldOf, type PublishedWorld } from './worlds.ts'
 
-/** The world this build can draw and predict. Any other catalog needs another build. */
-export const onlineCatalog = {
-  revision: publication.revision,
-  groundFrame: 'planet:' + publication.starter.regionId,
-  /** Core stops walking one centimetre inside the authored flat ground. */
-  walkLimitM: publication.terrain.landing_cap_radius_meters - .01,
-} as const
-
-/** The axes in which people walk anywhere on the planet, the same as in Core. */
-export const ground = openGround({ radiusM: publication.physical.radius_meters, zoneLimitM: onlineCatalog.walkLimitM, outerLimitM: LANDING_SITE.closedRadiusM })
 /** The frame of points on a chart, for commands. */
-export const groundFrameOf = ({ id }: GroundChart) => onlineCatalog.groundFrame + (id && ':' + id)
+export const groundFrameOf = ({ groundFrame }: PublishedWorld, { id }: GroundChart) => groundFrame + (id && ':' + id)
 /** A chart serves this far from its own spot. Neighbours differ by a small turn, so a change is rare. */
 const chartServesM = 2_500
-
-/** The planet of the landing zone, as Core flies ships around it. */
-export const homePlanet = { radiusM: publication.physical.radius_meters, muM3PerS2: 6.67430e-11 * motion.planet_mass_kg } as const
-/** The station above it, on its published way. */
-export const station = openStation(stationPublication as unknown as StationPublication, homePlanet)
 
 /** A spot in its own support: a Scout, a wreck or the station, or the ground in the axes of the view's chart. */
 export interface Place {
@@ -100,6 +81,8 @@ export interface OnlineScanner extends NonNullable<NonNullable<VisibleSnapshot['
 
 /** The Scout that the character is in, as far as its panels need it. */
 export interface AboardScout extends Pick<OnlineScout, 'positionM' | 'closed' | 'flight'> {
+  /** The planet where it is. */
+  readonly world: PublishedWorld
   readonly owned: boolean
   /** Other Scouts and wrecks in flight that are close enough to see. Absent when there are none. */
   readonly beside?: readonly OnlineScout[]
@@ -120,6 +103,8 @@ export interface OnlineView {
   readonly tick: number
   /** Core's time of this tick, in seconds after the reference moment of the published motion. */
   readonly epochS: number
+  /** The planet on which Core shows all of this. */
+  readonly world: PublishedWorld
   /** The axes of the ground in this view. */
   readonly chart: GroundChart
   readonly characters: ReadonlyMap<string, OnlineCharacter>
@@ -130,6 +115,9 @@ export interface OnlineView {
   readonly self?: NonNullable<VisibleSnapshot['self']>
 }
 
+/** What tells where a place is drawn. */
+type Surroundings = Pick<OnlineView, 'world' | 'scouts'>
+
 /** Where something is drawn. */
 export interface Spot {
   readonly space: string
@@ -138,39 +126,40 @@ export interface Spot {
 export const GROUND = 'ground'
 
 /** The ports of the station that hold a Scout in view. */
-export const dockedPorts = (scouts: OnlineView['scouts']) =>
-  [...scouts.values()].flatMap(({ space, flight }) => space === station.id && flight?.port !== undefined ? [flight.port] : [])
+export const dockedPorts = ({ world, scouts }: Surroundings) =>
+  [...scouts.values()].flatMap(({ space, flight }) => space === world.station?.id && flight?.port !== undefined ? [flight.port] : [])
 
 function offsetsOf({ position: { cells, offsets: [x, y, z] } }: VisibleEntity): Vec3 {
   if (cells.some(cell => cell !== '0')) throw Error('Unsupported snapshot position')
   return [Number(x), Number(y), Number(z)]
 }
 
-function flying({ flight }: VisibleEntity, positionM: Vec3): OnlineFlight | undefined {
+function flying({ flight }: VisibleEntity, positionM: Vec3, { planet }: PublishedWorld): OnlineFlight | undefined {
   return flight && { status: flight.status, speedMps: Math.hypot(...flight.velocity), positionM, velocityMps: flight.velocity, heading: flight.heading,
-    ...(flight.dockedTo !== undefined && { dockedTo: flight.dockedTo }), ...(flight.port !== undefined && { port: flight.port }), ...(flight.spin && { spin: flight.spin }), altitudeM: Math.max(0, Math.hypot(...positionM) - publication.physical.radius_meters) }
+    ...(flight.dockedTo !== undefined && { dockedTo: flight.dockedTo }), ...(flight.port !== undefined && { port: flight.port }), ...(flight.spin && { spin: flight.spin }), altitudeM: Math.max(0, Math.hypot(...positionM) - planet.radiusM) }
 }
 
 /** The chart for a view around `positionM`. The earlier one stays while it serves, so that nothing jumps. Core steers
  * by the chart where the character is, and at a few lines on the planet the axes of the ground turn. */
-function chartFor(positionM: Vec3, earlier: GroundChart | undefined): GroundChart {
+function chartFor({ ground }: PublishedWorld, positionM: Vec3, earlier: GroundChart | undefined): GroundChart {
   const here = ground.chartAt(positionM), point = earlier && ground.pointOn(earlier, positionM)
   return point && Math.hypot(...point) < chartServesM && dot(earlier.right, here.right) > .99 ? earlier : here
 }
 
 /** The working Scout around the player's own character. `ownedId` is the ship that Core assigned to it. */
-export function aboardScout({ self, characters, scouts, contacts }: OnlineView, ownedId: string | undefined): AboardScout | undefined {
+export function aboardScout({ world, self, characters, scouts, contacts }: OnlineView, ownedId: string | undefined): AboardScout | undefined {
   const own = self && characters.get(self.characterId)
   const scout = own && own.place.shipId !== null ? scouts.get(own.place.shipId) : undefined
   const beside = scout?.flight ? [...scouts.values()].filter(other => other !== scout && other.flight) : []
-  return scout?.wreck ? undefined : scout && { positionM: scout.positionM, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId,
+  return scout?.wreck ? undefined : scout && { world, positionM: scout.positionM, closed: scout.closed, ...(scout.flight && { flight: scout.flight }), owned: scout.id === ownedId,
     ...(beside.length && { beside }),
     ...(self?.scanner && { scanner: { ...self.scanner, contacts } }), posture: own!.posture }
 }
 
 /** Where the characters are that Core lets the player trade with. */
-export function partnersOf({ self, characters, scouts }: OnlineView): readonly Partner[] {
-  const spot = (id: string) => { const place = characters.get(id)?.place; return place && spotOf(place, scouts) }
+export function partnersOf(view: OnlineView): readonly Partner[] {
+  const { self, characters } = view
+  const spot = (id: string) => { const place = characters.get(id)?.place; return place && spotOf(place, view) }
   const own = self && spot(self.characterId)
   return own ? (self.partners ?? []).flatMap(id => {
     const other = spot(id)
@@ -184,28 +173,33 @@ export function besideScout({ positionM, flight, beside = [] }: Pick<AboardScout
   return beside.find(({ id }) => id === flight?.dockedTo) ?? [...beside].sort((a, b) => awayM(a) - awayM(b))[0]
 }
 
-/** Read a decoded snapshot. Throws when this build cannot represent it. `earlier` is the chart of the view before it. */
-export function readSnapshot({ tick, epochS, catalogRevision, entities, self }: VisibleSnapshot, earlier?: GroundChart): OnlineView {
-  if (catalogRevision !== onlineCatalog.revision) throw Error('Unsupported world catalog')
+/** Read a decoded snapshot. Throws when this build cannot represent it. `before` is the view before it. */
+export function readSnapshot({ tick, epochS, catalogRevision, entities, self }: VisibleSnapshot, before?: Pick<OnlineView, 'world' | 'chart'>): OnlineView {
+  const world = worldOf(catalogRevision)
+  if (!world) throw Error('Unsupported world catalog')
+  const { ground, groundFrame, planet, station } = world
+  // The axes of another planet say nothing here.
+  const earlier = before?.world === world ? before.chart : undefined
   const ships = new Map(entities.filter(({ kind, wreck }) => kind === 'ship' || wreck).map(entity => [entity.id, entity]))
   const shipOf = ({ position: { frameId } }: VisibleEntity) => /^(ship|wreck|station):/.test(frameId) ? frameId.slice(frameId.indexOf(':') + 1) : null
   const own = self && entities.find(({ id, kind }) => kind === 'character' && id === self.characterId)
   if (self && !own) throw Error('Snapshot does not show its own character')
   const around = own && (ships.get(shipOf(own) ?? '') ?? own)
   // Nobody walks on the ground from a ship in flight or from the station, so the view keeps the chart of the takeoff.
-  const onStation = own !== undefined && shipOf(own) === station.id
-  const chart = (around?.flight || onStation) && earlier ? earlier : chartFor(around && !onStation ? offsetsOf(around) : [0, homePlanet.radiusM, 0], earlier)
+  const onStation = own !== undefined && shipOf(own) === station?.id
+  const chart = (around?.flight || onStation) && earlier ? earlier : chartFor(world, around && !onStation ? offsetsOf(around) : [0, planet.radiusM, 0], earlier)
 
   const scouts = new Map<string, OnlineScout>()
   const characters = new Map<string, OnlineCharacter>()
   const objects = new Map<string, OnlineObject>()
   const contacts: OnlineContact[] = []
   for (const entity of ships.values()) {
-    if (!entity.flight && entity.position.frameId !== onlineCatalog.groundFrame) throw Error('Unsupported ship frame')
-    const positionM = offsetsOf(entity), flight = flying(entity, positionM), moored = flight?.status === 'docked' && flight.port !== undefined
-    const placing: Placing | undefined = moored ? mooringAt(station, flight.port!) : flight && facesBack(entity.id, flight.dockedTo) ? DOCKED : undefined
+    if (!entity.flight && entity.position.frameId !== groundFrame) throw Error('Unsupported ship frame')
+    const positionM = offsetsOf(entity), flight = flying(entity, positionM, world), moored = flight?.status === 'docked' && flight.port !== undefined
+    if (moored && !station) throw Error('Unsupported station')
+    const placing: Placing | undefined = moored ? mooringAt(station!, flight.port!) : flight && facesBack(entity.id, flight.dockedTo) ? DOCKED : undefined
     const at = placing?.at ?? (flight ? [0, 0] as const : ground.pointOn(chart, positionM))
-    const space = moored ? station.id : placing ? flight!.dockedTo! : flight ? entity.id : GROUND
+    const space = moored ? station!.id : placing ? flight!.dockedTo! : flight ? entity.id : GROUND
     // What stands beyond the chart is far out of sight.
     if (at !== undefined) scouts.set(entity.id, { id: entity.id, space, at, ...(placing?.turned && { turned: placing.turned }), positionM,
       // The opening of a wreck has no door, but alone in space it leads nowhere.
@@ -214,25 +208,26 @@ export function readSnapshot({ tick, epochS, catalogRevision, entities, self }: 
   }
   const placed = (entity: VisibleEntity): Place | undefined => {
     const shipId = shipOf(entity), offsets = offsetsOf(entity)
-    if (shipId === null ? entity.position.frameId !== onlineCatalog.groundFrame : shipId !== station.id && !ships.has(shipId)) throw Error('Unsupported snapshot frame')
-    const point: Point2 | undefined = shipId === null ? ground.pointOn(chart, offsets) : scouts.has(shipId) || shipId === station.id ? [offsets[0], offsets[2]] : undefined
+    if (shipId === null ? entity.position.frameId !== groundFrame : shipId !== station?.id && !ships.has(shipId)) throw Error('Unsupported snapshot frame')
+    const point: Point2 | undefined = shipId === null ? ground.pointOn(chart, offsets) : scouts.has(shipId) || shipId === station?.id ? [offsets[0], offsets[2]] : undefined
     return point && { shipId, point }
   }
   for (const entity of entities) {
     const { id, kind, posture = 'standing', deposit, marker, wreck, contact, revision } = entity
+    if (contact?.as === 'station' && !station) throw Error('Unsupported station')
     if (contact) contacts.push({ ...contact, id, positionM: offsetsOf(entity), ageS: (Number(tick) - Number(revision)) / 60 })
     const place = kind === 'character' || kind === 'object' && !wreck ? placed(entity) : undefined
     if (!place) continue
     if (kind === 'character') characters.set(id, { id, place, posture, ...(place.shipId === null && { positionM: offsetsOf(entity) }) })
     else objects.set(id, { id, place, ...(deposit && { deposit }), ...(marker && { marker }) })
   }
-  return { tick: Number(tick), epochS, chart, characters, scouts, objects, contacts, ...(self && { self }) }
+  return { tick: Number(tick), epochS, world, chart, characters, scouts, objects, contacts, ...(self && { self }) }
 }
 
 /** Resolve a place for drawing, or nothing when its Scout is not in view. */
-export function spotOf({ shipId, point }: Place, scouts: OnlineView['scouts']): Spot | undefined {
+export function spotOf({ shipId, point }: Place, { world, scouts }: Surroundings): Spot | undefined {
   if (shipId === null) return { space: GROUND, point }
-  if (shipId === station.id) return { space: station.id, point }
+  if (shipId === world.station?.id) return { space: shipId, point }
   const scout = scouts.get(shipId)
   return scout && { space: scout.space, point: outOf(scout, point) }
 }
@@ -241,8 +236,8 @@ export function spotOf({ shipId, point }: Place, scouts: OnlineView['scouts']): 
 const deck = { halfWidthM: 2.6, bowM: -6.49 } as const
 
 /** The place under a drawn spot, for walking there. */
-export function placeAt({ space, point }: Spot, scouts: OnlineView['scouts']): Place {
-  if (space === station.id) {
+export function placeAt({ space, point }: Spot, { world: { station }, scouts }: Surroundings): Place {
+  if (station && space === station.id) {
     const scout = [...scouts.values()].find(scout => scout.space === space && into(scout, point)[1] < SCOUT_PORT_M && beyondHall(station, [scout.flight!.port!])(point) <= 0)
     return scout ? { shipId: scout.id, point: into(scout, point) } : { shipId: station.id, point }
   }
@@ -259,17 +254,18 @@ export function placeAt({ space, point }: Spot, scouts: OnlineView['scouts']): P
 }
 
 /** The frame of a place, for commands. */
-export function frameOf({ shipId }: Place, { chart, scouts }: Pick<OnlineView, 'chart' | 'scouts'>) {
-  return shipId === null ? groundFrameOf(chart) : (shipId === station.id ? 'station:' : scouts.get(shipId)?.wreck ? 'wreck:' : 'ship:') + shipId
+export function frameOf({ shipId }: Place, { world, chart, scouts }: Pick<OnlineView, 'world' | 'chart' | 'scouts'>) {
+  return shipId === null ? groundFrameOf(world, chart) : (shipId === world.station?.id ? 'station:' : scouts.get(shipId)?.wreck ? 'wreck:' : 'ship:') + shipId
 }
 
 /** Where the turns of a planned walk are drawn, or nothing when this view does not show their frame. */
-export function wayOf({ self, chart, scouts }: OnlineView): { readonly space: string; readonly points: readonly Point2[] } | undefined {
+export function wayOf(view: OnlineView): { readonly space: string; readonly points: readonly Point2[] } | undefined {
+  const { self, chart, world: { ground, groundFrame: zone } } = view
   if (!self?.way) return
-  const { frameId, points } = self.way, zone = onlineCatalog.groundFrame
+  const { frameId, points } = self.way
   const axes = frameId === zone ? ground.chartOf('') : frameId.startsWith(zone + ':') ? ground.chartOf(frameId.slice(zone.length + 1)) : undefined
   const spots = points.map(point => {
-    if (!axes) return spotOf({ shipId: frameId.slice(frameId.indexOf(':') + 1), point }, scouts)
+    if (!axes) return spotOf({ shipId: frameId.slice(frameId.indexOf(':') + 1), point }, view)
     const there = axes.id === chart.id ? point : ground.pointOn(chart, ground.directionOf(axes, point))
     return there && { space: GROUND, point: there }
   })
@@ -284,12 +280,12 @@ export const doorAwayM = (scout: OnlineScout, { point }: Spot) => {
 }
 /** The Scouts whose aft door is in reach, nearest first. In flight only docked ones have a door that leads somewhere, and the
  * other door is reached through one's own. Core checks again before a door moves. */
-export function doorsInReach(spot: Spot, scouts: OnlineView['scouts']): readonly OnlineScout[] {
-  const aboard = spot.space === GROUND ? undefined : scouts.get(placeAt(spot, scouts).shipId!)
+export function doorsInReach(spot: Spot, view: Surroundings): readonly OnlineScout[] {
+  const { world, scouts } = view, aboard = spot.space === GROUND ? undefined : scouts.get(placeAt(spot, view).shipId!)
   return [...scouts.values()].filter(scout => scout.space === spot.space && !scout.wreck && doorAwayM(scout, spot) <= SCOUT_ENTRY_REACH_M &&
-    (!scout.flight || scout.space === station.id || scout.flight.dockedTo !== undefined && (scout === aboard || !aboard?.closed)))
+    (!scout.flight || scout.space === world.station?.id || scout.flight.dockedTo !== undefined && (scout === aboard || !aboard?.closed)))
     .sort((a, b) => doorAwayM(a, spot) - doorAwayM(b, spot))
 }
 
 /** Whether a spot lies at the end of the ground where Core lets a character walk. */
-export const atEdge = ({ space, point }: Spot, chart: GroundChart) => space === GROUND && ground.beyondWalking(chart, point)(point) > -.3
+export const atEdge = ({ space, point }: Spot, { world: { ground }, chart }: Pick<OnlineView, 'world' | 'chart'>) => space === GROUND && ground.beyondWalking(chart, point)(point) > -.3

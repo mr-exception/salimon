@@ -15,7 +15,7 @@ export function MeetingTargets({ label = 'Where to', scout, chosen, onChoice }: 
     <p>{label}</p>
     {targets.length ? <div className="cockpit-choices cockpit-choices--long">{targets.map(contact =>
       <Button key={contact.id} variant="secondary" active={contact.id === chosen} onClick={() => onChoice(contact.id)}>
-        {`${contactName(contact)} · ${formatDistance(length(sub(coastedM(contact), scout.positionM)))}`}</Button>)}</div>
-      : <p>The scanner has not found the station, a wreck in orbit or another flying Scout yet.</p>}
+        {`${contactName(contact)} · ${formatDistance(length(sub(coastedM(contact, scout.world.planet), scout.positionM)))}`}</Button>)}</div>
+      : <p>The scanner has not found {scout.world.station && 'the station, '}a wreck in orbit or another flying Scout yet.</p>}
   </div>
 }

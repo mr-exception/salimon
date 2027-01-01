@@ -857,7 +857,7 @@ test('equipped gear says why it cannot change, shows its wear and what a chosen 
   const show = (cold: string | undefined, posture: 'standing' | 'seated' | 'outdoors') => page.evaluate(([cold, posture]) => {
     const { server } = window, gear = (id: string, definitionId: string, remaining: string, location: object) => ({ id: 'gear:0:' + id, definitionId, remaining, location }), at = { kind: 'inventory' }
     if (posture === 'outdoors') Object.assign(server, { scout: undefined })
-    else server.scout = { positionM: [0, 0, 0], owned: true, posture, closed: false }
+    else server.scout = { world: server.world, positionM: [0, 0, 0], owned: true, posture, closed: false }
     server.gathering = {}
     server.goods = { ...server.goods, inventory: { ...server.goods.inventory, capacityGrams: 20_000, items: { 'gathering-tool': 1 }, equipment: { version: 1, generation: 0, instances: [gear('worn', 'suit:basic', '1000/1', { kind: 'equipped' }),
       ...cold ? [gear('cold', 'module:temperature:t1', cold, { kind: 'installed', suitId: 'gear:0:worn', slot: 0 })] : [], gear('same', 'module:temperature:t1', '1000/1', { kind: 'installed', suitId: 'gear:0:worn', slot: 1 }),
@@ -1275,7 +1275,7 @@ test('the cockpit plans, starts and stops flights, and says why it cannot', asyn
   expect(await page.evaluate(() => window.server.scout.posture)).toBe('seated')
 
   // A visitor sees the ship, and cannot fly it.
-  await page.evaluate(() => { window.server.scout = { positionM: [0, 2_741_085, 0], owned: false, posture: 'standing', closed: true }; window.server.publish() })
+  await page.evaluate(() => { window.server.scout = { world: window.server.world, positionM: [0, 2_741_085, 0], owned: false, posture: 'standing', closed: true }; window.server.publish() })
   await expect(dialog).toHaveCount(0)
   await page.getByRole('button', { name: 'Open cockpit' }).click()
   await expect(dialog).toContainText('Only the owner of this Scout can fly it.')
@@ -2415,7 +2415,7 @@ test('the notebook records, searches and names, and deploys only a reviewed spot
   const deploy = notebook.getByRole('button', { name: 'Deploy field marker' }), confirm = notebook.getByRole('button', { name: 'Confirm deployment' })
   const asked = (await requests(page)).length
   for (const interrupt of [
-    () => page.evaluate(() => { const { server } = window; server.ground = { ...server.ground!, positionM: [31.4, 2_741_085, 18] }; server.publish() }),
+    () => page.evaluate(() => { const { server } = window; server.ground = { ...server.ground!, placeId: server.world.placeIdOf([31.4, 2_741_085, 18]), positionM: [31.4, 2_741_085, 18] }; server.publish() }),
     () => page.evaluate(() => { window.server.carriedRevision++; window.server.publish() }),
     () => page.keyboard.press('Escape'),
     () => notebook.getByRole('button', { name: 'Cancel deployment' }).click(),

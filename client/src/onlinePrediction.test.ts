@@ -5,16 +5,18 @@ import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { Gait } from './online/gait.ts'
 import { INTERPOLATION_TICKS, SnapshotHistory } from './online/interpolation.ts'
 import { MovementPrediction, predictStep } from './online/prediction.ts'
-import { atEdge, doorsInReach, frameOf, ground, GROUND, groundFrameOf, homePlanet, onlineCatalog, placeAt, readSnapshot, spotOf, station, wayOf, type OnlineView, type Place } from './online/world.ts'
+import { atEdge, doorsInReach, frameOf, GROUND, groundFrameOf, placeAt, readSnapshot, spotOf, wayOf, type OnlineView, type Place } from './online/world.ts'
+import { onlineWorlds } from './online/worlds.ts'
 
+const [home] = onlineWorlds, { ground } = home, station = home.station!
 const step = 2.4 / 60
 type Extra = Partial<Pick<VisibleEntity, 'posture' | 'door' | 'flight' | 'locker' | 'wreck'>>
-const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = onlineCatalog.groundFrame): VisibleEntity =>
+const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = home.groundFrame): VisibleEntity =>
   ({ id, kind, revision: '0', position: { frameId, cells: ['0', '0', '0'], offsets: [String(x), '2741085', String(y)] }, ...extra })
 const me = (point: Point2, frameId?: string, posture: VisibleEntity['posture'] = 'standing') => entity('me', 'character', point, { posture }, frameId)
 const scout = (door: 'open' | 'closed' = 'open') => entity('scout', 'ship', [-30, 0], { door })
 const snapshot = (tick: number, entities: readonly VisibleEntity[], acknowledged = 0, self: Partial<NonNullable<VisibleSnapshot['self']>> = {}) =>
-  readSnapshot({ tick: String(tick), epochS: 0, catalogRevision: onlineCatalog.revision, entities,
+  readSnapshot({ tick: String(tick), epochS: 0, catalogRevision: home.revision, entities,
     self: { characterId: 'me', lastProcessedInputSequence: String(acknowledged), ...self } })
 const near = (actual: Point2 | undefined, expected: Point2, tolerance = 1e-6) => {
   assert.ok(actual && Math.hypot(actual[0] - expected[0], actual[1] - expected[1]) <= tolerance, `${actual} is not ${expected}`)
@@ -37,7 +39,7 @@ function play(delay: number, inputs: Readonly<Record<number, Point2>>, ticks: nu
     for (const message of up.filter(({ at }) => at === tick)) ({ sequence: acknowledged, direction } = message)
     const view = () => snapshot(tick, [...world, me(place.point, place.shipId === null ? undefined : 'ship:' + place.shipId)], acknowledged)
     place = predictStep(view(), place, direction)
-    core.push(spotOf(place, view().scouts)!.point)
+    core.push(spotOf(place, view())!.point)
     if (tick % 3 === 0) down.push({ at: tick + delay, view: view() })
     for (const { view } of down.filter(({ at }) => at === tick)) prediction.confirm(view)
     prediction.advance()
@@ -91,7 +93,7 @@ test('a closed door, another character and the edge of the ground stop a predict
   near(mount('planned'), [-2.5 + .46, -1.5], 1e-5)
   near(mount('built'), [-2.18 + .29 + .46, -1.5], 1e-5)
   const edge = walk(snapshot(1, [me([0, 70])]), { shipId: null, point: [0, 70] }, [0, 1])
-  assert.ok(edge.point[1] <= onlineCatalog.walkLimitM && edge.point[1] > 79.9)
+  assert.ok(edge.point[1] <= home.walkLimitM && edge.point[1] > 79.9)
 })
 
 test('tiredness slows prediction as it slows Core', () => {
@@ -124,7 +126,7 @@ test('prediction stops when Core stays silent', () => {
 })
 
 test('a snapshot from another catalog, frame or without its own character is refused', () => {
-  const base = { tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision, entities: [me([0, 0])] }
+  const base = { tick: '1', epochS: 0, catalogRevision: home.revision, entities: [me([0, 0])] }
   assert.throws(() => readSnapshot({ ...base, catalogRevision: 'starter-zone-s000007-v3' }), /catalog/)
   assert.throws(() => readSnapshot({ ...base, entities: [me([0, 0], 'ship:gone')] }), /frame/)
   assert.throws(() => readSnapshot({ ...base, self: { characterId: 'you', lastProcessedInputSequence: '0' } }), /own character/)
@@ -170,23 +172,23 @@ test('a relocation is shown at once and never as a glide', () => {
 })
 
 test('a drawn spot leads to the Scout floor under it, and a door answers only in reach', () => {
-  const { scouts } = snapshot(1, [me([0, 40]), scout('closed')])
-  assert.deepEqual(placeAt({ space: GROUND, point: [-30, 2] }, scouts), { shipId: 'scout', point: [0, 2] })
-  assert.deepEqual(placeAt({ space: GROUND, point: [-30, 6] }, scouts), { shipId: null, point: [-30, 6] })
-  assert.deepEqual(placeAt({ space: 'scout', point: [0, 2] }, scouts), { shipId: 'scout', point: [0, 2] })
-  assert.deepEqual(doorsInReach({ space: GROUND, point: [-30, 6.7] }, scouts).map(({ closed }) => closed), [true])
-  assert.deepEqual(doorsInReach({ space: GROUND, point: [-30, 7] }, scouts), [])
-  assert.deepEqual(doorsInReach({ space: 'scout', point: [0, 5] }, scouts), [])
+  const view = snapshot(1, [me([0, 40]), scout('closed')])
+  assert.deepEqual(placeAt({ space: GROUND, point: [-30, 2] }, view), { shipId: 'scout', point: [0, 2] })
+  assert.deepEqual(placeAt({ space: GROUND, point: [-30, 6] }, view), { shipId: null, point: [-30, 6] })
+  assert.deepEqual(placeAt({ space: 'scout', point: [0, 2] }, view), { shipId: 'scout', point: [0, 2] })
+  assert.deepEqual(doorsInReach({ space: GROUND, point: [-30, 6.7] }, view).map(({ closed }) => closed), [true])
+  assert.deepEqual(doorsInReach({ space: GROUND, point: [-30, 7] }, view), [])
+  assert.deepEqual(doorsInReach({ space: 'scout', point: [0, 5] }, view), [])
 })
 
 test('the way of a walk is drawn in the axes of the picture, wherever Core planned it', () => {
   const moving = (frameId: string, ...points: Point2[]) => ({ route: 'moving', way: { frameId, points } } as const)
   const on = (view: OnlineView) => wayOf(view)
   assert.equal(on(snapshot(1, [me([0, 0])], 0, { route: 'arrived' })), undefined)
-  assert.deepEqual(on(snapshot(1, [me([0, 0])], 0, moving(onlineCatalog.groundFrame, [1, 2], [3, 4]))), { space: GROUND, points: [[1, 2], [3, 4]] })
+  assert.deepEqual(on(snapshot(1, [me([0, 0])], 0, moving(home.groundFrame, [1, 2], [3, 4]))), { space: GROUND, points: [[1, 2], [3, 4]] })
   // Another chart names the same ground.
   const other = ground.chartOf('yp:1:0')!, there = ground.pointOn(other, ground.directionOf(ground.chartOf('')!, [5, 6]))!
-  near(on(snapshot(1, [me([0, 0])], 0, moving(groundFrameOf(other), there)))!.points[0], [5, 6], 1e-6)
+  near(on(snapshot(1, [me([0, 0])], 0, moving(groundFrameOf(home, other), there)))!.points[0], [5, 6], 1e-6)
   // Two docked Scouts share the axes of the first one, and the way leads across.
   const flight = (dockedTo: string) => ({ status: 'docked', velocity: [0, 0, 0], heading: [0, 1, 0], dockedTo } as const)
   const docked = snapshot(1, [entity('alpha', 'ship', [0, 0], { door: 'open', flight: flight('scout') }), entity('scout', 'ship', [11.3, 0], { door: 'open', flight: flight('alpha') }),
@@ -209,20 +211,20 @@ test('a character faces where it walks, keeps walking through a late snapshot, a
 })
 
 test('the ground is flat around the character wherever it is, and its axes stay while it walks', () => {
-  const direction = [.6, .64, -.48] as const, start = ground.chartAt([.6, .64, -.48].map(value => value * homePlanet.radiusM) as [number, number, number])
+  const direction = [.6, .64, -.48] as const, start = ground.chartAt([.6, .64, -.48].map(value => value * home.planet.radiusM) as [number, number, number])
   // Hills lift the ground there, and the view does not care.
   const placed = (entity: VisibleEntity, point: Point2): VisibleEntity => {
-    const to = ground.directionOf(start, point), share = (homePlanet.radiusM + 700) / Math.hypot(...to)
+    const to = ground.directionOf(start, point), share = (home.planet.radiusM + 700) / Math.hypot(...to)
     return { ...entity, position: { ...entity.position, offsets: to.map(value => String(value * share)) as unknown as VisibleEntity['position']['offsets'] } }
   }
-  const [x, y] = ground.pointOn(start, direction.map(value => value * homePlanet.radiusM) as unknown as [number, number, number])!
-  const look = (point: Point2, earlier?: OnlineView) => readSnapshot({ tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision,
-    entities: [placed(scout(), [x, y]), placed(me([0, 0]), point), entity('zone', 'ship', [-30, 0], { door: 'open' })], self: { characterId: 'me', lastProcessedInputSequence: '0' } }, earlier?.chart)
+  const [x, y] = ground.pointOn(start, direction.map(value => value * home.planet.radiusM) as unknown as [number, number, number])!
+  const look = (point: Point2, earlier?: OnlineView) => readSnapshot({ tick: '1', epochS: 0, catalogRevision: home.revision,
+    entities: [placed(scout(), [x, y]), placed(me([0, 0]), point), entity('zone', 'ship', [-30, 0], { door: 'open' })], self: { characterId: 'me', lastProcessedInputSequence: '0' } }, earlier)
   const view = look([x, y + 14])
-  assert.equal(groundFrameOf(view.chart), `${onlineCatalog.groundFrame}:${start.id}`)
+  assert.equal(groundFrameOf(home, view.chart), `${home.groundFrame}:${start.id}`)
   near(view.scouts.get('scout')!.at!, [x, y], 1e-6)
   assert.equal(view.scouts.has('zone'), false, 'the starting zone is far out of sight')
-  assert.equal(atEdge(spotOf(view.characters.get('me')!.place, view.scouts)!, view.chart), false)
+  assert.equal(atEdge(spotOf(view.characters.get('me')!.place, view)!, view), false)
 
   // Straight up the screen is the way through the open door.
   let place = view.characters.get('me')!.place
@@ -240,15 +242,15 @@ test('two docked Scouts share one picture, and a held direction leads across wit
   const pair = (point: Point2, ship: string, door: 'open' | 'closed' = 'open') => snapshot(1, [entity('alpha', 'ship', [0, 0], { door: 'open', flight: flying('scout') }),
     entity('scout', 'ship', [11.3, 0], { door, flight: flying('alpha') }), me(point, 'ship:' + ship)])
   // The one whose ID comes first gives both their axes.
-  const { scouts } = pair([0, 4.6], 'scout')
+  const view = pair([0, 4.6], 'scout'), { scouts } = view
   assert.deepEqual([...scouts.values()].map(({ id, space, turned }) => [id, space, turned]), [['alpha', 'alpha', undefined], ['scout', 'alpha', 2]])
-  near(spotOf({ shipId: 'scout', point: [1, 4] }, scouts)!.point, [-1, 7.3])
-  assert.deepEqual([placeAt({ space: 'alpha', point: [0, 5.6] }, scouts).shipId, placeAt({ space: 'alpha', point: [0, 5.7] }, scouts).shipId], ['alpha', 'scout'])
+  near(spotOf({ shipId: 'scout', point: [1, 4] }, view)!.point, [-1, 7.3])
+  assert.deepEqual([placeAt({ space: 'alpha', point: [0, 5.6] }, view).shipId, placeAt({ space: 'alpha', point: [0, 5.7] }, view).shipId], ['alpha', 'scout'])
   let place: Place = { shipId: 'scout', point: [.2, 4.6] }
-  const drawn = [spotOf(place, scouts)!.point[1]]
+  const drawn = [spotOf(place, view)!.point[1]]
   for (let count = 0; count < 60; count++) {
     place = predictStep(pair(place.point, place.shipId!), place, [0, -1])
-    drawn.push(spotOf(place, scouts)!.point[1])
+    drawn.push(spotOf(place, view)!.point[1])
   }
   assert.equal(place.shipId, 'alpha')
   near(place.point, [-.2, 11.3 - 4.6 - 60 * step])
@@ -258,8 +260,8 @@ test('two docked Scouts share one picture, and a held direction leads across wit
   for (let count = 0; count < 60; count++) stopped = predictStep(pair(stopped.point, 'alpha', 'closed'), stopped, [0, 1])
   assert.equal(stopped.shipId, 'alpha')
   // The other door is reached through one's own.
-  assert.deepEqual(doorsInReach({ space: 'alpha', point: [0, 4.8] }, pair([0, 4.8], 'alpha').scouts).map(({ id }) => id), ['alpha', 'scout'])
-  assert.deepEqual(doorsInReach({ space: 'alpha', point: [0, 6.6] }, pair([0, 4.7], 'scout', 'closed').scouts).map(({ id }) => id), ['scout'])
+  assert.deepEqual(doorsInReach({ space: 'alpha', point: [0, 4.8] }, pair([0, 4.8], 'alpha')).map(({ id }) => id), ['alpha', 'scout'])
+  assert.deepEqual(doorsInReach({ space: 'alpha', point: [0, 6.6] }, pair([0, 4.7], 'scout', 'closed')).map(({ id }) => id), ['scout'])
 })
 
 test('a held direction leads from a docked Scout into a wreck and back, and out of one that drifts alone it leads nowhere', () => {
@@ -275,7 +277,7 @@ test('a held direction leads from a docked Scout into a wreck and back, and out 
     near(place.point, [-.2, 11.3 - 4.6 - 60 * step])
     const view = pair(place)
     assert.equal(frameOf(place, view), 'wreck:wreck:1')
-    assert.deepEqual(doorsInReach(spotOf({ shipId: 'wreck:1', point: [0, 5] }, view.scouts)!, view.scouts).map(({ id }) => id), [ship])
+    assert.deepEqual(doorsInReach(spotOf({ shipId: 'wreck:1', point: [0, 5] }, view)!, view).map(({ id }) => id), [ship])
     for (let count = 0; count < 60; count++) place = predictStep(pair(place), place, back)
     assert.equal(place.shipId, ship)
   }
@@ -290,22 +292,22 @@ test('the station and the Scouts docked there share its deck, and a held directi
   const moored = (port: string) => ({ status: 'docked', velocity: [0, 0, 0], heading: [0, 1, 0], port } as const)
   const docked = (point: Point2, frame: string, door: 'open' | 'closed' = 'open') => snapshot(1, [entity('scout', 'ship', [0, 0], { door: 'open', flight: moored('west') }),
     entity('other', 'ship', [0, 0], { door, flight: moored('east') }), me(point, frame)])
-  const { scouts } = docked([0, 4.6], 'ship:scout')
+  const view = docked([0, 4.6], 'ship:scout'), { scouts } = view
   assert.deepEqual([...scouts.values()].map(({ id, space, turned }) => [id, space, turned]), [['scout', station.id, 3], ['other', station.id, 1]])
   // From one ship straight through the hall into the ship on the other side.
   let place: Place = { shipId: 'scout', point: [0, 4.6] }
-  const drawn = [spotOf(place, scouts)!], visited = new Set([place.shipId])
+  const drawn = [spotOf(place, view)!], visited = new Set([place.shipId])
   for (let count = 0; count < 450; count++) {
     place = predictStep(docked(place.point, place.shipId === station.id ? 'station:' + station.id : 'ship:' + place.shipId), place, [1, 0])
-    drawn.push(spotOf(place, scouts)!)
+    drawn.push(spotOf(place, view)!)
     visited.add(place.shipId)
   }
   assert.deepEqual([...visited], ['scout', station.id, 'other'])
   assert.ok(drawn.every(({ space }) => space === station.id))
   drawn.slice(1).forEach(({ point: [x] }, index) => assert.ok(Math.abs(x - drawn[index]!.point[0] - step) < 1e-9))
   // Every drawn spot names the same place again.
-  for (const spot of drawn) near(spotOf(placeAt(spot, scouts), scouts)!.point, spot.point)
-  assert.deepEqual(([[0, 0], [6.2, 0], [6.4, 0], [-9, 2]] as const).map(point => placeAt({ space: station.id, point }, scouts).shipId), [station.id, station.id, 'other', 'scout'])
+  for (const spot of drawn) near(spotOf(placeAt(spot, view), view)!.point, spot.point)
+  assert.deepEqual(([[0, 0], [6.2, 0], [6.4, 0], [-9, 2]] as const).map(point => placeAt({ space: station.id, point }, view).shipId), [station.id, station.id, 'other', 'scout'])
   // A closed door and a shut opening end the walk.
   const walk = (direction: Point2, door: 'open' | 'closed') => {
     let place: Place = { shipId: station.id, point: [0, 0] }
@@ -315,5 +317,5 @@ test('the station and the Scouts docked there share its deck, and a held directi
   assert.equal(walk([1, 0], 'closed').shipId, station.id)
   near(walk([0, 1], 'open').point, [0, 6 - .46], 1e-5)
   // Both doors open from the hall.
-  assert.deepEqual(doorsInReach({ space: station.id, point: [5.6, 0] }, docked([5.6, 0], 'station:' + station.id, 'closed').scouts).map(({ id, closed }) => [id, closed]), [['other', true]])
+  assert.deepEqual(doorsInReach({ space: station.id, point: [5.6, 0] }, docked([5.6, 0], 'station:' + station.id, 'closed')).map(({ id, closed }) => [id, closed]), [['other', true]])
 })

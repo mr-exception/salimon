@@ -4,17 +4,19 @@ import type { VisibleEntity, VisibleSnapshot } from '../../core/src/gameplay-net
 import { SCOUT_CHAIR_EXITS, type Point2 } from '../../core/src/movement/scout-geometry.ts'
 import type { OnlineFrame } from './online/session.ts'
 import { usesInReach } from './online/uses.ts'
-import { aboardScout, onlineCatalog, partnersOf, readSnapshot, spotOf, station } from './online/world.ts'
+import { aboardScout, partnersOf, readSnapshot, spotOf } from './online/world.ts'
+import { onlineWorlds } from './online/worlds.ts'
 
+const [home] = onlineWorlds, station = home.station!
 type Extra = Partial<VisibleEntity>
-const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = onlineCatalog.groundFrame): VisibleEntity =>
+const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = home.groundFrame): VisibleEntity =>
   ({ id, kind, revision: '0', position: { frameId, cells: ['0', '0', '0'], offsets: [String(x), '2741085', String(y)] }, ...extra })
 const scout = (extra: Extra = {}) => entity('scout', 'ship', [-30, 0], { door: 'closed', ...extra })
-const view = (entities: readonly VisibleEntity[], self = {}) => readSnapshot({ tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision, entities,
+const view = (entities: readonly VisibleEntity[], self = {}) => readSnapshot({ tick: '1', epochS: 0, catalogRevision: home.revision, entities,
   self: { characterId: 'me', lastProcessedInputSequence: '0', ...self } as NonNullable<VisibleSnapshot['self']> })
 const names = (seen: ReturnType<typeof view>) => {
   const { place, posture } = seen.characters.get('me')!
-  const own = { id: 'me', own: true, posture, facing: 0, walking: false, spot: spotOf(place, seen.scouts)! }
+  const own = { id: 'me', own: true, posture, facing: 0, walking: false, spot: spotOf(place, seen)! }
   return usesInReach({ view: seen, own, characters: [own] } satisfies OnlineFrame).map(use => use.kind === 'fixture' ? use.fixture : use.kind)
 }
 const aboard = (point: Point2, posture: VisibleEntity['posture'] = 'standing') => entity('me', 'character', point, { posture }, 'ship:scout')
@@ -43,7 +45,7 @@ test('a ship in flight shows its height and speed, keeps its fixtures and has no
   const away = scout({ flight, position: { frameId: 'planet', cells: ['0', '0', '0'], offsets: ['0', '2841085', '0'] } })
   const flying = view([away, aboard([0, 4.6])], ship)
   assert.deepEqual(names(flying), ['storage'])
-  assert.deepEqual(aboardScout(flying, 'scout'), { positionM: [0, 2_841_085, 0], closed: true, owned: true, posture: 'standing',
+  assert.deepEqual(aboardScout(flying, 'scout'), { world: home, positionM: [0, 2_841_085, 0], closed: true, owned: true, posture: 'standing',
     flight: { status: 'orbit', altitudeM: 100_000, speedMps: 5, positionM: [0, 2_841_085, 0], velocityMps: [3, 0, 4], heading: [1, 0, 0] } })
   assert.equal(aboardScout(flying, 'other')!.owned, false)
   assert.throws(() => view([{ ...away, position: { ...away.position, cells: ['0', '1', '0'] } }, aboard([0, 4.6])]), /snapshot position/)
@@ -69,7 +71,7 @@ test('a wreck has no door and no machines, only the things that lie in it', () =
   const berth = view([wreck, me([-1.2, .5])], ship)
   assert.deepEqual(names(berth), [])
   assert.equal(aboardScout(berth, 'wreck:1'), undefined)
-  assert.deepEqual(spotOf(berth.characters.get('me')!.place, berth.scouts), { space: 'ground', point: [6.8, 40.5] })
+  assert.deepEqual(spotOf(berth.characters.get('me')!.place, berth), { space: 'ground', point: [6.8, 40.5] })
   assert.throws(() => view([me([0, 0])]), /snapshot frame/)
 })
 

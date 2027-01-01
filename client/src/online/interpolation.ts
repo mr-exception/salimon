@@ -69,9 +69,9 @@ export class SnapshotHistory {
   }
 }
 
-function spotIn({ characters, scouts }: OnlineView, id: string) {
-  const character = characters.get(id)
-  return character && spotOf(character.place, scouts)
+function spotIn(view: OnlineView, id: string) {
+  const character = view.characters.get(id)
+  return character && spotOf(character.place, view)
 }
 
 function between(start: Spot, end: Spot, share: number, ticks: number): Spot {

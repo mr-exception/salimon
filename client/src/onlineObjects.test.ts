@@ -3,15 +3,17 @@ import test from 'node:test'
 import type { VisibleEntity, VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
 import { SCOUT_ENTRY_DOOR, SCOUT_LOCKER, SCOUT_POINTS, type Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { actionsFor, coreFrame, objectAt, spotOfObject, targetIdOf, type SceneObject } from './online/objects.ts'
-import { GROUND, onlineCatalog, readSnapshot } from './online/world.ts'
+import { GROUND, readSnapshot } from './online/world.ts'
+import { onlineWorlds } from './online/worlds.ts'
 
+const [home] = onlineWorlds
 type Extra = Partial<VisibleEntity>
-const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = onlineCatalog.groundFrame): VisibleEntity =>
+const entity = (id: string, kind: VisibleEntity['kind'], [x, y]: Point2, extra: Extra = {}, frameId = home.groundFrame): VisibleEntity =>
   ({ id, kind, revision: '0', position: { frameId, cells: ['0', '0', '0'], offsets: [String(x), '2741085', String(y)] }, ...extra })
 const scout = (extra: Extra = {}, id = 'scout', x = -30) => entity(id, 'ship', [x, 0], { door: 'closed', ...extra })
 const me = (point: Point2, posture: VisibleEntity['posture'] = 'standing', frameId?: string) => entity('me', 'character', point, { posture }, frameId)
 const outcrop = (id: string, at: Point2, remaining = 3, itemId = 'mineral') => entity(id, 'object', at, { deposit: { itemId, remaining } })
-const view = (entities: readonly VisibleEntity[], self = {}) => readSnapshot({ tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision, entities,
+const view = (entities: readonly VisibleEntity[], self = {}) => readSnapshot({ tick: '1', epochS: 0, catalogRevision: home.revision, entities,
   self: { characterId: 'me', lastProcessedInputSequence: '0', ...self } as NonNullable<VisibleSnapshot['self']> })
 const part = (name: string, shipId = 'scout') => ({ kind: 'part', shipId, part: name }) as SceneObject
 const own = { ship: { id: 'scout' } }

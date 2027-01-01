@@ -8,7 +8,8 @@ import { add, length, scale, sub, type Vec3 } from '../math.ts'
 import { scoutEntities } from '../scoutLayout.ts'
 import { cockpitDark, conditionsOf } from './condition.ts'
 import type { OnlineFrame } from './session.ts'
-import { doorsInReach, homePlanet, placeAt, station, type OnlineFlight, type OnlineScout, type Spot } from './world.ts'
+import { doorsInReach, placeAt, type OnlineFlight, type OnlineScout, type Spot } from './world.ts'
+import type { Planet } from './worlds.ts'
 
 /** How the player's character moves on the screen, where its steps are heard. */
 interface HeardWorld {
@@ -33,9 +34,7 @@ export function onlineFootfall(before: HeardWorld, next: HeardWorld, carriedMetr
   return strideOn(carriedMetres + distanceM, () => next.indoors ? 'stepDeck' : 'stepRegolith', next.indoors)
 }
 
-const { muM3PerS2, radiusM } = homePlanet
-const surfaceGravityMps2 = muM3PerS2 / radiusM ** 2
-const gravityAt = (positionM: Vec3) => scale(positionM, -muM3PerS2 / length(positionM) ** 3)
+const gravityAt = (positionM: Vec3, { muM3PerS2 }: Planet) => scale(positionM, -muM3PerS2 / length(positionM) ** 3)
 /** Below this height a landing Scout comes straight down onto its site. */
 const descentM = 3000
 /** A longer gap says nothing about the thrust in between. */
@@ -43,10 +42,10 @@ const maxGapS = 1
 
 /** The thrust between two sightings as a share of twice the surface gravity. Core sends no throttle, but gravity
  * alone does not explain how the velocity changed. */
-export function thrustEffort(before: OnlineFlight, next: OnlineFlight, seconds: number) {
+export function thrustEffort(before: OnlineFlight, next: OnlineFlight, seconds: number, planet: Planet) {
   if (seconds <= 0 || seconds > maxGapS) return 0
-  const gravity = scale(add(gravityAt(before.positionM), gravityAt(next.positionM)), .5)
-  const thrust = length(sub(scale(sub(next.velocityMps, before.velocityMps), 1 / seconds), gravity)) / surfaceGravityMps2 / 2
+  const gravity = scale(add(gravityAt(before.positionM, planet), gravityAt(next.positionM, planet)), .5)
+  const thrust = length(sub(scale(sub(next.velocityMps, before.velocityMps), 1 / seconds), gravity)) / (planet.muM3PerS2 / planet.radiusM ** 2) / 2
   // Rounding and the gravity average leave a trace even while coasting.
   return thrust < .01 ? 0 : Math.min(1, thrust)
 }
@@ -57,14 +56,14 @@ class FlightListener {
   private startedAt = -Infinity
   private heard = parked
 
-  hear(tick: number, scout: OnlineScout | undefined): FlightObservation {
+  hear(tick: number, scout: OnlineScout | undefined, planet: Planet): FlightObservation {
     const { last } = this
     if (last && last.tick === tick && last.scout.id === scout?.id) return this.heard
     this.last = scout && { tick, scout }
-    return this.heard = this.observe(tick, scout, last && last.scout.id === scout?.id ? last : undefined)
+    return this.heard = this.observe(tick, scout, planet, last && last.scout.id === scout?.id ? last : undefined)
   }
 
-  private observe(tick: number, scout: OnlineScout | undefined, before: typeof this.last): FlightObservation {
+  private observe(tick: number, scout: OnlineScout | undefined, planet: Planet, before: typeof this.last): FlightObservation {
     const flight = scout?.flight
     // Only a Scout that was heard before can start its engine or touch down now.
     if (!flight) return { ...parked, bound: !!before }
@@ -72,7 +71,7 @@ class FlightListener {
     if (before && !before.scout.flight) this.startedAt = tick
     if (flight.status === 'takeoff' && tick - this.startedAt < FLIGHT_STARTUP_TICKS) return { phase: 'startup', effort: 0, bound: false }
     if (flight.status === 'landing' && flight.altitudeM < descentM) return { phase: 'landing', effort: 0, bound: false }
-    const effort = before?.scout.flight ? thrustEffort(before.scout.flight, flight, (tick - before.tick) / 60) : 0
+    const effort = before?.scout.flight ? thrustEffort(before.scout.flight, flight, (tick - before.tick) / 60, planet) : 0
     return { phase: effort === 0 ? 'coast' : flight.status === 'landing' ? 'reverse' : 'lift', effort, bound: false }
   }
 }
@@ -89,10 +88,10 @@ export class OnlineSound {
   private readonly flight = new FlightListener()
 
   hear({ view, own }: OnlineFrame, nowMs: number): OnlineAudio {
-    const { self, scouts, objects, tick } = view
-    const { shipId, point } = placeAt(own.spot, scouts)
-    const inside = shipId !== null && shipId !== station.id
-    const scout = inside ? scouts.get(shipId) : doorsInReach(own.spot, scouts)[0]
+    const { self, world, scouts, objects, tick } = view
+    const { shipId, point } = placeAt(own.spot, view)
+    const inside = shipId !== null && shipId !== world.station?.id
+    const scout = inside ? scouts.get(shipId) : doorsInReach(own.spot, view)[0]
     const ship = inside && self?.ship?.id === shipId ? self.ship : undefined
     const powered = !!ship && ship.chargeJ > 0
     const running = ship ? { core: powered, cockpit: powered, fabricator: ship.fabricator.job?.paused === false, bench: ship.bench.job?.paused === false } : null
@@ -108,7 +107,7 @@ export class OnlineSound {
       completedJobs: ship && [ship.fabricator.output?.jobId, ship.bench.output?.jobId],
       gathering: targetId === undefined ? null
         : { id: targetId, kind: objects.get(targetId)?.deposit?.itemId === 'biomass' ? 'biological' : 'mineral', work: tick },
-      flight: this.flight.hear(tick, inside ? scout : undefined),
+      flight: this.flight.hear(tick, inside ? scout : undefined, world.planet),
       music: { travelling: inside && !!scout?.flight, knownDanger: conditions.some(({ level }) => level === 'critical'),
         selectedContact: null, inspectedLandmarks: noLandmarks },
     }

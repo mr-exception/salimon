@@ -22,7 +22,8 @@ import { requestMachines, stepShipMachines, storeUsable, type MachineGoods, type
 import { finishLocker, lockerBuilt, lockerStoreId, UTILITY_LOCKER } from '../../../core/src/ship/utility-locker.ts'
 import { freshScoutModules, moduleView, upgradeView } from '../../../core/src/ship/scout-modules.ts'
 import type { AboardScout, OnlineView } from '../../src/online/world.ts'
-import { placeIdOf, type Ground, type NotebookServer } from '../../src/online/notebook.ts'
+import { onlineWorlds } from '../../src/online/worlds.ts'
+import type { Ground, NotebookServer } from '../../src/online/notebook.ts'
 import type { OwnState, Partner, PanelServer, QuickIntent, PodBinding, PlayerIntent } from '../../src/online/panelServer.ts'
 
 type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
@@ -64,17 +65,18 @@ function sampleWay(from: Point, velocity: Point) {
  * passes through the shared codec. It has no reach, no other players and no database. */
 export class SampleServer implements PanelServer, NotebookServer {
   live = true
+  readonly world = onlineWorlds[0]
   self: OwnState | undefined
-  scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: false,
+  scout: AboardScout = { world: this.world, positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: false,
     scanner: { bodies: [publication.planet.id, publication.star.id], powered: true, chart: { bodies: '0', routes: '0' }, contacts: [] } }
   clock: Pick<OnlineView, 'tick' | 'epochS'> = { tick: 1, epochS: 0 }
   /** The free flight of the ship, once it has any. */
   autopilot: ShipView['autopilot']
   /** What Core would say about the next free program. */
   freeRefusal: FreeFlightHold | undefined
-  ground: Ground | undefined = { positionM: [31, 2_741_085, 18], landmarks: [{ id: 'west:mineral', label: LANDMARK_LABELS.mineral! }] }
+  ground: Ground | undefined = { placeId: this.world.placeIdOf([31, 2_741_085, 18]), positionM: [31, 2_741_085, 18], landmarks: [{ id: 'west:mineral', label: LANDMARK_LABELS.mineral! }] }
   marks: { revision: number; entries: readonly FieldMark[] } = { revision: 0, entries: [] }
-  visits: { revision: number; entries: readonly RegionVisit[] } = { revision: 1, entries: [{ regionId: 'site:surface:v1:planet:1:1:0:0', position: [31, 2_741_085, 18] }] }
+  visits: { revision: number; entries: readonly RegionVisit[] } = { revision: 1, entries: [{ regionId: `site:surface:v1:${this.world.bodyId}:1:1:0:0`, position: [31, 2_741_085, 18] }] }
   markers: { revision: number; entries: readonly OwnMarker[] } = { revision: 0, entries: [] }
   followed: string | null = null
   /** What the scanner measured, and the saved routes. */
@@ -413,7 +415,7 @@ export class SampleServer implements PanelServer, NotebookServer {
     if (intent.kind === 'record-mark') {
       if (!this.ground) return { status: 'rejected' }
       const landmark = this.ground.landmarks.find(({ id }) => id === intent.landmarkId)
-      const mark = { ...describeMark(placeIdOf(this.ground.positionM), landmark, intent.name, intent.note), position: this.ground.positionM }
+      const mark = { ...describeMark(this.ground.placeId, landmark, intent.name, intent.note), position: this.ground.positionM }
       this.marks = { revision: this.marks.revision + 1, entries: recordMark(this.marks.entries, mark) }
       return { status: 'accepted', result: { kind: 'marked', mark, revision: String(this.marks.revision) } }
     }
@@ -467,7 +469,7 @@ export class SampleServer implements PanelServer, NotebookServer {
       }
       case 'deploy-marker': {
         const { ground, markers } = this, id = 'marker:' + intent.placeId
-        if (!ground || placeIdOf(ground.positionM) !== intent.placeId || markers.entries.some(marker => marker.id === id)) throw Error('Not here')
+        if (!ground || ground.placeId !== intent.placeId || markers.entries.some(marker => marker.id === id)) throw Error('Not here')
         const load = removeCountItem(inventory, MARKER_KIT_ID, 1, RESOURCE_CATALOG, WHOLE_ITEM_CATALOG)
         this.markers = { revision: markers.revision + 1, entries: [...markers.entries, { id, revision: '0', name: intent.name, position: ground.positionM }] }
         return { ...goods, inventory: load }

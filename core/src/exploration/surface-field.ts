@@ -33,6 +33,8 @@ export interface FieldMark {
   readonly provenance: MarkProvenance
   readonly name: string
   readonly note: string
+  /** The planet. Records from before there was more than one do not name it. */
+  readonly bodyId?: string
   /** From the centre of the planet, in its own axes. */
   readonly position: Vec3
 }
@@ -79,7 +81,7 @@ export function openSurfaceField({ regionId, bodyId, radiusM, geography, landmar
       if (landmarkId !== undefined && (!landmark || length(sub(landmark.position, at)) > INSPECTION_RANGE_M)) {
         throw Error('Landmark is outside local inspection range')
       }
-      return { ...describeMark(placeId(frame), landmark, name, note), position: landmark?.position ?? at }
+      return { ...describeMark(placeId(frame), landmark, name, note), bodyId, position: landmark?.position ?? at }
     },
 
     /** The published surface region around someone outdoors. */

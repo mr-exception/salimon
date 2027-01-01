@@ -211,6 +211,17 @@ interior. Beside the aft opening the prompts offer both doors, and with both ope
 the pair aft to aft, without a drawn port. In free flight it still draws the bow along the main thrust, so a Scout seems to turn when it docks. Either owner can undock when both doors are closed. The station is a target like another ship and is drawn as a
 turning square hall. Docked there, its hall and all Scouts at its ports are drawn as one interior, and the character walks from one Scout through the hall into another. A port without a Scout is shut. A Scout that turns freely only offers to stop that first.
 
+**Several planets ([#1535](https://github.com/mr-exception/salimon/issues/1535)):** the page carries the published documents of all four
+[approved planets](../specifications/universe/canonical-planet-generation.md#approved-starting-planets-2027-01-01) in
+[`worlds.ts`](../../client/src/online/worlds.ts) and has no default one. The `catalogRevision` of each snapshot chooses the planet, and everything
+that depends on it comes from there: ground, sky, climate, walking limit, collision, gravity, orbit, landing sites, scanner names and the station, which only the first planet has.
+An unknown revision, a body, a frame or a station that does not belong to the planet stops the page with the notice about another version.
+When a Stasis Transfer leads to another planet, the page drops the predicted walk, the picture between two snapshots, the picked
+object, the open flight plan and the caches of the chart and the notebook. A snapshot of the old planet that arrives late is ignored.
+The chart shows only marks of the present planet. The notebook keeps all and says which lie on another planet. The climate of a far planet
+is that of its published document: mild around the 16 sites and the modelled cold beyond.
+[Two journeys](../../client/tests/online-planets.spec.ts) play this against the compiled Core.
+
 The abandoned Scout that circles the planet is a target too, named "Wreck in orbit". Beside it the cockpit view draws its dark hull as it turns, and the texts say that nobody has to allow anything.
 Docked, it is the darkened half of the shared interior, and its opening has no door to use.
 

@@ -2,9 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { FieldMark } from '../../core/src/exploration/surface-field.ts'
 import type { NotebookView, VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
-import { groundOf, guidanceText, Notebook, placeIdOf, regionName, type NotebookServer } from './online/notebook.ts'
-import { onlineCatalog, readSnapshot } from './online/world.ts'
+import { groundOf, guidanceText, Notebook, regionName, type NotebookServer } from './online/notebook.ts'
+import { readSnapshot } from './online/world.ts'
+import { onlineWorlds } from './online/worlds.ts'
 
+const [home] = onlineWorlds
 const settled = () => new Promise(resolve => setImmediate(resolve))
 type Section = keyof NotebookView
 
@@ -14,7 +16,7 @@ function server() {
   const asked: string[] = []
   let guided: string | undefined, refuse = false
   const fake = {
-    live: true, self: undefined as NotebookServer['self'], asked, held,
+    live: true, self: undefined as NotebookServer['self'], world: home as NotebookServer['world'], asked, held,
     subscribe(next: () => void) { listener = next; return () => {} },
     onAsk: () => {},
     async ask(intent: Parameters<NotebookServer['ask']>[0]) {
@@ -101,17 +103,17 @@ test('guidance is asked for again after a reconnect, and a refusal rests before 
 })
 
 test('the ground names what is in reach outdoors, and a spot has the identity that Core gives it', () => {
-  const position = (x: number, z: number) => ({ frameId: onlineCatalog.groundFrame, cells: ['0', '0', '0'] as const, offsets: [String(x), '2741085', String(z)] as const })
+  const position = (x: number, z: number) => ({ frameId: home.groundFrame, cells: ['0', '0', '0'] as const, offsets: [String(x), '2741085', String(z)] as const })
   const outcrop = (id: string, x: number, itemId: string) => ({ id, kind: 'object' as const, revision: '0', position: position(x, 0), deposit: { itemId, remaining: 1 } })
-  const snapshot = (posture: 'standing' | 'in-pod'): VisibleSnapshot => ({ tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision, self: { characterId: 'run-1', lastProcessedInputSequence: '0' },
+  const snapshot = (posture: 'standing' | 'in-pod'): VisibleSnapshot => ({ tick: '1', epochS: 0, catalogRevision: home.revision, self: { characterId: 'run-1', lastProcessedInputSequence: '0' },
     entities: [{ id: 'run-1', kind: 'character', revision: '0', position: position(0, 0), posture }, outcrop('far', 13, 'mineral'), outcrop('b', 9, 'biomass'), outcrop('a', -3, 'mineral'),
       { id: 'marker:1', kind: 'object', revision: '0', position: position(1, 0), marker: true }] })
   const ground = groundOf(readSnapshot(snapshot('standing')))!
   assert.deepEqual(ground.landmarks, [{ id: 'a', label: 'Mineral outcrop' }, { id: 'b', label: 'Biomass colony' }])
   assert.equal(groundOf(readSnapshot(snapshot('in-pod'))), undefined)
   assert.equal(readSnapshot(snapshot('standing')).objects.get('marker:1')!.marker, true)
-  assert.match(placeIdOf(ground.positionM), /^[0-9a-f]{16}$/)
-  assert.notEqual(placeIdOf([.2, 2_741_085, 0]), placeIdOf(ground.positionM))
+  assert.match(home.placeIdOf(ground.positionM), /^[0-9a-f]{16}$/)
+  assert.notEqual(home.placeIdOf([.2, 2_741_085, 0]), home.placeIdOf(ground.positionM))
 })
 
 test('guidance and regions read in the directions of the screen', () => {
@@ -121,6 +123,7 @@ test('guidance and regions read in the directions of the screen', () => {
   assert.equal(to(-.7, .7), 'Camp: ↙ down and left · 12 m')
   assert.match(guidanceText('Camp', { distanceM: .4, direction: [1, 0] }), /at the marker/)
   assert.match(guidanceText('Camp', { unavailable: true }), /no guidance here/)
-  assert.equal(regionName('site:surface:v1:planet:1:1:-1:2'), 'Region 2 / -1')
-  assert.equal(regionName('site:surface:v1:planet:2:-1:-1:2'), 'Region 2 / -1 on side 6')
+  assert.equal(regionName('site:surface:v1:planet:1:1:-1:2', 'planet'), 'Region 2 / -1')
+  assert.equal(regionName('site:surface:v1:planet:2:-1:-1:2', 'planet'), 'Region 2 / -1 on side 6')
+  assert.equal(regionName('site:surface:v1:planet:1:1:-1:2', 'planet2'), 'Region 2 / -1, on another planet')
 })

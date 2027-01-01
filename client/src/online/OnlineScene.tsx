@@ -20,8 +20,10 @@ import { ScatterStone } from '../rendering/SurfaceScatter.tsx'
 import { ExteriorShadows, InteriorContactShadow, ScoutLighting } from '../rendering/WorldLighting.tsx'
 import { groundStones, stoneCells } from './groundArt.ts'
 import type { Notebook } from './notebook.ts'
+import { firstBodyId } from './worlds.ts'
+import type { Station } from '../../../core/src/world/station.ts'
 import type { OnlineFrame, ShownCharacter, ShownWalk } from './session.ts'
-import { dockedPorts, GROUND, ground, spotOf, station, type OnlineObject, type OnlineScout, type Spot } from './world.ts'
+import { dockedPorts, GROUND, spotOf, type OnlineObject, type OnlineScout, type Spot } from './world.ts'
 
 type SpriteRequest = Parameters<typeof useWorldSprites>[0][number]
 type Artwork = ReturnType<typeof useWorldSprites>
@@ -67,7 +69,7 @@ const at = ([x, y]: Point2) => `translate(${x} ${y})`
 const hullAt = ({ at: origin, turned }: OnlineScout) => at(origin) + (turned ? ` rotate(${turned * 90})` : '')
 
 /** The deck of the station. An opening without a Scout behind it is shut. */
-const StationHall = memo(function StationHall({ docked }: { docked: string }) {
+const StationHall = memo(function StationHall({ station, docked }: { station: Station; docked: string }) {
   const { hall: { halfM, wallM } } = station, outM = halfM + wallM
   return <g className="online-station" data-station={station.id} data-docked={docked}>
     <title>Hall of the station</title>
@@ -192,15 +194,15 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
   const width = Math.max(1200, 640 * size.width / size.height)
   const height = Math.max(640, 1200 * size.height / size.width)
   const { space, point: camera } = own.spot
-  const grounded = space === GROUND, onStation = space === station.id
+  const grounded = space === GROUND, { ground, station } = view.world, onStation = space === station?.id
   const near = ([x, y]: Point2, marginM: number) =>
     Math.abs(x - camera[0]) < width / scale / 2 + marginM && Math.abs(y - camera[1]) < height / scale / 2 + marginM
   const cells = grounded ? stoneCells(camera, width / scale / 2, height / scale / 2) : undefined
-  const stones = useMemo(() => cells ? groundStones(view.chart, cells) : [], [view.chart, cells?.join()])
+  const stones = useMemo(() => cells ? groundStones(view.world, view.chart, cells) : [], [view.world, view.chart, cells?.join()])
   const scouts = [...view.scouts.values()].filter(scout => scout.space === space && near(scout.at, 8))
   const objects = [...view.objects.values()].flatMap(object => {
     if (object.marker) return []
-    const spot = spotOf(object.place, view.scouts)
+    const spot = spotOf(object.place, view)
     if (spot?.space !== space || !near(spot.point, 3)) return []
     const drawn = objectEntity(object)
     const request: SpriteRequest = { ...spriteRequest(drawn, false, 1),
@@ -208,8 +210,9 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
     return [{ item: placed(drawn, spot.point), request, deposit: object.deposit }]
   })
   const markers = grounded ? [...view.objects.values()].filter(({ marker, place }) => marker && near(place.point, 2)) : []
-  const marks = grounded ? notes.marks.flatMap(({ id, name, position }) => {
-    const point = ground.pointOn(view.chart, position)
+  const marks = grounded ? notes.marks.flatMap(({ id, name, position, bodyId = firstBodyId }) => {
+    // The same place on another planet was never marked.
+    const point = bodyId === view.world.bodyId && ground.pointOn(view.chart, position)
     return point && near(point, 2) ? [{ id, name, point }] : []
   }) : []
   const people = characters.filter(({ spot }) => spot.space === space && near(spot.point, 2))
@@ -269,7 +272,7 @@ export function OnlineScene({ frame: { view, characters, own }, quality, reduced
           <ExteriorShadows items={[...scouts.map(({ id, at }) => placed({ ...hull, id }, at)), ...objects.flatMap(({ item, deposit }) => deposit ? [item] : [])]}
             scale={1} shadows={quality.shadows} daylight={undefined} />
         </g>}
-        {onStation && <StationHall docked={dockedPorts(view.scouts).join(' ')} />}
+        {onStation && <StationHall station={station!} docked={dockedPorts(view).join(' ')} />}
         {objects.map(({ item, request, deposit }) => deposit && <g key={item.entity.id} data-object={item.entity.id}
           data-remaining={deposit.remaining} transform={at(item.positionM)}><WorldSprite request={request} outcome={artwork.get(request)} /></g>)}
         {scouts.map(scout => {

@@ -8,13 +8,11 @@ import { OnlineControls } from '../../src/online/OnlineControls.tsx'
 import { LeaveDialog, OnlineSettingsDialog } from '../../src/online/OnlineOverlays.tsx'
 import type { OnlineFrame, OnlineSession } from '../../src/online/session.ts'
 import type { ShipRequests } from '../../src/online/shipRequests.ts'
-import { GROUND, ground, type OnlineView } from '../../src/online/world.ts'
+import { GROUND, type OnlineView } from '../../src/online/world.ts'
 import { usePlayerPreferences } from '../../src/PlayerSettings.tsx'
 import { useWorldGraphics } from '../../src/rendering/WorldGraphicsSettings.tsx'
 import type { SampleServer } from './sampleServer.ts'
 import '../../src/online/online.css'
-
-const chart = ground.chartAt([0, ground.radiusM, 0])
 
 /** The HUD over the color of the bright ground or of dark space. The character stands between the outcrops that `server.outcrops` names. */
 export function World({ server, requests, notebook, chart: navigation, scene, scale }: {
@@ -27,7 +25,7 @@ export function World({ server, requests, notebook, chart: navigation, scene, sc
   if (!self) return null
   const { scout } = server, place = { shipId: null, point: [0, 0] } as const
   const objects = new Map(server.outcrops.map((itemId, i) => [`outcrop-${i}`, { id: `outcrop-${i}`, place: { shipId: null, point: [.5 + i / 4, 0] }, deposit: { itemId, remaining: 5 } }]))
-  const view = { tick: 1, epochS: 0, chart, self, scouts: new Map(), objects, contacts: [],
+  const { world } = server, view = { tick: 1, epochS: 0, world, chart: world.ground.chartAt([0, world.planet.radiusM, 0]), self, scouts: new Map(), objects, contacts: [],
     characters: new Map([[self.characterId, { id: self.characterId, place, posture: scout.posture }]]) } as unknown as OnlineView
   const own = { id: self.characterId, own: true, posture: scout.posture, spot: { space: GROUND, point: place.point }, facing: 0, walking: false } as const
   const frame: OnlineFrame = { view, own, characters: [own] }

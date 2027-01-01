@@ -7,7 +7,7 @@ import { itemName } from './cargo.ts'
 import type { OnlineFrame } from './session.ts'
 import { onlineText } from '../ui/interfaceText.ts'
 import { usesInReach, type Fixture, type Use } from './uses.ts'
-import { spotOf, station, type OnlineScout, type OnlineView, type Spot } from './world.ts'
+import { spotOf, type OnlineScout, type OnlineView, type Spot } from './world.ts'
 
 /** Something in the picture that has actions of its own. */
 export type SceneObject =
@@ -59,10 +59,11 @@ const outcropHalfM = { mineral: .95, biomass: .7 } as const
 const lootHalfM = .4
 
 /** What is drawn at a spot, or nothing. The smaller things on top count first, then the one whose middle is nearer. */
-export function objectAt({ scouts, objects, characters, self }: OnlineView, { space, point }: Spot): SceneObject | undefined {
+export function objectAt(view: OnlineView, { space, point }: Spot): SceneObject | undefined {
+  const { scouts, objects, characters, self } = view
   const things = (list: Iterable<{ readonly id: string; readonly place: Parameters<typeof spotOf>[0] }>, kind: 'outcrop' | 'loot' | 'character', half: (id: string) => number): Area[] =>
     [...list].flatMap(({ id, place }) => {
-      const spot = spotOf(place, scouts)
+      const spot = spotOf(place, view)
       return spot?.space === space ? [{ object: { kind, id }, at: spot.point, halfWidth: half(id), halfHeight: half(id) }] : []
     })
   const lying = [...objects.values()].filter(({ marker }) => !marker)
@@ -86,10 +87,11 @@ export function objectAt({ scouts, objects, characters, self }: OnlineView, { sp
 }
 
 /** Where an object is drawn, while it is in the picture. */
-export function spotOfObject({ scouts, objects, characters }: OnlineView, object: SceneObject): Spot | undefined {
+export function spotOfObject(view: OnlineView, object: SceneObject): Spot | undefined {
+  const { scouts, objects, characters } = view
   if (object.kind !== 'part') {
     const place = (object.kind === 'character' ? characters : objects).get(object.id)?.place
-    return place && spotOf(place, scouts)
+    return place && spotOf(place, view)
   }
   const scout = scouts.get(object.shipId), fixture = parts.find(({ part }) => part === object.part)!
   return scout && !scout.wreck && (object.part !== 'locker' || scout.locker) ? { space: scout.space, point: outOf(scout, [fixture.x, fixture.y]) } : undefined
@@ -97,7 +99,7 @@ export function spotOfObject({ scouts, objects, characters }: OnlineView, object
 
 /** The latest snapshot as a frame, with the character exactly where Core has it. */
 export function coreFrame(view: OnlineView): OnlineFrame | undefined {
-  const own = view.self && view.characters.get(view.self.characterId), spot = own && spotOf(own.place, view.scouts)
+  const own = view.self && view.characters.get(view.self.characterId), spot = own && spotOf(own.place, view)
   if (!spot) return
   const shown = { id: own.id, own: true, posture: own.posture, spot, facing: 0, walking: false } as const
   return { view, own: shown, characters: [shown] }
@@ -124,7 +126,7 @@ export function actionsFor(object: SceneObject, frame: OnlineFrame, ownedId: str
   if (object.kind === 'part') {
     const { shipId, part } = object, scout = scouts.get(shipId)!
     if (part === 'entry') {
-      const leads = !scout.flight || scout.space === station.id || scout.flight.dockedTo !== undefined
+      const leads = !scout.flight || scout.space === view.world.station?.id || scout.flight.dockedTo !== undefined
       const across = scout.flight?.dockedTo !== undefined && place.shipId !== shipId
       return offer({ kind: 'door', shipId, closed: scout.closed, ...(across && { across }) }, use => use.kind === 'door' && use.shipId === shipId, leads ? null : 'This door stays shut in flight.')
     }

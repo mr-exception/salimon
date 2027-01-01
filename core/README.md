@@ -73,7 +73,7 @@ default is `false`. Supply:
 - `GAMEPLAY_TRANSFER_KEY`: a base64 32-byte secret for Stasis Transfer codes.
   Changing it invalidates outstanding codes and pending operation retries.
 - `GAMEPLAY_SETTINGS`: one JSON object with exactly the sections `epoch`,
-  `simulation`, `transport`, `visibility`, `chrony` and `clock`. The accepted fields are listed
+  `simulation`, `transport`, `visibility`, `chrony` and `clock`, and optionally `startingRegions`. The accepted fields are listed
   in the [parser](src/online/runtime-config.ts). Every field needs a value, except the
   [admission limits](src/gameplay-network/gateway.ts) `pendingHandshakes` (8), `handshakesPerClient` (2), `attemptsPerClientPerMinute` (20),
   `heartbeatMs` (30000), `heartbeatTimeoutMs` (10000), `operationsPerMinute` (60), `operationBurst` (12) and `forecastsPerMinute` (6) of `transport`, which have these defaults. Settings from before them stay
@@ -81,6 +81,11 @@ default is `false`. Supply:
   [entry point test](test/online/main.test.cjs) contains a complete fixture, which
   is not a production recommendation. The [proposed private settings](gameplay-settings.example.json) belong to the
   [hosting guide](../docs/architecture/backend/private-launch-hosting.md).
+
+`startingRegions` lists the regions in which new runs can begin, such as `["starter-s000007", "starter-s000006-p01"]`.
+Without it only the first planet of the database is open. Core does not start if it names a region that the database does
+not have. Leave it out: opening more planets to players is not approved before
+[#1536](https://github.com/mr-exception/salimon/issues/1536). It exists for the browser tests and for that work. An earlier Core refuses settings that name it.
 
 `epoch` is the universe's TT origin. The first activation pins it to the database.
 `simulation.tickDebt` also bounds how much downtime a restart can recover, at 60

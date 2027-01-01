@@ -6,9 +6,11 @@ import { flightLoops } from './audio/flightAudio.ts'
 import { flightEvent } from './flightFeedback.ts'
 import type { OnlineFrame } from './online/session.ts'
 import { OnlineSound, onlineFootfall, thrustEffort } from './online/sound.ts'
-import { homePlanet, onlineCatalog, readSnapshot, spotOf, type OnlineFlight } from './online/world.ts'
+import { readSnapshot, spotOf, type OnlineFlight } from './online/world.ts'
+import { onlineWorlds } from './online/worlds.ts'
 
-const at = ([x, y]: Point2, frameId: string = onlineCatalog.groundFrame, height = '2741085'): Pick<VisibleEntity, 'position' | 'revision'> =>
+const [home] = onlineWorlds
+const at = ([x, y]: Point2, frameId: string = home.groundFrame, height = '2741085'): Pick<VisibleEntity, 'position' | 'revision'> =>
   ({ revision: '0', position: { frameId, cells: ['0', '0', '0'], offsets: [String(x), height, String(y)] } })
 const job = { id: 1, recipeId: 'ration', progress: .5, paused: false }
 const ship = { id: 'scout', chargeJ: 5, fabricator: { job }, bench: { job: { ...job, paused: true }, output: { jobId: 7, recipeId: 'x' } } }
@@ -16,12 +18,12 @@ const ship = { id: 'scout', chargeJ: 5, fabricator: { job }, bench: { job: { ...
 function frame({ point = [0, 4.6], outside = false, self = {}, tick = 1, scout = {}, walking = false }: {
   point?: Point2; outside?: boolean; self?: object; tick?: number; scout?: Partial<VisibleEntity>; walking?: boolean
 }): OnlineFrame {
-  const view = readSnapshot({ tick: String(tick), epochS: 0, catalogRevision: onlineCatalog.revision, entities: [
+  const view = readSnapshot({ tick: String(tick), epochS: 0, catalogRevision: home.revision, entities: [
     { id: 'scout', kind: 'ship', door: 'open', ...at([-30, 0]), ...scout },
     { id: 'rock', kind: 'object', deposit: { itemId: 'biomass', remaining: 3 }, ...at([0, 40]) },
     { id: 'me', kind: 'character', posture: 'standing', ...at(point, outside ? undefined : 'ship:scout') },
   ], self: { characterId: 'me', lastProcessedInputSequence: '0', podId: 'pod-1', ...self } as NonNullable<VisibleSnapshot['self']> })
-  const own = { id: 'me', own: true, posture: 'standing', facing: 0, walking, spot: spotOf(view.characters.get('me')!.place, view.scouts)! } as const
+  const own = { id: 'me', own: true, posture: 'standing', facing: 0, walking, spot: spotOf(view.characters.get('me')!.place, view)! } as const
   return { view, own, characters: [own] }
 }
 
@@ -58,16 +60,16 @@ test('steps follow the drawn walk and skip relocations, corrections and flights'
   assert.deepEqual(onlineFootfall(world(0, 0), world(16, .06, { spot: { space: 'scout', point: [0, 0] } }), .65), { remainder: 0 })
 })
 
-const { radiusM, muM3PerS2 } = homePlanet
+const { radiusM, muM3PerS2 } = home.planet
 const flight = (heightM: number, up: number, status: OnlineFlight['status'] = 'takeoff'): OnlineFlight =>
   ({ status, altitudeM: heightM, speedMps: Math.abs(up), positionM: [0, radiusM + heightM, 0], velocityMps: [0, up, 0], heading: [0, 1, 0] })
 
 test('thrust is what gravity does not explain', () => {
   const gravity = muM3PerS2 / radiusM ** 2, seconds = 1 / 30
-  assert.ok(Math.abs(thrustEffort(flight(0, 0), flight(0, 0), seconds) - .5) < 1e-9, 'hovering')
-  assert.equal(thrustEffort(flight(0, 0), flight(0, -gravity * seconds), seconds), 0, 'falling')
-  assert.equal(thrustEffort(flight(0, 0), flight(0, 100), seconds), 1)
-  assert.equal(thrustEffort(flight(0, 0), flight(0, 100), 5), 0, 'after a gap')
+  assert.ok(Math.abs(thrustEffort(flight(0, 0), flight(0, 0), seconds, home.planet) - .5) < 1e-9, 'hovering')
+  assert.equal(thrustEffort(flight(0, 0), flight(0, -gravity * seconds), seconds, home.planet), 0, 'falling')
+  assert.equal(thrustEffort(flight(0, 0), flight(0, 100), seconds, home.planet), 1)
+  assert.equal(thrustEffort(flight(0, 0), flight(0, 100), 5, home.planet), 0, 'after a gap')
 })
 
 test('a flight starts its engine once, thrusts, coasts and touches down', () => {

@@ -11,6 +11,7 @@ const { setTimeout: delay } = require('node:timers/promises')
 const WebSocket = require('ws')
 const { hashNewPassword } = require('../../dist/auth/password')
 const { gameplayPath, gameplaySubprotocol } = require('../../dist/gameplay-network/protocol')
+const { addPlanets } = require('../../dist/world/planet-migration')
 const { database, editEntries, entryPoint, rewriteCheckpoint, settings, wholeZone } = require('./fixture.cjs')
 
 const root = resolve(process.argv[2])
@@ -33,6 +34,8 @@ let running
 let restart
 /** Lets time pass while Core is down. */
 let skip
+/** The settings of the next Core process in the current world. */
+let overrides
 const password = 'synthetic password fixture'
 const players = new Map()
 
@@ -43,8 +46,9 @@ function openWorld() {
 
 async function startCore(value) {
   // Long flights pass in downtime, and moving the clock widens its measured uncertainty.
-  const entry = await entryPoint(value, { visibility: wholeZone, simulation: { ...settings.simulation, tickDebt: 2 * 3600 * 60 },
-    clock: { ...settings.clock, maxSampleAgeMs: 30_000, maxUncertaintyMs: 30_000 } }, { advancing: true })
+  overrides = { visibility: wholeZone, simulation: { ...settings.simulation, tickDebt: 2 * 3600 * 60 },
+    clock: { ...settings.clock, maxSampleAgeMs: 30_000, maxUncertaintyMs: 30_000 } }
+  const entry = await entryPoint(value, overrides, { advancing: true })
   running = entry.start()
   await running
   restart = entry.start
@@ -120,9 +124,19 @@ async function steadyWreck() {
   }) })
 }
 
-/** Stop or start Core, open a `fresh` world, let a ship fall, set its energy, wear gear, steady the wreck, or move the clock: `advanceS` while Core runs, `skipS` while it is down. */
-async function setServer({ online, advanceS, skipS, dropShip, charge: energy, wearGear: gear, steadyWreck: steady, fresh }) {
+/** Restart Core with all approved planets. From now on new characters begin in this region. */
+async function startIn(regionId) {
+  await setServer({ online: false })
+  await addPlanets((await env).db)
+  overrides.simulation.regions = 4
+  overrides.startingRegions = [regionId]
+  await setServer({ online: true })
+}
+
+/** Stop or start Core, open a `fresh` world, let new characters begin on another planet with `startIn`, let a ship fall, set its energy, wear gear, steady the wreck, or move the clock: `advanceS` while Core runs, `skipS` while it is down. */
+async function setServer({ online, advanceS, skipS, dropShip, charge: energy, wearGear: gear, steadyWreck: steady, fresh, startIn: regionId }) {
   if (fresh) return freshWorld()
+  if (regionId) return startIn(regionId)
   if (dropShip) return drop(dropShip)
   if (energy) return charge(energy)
   if (gear) return wearGear(gear)

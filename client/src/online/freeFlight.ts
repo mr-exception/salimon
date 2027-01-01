@@ -6,7 +6,8 @@ import type { Trajectory } from '../worldView/navigation.ts'
 import { coastedM, contactName } from './cockpitWorld.ts'
 import type { OwnState, PlayerIntent } from './panelServer.ts'
 import { duration } from './time.ts'
-import { homePlanet, type AboardScout, type OnlineContact, type OnlineFlight } from './world.ts'
+import type { AboardScout, OnlineContact, OnlineFlight } from './world.ts'
+import type { Planet } from './worlds.ts'
 
 export type FreeKind = 'orient' | 'burn' | 'coast' | 'velocity' | 'match' | 'capture'
 type Axes = readonly [string, string, string]
@@ -124,10 +125,10 @@ export function describe(program: FreeFlightProgram, contacts: Contacts): string
 }
 
 /** How the Scout moves and points now, along the axes of a frame. Core uses the same axes. Nothing without the target. */
-export function seenFrom(kind: FreeFlightFrame['kind'], { positionM, velocityMps, heading }: Pick<OnlineFlight, 'positionM' | 'velocityMps' | 'heading'>, target: OnlineContact | undefined) {
-  const there = target && coastedM(target), from = target && there && { positionM: there,
-    velocityMps: add(target.velocity ?? [0, 0, 0], scale(there, -homePlanet.muM3PerS2 / length(there) ** 3 * target.ageS)) }
-  const frame = frameAt(kind === 'target' ? { kind, targetId: target?.id ?? '' } : { kind }, { motion: { positionM, velocityMps } }, from, homePlanet)
+export function seenFrom(kind: FreeFlightFrame['kind'], { positionM, velocityMps, heading }: Pick<OnlineFlight, 'positionM' | 'velocityMps' | 'heading'>, target: OnlineContact | undefined, planet: Planet) {
+  const there = target && coastedM(target, planet), from = target && there && { positionM: there,
+    velocityMps: add(target.velocity ?? [0, 0, 0], scale(there, -planet.muM3PerS2 / length(there) ** 3 * target.ageS)) }
+  const frame = frameAt(kind === 'target' ? { kind, targetId: target?.id ?? '' } : { kind }, { motion: { positionM, velocityMps } }, from, planet)
   if (!frame) return undefined
   const relative = sub(velocityMps, frame.velocityMps), inFrame = (vector: Vec3) => frame.axes.map(axis => dot(axis, vector)) as unknown as Vec3
   return { velocityMps: inFrame(relative), bow: inFrame(heading) }
@@ -178,8 +179,8 @@ export function plannedPaths({ path, lap }: Pick<FreeForecast, 'path' | 'lap'>):
 }
 
 /** The lowest and highest place of a foreseen way, above the planet's mean radius. */
-export function heights(way: readonly Place[]) {
-  const all = way.map(([, x, y, z]) => Math.hypot(x, y, z) - homePlanet.radiusM), text = (metres: number) => formatDistance(Math.round(metres / 100) * 100)
+export function heights(way: readonly Place[], planet: Planet) {
+  const all = way.map(([, x, y, z]) => Math.hypot(x, y, z) - planet.radiusM), text = (metres: number) => formatDistance(Math.round(metres / 100) * 100)
   const [lowest, highest] = [text(Math.min(...all)), text(Math.max(...all))]
   return lowest === highest ? lowest : `${lowest} to ${highest}`
 }

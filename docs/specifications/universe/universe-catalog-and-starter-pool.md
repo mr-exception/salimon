@@ -178,3 +178,24 @@ npm run import:universe -- run solar-system-2027 --source jpl-horizons-vectors-v
 - **Unknown stays unknown.** A body without an orbit, a measured star without its full velocity at another time than its epoch, and every time outside of the validity give an error and no place. Nobody may take that for free space. Exoplanets have no measured orientation, so they have no place on their way.
 - A fictional system without a velocity, such as those of the published cohort, moves with the average of its neighbourhood. That average is the circular speed of the model. Nothing in the game depended on a velocity before.
 - The four published planets and the station give the same places as the code that the running game uses.
+
+### Finding bodies in space and time
+
+[#1551](https://github.com/mr-exception/salimon/issues/1551), in [`spatial.ts`](../../../core/src/universe/spatial.ts). Core can ask for the systems around a place at any time, and for every body that comes near to a straight way while somebody flies along it. It is for Core alone. Scanners, charts and messages to clients do not use it, and a test checks that.
+
+- **Moving systems.** A sector names where a system was born. A query opens every sector from which a system could have arrived since then at 1% of the speed of light, which no record may exceed. Then it asks the exact motion of each candidate. So a system that crossed into another sector keeps its name and is found once.
+- **Ways.** A way is checked between its two times by halving them until the speed of the body rules out a meeting. If the steps run out, the body counts as near. So an answer can name a body too much and never one too few.
+- **Unknown motion** comes back as its own list: systems without a velocity, bodies without an orbit near the way, and measured motion that has ended. As long as it is not empty, the way is not known to be free.
+- **Memory.** Everybody shares one cache of whole systems with at most 20,000 bodies, and one of sectors. What was not used for the longest time goes first. At most eight systems load at once, and two callers never load the same one twice. Everything that comes from the database is checked against its digests first. A changed or missing record fails the query and is not kept.
+- **Limits.** A query covers at most 8,000 sectors and 2,000 systems, and fails beyond that. No query goes over the whole galaxy or to a provider.
+
+Measured with `npm run measure:universe` on four shared cores of an Intel Xeon at 2.3 GHz, with Node.js 22.24 and a local MongoDB, for ten regions 20 light-years around and 55 light-years from Earth. They have 57,956 bodies, those of overlaps counted more than once:
+
+| | Limit 20,000 bodies | Limit 100,000 bodies |
+| --- | --- | --- |
+| First query of a region, median and 95% | 347 ms, 555 ms | 284 ms, 371 ms |
+| Same query again, median and 95% | 1.2 ms, 11.4 ms | 1.1 ms, 9 ms |
+| Memory | 33 MB | 54 MB |
+| Systems dropped from memory | 794 | 0 |
+
+The database held 113 KB, because computed bodies are not stored. This is one development machine and no promise for production.

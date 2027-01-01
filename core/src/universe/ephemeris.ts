@@ -110,7 +110,10 @@ export function openEphemeris(document: EphemerisDocument) {
   if (schema !== 1 || kind !== 'ephemeris' || frame !== 'icrf' || time !== 'tdb' || center !== 'solar-system-barycentre' || !(stepS > 0) || states.length < 2) throw Error('Unknown ephemeris document')
   const startDay = startJd - 2_440_587.5
   return {
-    body, fromDay: startDay, toDay: startDay + stepS * (states.length - 1) / daySeconds,
+    body,
+    /** The farthest and fastest sample, with room for the curve between two of them. */
+    reach: { farM: 1.1 * Math.max(...states.map(([x, y, z]) => Math.hypot(x, y, z))), fastMps: 1.5 * Math.max(...states.map(([, , , x, y, z]) => Math.hypot(x, y, z))) },
+    fromDay: startDay, toDay: startDay + stepS * (states.length - 1) / daySeconds,
     at({ day, nanos }: Epoch): Motion {
       const at = ((day - startDay) * daySeconds + nanos / 1e9) / stepS, index = Math.min(Math.floor(at), states.length - 2)
       if (!(at >= 0 && at <= states.length - 1)) throw new UnknownMotion(body, 'outside_ephemeris')
@@ -179,6 +182,11 @@ export function systemMotion(records: readonly CatalogRecord[], ephemerides: rea
   return {
     id: system.id, records, between, assumedVelocity: galactic.assumed,
     galactic: galactic.at,
+    /** How far and how fast measured motion goes. Null for a body without any. */
+    reach(id: string) {
+      const known = measured.get(id)?.map(({ reach }) => reach)
+      return known ? { farM: Math.max(...known.map(({ farM }) => farM)), fastMps: Math.max(...known.map(({ fastMps }) => fastMps)) } : null
+    },
     /** Place and speed in the galaxy. */
     at(id: string, epoch: Epoch): { readonly position: GalacticPosition; readonly velocityMps: Vec3; readonly errorM: number } {
       const local = between(id, system.id, epoch), whole = galactic.at(epoch)

@@ -10,13 +10,13 @@ const options = { timeout: 120_000 }
 /** The published planet with a station, one without, and another one with its own. */
 const [home, bare, other] = ['starter-s000007', 'starter-s000006-p00', 'starter-s000007-p01']
 
-/** A universe of these planets. `starts` names the region of an account's next run, otherwise it is the first one. */
+/** A universe of these planets. `starts` names the region of the next run. */
 async function universe(t, worlds = fixtureWorlds(t), extra = {}) {
-  const starts = new Map()
-  const world = await online(t, { visibility: wholeZone, world: { worlds, startingRegion: accountId => starts.get(accountId) ?? home }, ...extra })
+  const starts = [home]
+  const world = await online(t, { visibility: wholeZone, world: { worlds, startingRegions: starts }, ...extra })
   async function begin(core, name, regionId) {
     const account = await world.account(name)
-    starts.set(account.id, regionId)
+    starts[0] = regionId
     return newCharacter(core, account)
   }
   return { ...world, worlds, starts, begin, one: (name, query) => world.collection(name).findOne(query) }
@@ -161,11 +161,11 @@ test('a retried operation finds its outcome in the region that decided it', opti
   const core = await world.start()
   const account = await world.account('Traveller')
   const client = await core.connect(await account.login())
-  world.starts.set(account.id, other)
+  world.starts[0] = other
   const first = await client.ask({ kind: 'provision' }, 'the-run')
   assert.equal(first.status, 'accepted')
   // Without the record of the other region, this would begin a second run or refuse.
-  world.starts.set(account.id, bare)
+  world.starts[0] = bare
   assert.deepEqual((await client.ask({ kind: 'provision' }, 'the-run')).result, first.result)
   assert.equal((await client.ask({ kind: 'provision' }, 'the-again')).status, 'rejected')
   assert.equal(await world.collection('characters').countDocuments(), 1)

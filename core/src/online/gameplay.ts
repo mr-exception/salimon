@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, createHmac, randomUUID } from 'node:crypto'
 import type { Db } from 'mongodb'
 import { utcClock, type Clock } from '../accounts/lifecycle'
 import { Overloaded, workQueue } from '../admission'
@@ -23,6 +23,7 @@ import { storeUsable, type ShipMachines } from '../ship/machines'
 import { podView } from '../ship/live-pod'
 import { moduleView, upgradeView } from '../ship/scout-modules'
 import { METER } from '../survival/survival'
+import { noStartingSite } from '../characters/provisioning'
 import { publishedWorlds } from '../world/catalog'
 import { openWorldRegistry, worldReference, type WorldRegistry } from '../world/registry'
 import { number, decode } from '../crafting/exact'
@@ -65,8 +66,8 @@ interface OnlineGameplayOptions {
   readonly clock?: Clock
   /** The planets that run, by default the published ones. `root` is the folder of their documents. */
   readonly worlds?: { readonly registry: WorldRegistry; readonly root?: string }
-  /** The region in which a new run of an account begins, by default the first one. */
-  readonly startingRegion?: (accountId: string) => string
+  /** The regions in which new runs begin, by default only the first one. */
+  readonly startingRegions?: readonly string[]
 }
 
 const frameId = ({ kind, regionId, supportId }: Pick<Frame, 'kind' | 'regionId' | 'supportId'>) =>
@@ -151,7 +152,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   open: (regions: readonly Region[], universe: Universe) => Promise<Simulation>) {
   const { distanceM } = options.visibility
   if (!(distanceM > 0)) throw Error('Invalid visibility distance')
-  const waiting = new Map<string, (reply: Reply) => void>()
+  const waiting = new Map<string, (reply: Reply, reason?: string) => void>()
   const looking = new Map<string, (seen: Seen) => void>()
   /** Connection ends that a region has not heard of yet. */
   const ended = new Map<string, { readonly home: Home; readonly request: Extract<LifecycleRequest, { kind: 'lost' | 'outage' }> }>()
@@ -174,9 +175,11 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
 
   const { registry, root } = options.worlds ?? { registry: publishedWorlds }
   const { reference, worlds } = await openWorldRegistry(registry, root)
+  const { startingRegions = [worlds[0]!.bundle.regionId] } = options
+  if (!startingRegions.length || startingRegions.some(regionId => !worlds.some(({ bundle }) => bundle.regionId === regionId))) throw Error('Runs can only begin in a region that runs')
   const shared: Pick<OnlineRegionOptions, 'settled' | 'looked'> = {
-    settled(token, { accepted, result }) {
-      waiting.get(token)?.({ status: accepted ? 'accepted' : 'rejected', ...(result && { result: result as GameplayResult }) })
+    settled(token, { accepted, result, reason }) {
+      waiting.get(token)?.({ status: accepted ? 'accepted' : 'rejected', ...(result && { result: result as GameplayResult }) }, reason)
       waiting.delete(token)
     },
     looked(token, tick, world) {
@@ -260,11 +263,11 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       inWorld(avatar, seen.fence) && avatar.accountId === accountId && avatar.connectionId === connectionId && !avatar.grace)
   }
 
-  function startingHome(accountId: string) {
-    if (!options.startingRegion) return first
-    const home = homeNamed(options.startingRegion(accountId))
-    if (!home) throw Error('Unknown starting region')
-    return home
+  /** The open regions in an order that only the server knows, and that is the same for every try of one request. Each order is as likely as any other. */
+  function startingHomes(accountId: string, operationId: string) {
+    const place = ({ region }: Home) => createHmac('sha256', options.transferKey).update(JSON.stringify(['salimon.starting-planet.v1', region.id, accountId, operationId])).digest('hex')
+    return startingRegions.map(regionId => homeNamed(regionId)!)
+      .map(home => ({ home, at: place(home) })).sort((a, b) => a.at < b.at ? -1 : 1).map(({ home }) => home)
   }
 
   const logUnavailable = occasionalLog(10_000)
@@ -339,9 +342,10 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       if (!budget.operation(accountId, name, admission === 'replay')) return 'limited'
       // Entry belongs to one connection. Every other operation can be retried from a later one.
       const identity = createHash('sha256').update(JSON.stringify(intent.kind === 'enter' ? ['enter', connectionId, sequence] : ['client', operationId])).digest('hex')
+      let refusal: string | undefined
       async function ask(home: Home): Promise<Reply> {
         const token = randomUUID(), { region } = home
-        const reply = new Promise<Reply>(resolve => waiting.set(token, resolve))
+        const reply = new Promise<Reply>(resolve => waiting.set(token, (reply, reason) => { refusal = reason; resolve(reply) }))
         try {
           if (intent.kind === 'interact' && isPhysicalAction(intent.action)) {
             const { action, targetId } = intent
@@ -363,7 +367,12 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           // The character may have moved while the request was on its way.
           const now = answer.status === 'rejected' ? await livingHome(accountId) : entered
           if (now !== entered && connection.current()) answer = await ask(entered = now)
-        } else answer = await inDecidingRegion(accountId, identity, intent.kind === 'provision' ? startingHome(accountId) : home, ask)
+        } else if (intent.kind === 'provision') {
+          const [likely, ...others] = startingHomes(accountId, identity)
+          answer = await inDecidingRegion(accountId, identity, likely!, ask)
+          // A planet without a free site leaves the choice to the next one. All of them record their refusal, so a repeated request goes the same way.
+          for (const next of others) if (refusal === noStartingSite && connection.current()) answer = await ask(next)
+        } else answer = await inDecidingRegion(accountId, identity, home, ask)
       } catch (error) { return unavailable(connectionId, intent.kind, error) }
       const { status, result } = answer
       if (status === 'accepted' && !connection.signal.aborted) {

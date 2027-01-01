@@ -9,9 +9,10 @@ import { refitStarterCore } from '../ship/starter-refit'
 import { physicalCheckpointStore } from '../simulation/checkpoints'
 import { criticalOperations } from '../simulation/critical-operations'
 import { refitChunks, refitRecovery } from '../online/region-state'
-import { openStarterCatalog, starterWorldPublication, supersededStarterPublications,
+import { approvedWorlds, openStarterCatalog, starterWorldPublication, supersededStarterPublications,
   type WorldPublicationReference } from './catalog'
 import type { worldEpochAfterTicks } from './epoch'
+import { registryReference } from './registry'
 
 type Epoch = ReturnType<typeof worldEpochAfterTicks>
 interface OwnerRecord {
@@ -38,7 +39,8 @@ export async function migrateStarterWorld(db: Db, ioTimeoutMs: number): Promise<
     const owner = await owners.findOne({ _id: 'universe' }, { session })
     if (!owner) return 'fresh'
     const [publication, epoch] = JSON.parse(owner.timeline) as [WorldPublicationReference, Epoch]
-    if (isDeepStrictEqual(publication, { ...starterWorldPublication })) return 'current'
+    // A database with more planets already has the current one.
+    if ([{ ...starterWorldPublication }, registryReference(approvedWorlds)].some(current => isDeepStrictEqual(publication, current))) return 'current'
     const superseded = supersededStarterPublications.find(reference => isDeepStrictEqual(publication, { ...reference }))
     if (!superseded) throw Error('Database belongs to an unsupported world publication')
     // Take the fence so that no owner of the old publication can write again.

@@ -123,8 +123,8 @@ The ship of the traveller stays where it is, belongs to the traveller and keeps 
 
 ## Migration and rollback
 
-- **Up.** Core is stopped and a backup is made. The migration takes the fence, checks that the database belongs to a supported revision, and replaces the publication in the timeline by the registry. The existing region keeps its records, checkpoints and watermarks. New planets have no records, so their regions begin empty at the next start. A second run changes nothing, and an interrupted one leaves the old state.
-- **Down.** While no run exists on a new planet, the migration can be undone the same way. After that, only a restore of the backup leads back.
+- **Up.** Core is stopped and a backup is made. The migration takes the fence, checks that the database belongs to a supported revision, and replaces the publication in the timeline by the registry. This is [`migrate:planets add`](../../core/README.md#live-gameplay) ([#1533](https://github.com/mr-exception/salimon/issues/1533)). The existing region keeps its records, checkpoints and watermarks. New planets have no records, so their regions begin empty at the next start. A second run changes nothing, and an interrupted one leaves the old state.
+- **Down.** While no run exists on a new planet, the migration can be undone the same way, with `remove`. It also takes what the empty regions saved, so that they need not catch up if they come back. After that, only a restore of the backup leads back.
 - **Players.** Opening the new planets is a setting of its own and off by default.
 
 ## Tests that decide

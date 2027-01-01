@@ -187,12 +187,13 @@ network budgets still require qualification. The shipped browser client plays on
 
 ### Several planets in one Core
 
-[`openOnlineGameplay`](../../../core/src/online/gameplay.ts) opens one region for each planet of a [world registry](../../../core/src/world/registry.ts). The default registry holds only the published planet, and no setting of a deployment changes that, so players cannot reach another one yet ([#1532](https://github.com/mr-exception/salimon/issues/1532)).
+[`openOnlineGameplay`](../../../core/src/online/gameplay.ts) opens one region for each planet of a [world registry](../../../core/src/world/registry.ts). The entry point runs the planets that its database [was set up for](../../../core/README.md#live-gameplay), which is the published planet unless an operator adds the others. New runs begin only on that planet, and no setting of a deployment changes that, so players cannot reach another one yet ([#1532](https://github.com/mr-exception/salimon/issues/1532), [#1533](https://github.com/mr-exception/salimon/issues/1533)).
 
 - **One owner.** All regions run in one process, at the same ticks and epoch, under one fence. `simulation.regions` in the settings is the most that may run. Each region has its own state, collisions, scanner, outcrops, sequence, receipts and checkpoints, and its checkpoints name the world of its own planet.
 - **Turns.** Every durable write also writes the owner's row. The transactions of one process therefore take turns. Without that they ran into each other, and a checkpoint of four regions took up to 1.7 s instead of 0.1 s.
 - **Routing.** The server takes the region of a connection from the living run when its character enters. A client never names a region, and the IDs of another region are refused like unknown ones.
 - **Retries.** An operation that a region already decided goes back to that region, wherever the player is by then. Requests with one ID at the same time go to the same region.
+- **New runs.** `startingRegions` names the open planets, by default the first one. The server puts them in an order that follows from its secret, the account and the operation, and asks one after the other. The transaction of a region picks a random free site or records that it has none. So a repeated request gets the same answer, and if no planet has a free site, no run begins.
 - **Sight.** A snapshot holds only the region of the character. Ticks and the catalog revision go on within one region, and they may jump when the character enters another one.
 - **Failure.** If one region has no valid checkpoint, loses the fence or stops, nothing is ready.
 - **Without a station.** Flight, scanner and stabilizers work. The mode that turns a hull with the station brings it to rest instead. No abandoned Scout comes, because its approved orbit counts from the station.

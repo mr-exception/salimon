@@ -4,6 +4,7 @@ import { admissionDefaults, gatewayLimits, type GameplayTransport } from '../gam
 import type { ChronyOptions } from '../simulation/chrony-clock'
 import { openChronyCheckpointedSimulation, type CoreSimulation, type SimulationLimits } from '../simulation/runtime'
 import type { worldEpochAfterTicks } from '../world/epoch'
+import { databaseWorlds } from '../world/planet-migration'
 import { openOnlineGameplay } from './gameplay'
 
 interface GameplaySettings {
@@ -64,7 +65,9 @@ export async function openConfiguredGameplay(config: CoreConfig, env: NodeJS.Pro
   const client = new MongoClient(config.mongodbUri, { serverSelectionTimeoutMS: limits.ioTimeoutMs })
   try {
     const db = client.db(config.mongodbDatabase)
-    const online = await openOnlineGameplay(db, { transferKey, limits: transport, visibility }, (regions, universe) =>
+    const registry = await databaseWorlds(db)
+    if (registry.bundles.length > limits.regions) throw new ConfigError('GAMEPLAY_SETTINGS.simulation.regions')
+    const online = await openOnlineGameplay(db, { transferKey, limits: transport, visibility, worlds: { registry } }, (regions, universe) =>
       openChronyCheckpointedSimulation(db, universe, epoch, limits, regions, chrony, {
         maxSampleAgeNs: nanos(clock.maxSampleAgeMs), maxUncertaintyNs: nanos(clock.maxUncertaintyMs),
         maxClockDisagreementNs: nanos(clock.maxClockDisagreementMs) }))

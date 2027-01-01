@@ -3,6 +3,7 @@
 [Main index](../README.md)
 
 - [project qa](project-qa.md)
+- [Several starting planets](multi-planet-starters.md): proposal with measurements and the decisions it needs
 
 
 

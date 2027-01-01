@@ -131,6 +131,19 @@ Core ships [starter-zone-s000007-v4](../../../core/src/world/publications/starte
 
 [Version 1](../../../core/src/world/publications/starter-zone-s000007-v1.json) had two of these sites. Version 2 keeps its terrain, motion, supplies, sites and outcrops unchanged and adds 14 sites with their outcrops, so existing positions and identities need no mapping. [Version 3](../../../core/src/world/publications/starter-zone-s000007-v3.json) gives a new Scout the approved Core. Version 4 gives it the approved pod life. The [starter migration](../../../core/src/world/starter-migration.ts) moves a stopped database from any earlier version in one transaction. It takes the owner fence, republishes the last verified checkpoint at its own tick and rebinds stored depletion. It also [refits](../../../core/src/ship/starter-refit.ts) every Scout from before version 3 with the approved Core at its 45 GJ starting charge. Scouts from before version 4 get unworn modules, and their pods get the longer life and keep the wear they have. Loaded fuel and unfinished work stay, and an item being converted keeps the fraction it has left. Core refuses a database that has not been moved. A landed Scout occupies its site permanently, including after its owner dies. See [#1250](https://github.com/mr-exception/salimon/issues/1250) and the [procedure](../../../core/README.md#live-gameplay).
 
+### Approved starting planets (2027-01-01)
+
+New runs begin on four planets with 16 sites each, which gives 64 starts over the life of the universe. A used site is still never used again.
+
+| Planet | Distance (ly) | Radius (km) | Gravity (m/s²) |
+| --- | --- | --- | --- |
+| `salimon-fiction:awakening.s000007.p00`, today's planet | 41.4 | 2,741 | 4.53 |
+| `salimon-fiction:awakening.s000006.p01` | 40.9 | 3,846 | 4.27 |
+| `salimon-fiction:awakening.s000006.p00` | 40.9 | 4,280 | 4.48 |
+| `salimon-fiction:awakening.s000007.p01` | 41.4 | 4,332 | 6.06 |
+
+The three new planets get the [conditions of today's planet](../characters/spacesuit-and-hazards.md#approved-conditions-on-the-live-starting-planet-2026-12-24). They stay closed to players until Stasis Transfer between planets, the online client and the database migration are qualified. The [design](../../pending/multi-planet-starters.md) has the measurements and what is still open.
+
 ## U11 permanent selected-world publication (#412)
 
 [Nacre Reach / Vesper](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-starting-system.md) now has a frozen full manifest

@@ -48,6 +48,9 @@ export interface Orbit {
   readonly from: string
 }
 
+/** How a body turns. The reference points from its centre through its first meridian at the epoch. */
+export interface Rotation { readonly axis: Vec3; readonly reference: Vec3; readonly periodS: number; readonly epoch: Epoch; readonly basis: Basis; readonly from: string }
+
 /** Where a system is in the galaxy at its epoch, and how fast it goes. A missing velocity was not measured. */
 export interface GalacticState {
   readonly frame: typeof frame
@@ -79,6 +82,7 @@ export interface CatalogRecord {
   /** Only a system has a place in the galaxy. Everything else has an orbit, or nothing if that is not known. */
   readonly state: GalacticState | null
   readonly orbit: Orbit | null
+  readonly rotation?: Rotation
   readonly quantities: Readonly<Partial<Record<QuantityName, Quantity>>>
   /** Independent seeds of its detailed worlds, as decimal 64-bit integers. */
   readonly seeds: Readonly<Record<string, string>>
@@ -111,14 +115,19 @@ function quantityProblem(name: string, quantity: Quantity): string | undefined {
   return undefined
 }
 
+const perpendicular = (a: Vec3, b: Vec3) => finite(a) && finite(b) && Math.abs(Math.hypot(...a) - 1) <= 1e-9 && Math.abs(Math.hypot(...b) - 1) <= 1e-9 && Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) <= 1e-9
 function orbitProblem(orbit: Orbit) {
   if (!exactly(orbit, ['semiMajorAxisM', 'eccentricity', 'periodS', 'meanAnomalyRad', 'axes', 'epoch', 'basis', 'from']) || !origin(orbit) || !isEpoch(orbit.epoch)) return 'orbit'
   const { semiMajorAxisM, eccentricity, periodS, meanAnomalyRad, axes: [a, b] } = orbit
   if (!(semiMajorAxisM > 0 && Number.isFinite(semiMajorAxisM) && periodS > 0 && Number.isFinite(periodS) && eccentricity >= 0 && eccentricity < 1 && Number.isFinite(meanAnomalyRad))) return 'orbit values'
-  if (!finite(a) || !finite(b) || Math.abs(Math.hypot(...a) - 1) > 1e-9 || Math.abs(Math.hypot(...b) - 1) > 1e-9 || Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) > 1e-9) return 'orbit axes'
+  if (!perpendicular(a, b)) return 'orbit axes'
   return undefined
 }
 
+function rotationProblem(rotation: Rotation) {
+  const { axis, reference, periodS, epoch } = rotation
+  return exactly(rotation, ['axis', 'reference', 'periodS', 'epoch', 'basis', 'from']) && origin(rotation) && isEpoch(epoch) && Number.isFinite(periodS) && periodS > 0 && perpendicular(axis, reference) ? undefined : 'rotation'
+}
 function stateProblem(state: GalacticState) {
   return exactly(state, ['frame', 'epoch', 'position', 'velocityMps', 'basis', 'from', 'errorM']) && origin(state) && state.frame === frame && isEpoch(state.epoch) &&
     isGalacticPosition(state.position) && (state.velocityMps === null || finite(state.velocityMps) && Math.hypot(...state.velocityMps) < 3e6) &&
@@ -128,17 +137,18 @@ function stateProblem(state: GalacticState) {
 /** Refuse a record that could not be told apart, placed or traced back later. */
 export function checkRecord(record: CatalogRecord): CatalogRecord {
   const fail = (what: string): never => { throw Error(`Invalid catalog record ${String(record?.id).slice(0, 128)}: ${what}`) }
-  if (!exactly(record, ['schema', 'id', 'kind', 'systemId', 'parentId', 'name', 'basis', 'aliases', 'state', 'orbit', 'quantities', 'seeds', 'documents'])) fail('fields')
-  const { schema, id, kind, systemId, parentId, name, basis, aliases, state, orbit, quantities, seeds, documents } = record
+  if (!exactly(record, ['schema', 'id', 'kind', 'systemId', 'parentId', 'name', 'basis', 'aliases', 'state', 'orbit', 'quantities', 'seeds', 'documents'], ['rotation'])) fail('fields')
+  const { schema, id, kind, systemId, parentId, name, basis, aliases, state, orbit, rotation, quantities, seeds, documents } = record
   if (schema !== 1 || !isBodyId(id) || !isBodyId(systemId) || !kinds.includes(kind) || !bases.includes(basis)) fail('identity')
   if (name !== null && !(typeof name === 'string' && name.length > 0 && name.length <= 128)) fail('name')
   // A fictional body never carries the name of an observed one, and an observed one always can be traced back.
   if (id.startsWith('salimon-fiction:') ? basis === 'observed' || aliases.length > 0 : id.startsWith('salimon-real:') && (basis === 'fictional' || !aliases.length)) fail('basis')
   if (kind === 'system' ? systemId !== id || parentId !== null || !state || orbit !== null : systemId === id || !isBodyId(parentId) || parentId === id || state !== null) fail('place in its system')
+  if (rotation && kind === 'system') fail('rotation')
   if (new Set(aliases.map(aliasKey)).size !== aliases.length || !aliases.every(alias => exactly(alias, ['source', 'release', 'id']) && isName(alias.source) && isName(alias.release) &&
       typeof alias.id === 'string' && alias.id.length > 0 && alias.id.length <= 128)) fail('aliases')
   if (!plain(quantities) || !plain(seeds)) fail('quantities')
-  const problem = (state && stateProblem(state)) ?? (orbit && orbitProblem(orbit)) ?? Object.entries(quantities).map(([key, quantity]) => quantityProblem(key, quantity)).find(Boolean)
+  const problem = (state && stateProblem(state)) ?? (orbit && orbitProblem(orbit)) ?? (rotation && rotationProblem(rotation)) ?? Object.entries(quantities).map(([key, quantity]) => quantityProblem(key, quantity)).find(Boolean)
   if (problem) fail(problem)
   const values = Object.entries(seeds)
   if (!values.every(([domain, seed]) => isName(domain) && /^(0|[1-9]\d{0,19})$/.test(seed) && BigInt(seed) < largestSeed) || new Set(Object.values(seeds)).size !== values.length) fail('seeds')

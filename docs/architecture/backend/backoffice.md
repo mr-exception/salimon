@@ -141,6 +141,10 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 
 **Not available now:** a galaxy beyond the published planets, a history of retention, deaths or resource use, and a count of players across several Cores. Do not show a number for them.
 
+### Future universe operations monitoring (owner-approved 2027-01-02)
+
+The [universe catalog and starter-pool contract](../../specifications/universe/universe-catalog-and-starter-pool.md#6-staff-monitoring) extends the world catalog and dashboard with scientific provider/import health, verified publication and materialized-body coverage, prepared neighborhood and pool readiness, worker/cache state and provisioning latency. Reuse existing authenticated read-only permissions, freshness and indexed list contracts; no source secrets, raw records, gameplay override or generic write. Existing routes describe the bundled catalog **today**; once the database-backed catalog is delivered, extend their verified catalog reader rather than adding an unbounded query. Do not fabricate virtual-population counts or monitor unavailable state as healthy.
+
 ### Accounts and their sessions
 
 - `accounts` takes `status` (`active`, `suspended`, `deleted`, or `unverified` for every address that was never verified) and `search`, the start of a username with 3 to 24 letters. A search is sorted by `username` and by nothing else. Otherwise the sort is

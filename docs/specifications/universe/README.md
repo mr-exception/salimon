@@ -6,6 +6,7 @@
 - [canonical planet generation](canonical-planet-generation.md)
 - [universe expansion approved design](universe-expansion-approved-design.md)
 - [universe scanner](universe-scanner.md)
+- [shared universe catalog, simulation and starter-region pool](universe-catalog-and-starter-pool.md)
 
 
 

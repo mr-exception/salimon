@@ -13,23 +13,26 @@ import { isPhysicalAction, type CargoView, type GameplayResult, type GearView, t
 import { occasionalLog } from '../log'
 import { validatePowerLedger } from '../power/powerLedger'
 import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
+import type { Run } from '../characters/presence'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import type { SimulationTick } from '../simulation/scheduler'
-import type { openCheckpointedSimulation } from '../simulation/runtime'
+import { decidingRegion } from '../simulation/critical-operations'
+import type { openCheckpointedSimulation, Universe } from '../simulation/runtime'
 import { depositItems, type Cargo, type StoredCargo } from '../ship/item-custody'
 import { storeUsable, type ShipMachines } from '../ship/machines'
 import { podView } from '../ship/live-pod'
 import { moduleView, upgradeView } from '../ship/scout-modules'
 import { METER } from '../survival/survival'
-import { starterWorldPublication } from '../world/catalog'
+import { publishedWorlds } from '../world/catalog'
+import { openWorldRegistry, worldReference, type WorldRegistry } from '../world/registry'
 import { number, decode } from '../crafting/exact'
 import { wornInventory, type Exposure } from './exposure'
 import { flightStatus, stationPort } from './flights'
 import { lockerBuilt, UTILITY_LOCKER } from '../ship/utility-locker'
-import { liveWorld } from './observation'
+import { liveUniverse, liveWorld } from './observation'
 import { offerOf, requestView } from './offers'
 import { partners, tradeView } from './trades'
-import { openOnlineRegion } from './region'
+import { openOnlineRegion, type OnlineRegionOptions } from './region'
 import { operationBudget } from './operation-budget'
 import { operationWindowRenewalMs, operationWindows } from './operation-window'
 import { besideShip, unitViews } from './stabilizing'
@@ -42,6 +45,14 @@ type Region = CheckpointedRegion<OnlineState, OnlineCommand, LifecycleEffect>
 type Frame = World['ships'][string]['frame']
 type Reply = Exclude<Awaited<ReturnType<GameplayAuthority['admit']>>, string>
 
+/** One planet's region and its world as last published. */
+interface Home {
+  readonly region: Awaited<ReturnType<typeof openOnlineRegion>>
+  readonly catalogRevision: string
+  view?: { readonly tick: string; readonly fence: number; readonly world: OnlineState }
+  publishedAt: Date
+}
+
 /** The world at one tick. */
 interface Seen { readonly tick: SimulationTick; readonly world: OnlineState }
 
@@ -52,6 +63,10 @@ interface OnlineGameplayOptions {
   readonly visibility: { readonly distanceM: number }
   readonly graceSeconds?: number
   readonly clock?: Clock
+  /** The planets that run, by default the published ones. `root` is the folder of their documents. */
+  readonly worlds?: { readonly registry: WorldRegistry; readonly root?: string }
+  /** The region in which a new run of an account begins, by default the first one. */
+  readonly startingRegion?: (accountId: string) => string
 }
 
 const frameId = ({ kind, regionId, supportId }: Pick<Frame, 'kind' | 'regionId' | 'supportId'>) =>
@@ -131,34 +146,35 @@ function visible(kind: VisibleEntity['kind'], id: string, revision: number | str
   return { id, kind, revision: String(revision), position: { frameId: frameId(frame), cells: ['0', '0', '0'], offsets: [x, y, z] } }
 }
 
-/** Bind authenticated gameplay connections to canonical characters in the live starter region. */
+/** Bind authenticated gameplay connections to canonical characters in the live regions. */
 export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
-  open: (region: Region) => Promise<Simulation>) {
+  open: (regions: readonly Region[], universe: Universe) => Promise<Simulation>) {
   const { distanceM } = options.visibility
   if (!(distanceM > 0)) throw Error('Invalid visibility distance')
   const waiting = new Map<string, (reply: Reply) => void>()
   const looking = new Map<string, (seen: Seen) => void>()
-  const ended = new Map<string, Extract<LifecycleRequest, { kind: 'lost' | 'outage' }>>()
-  const attached = new Set<string>()
+  /** Connection ends that a region has not heard of yet. */
+  const ended = new Map<string, { readonly home: Home; readonly request: Extract<LifecycleRequest, { kind: 'lost' | 'outage' }> }>()
+  /** The regions that know each connection. */
+  const attached = new Map<string, Set<Home>>()
+  /** The region that each connection is in since its character last entered. */
+  const inside = new Map<string, Home>()
+  /** Where the operations that are being decided right now belong. */
+  const underway = new Map<string, { readonly home: Promise<Home>; users: number }>()
   /** Connections whose character is in the world. */
   const playing = new Set<string>()
   /** The marker that each connection wants to be led to. */
   const followed = new Map<string, string>()
-  const listeners = new Set<() => void>()
-  let view: { readonly tick: string; readonly fence: number; readonly world: OnlineState } | undefined
-  let publishedAt = new Date(0)
+  const listeners = new Set<(sees: (connectionId: string) => boolean) => void>()
   const limits = gatewayLimits(options.limits)
   if (!limits) throw Error('Invalid gameplay limits')
   const budget = operationBudget(limits)
   // Forecasts share the thread that runs the world, so one at a time computes. Nobody waits longer than the connection allows.
   const forecasts = workQueue({ running: 1, waiting: 16, waitMs: Math.ceil(limits.ownerRequestMs / 2) })
 
-  const region = await openOnlineRegion(db, {
-    ...options,
-    checkpointAgeMs() {
-      const metrics = simulation.metrics()[region.id]
-      return metrics && 'checkpointAgeMs' in metrics ? Number(metrics.checkpointAgeMs) : Infinity
-    },
+  const { registry, root } = options.worlds ?? { registry: publishedWorlds }
+  const { reference, worlds } = await openWorldRegistry(registry, root)
+  const shared: Pick<OnlineRegionOptions, 'settled' | 'looked'> = {
     settled(token, { accepted, result }) {
       waiting.get(token)?.({ status: accepted ? 'accepted' : 'rejected', ...(result && { result: result as GameplayResult }) })
       waiting.delete(token)
@@ -167,56 +183,104 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       looking.get(token)?.({ tick, world })
       looking.delete(token)
     },
-    published(tick, state) {
-      view = { ...tick, world: state }
-      publishedAt = new Date()
-      reportEnded()
-      for (const listener of listeners) listener()
-    },
-  })
-  const windows = operationWindows(options.transferKey, region.id, () => (options.clock ?? utcClock).now().getTime())
-  const simulation = await open(region)
-  const onPlanet = (position: Frame['position']) => ({ kind: 'planet-fixed' as const, regionId: region.id, supportId: '', position })
+  }
+  const homes = await Promise.all(worlds.map(async world => {
+    const { regionId } = world.bundle
+    const home: Home = { catalogRevision: world.source.worldRevision, publishedAt: new Date(0), region: await openOnlineRegion(db, world, { ...options, ...shared,
+      checkpointAgeMs() {
+        const metrics = simulation.metrics()[regionId]
+        return metrics && 'checkpointAgeMs' in metrics ? Number(metrics.checkpointAgeMs) : Infinity
+      },
+      published(tick, state) {
+        home.view = { ...tick, world: state }
+        home.publishedAt = new Date()
+        reportEnded()
+        for (const listener of listeners) listener(connectionId => homeOf(connectionId) === home)
+      } }) }
+    return home
+  }))
+  const first = homes[0]!
+  // One window serves every region. It carries the name of the first one, so windows from before the others stay valid.
+  const windows = operationWindows(options.transferKey, first.region.id, () => (options.clock ?? utcClock).now().getTime())
+  const simulation = await open(homes.map(({ region }) => region), worlds.length === 1 ? worldReference(worlds[0]!.bundle) : reference)
+  const homeOf = (connectionId: string) => inside.get(connectionId) ?? first
+  const homeNamed = (regionId: string) => homes.find(({ region }) => region.id === regionId)
 
   /** A connection end must reach the owner even if admission is briefly full. */
   function reportEnded() {
-    for (const [connectionId, request] of ended) {
-      try { simulation.admit(region.id, request, [lifecycleScope]) } catch { return }
-      ended.delete(connectionId)
+    for (const [key, { home, request }] of ended) {
+      try { simulation.admit(home.region.id, request, [lifecycleScope]) } catch { continue }
+      ended.delete(key)
     }
   }
 
-  function attach({ connectionId, signal }: GameplayConnection) {
-    if (attached.has(connectionId)) return
-    attached.add(connectionId)
+  function attach({ connectionId, signal }: GameplayConnection, home: Home) {
+    const known = attached.get(connectionId)
+    if (known) {
+      known.add(home)
+      return
+    }
+    const regions = new Set([home])
+    attached.set(connectionId, regions)
     signal.addEventListener('abort', () => {
       attached.delete(connectionId)
       playing.delete(connectionId)
+      inside.delete(connectionId)
       followed.delete(connectionId)
-      ended.set(connectionId, { kind: signal.reason as ConnectionEnd, connectionId })
+      for (const home of regions) ended.set(home.region.id + ' ' + connectionId, { home, request: { kind: signal.reason as ConnectionEnd, connectionId } })
       reportEnded()
     }, { once: true })
   }
 
+  /** The region of the living character of an account. A client never names it. */
+  async function livingHome(accountId: string) {
+    if (homes.length === 1) return first
+    const run = await db.collection<Run>('characters').findOne({ accountId, version: 1, status: 'alive' }, { projection: { 'frame.regionId': 1 } })
+    if (!run) return first
+    const home = homeNamed(run.frame.regionId)
+    if (!home) throw Error('The region of a living character does not run')
+    return home
+  }
+
+  /** Each region keeps its own record of operations. So ask one that was named before in the region that decided it,
+   * wherever its player is now. Both of two requests at the same time go to the same region, which decides once. */
+  async function inDecidingRegion<T>(accountId: string, operationId: string, usual: Home, ask: (home: Home) => Promise<T>) {
+    if (homes.length === 1) return ask(usual)
+    const key = JSON.stringify([accountId, operationId])
+    const entry = underway.get(key) ?? { users: 0, home: decidingRegion(db, homes.map(({ region }) => region.id), accountId, operationId)
+      .then(regionId => regionId === undefined ? usual : homeNamed(regionId)!) }
+    underway.set(key, entry)
+    entry.users++
+    try { return await ask(await entry.home) } finally { if (!--entry.users) underway.delete(key) }
+  }
+
   /** The character that a connection controls, by default in the published world. */
-  function ownAvatar({ accountId, connectionId }: Pick<GameplayConnection, 'accountId' | 'connectionId'>, seen = view) {
+  function ownAvatar({ accountId, connectionId }: Pick<GameplayConnection, 'accountId' | 'connectionId'>, seen = homeOf(connectionId).view) {
     return seen && Object.values(seen.world.avatars).find(avatar =>
       inWorld(avatar, seen.fence) && avatar.accountId === accountId && avatar.connectionId === connectionId && !avatar.grace)
   }
 
+  function startingHome(accountId: string) {
+    if (!options.startingRegion) return first
+    const home = homeNamed(options.startingRegion(accountId))
+    if (!home) throw Error('Unknown starting region')
+    return home
+  }
+
   const logUnavailable = occasionalLog(10_000)
   function unavailable(connectionId: string, intent: string, error: unknown) {
-    logUnavailable(intent, 'warn', 'core.request_unavailable', { connectionId, intent, region: simulation.metrics()[region.id] }, error)
+    logUnavailable(intent, 'warn', 'core.request_unavailable', { connectionId, intent, region: simulation.metrics()[homeOf(connectionId).region.id] }, error)
     return 'unavailable' as const
   }
 
   const authority: GameplayAuthority = {
-    ready: () => simulation.ready() && view !== undefined,
+    ready: () => simulation.ready() && homes.every(({ view }) => view !== undefined),
     windows: { issue: windows.issue, renewMs: operationWindowRenewalMs },
 
     async admit(connection, { intent, sequence, operationId }) {
       if (!connection.current()) return 'rejected'
       const { accountId, sessionId, connectionId } = connection
+      const home = homeOf(connectionId), { region, view } = home
       if (intent.kind === 'move' || intent.kind === 'walk-to' || intent.kind === 'approach') {
         const support = intent.kind === 'walk-to' ? supportOf(intent.frameId, region.id) : { shipId: null }
         if (!playing.has(connectionId) || support === undefined) return 'rejected'
@@ -273,35 +337,52 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const name = operationId ?? connectionId + ':' + sequence
       if (physical && budget.known(accountId, name)) return 'unavailable'
       if (!budget.operation(accountId, name, admission === 'replay')) return 'limited'
-      const token = randomUUID()
-      const reply = new Promise<Reply>(resolve => waiting.set(token, resolve))
-      try {
-        if (intent.kind === 'interact' && isPhysicalAction(intent.action)) {
-          const { action, targetId } = intent
-          simulation.admit(region.id, { kind: 'act', connectionId, token, action, targetId }, ['walk:' + connectionId])
-        } else simulation.admit(region.id, { kind: 'intent', token, accountId, sessionId, connectionId, intent, ...(admission === 'replay' && { replayOnly: true }),
-          // Entry belongs to one connection. Every other operation can be retried from a later one.
-          operationId: createHash('sha256').update(JSON.stringify(intent.kind === 'enter'
-            ? ['enter', connectionId, sequence] : ['client', operationId])).digest('hex') }, [lifecycleScope])
-      } catch (error) {
-        waiting.delete(token)
-        return unavailable(connectionId, intent.kind, error)
+      // Entry belongs to one connection. Every other operation can be retried from a later one.
+      const identity = createHash('sha256').update(JSON.stringify(intent.kind === 'enter' ? ['enter', connectionId, sequence] : ['client', operationId])).digest('hex')
+      async function ask(home: Home): Promise<Reply> {
+        const token = randomUUID(), { region } = home
+        const reply = new Promise<Reply>(resolve => waiting.set(token, resolve))
+        try {
+          if (intent.kind === 'interact' && isPhysicalAction(intent.action)) {
+            const { action, targetId } = intent
+            simulation.admit(region.id, { kind: 'act', connectionId, token, action, targetId }, ['walk:' + connectionId])
+          } else simulation.admit(region.id, { kind: 'intent', token, accountId, sessionId, connectionId, intent, operationId: identity,
+            ...(admission === 'replay' && { replayOnly: true }) }, [lifecycleScope])
+        } catch (error) {
+          waiting.delete(token)
+          throw error
+        }
+        attach(connection, home)
+        return reply
       }
-      attach(connection)
-      const { status, result } = await reply
+      let answer: Reply, entered = home
+      try {
+        if (physical) answer = await ask(home)
+        else if (intent.kind === 'enter') {
+          answer = await ask(entered = await livingHome(accountId))
+          // The character may have moved while the request was on its way.
+          const now = answer.status === 'rejected' ? await livingHome(accountId) : entered
+          if (now !== entered && connection.current()) answer = await ask(entered = now)
+        } else answer = await inDecidingRegion(accountId, identity, intent.kind === 'provision' ? startingHome(accountId) : home, ask)
+      } catch (error) { return unavailable(connectionId, intent.kind, error) }
+      const { status, result } = answer
       if (status === 'accepted' && !connection.signal.aborted) {
-        if (intent.kind === 'enter' && result && 'frame' in result) playing.add(connectionId)
+        if (intent.kind === 'enter' && result && 'frame' in result) {
+          playing.add(connectionId)
+          inside.set(connectionId, entered)
+        }
         if (intent.kind === 'leave' || intent.kind === 'confirm-logout') playing.delete(connectionId)
       }
       return { status, ...(result && { result }) }
     },
 
     async observe({ accountId, connectionId }) {
+      const { region, view, catalogRevision } = homeOf(connectionId), regionId = region.id
       if (!view) throw Error('Online world has not been published')
       const { tick, fence, world } = view
       const own = ownAvatar({ accountId, connectionId })
-      const snapshot = { tick, epochS: world.epochS ?? 0, catalogRevision: starterWorldPublication.revision }
-      if (!own) return { snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
+      const snapshot = { tick, epochS: world.epochS ?? 0, catalogRevision }
+      if (!own) return { regionId, snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
       // Each position stays in its own support frame. The snapshot holds every ship and wreck that a frame names.
       const { gathering, fieldwork } = region
       const lying = region.nearest(world, own, distanceM, Object.values(world.loot), maxVisible)
@@ -330,7 +411,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           ...(flight && { flight: flightView(flight) }) })),
         ...markers.map(({ markerId, frame }) => ({ ...visible('object', markerId, 0, frame), marker: true as const })),
       ]
-      const found = contacts.map(({ id, positionM, contact }) => ({ ...visible('scanner-contact', id, pulsedAt, onPlanet(positionM)), contact }))
+      const found = contacts.map(({ id, positionM, contact }) => ({ ...visible('scanner-contact', id, pulsedAt, { kind: 'planet-fixed', regionId, supportId: '', position: positionM }), contact }))
       const committed = world.cargo[own.runId]
       const cargo = committed && { ...committed, inventory: wornInventory(committed.inventory, own.exposure?.wear) }
       const climate = region.outside(world, own.frame)
@@ -342,7 +423,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const assigned = world.assigned[own.runId], pod = region.podInReach(world, own)
       const tool = gathering.progress(world, own.runId), offer = offerOf(world, fence, own.runId)
       const trade = tradeView(world, own.runId), tradeEnd = world.tradeEnds[own.runId], others = partners(world, fence, own)
-      return { snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
+      return { regionId, snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }), ...(way && { way: { frameId: frameId(way.frame) + (way.chart ? ':' + way.chart : ''), points: way.points } }),
         ...(cargo && { cargo: contents(cargo), ...(cargo.toolUpgrades && { toolUpgrades: cargo.toolUpgrades }) }), ...(storage.length && {
           storage: storage.map(store => ({ id: store.containerId, ...contents(store) })) }), ...(ship && { ship: shipView(ship.stores, ship.machines, world, region.scanner.contactId) }), ...(assigned && { podId: assigned.podId }), ...(pod && { pod }), ...(tool && { gathering: tool }), ...(loot.length && { loot: loot.map(container => lootView(container, wreck ?? region.lifetimes.ofLoot(container))) }), ...(wreck && { wreck }),
@@ -363,5 +444,5 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   }
   // Nobody can join before the first publication, so the server is not ready until then either.
   return { simulation: { ...simulation, ready: () => authority.ready(),
-    observe: () => view && authority.ready() ? liveWorld(view.world, view.fence, publishedAt) : null }, transport: { authority, limits: options.limits } satisfies GameplayTransport }
+    observe: () => authority.ready() ? liveUniverse(homes.flatMap(({ view, publishedAt }) => view ? [liveWorld(view.world, view.fence, publishedAt)] : [])) : null }, transport: { authority, limits: options.limits } satisfies GameplayTransport }
 }

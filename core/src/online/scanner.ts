@@ -52,6 +52,11 @@ export function openLiveWrecks(db: Db, regionId: string) {
   }
 }
 
+function circling(station: Station, epochS: number): Sighting {
+  const { positionM, velocityMps } = station.poseAt(epochS)
+  return { shipId: station.id, as: 'station', positionM, velocityMps }
+}
+
 /** Drop what nobody remembers any more. */
 function forget({ scans, sightings }: OnlineState, tick: bigint): OnlineState['sightings'] {
   const held = new Set(Object.values(scans).map(({ pulsedAt }) => pulsedAt))
@@ -60,14 +65,13 @@ function forget({ scans, sightings }: OnlineState, tick: bigint): OnlineState['s
 
 /** What each ship's scanner found. The range holds everything that flies around the planet, so a pulse always replaces
  * all ships and wrecks of the one before, and one list of them per tick serves every scanner. */
-export function openScanner(key: Uint8Array, secondsAt: (epoch: SimulationTick['epoch']) => number, bodiesAt: (epochS: number) => readonly Body[], station: Station, catalogRevision: string) {
+export function openScanner(key: Uint8Array, secondsAt: (epoch: SimulationTick['epoch']) => number, bodiesAt: (epochS: number) => readonly Body[], station: Station | null, catalogRevision: string) {
   function everything({ ships, wrecks }: OnlineState, epochS: number): Sighting[] {
-    const { positionM, velocityMps } = station.poseAt(epochS)
     return [...Object.values(ships).map((ship): Sighting => ({ shipId: ship.shipId, as: 'ship',
       positionM: shipM(ship), ...(ship.flight && !ship.flight.down && { velocityMps: ship.flight.motion.velocityMps }) })),
     ...Object.values(wrecks).map(({ shipId, frame, flight }): Sighting => ({ shipId, as: 'wreck',
       positionM: flight?.motion.positionM ?? frame.position, ...(flight && !flight.down && { velocityMps: flight.motion.velocityMps }) })),
-    { shipId: station.id, as: 'station', positionM, velocityMps }]
+    ...station ? [circling(station, epochS)] : []]
   }
 
   const contactId = (shipId: string, subject: string) =>
@@ -95,7 +99,7 @@ export function openScanner(key: Uint8Array, secondsAt: (epoch: SimulationTick['
 
     /** The ship, station or wreck in orbit behind a contact of one scanner. */
     subjectOf: (world: Pick<OnlineState, 'ships' | 'wrecks'>, shipId: string, contact: string) =>
-      [station.id, ...Object.keys(hullsOf(world))].find(subject => subject !== shipId && contactId(shipId, subject) === contact),
+      [...station ? [station.id] : [], ...Object.keys(hullsOf(world))].find(subject => subject !== shipId && contactId(shipId, subject) === contact),
 
     /** Send the pulses of this tick, after the machines paid for them and the ships flew on. */
     pulse(state: OnlineState, { tick, epoch }: Pick<SimulationTick, 'tick' | 'epoch'>): OnlineState {

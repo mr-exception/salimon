@@ -4,6 +4,7 @@ import type { LiveWorld } from '../online/observation'
 import type { LiveTick } from '../ship/ship-custody'
 import { openWorldCatalog, type WorldPublicationReference } from '../world/catalog'
 import { worldEpochAfterTicks } from '../world/epoch'
+import type { RegistryReference } from '../world/registry'
 import { openChronyClock, type ChronyOptions } from './chrony-clock'
 import { checkpointRuntime, type CheckpointMetrics, type CheckpointedRegion } from './checkpoint-runtime'
 import { migrateCriticalOperations } from './critical-operations'
@@ -30,6 +31,9 @@ export interface SimulationRegion<State, Command, Effect, Receipt> {
   /** Stage a versioned authoritative snapshot. Transport may consume it only after commit. */
   publish(context: SimulationTick, state: Readonly<State>, session: ClientSession): Promise<void>
 }
+
+/** What the owner runs: one world, or several that their registry names. Then each region names its own. */
+export type Universe = WorldPublicationReference | RegistryReference
 
 interface ClockAnchor {
   /** TT origin at simulation tick zero, identical on every owner. */
@@ -70,42 +74,42 @@ function validateLimits(limits: SimulationLimits) {
 
 /** Existing internal scheduler composition for already recovered, externally owned regions. */
 export function openSimulation<State, Command, Effect, Receipt>(
-  db: Db, publication: WorldPublicationReference, anchor: ClockAnchor, settings: SimulationLimits,
+  db: Db, universe: Universe, anchor: ClockAnchor, settings: SimulationLimits,
   regions: readonly SimulationRegion<State, Command, Effect, Receipt>[], now = process.hrtime.bigint,
 ) {
-  return openRuntime(db, publication, anchor, settings, regions, now, false)
+  return openRuntime(db, universe, anchor, settings, regions, now, false)
 }
 
 /** Production persistence composition. Activation requires a verified checkpoint
  * for every region before the global owner can admit commands or observation.
  */
 export async function openCheckpointedSimulation<State, Command, Effect>(
-  db: Db, publication: WorldPublicationReference, anchor: ClockAnchor, settings: SimulationLimits,
+  db: Db, universe: Universe, anchor: ClockAnchor, settings: SimulationLimits,
   regions: readonly CheckpointedRegion<State, Command, Effect>[], now = process.hrtime.bigint,
 ) {
   await migrateCriticalOperations(db)
-  return openRuntime<State, Command, Effect, never>(db, publication, anchor, settings, regions, now, true)
+  return openRuntime<State, Command, Effect, never>(db, universe, anchor, settings, regions, now, true)
 }
 
 export async function openClockedCheckpointedSimulation<State, Command, Effect>(
-  db: Db, publication: WorldPublicationReference, epoch: Epoch, settings: SimulationLimits,
+  db: Db, universe: Universe, epoch: Epoch, settings: SimulationLimits,
   regions: readonly CheckpointedRegion<State, Command, Effect>[],
   clock: { readonly readUtc: () => UtcClockSample; readonly policy: RestartClockPolicy }, now = process.hrtime.bigint,
 ) {
   await migrateCriticalOperations(db)
   const qualified = qualifyRestartClock(epoch, clock.readUtc, clock.policy, now)
-  return openRuntime<State, Command, Effect, never>(db, publication, qualified.anchor, settings, regions, now, true,
+  return openRuntime<State, Command, Effect, never>(db, universe, qualified.anchor, settings, regions, now, true,
     qualified.assertHealthy)
 }
 
 /** Use Chrony's local synchronization evidence for an explicitly composed region owner. */
 export async function openChronyCheckpointedSimulation<State, Command, Effect>(
-  db: Db, publication: WorldPublicationReference, epoch: Epoch, settings: SimulationLimits,
+  db: Db, universe: Universe, epoch: Epoch, settings: SimulationLimits,
   regions: readonly CheckpointedRegion<State, Command, Effect>[], options: ChronyOptions, policy: RestartClockPolicy,
 ) {
   const clock = await openChronyClock(options)
   try {
-    const runtime = await openClockedCheckpointedSimulation(db, publication, epoch, settings, regions,
+    const runtime = await openClockedCheckpointedSimulation(db, universe, epoch, settings, regions,
       { readUtc: clock.readUtc, policy })
     return { ...runtime, async close() {
       try { await runtime.close() } finally { clock.close() }
@@ -117,7 +121,7 @@ export async function openChronyCheckpointedSimulation<State, Command, Effect>(
 }
 
 async function openRuntime<State, Command, Effect, Receipt>(
-  db: Db, publication: WorldPublicationReference, anchor: ClockAnchor, settings: SimulationLimits,
+  db: Db, universe: Universe, anchor: ClockAnchor, settings: SimulationLimits,
   regions: readonly (SimulationRegion<State, Command, Effect, Receipt> | CheckpointedRegion<State, Command, Effect>)[],
   now: () => bigint, checkpointed: boolean, assertClockHealthy?: () => void,
 ) {
@@ -133,11 +137,12 @@ async function openRuntime<State, Command, Effect, Receipt>(
     throw Error('Simulation requires regions recovered at the verified shared activation tick')
   }
   const clockStart = BigInt(clockAnchor.liveTick)
-  const catalog = await openWorldCatalog(publication)
-  const source = catalog.requireSource(publication)
+  const alone = 'digest' in universe ? null : universe
+  const source = alone && (await openWorldCatalog(alone)).requireSource(alone)
   const epochAt = (tick: bigint) => worldEpochAfterTicks(clockAnchor.epoch, tick.toString())
-  source.sample(epochAt(clockStart))
-  const timeline = JSON.stringify([catalog.publication(), epochAt(0n)])
+  source?.sample(epochAt(clockStart))
+  const timeline = JSON.stringify([alone ? { revision: alone.revision, worldDigest: alone.worldDigest, motionDigest: alone.motionDigest }
+    : universe, epochAt(0n)])
   const lease = simulationOwnerFence(db, timeline, limits.leaseMs, limits.ioTimeoutMs)
   const cursors = db.collection<{ _id: string; tick: string; fence: number }>('simulation_publication_heads')
   const leaseLength = BigInt(limits.leaseMs) * nanosecondsPerMs
@@ -179,7 +184,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
     return !failed && !stopped && instant >= last && instant < validUntil && instant - last <= clockGap && fresh() && clockHealthy()
   }
   const schedulers = new Map<string, RegionScheduler<State, Command, Effect, (state: State) => State>>()
-  const checkpoints = checkpointRuntime(db, publication, epochAt(0n), lease.transact, limits.ioTimeoutMs, now,
+  const checkpoints = checkpointRuntime(db, alone, epochAt(0n), lease.transact, limits.ioTimeoutMs, now,
     assertClockHealthy ? { maxTicks: limits.tickDebt, maxEffectsPerTick: limits.pendingEffects, assertHealthy: requireHealthyClock } : undefined)
 
   try {
@@ -275,7 +280,7 @@ async function openRuntime<State, Command, Effect, Receipt>(
       }).catch(error => suspend('ownership', { cause: 'renewal_failed' }, error)).finally(() => { renewal = undefined })
     }
     const due = clockStart + ((instant - clockAnchor.monotonicNs) * 60n + fractionalTick) / 1_000_000_000n
-    try { source.sample(epochAt(due)) } catch (error) { suspend('clock', { cause: 'epoch' }, error); return }
+    try { const epoch = epochAt(due); source?.sample(epoch) } catch (error) { suspend('clock', { cause: 'epoch' }, error); return }
     for (const scheduler of schedulers.values()) scheduler.pulse(due)
     for (const region of persistence.values()) region.pulse()
   }
@@ -304,7 +309,11 @@ async function openRuntime<State, Command, Effect, Receipt>(
     },
     async observe<T>(regionId: string, tick: LiveTick, publication: WorldPublicationReference,
       read: (epoch: Epoch, session: ClientSession) => Promise<T>) {
-      catalog.requireSource(publication)
+      const region = regions.find(({ id }) => id === regionId)
+      const own = region && 'publication' in region ? region.publication : alone
+      if (!own || own.revision !== publication?.revision || own.worldDigest !== publication.worldDigest || own.motionDigest !== publication.motionDigest) {
+        throw Error('Canonical world publication mismatch')
+      }
       const admitted = { ...tick }
       const requireCurrent = () => {
         if (!isCurrentTick(regionId, admitted)) throw Error('Stale world observation tick')

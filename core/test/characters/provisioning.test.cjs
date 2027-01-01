@@ -223,7 +223,7 @@ test('compiled starter publication provisions a clear, stocked site in the bundl
     const { tick, fence } = runtime.metrics()[region]
     const context = { ...admission, regionId: region, tick: { tick, fence } }
     let available = false
-    const provision = await openPublishedStarterProvisioning(db, {
+    const provision = openPublishedStarterProvisioning(db, await openStarterCatalog(), {
       authorize: (request, session) => runtime.lockCurrentTick(request.regionId, request.tick, session),
       validateFrame: async frame => frame.regionId === region,
       verifyClearance: async (_site, _context, session) => session.inTransaction() && available,

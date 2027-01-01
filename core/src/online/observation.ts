@@ -27,6 +27,23 @@ export interface LiveWorld {
     readonly door: 'open' | 'closed'; readonly machines?: ShipMachines } | undefined
 }
 
+/** The live worlds of several regions as one. A character and a ship are in one of them. */
+export function liveUniverse(worlds: readonly LiveWorld[]): LiveWorld {
+  const first = <T>(read: (world: LiveWorld) => T | undefined) => {
+    for (const world of worlds) {
+      const found = read(world)
+      if (found) return found
+    }
+    return undefined
+  }
+  return {
+    observedAt: new Date(Math.min(...worlds.map(({ observedAt }) => observedAt.getTime()))),
+    get connected() { return worlds.reduce((sum, { connected }) => sum + connected, 0) },
+    character: runId => first(world => world.character(runId)),
+    ship: shipId => first(world => world.ship(shipId)),
+  }
+}
+
 export function liveWorld({ avatars, ships, machines }: OnlineState, fence: number, observedAt: Date): LiveWorld {
   // After a restart nobody is connected to what an earlier owner attached.
   const isConnected = (avatar: OnlineState['avatars'][string]) => !avatar.grace && avatar.fence === fence

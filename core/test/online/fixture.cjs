@@ -201,8 +201,8 @@ async function online(t, options = {}) {
     // The fixture stands in for the qualified UTC anchor on the same monotonic timeline.
     const monotonicNs = now()
     const liveTick = ((monotonicNs - began) * 60n / 1_000_000_000n).toString()
-    const { simulation, transport: gameplay } = await openOnlineGameplay(db, { transferKey, limits: { ...transport, ...options.transport }, visibility: options.visibility ?? visibility }, region =>
-      openCheckpointedSimulation(db, starterWorldPublication, { epoch, liveTick, monotonicNs }, limits, [region], now))
+    const { simulation, transport: gameplay } = await openOnlineGameplay(db, { transferKey, limits: { ...transport, ...options.transport }, visibility: options.visibility ?? visibility, ...options.world }, (regions, universe) =>
+      openCheckpointedSimulation(db, universe, { epoch, liveTick, monotonicNs }, { ...limits, regions: regions.length }, regions, now))
     let closeError
     // Record a refused final checkpoint so that Core still releases its other connections.
     const owner = { ...simulation, close: () => simulation.close().catch(error => { closeError = error }) }
@@ -219,10 +219,10 @@ async function online(t, options = {}) {
 
   /** Advance the shared clock in steps that keep checkpoints fresh. */
   async function elapse(core, seconds) {
-    const metrics = () => Object.values(core.simulation.metrics())[0]
+    const settled = () => Object.values(core.simulation.metrics()).every(({ checkpointAgeMs, lagTicks }) => checkpointAgeMs < 5000 && lagTicks === '0')
     for (let left = seconds; left > 0; left -= 20) {
       offset += BigInt(Math.min(left, 20)) * 1_000_000_000n
-      await until(() => metrics().checkpointAgeMs < 5000 && metrics().lagTicks === '0')
+      await until(settled)
     }
   }
   /** Let time pass while Core is down. */

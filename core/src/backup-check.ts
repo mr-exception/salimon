@@ -117,7 +117,7 @@ export async function checkRestored(mongodbUri: string, mongodbDatabase: string)
         queuedCommands: 8, pendingEffects: 64, snapshotEveryTicks: 2 }
       const { simulation } = await openOnlineGameplay(db, { transferKey: randomBytes(32), visibility: { distanceM: 100 },
         limits: { connections: 1, handshakeMs: 1000, revalidateMs: 1000, ownerRequestMs: 1000, inboundBytes: 1024, queuedCommands: 1, commandsPerSecond: 1, outboundBytes: 65_536 } },
-      region => openCheckpointedSimulation(db, starterWorldPublication, { epoch, liveTick: String(latest + 60n), monotonicNs: process.hrtime.bigint() }, limits, [region]))
+      (regions, universe) => openCheckpointedSimulation(db, universe, { epoch, liveTick: String(latest + 60n), monotonicNs: process.hrtime.bigint() }, limits, regions))
       const local = 'http://127.0.0.1'
       const app = await createRuntimeApp({ mode: 'test', host: '127.0.0.1', port: 0, apiPublicUrl: local, clientPublicUrl: local, corsOrigins: [local],
         mongodbUri, mongodbDatabase, openApi: false, healthLogSeconds: 0, autoMigrateIndexes: false }, {}, simulation)

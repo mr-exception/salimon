@@ -42,9 +42,9 @@ export function linkedShips(ships: Ships, shipId: string): readonly LandedShip[]
 
 /** Turn ships with the stabilizers on their hulls. Units only work while Core runs and while no outcome is pending, so that
  * every outcome holds exactly the energy, wear and turn of its tick. Meanwhile the hull keeps turning freely. */
-export function openStabilizing(station: Station) {
-  /** The station turns at a constant rate. */
-  const { spin: turn } = station.poseAt(0)
+export function openStabilizing(station: Station | null) {
+  /** The station turns at a constant rate. Without one, hulls come to rest instead of turning along. */
+  const turn = station?.poseAt(0).spin ?? [0, 0, 0]
 
   /** The hull and working units of a program, or nothing once any of its conditions ended. */
   function target(ships: Ships, originId: string, { hullId }: Pick<Work, 'hullId'>) {

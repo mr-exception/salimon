@@ -90,10 +90,16 @@ There is no fallback planet. Publishing a planet does not open it for players.
 ## Running several regions
 
 - **Clock.** All regions count the same ticks from the same TT epoch.
-- **Owner.** The one owner record and its fence cover all regions. Its timeline names the registry and the epoch. Each region keeps its own checkpoints, operation sequence, receipts and operation windows, and each checkpoint names the world of its own planet.
+- **Owner.** The one owner record and its fence cover all regions. Its timeline names the registry and the epoch. Each region keeps its own checkpoints, operation sequence and receipts, and each checkpoint names the world of its own planet.
 - **Failure.** If one region cannot recover or stops, the whole owner stops, as today. Half a universe would break transfers.
-- **Routing.** The server finds the region of a connection from the living run and its presence. A client never names it. An operation that names something of another region is refused like something unknown.
+- **Routing.** The server finds the region of a connection from the living run and its presence. A client never names it. An operation that names something of another region is refused like something unknown. One operation window serves all regions, and a repeated operation goes to the region that decided it.
 - **What players see.** A player gets only the bodies, people and things of the own region, by today's rules for sight and scanner. Names and numbers of other planets, the distance to Earth and the number of planets are not sent. Staff see them in the Backoffice.
+- **Measured (#1532).** The settings of the tests, one machine with four cores, 10 s, everybody asks for something five times a second. Both kept 60 ticks a second without a backlog.
+
+| Regions | Players | One CPU core | Memory | Longest checkpoint write | Answer, median and 95% |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 16 | 43% | 204 MB | 25 ms | 134 ms, 212 ms |
+| 4 | 16 | 57% | 222 MB | 86 ms | 70 ms, 121 ms |
 
 ## New runs
 
@@ -138,4 +144,4 @@ The ship of the traveller stays where it is, belongs to the traveller and keeps 
 - The load tables: a built Core, the values of `gameplay-settings.example.json` with more connections, entered and walking clients, 60 s offline and 600 s offline. The scripts are not part of the repository.
 - The cohort: the archived generator at `8f112bb`, which reproduced the published recipe digest.
 - The flights: the existing balance report with the approved Scout. It does not cover s000007.p02 and p03.
-- Not measured: a production server, several regions under one owner, players in several regions, and disk use over weeks.
+- Not measured: a production server, several regions after days offline, and disk use over weeks.

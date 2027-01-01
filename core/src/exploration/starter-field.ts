@@ -1,11 +1,9 @@
-import type { openStarterCatalog } from '../world/catalog'
+import type { OpenedWorld } from '../world/registry'
 import { LANDMARK_LABELS, openSurfaceField, type FieldWorld } from './surface-field'
-
-type Starter = Awaited<ReturnType<typeof openStarterCatalog>>
 
 /** Exploration of the live starting zone. Its flat ground has no published ridges or boulders, so the
  * outcrops are its only features that a player can inspect. */
-export function openStarterField({ source, world }: Pick<Starter, 'source' | 'world'>) {
+export function openStarterField({ source, world }: Pick<OpenedWorld, 'source' | 'world'>) {
   const { recipe_sha256: geography, starter: { regionId }, resources } = world
   return openSurfaceField({ regionId, bodyId: source.arrival.bodyId, radiusM: source.terrain.radiusM, geography,
     landmarks: resources.outcrops.map(({ id }): FieldWorld['landmarks'][number] => {

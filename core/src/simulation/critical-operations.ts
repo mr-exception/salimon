@@ -59,6 +59,7 @@ interface Event {
   readonly recovery: string
 }
 
+const markerKey = (regionId: string, scope: string, operationId: string) => JSON.stringify([regionId, scope, operationId])
 const sequenceKey = (sequence: string) => sequence.padStart(sequenceWidth, '0')
 const sequenceFromKey = (key: string) => BigInt(key).toString()
 
@@ -70,6 +71,13 @@ export async function migrateCriticalOperations(db: Db) {
   await db.collection('simulation_critical_receipts').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
   await db.collection('simulation_critical_operations').createIndex({ removeAt: 1 }, { expireAfterSeconds: 0 })
   await db.collection('simulation_critical_events').createIndex({ regionId: 1, sequenceKey: 1 }, { unique: true })
+}
+
+/** Which of some regions already decided an operation. A player can ask again from another region. */
+export async function decidingRegion(db: Db, regionIds: readonly string[], scope: string, operationId: string) {
+  const keys = regionIds.map(regionId => markerKey(regionId, scope, operationId))
+  const found = await db.collection<Marker>('simulation_critical_operations').findOne({ _id: { $in: keys } }, { projection: { _id: 1 } })
+  return found ? regionIds[keys.indexOf(found._id)] : undefined
 }
 
 /** Only the scheduler's fenced transaction may change canonical state or the regional sequence. */
@@ -111,7 +119,7 @@ export function criticalOperations(db: Db) {
           !simulationId(scope) || typeof intentDigest !== 'string' || !/^[a-f0-9]{64}$/.test(intentDigest)) {
         throw Error('Invalid critical operation identity')
       }
-      const key = JSON.stringify([regionId, scope, operationId])
+      const key = markerKey(regionId, scope, operationId)
       const prior = await markers.findOne({ _id: key }, { session })
       const before = await clock(regionId, session)
       if (prior) {

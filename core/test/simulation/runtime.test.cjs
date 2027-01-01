@@ -119,6 +119,25 @@ test('stale Mongo owner cannot advance a durable effect or publication after han
   await next.release(nextFence)
 })
 
+test('the transactions of one owner take turns, also after one failed', async t => {
+  const { db } = await fixture(t)
+  const owner = simulationOwnerFence(db, 'fixture timeline', 20_000, 5000)
+  const fence = await owner.acquire(), rows = db.collection('fixture_turns')
+  let running = 0, attempts = 0
+  const results = await Promise.allSettled([0, 1, 2, 3, 4, 5].map(turn => owner.transact(fence, async session => {
+    attempts++
+    assert.equal(++running, 1)
+    try {
+      await rows.insertOne({ turn }, { session })
+      if (turn === 2) throw Error('refused')
+    } finally { running-- }
+  })))
+  assert.deepEqual(results.map(({ status }) => status === 'fulfilled'), [true, true, false, true, true, true])
+  assert.equal(attempts, 6)
+  assert.deepEqual((await rows.find().sort({ _id: 1 }).toArray()).map(({ turn }) => turn), [0, 1, 3, 4, 5])
+  await owner.release(fence)
+})
+
 test('a transaction left open by a lost connection holds the owner no longer than its timeout', { timeout: 30_000 }, async t => {
   const { db, cleanups } = await fixture(t)
   const owner = simulationOwnerFence(db, 'fixture timeline', 20_000, 500)

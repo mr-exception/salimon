@@ -2,7 +2,8 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { dashboardReader } = require('../../dist/admin/dashboard')
 const { starterSiteKeys } = require('../../dist/characters/canonical-starter-allocation')
-const { openCelestialCatalog } = require('../../dist/world/catalog')
+const { approvedWorlds, openCelestialCatalog } = require('../../dist/world/catalog')
+const { registryReference } = require('../../dist/world/registry')
 const { permissionsOf } = require('../../dist/admin/permissions')
 const { adminCore } = require('./fixture.cjs')
 
@@ -63,12 +64,13 @@ test('many looks cost one read, and each read stays in its index', { timeout: 40
 
 test('the sites left for new runs are those without a reservation under either of its keys', { timeout: 40_000 }, async t => {
   const core = await adminCore(t), { db } = core, { page } = await core.member('ada', 'viewer')
-  const [{ id, regionId, siteIds }] = (await openCelestialCatalog()).startingPlanets
+  const [{ id, regionId, siteIds, ...names }] = (await openCelestialCatalog()).startingPlanets
   const reservations = db.collection('starter_site_reservations'), keys = site => starterSiteKeys(id, regionId, site)
   const figures = async () => {
     core.pass(11_000)
-    const { startingSites } = (await page.get('dashboard')).body, { value: { planets, more, ...total } } = startingSites
-    assert.deepEqual([planets, more, startingSites.source], [[{ id, ...total }], false, 'durable'])
+    const { startingSites } = (await page.get('dashboard')).body, { value: { planets, more, available, ...total } } = startingSites
+    // This Core has no game, so it does not know which planets are open and says so.
+    assert.deepEqual([planets, more, available, startingSites.source], [[{ id, regionId, ...names, open: null, region: 'off', ...total }], false, null, 'durable'])
     // Who has which site stays in Core.
     assert.ok(!siteIds.some(site => JSON.stringify(startingSites).includes(site)))
     return [total.published, total.reserved, total.unreserved]
@@ -90,11 +92,42 @@ test('the sites left for new runs are those without a reservation under either o
 test('starting sites without a source are unavailable, and a long list keeps its totals', { timeout: 40_000 }, async t => {
   const core = await adminCore(t), { db } = core, health = async () => { throw Error('Not asked') }, may = ['world.read']
   const read = (planets, records = db) => dashboardReader(records, () => null, health, planets)({}, may).then(({ startingSites }) => startingSites)
-  const planet = number => ({ id: 'planet-' + String(number).padStart(2, '0'), regionId: 'region-' + number, siteIds: ['one', 'two'] })
+  const planet = number => ({ id: 'planet-' + String(number).padStart(2, '0'), parentId: 'star', revision: 'v1', regionId: 'region-' + number, siteIds: ['one', 'two'] })
   assert.deepEqual(await read(async () => { throw Error('Unverified') }), { state: 'unavailable' })
   assert.deepEqual(await read(async () => [planet(1)], { collection: () => { throw Error('secret') } }), { state: 'unavailable' })
   // The same name of a site on another planet is another site.
   await db.collection('starter_site_reservations').insertOne({ _id: starterSiteKeys('planet-29', 'region-29', 'one')[0] })
   const { value } = await read(async () => Array.from({ length: 30 }, (_, number) => planet(number)))
-  assert.deepEqual([value.published, value.reserved, value.unreserved, value.planets.length, value.more, value.planets[0]], [60, 1, 59, 25, true, { id: 'planet-29', published: 2, reserved: 1, unreserved: 1 }])
+  assert.deepEqual([value.published, value.reserved, value.unreserved, value.planets.length, value.more, value.planets[0]], [60, 1, 59, 25, true, { id: 'planet-29', parentId: 'star', revision: 'v1', regionId: 'region-29', open: null, region: null, published: 2, reserved: 1, unreserved: 1 }])
+})
+
+test('with several planets each one tells its sites, whether new runs can begin there and how its region is', { timeout: 40_000 }, async t => {
+  const metrics = Object.fromEntries(approvedWorlds.bundles.map(({ regionId }, number) => [regionId, { ready: number !== 2, tick: '60', lagTicks: number === 1 ? '500' : '0', checkpointAgeMs: 10 }]))
+  const [home, second] = approvedWorlds.bundles.map(({ regionId }) => regionId)
+  const core = await adminCore(t, { health: { database: async () => true, mail: () => ({}), simulation: { ready: () => true, metrics: () => metrics, startingRegions: [home, second] } } })
+  const { db } = core, { page } = await core.member('ada', 'viewer')
+  // The planets are those that the database was set up for, as in the game.
+  await db.collection('simulation_metadata').insertOne({ _id: 'universe', timeline: JSON.stringify([registryReference(approvedWorlds), { day: 1, nanos: 0, scale: 'tt' }]) })
+  const { startingPlanets } = await openCelestialCatalog(approvedWorlds), [first] = startingPlanets
+  await db.collection('starter_site_reservations').insertMany(first.siteIds.map(site => ({ _id: starterSiteKeys(first.id, home, site)[0] })))
+  const { planets, more, ...total } = (await page.get('dashboard')).body.startingSites.value
+  assert.deepEqual([total, more], [{ published: 64, reserved: 16, unreserved: 48, available: 16 }, false])
+  assert.deepEqual(planets.map(({ regionId, open, region, unreserved }) => [regionId, open, region, unreserved]).sort(), approvedWorlds.bundles.map(({ regionId }, number) =>
+    [regionId, number < 2, ['healthy', 'degraded', 'unavailable', 'healthy'][number], number ? 16 : 0]).sort())
+  assert.deepEqual(new Map(planets.map(({ id, parentId, revision }) => [id, [parentId, revision]])), new Map(startingPlanets.map(({ id, parentId, revision }) => [id, [parentId, revision]])))
+
+  const list = async query => (await page.get('celestial-bodies?' + query)).body.items.map(({ id }) => id)
+  assert.deepEqual([await list('type=planet'), (await list('type=star')).length, (await list('type=station')).length], [startingPlanets.map(({ id }) => id).sort(), 2, 1])
+  assert.deepEqual(await list('parent=' + first.parentId), startingPlanets.filter(({ parentId }) => parentId === first.parentId).map(({ id }) => id).sort())
+  for (const { id, parentId, revision } of startingPlanets) {
+    const { body } = await page.get('celestial-bodies/' + id)
+    assert.deepEqual([body.parentId, body.revision, body.landingSites, body.publications.map(({ kind }) => kind)], [parentId, revision, 16, ['world', 'motion']])
+  }
+})
+
+test('a database of other planets than this Core knows shows none instead of wrong ones', { timeout: 40_000 }, async t => {
+  const core = await adminCore(t), { page } = await core.member('ada', 'viewer')
+  await core.db.collection('simulation_metadata').insertOne({ _id: 'universe', timeline: JSON.stringify([{ revision: 'unknown' }, { day: 1, nanos: 0, scale: 'tt' }]) })
+  assert.equal((await page.get('celestial-bodies')).status, 503)
+  assert.deepEqual((await page.get('dashboard')).body.startingSites, { state: 'unavailable' })
 })

@@ -35,7 +35,9 @@ test('a figure without a source says so, and one that is not allowed is not ther
     if (route.request().method() !== 'GET') return route.continue()
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...await response.json(), connected: { state: 'unavailable' }, accounts: null, registrations: { state: 'unavailable' },
-      startingSites: { state: 'known', source: 'durable', observedAt: new Date().toISOString(), value: { published: 16, reserved: 16, unreserved: 0, planets: [{ id: 'planet-1', published: 16, reserved: 16, unreserved: 0 }], more: false } } } })
+      startingSites: { state: 'known', source: 'durable', observedAt: new Date().toISOString(), value: { published: 32, reserved: 16, unreserved: 16, available: 0, more: false, planets: [
+        { id: 'planet-1', parentId: 'star-1', revision: 'one-v1', regionId: 'region-1', open: true, region: 'healthy', published: 16, reserved: 16, unreserved: 0 },
+        { id: 'planet-2', parentId: 'star-1', revision: 'two-v1', regionId: 'region-2', open: false, region: 'degraded', published: 16, reserved: 0, unreserved: 16 }] } } } })
   })
   await page.goto('/')
   await enroll(page)
@@ -43,6 +45,9 @@ test('a figure without a source says so, and one that is not allowed is not ther
   await expect(page.getByRole('region', { name: 'Players in the game' })).toContainText('Not available right now')
   await expect(page.getByRole('region', { name: /New accounts/ })).toContainText('Not available right now')
   await expect(page.getByRole('region', { name: 'Starting sites' }).getByRole('alert')).toContainText('Nobody can begin a new run')
+  const planets = page.getByRole('region', { name: 'Starting sites' }).getByRole('listitem')
+  await expect(planets).toHaveText([/planet-1Open for new runsHealthyAll 16 reserved/, /planet-2Closed for new runsHas a problemAt most 16 of 16 left/])
+  await expect(page.getByRole('region', { name: 'Starting sites' })).toContainText('At most 0 left16 of 32 published sites are reserved. 16 more are free on planets that are not open')
   await expect(page.getByRole('region', { name: 'Accounts', exact: true })).toHaveCount(0)
   await picture(page, 'dashboard-outage')
 })

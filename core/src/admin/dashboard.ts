@@ -21,7 +21,7 @@ const sharedMs = 10_000
 const planetLimit = 25
 
 /** Each figure has its own owner, its own permission and its own failure. */
-export function dashboardReader(db: AdminDatabase, observe: Live, system: SystemReader, startingPlanets: () => Promise<readonly StartingPlanet[]>, clock: Clock = utcClock) {
+export function dashboardReader(db: AdminDatabase, observe: Live, system: SystemReader, startingPlanets: () => Promise<readonly StartingPlanet[]>, openRegions: () => readonly string[] | undefined = () => undefined, clock: Clock = utcClock) {
   const count = async (collection: string, filter: object, hint: string) => {
     const counted = await db.collection(collection).countDocuments(filter, { ...readLimit, limit: countLimit + 1, hint })
     return { count: Math.min(counted, countLimit), more: counted > countLimit }
@@ -44,18 +44,20 @@ export function dashboardReader(db: AdminDatabase, observe: Live, system: System
   }
 
   /** Reservations outlive their runs, so neither accounts nor characters tell how many sites are left. */
-  async function startingSites() {
+  async function readStartingSites() {
     const published = await startingPlanets()
     if (published.reduce((sum, { siteIds }) => sum + siteIds.length, 0) > countLimit) throw Error('Too many starting sites for one answer')
     const keys = published.map(({ id, regionId, siteIds }) => siteIds.map(site => starterSiteKeys(id, regionId, site)))
     const found = await db.collection<{ _id: string }>('starter_site_reservations').find({ _id: { $in: keys.flat(2) } }, { ...readLimit, hint: '_id_' }).project<{ _id: string }>({ _id: 1 }).toArray()
     const reserved = new Set(found.map(({ _id }) => _id))
-    const planets = published.map(({ id }, at) => {
+    const open = openRegions()
+    const planets = published.map(({ id, parentId, revision, regionId }, at) => {
       const sites = keys[at]!, taken = sites.filter(names => names.some(name => reserved.has(name))).length
-      return { id, published: sites.length, reserved: taken, unreserved: sites.length - taken }
+      return { id, parentId, revision, regionId, open: open ? open.includes(regionId) : null, published: sites.length, reserved: taken, unreserved: sites.length - taken }
     }).sort((a, b) => a.unreserved - b.unreserved || (a.id < b.id ? -1 : 1))
     const total = (of: 'published' | 'reserved' | 'unreserved') => planets.reduce((sum, planet) => sum + planet[of], 0)
-    return { published: total('published'), reserved: total('reserved'), unreserved: total('unreserved'), planets: planets.slice(0, planetLimit), more: planets.length > planetLimit }
+    const available = open ? planets.reduce((sum, planet) => sum + (planet.open ? planet.unreserved : 0), 0) : null
+    return { published: total('published'), reserved: total('reserved'), unreserved: total('unreserved'), available, planets: planets.slice(0, planetLimit), more: planets.length > planetLimit }
   }
 
   const durable = {
@@ -83,15 +85,16 @@ export function dashboardReader(db: AdminDatabase, observe: Live, system: System
     if (!days || Object.keys(rest).length) throw new BadRequestException(adminFailure)
     /** Null is a figure that this member may not see. */
     const may = async <Value>(permission: Permission, figure: () => Promise<Value> | Value) => permissions.includes(permission) ? await figure() : null
-    const [accounts, registered, characters, inGame, ships, mail, sites, health] = await Promise.all([
+    const [accounts, registered, characters, inGame, ships, mail, sites, observed] = await Promise.all([
       may('accounts.read', () => read('accounts', durable.accounts)), may('accounts.read', () => read('registrations ' + days, () => registrations(days))),
       may('characters.read', () => read('characters', durable.characters)), may('characters.read', connected), may('ships.read', () => read('ships', durable.ships)),
-      may('mail.read', () => read('mail', durable.mail)), may('world.read', () => read('starting sites', startingSites)), may('system.read', async () => {
-        const { observedAt, database, simulation, mail } = await system()
-        return { observedAt, database: database.status, simulation: simulation.status, mailWorker: mail.worker!.status, mailEvents: mail.sqs!.status }
-      }),
+      may('mail.read', () => read('mail', durable.mail)), may('world.read', () => read('starting sites', readStartingSites)), may('system.read', system),
     ])
-    return { days, accounts, registrations: registered, characters, connected: inGame, ships, mail, startingSites: sites, health }
+    const health = observed && { observedAt: observed.observedAt, database: observed.database.status, simulation: observed.simulation.status, mailWorker: observed.mail.worker!.status, mailEvents: observed.mail.sqs!.status }
+    /** The sites are shared for some seconds. Whether a region runs is as new as the health beside it. */
+    const regionStatus = (id: string): string | null => observed && (observed.simulation.regions.find(region => region.id === id)?.status ?? (observed.simulation.status === 'off' ? 'off' : 'unknown'))
+    const startingSites = sites?.state === 'known' ? { ...sites, value: { ...sites.value, planets: sites.value.planets.map(planet => ({ ...planet, region: regionStatus(planet.regionId) })) } } : sites
+    return { days, accounts, registrations: registered, characters, connected: inGame, ships, mail, startingSites, health }
   }
 }
 export type DashboardReader = ReturnType<typeof dashboardReader>

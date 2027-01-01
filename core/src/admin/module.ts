@@ -7,7 +7,8 @@ import { AdminAuditController, AUDIT_READER, auditReader } from './audit-log'
 import { AdminCharactersController, CHARACTER_READER, characterReader, type Live } from './characters'
 import type { HealthSources } from '../health-log'
 import { AdminSystemController, SYSTEM_READER, systemReader } from './system'
-import type { openCelestialCatalog } from '../world/catalog'
+import { openCelestialCatalog } from '../world/catalog'
+import { databaseWorlds } from '../world/planet-migration'
 import { StaffAuthController, STAFF_SESSIONS } from './auth-controller'
 import { AdminBodiesController, AdminPublicationsController, CELESTIAL_READER, celestialReader } from './celestial'
 import { AdminAccountCommandsController, AdminStaffController, STAFF_COMMANDS, staffCommands, type AccountRepository } from './commands'
@@ -26,7 +27,7 @@ export interface AdminOptions extends StaffSessionOptions {
   /** What this Core knows about itself. */
   readonly health?: HealthSources
   /** Only a test gives another one. */
-  readonly catalog?: typeof openCelestialCatalog
+  readonly catalog?: () => ReturnType<typeof openCelestialCatalog>
 }
 
 /** The administration of one Core: its routes, and the guard that stands before all of them. */
@@ -34,7 +35,8 @@ export async function adminModule(options: AdminOptions): Promise<Required<Pick<
   const sessions = await staffSessions(options)
   const { records } = options.repository, live = options.live ?? (() => null)
   const system = systemReader(options.health ?? { database: async () => { throw Error('No source') }, mail: () => ({}) })
-  const celestial = celestialReader(options.catalog)
+  // The planets that the database was set up for, as in the game. Core has to stop for a change of them.
+  const celestial = celestialReader(options.catalog ?? (async () => openCelestialCatalog(await databaseWorlds(records))))
   const audit = adminAudit(options.repository, options.clock ?? utcClock)
   return {
     origin: options.config.origin,
@@ -46,7 +48,7 @@ export async function adminModule(options: AdminOptions): Promise<Required<Pick<
       { provide: ACCOUNT_READER, useValue: accountReader(records) }, { provide: CHARACTER_READER, useValue: characterReader(records, live) },
       { provide: SHIP_READER, useValue: shipReader(records, live) }, { provide: INVENTORY_READER, useValue: inventoryReader(records) }, { provide: POD_READER, useValue: podReader(records, live) },
       { provide: CELESTIAL_READER, useValue: celestial }, { provide: MAIL_READER, useValue: mailReader(records) },
-      { provide: SYSTEM_READER, useValue: system }, { provide: DASHBOARD_READER, useValue: dashboardReader(records, live, system, celestial.startingPlanets, options.clock) }, { provide: AUDIT_READER, useValue: auditReader(records) },
+      { provide: SYSTEM_READER, useValue: system }, { provide: DASHBOARD_READER, useValue: dashboardReader(records, live, system, celestial.startingPlanets, () => options.health?.simulation?.startingRegions, options.clock) }, { provide: AUDIT_READER, useValue: auditReader(records) },
       ...options.config.commands ? [{ provide: STAFF_COMMANDS, useValue: staffCommands(options.accounts, options.repository, options.clock) }] : []],
   }
 }

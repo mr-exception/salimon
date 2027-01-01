@@ -7,9 +7,11 @@ import { add, length, normal, scale, sub, type Vec3 } from './math.ts'
 import { coastedM, momentAt } from './online/cockpitWorld.ts'
 import { describe, draftOf, emptyQueue, freshDraft, heights, outdated, planOf, plannedPaths, programOf, refusalText, seenFrom, startOf, type FreeDraft, type FreePlan } from './online/freeFlight.ts'
 import { ShipRequests } from './online/shipRequests.ts'
-import { homePlanet, type OnlineContact, type OnlineFlight } from './online/world.ts'
+import type { OnlineContact, OnlineFlight } from './online/world.ts'
+import { onlineWorlds } from './online/worlds.ts'
 
-const { radiusM, muM3PerS2 } = homePlanet, at: Vec3 = [0, radiusM + 100_000, 0], round = Math.sqrt(muM3PerS2 / length(at))
+const [home] = onlineWorlds
+const { radiusM, muM3PerS2 } = home.planet, at: Vec3 = [0, radiusM + 100_000, 0], round = Math.sqrt(muM3PerS2 / length(at))
 const flight: OnlineFlight = { status: 'orbit', positionM: at, velocityMps: [round, 0, 0], heading: [1, 0, 0], altitudeM: 100_000, speedMps: round }
 const other: OnlineContact = { id: 'contact:0a1c', as: 'ship', positionM: [3000, at[1], 4000], velocity: [round, 7, 0], ageS: 0 }
 const draft = (part: Partial<FreeDraft>) => programOf({ ...freshDraft, ...part }, [other])
@@ -58,15 +60,15 @@ test('a start is a tick of Core, in the order of the queue', () => {
 })
 
 test('velocities and the bow are shown along the axes that Core flies by', () => {
-  const orbit = seenFrom('orbit', { ...flight, velocityMps: [round + 5, 2, 0], heading: [0, 0, 1] }, undefined)!
+  const orbit = seenFrom('orbit', { ...flight, velocityMps: [round + 5, 2, 0], heading: [0, 0, 1] }, undefined, home.planet)!
   for (const [axis, value] of [5, 2, 0].entries()) assert.ok(Math.abs(orbit.velocityMps[axis]! - value) < .02, String(orbit.velocityMps))
-  assert.ok(Math.abs(seenFrom('orbit', { ...flight, velocityMps: [round, 0, 40] }, undefined)!.velocityMps[0]) < 1, 'a turned orbit is still a round one')
+  assert.ok(Math.abs(seenFrom('orbit', { ...flight, velocityMps: [round, 0, 40] }, undefined, home.planet)!.velocityMps[0]) < 1, 'a turned orbit is still a round one')
   assert.deepEqual(orbit.bow.map(value => Math.round(value * 100) / 100 || 0), [0, 0, 1])
-  assert.deepEqual(seenFrom('planet', flight, undefined)!.velocityMps, flight.velocityMps)
-  assert.equal(seenFrom('target', flight, undefined), undefined)
+  assert.deepEqual(seenFrom('planet', flight, undefined, home.planet)!.velocityMps, flight.velocityMps)
+  assert.equal(seenFrom('target', flight, undefined, home.planet), undefined)
   // Four seconds after the pulse the target has moved on, and the shown axes with it.
-  const later = { ...other, ageS: 4 }, shown = seenFrom('target', flight, later)!
-  const there = coastedM(later), pull = scale(there, -muM3PerS2 / length(there) ** 3 * 4), core = frameAt({ kind: 'target', targetId: other.id }, { motion: flight }, { positionM: there, velocityMps: add(other.velocity!, pull) }, homePlanet)!
+  const later = { ...other, ageS: 4 }, shown = seenFrom('target', flight, later, home.planet)!
+  const there = coastedM(later, home.planet), pull = scale(there, -muM3PerS2 / length(there) ** 3 * 4), core = frameAt({ kind: 'target', targetId: other.id }, { motion: flight }, { positionM: there, velocityMps: add(other.velocity!, pull) }, home.planet)!
   const towards = normal(sub(there, at)), closing = sub(flight.velocityMps, core.velocityMps)
   assert.ok(Math.abs(shown.velocityMps[0] - towards.reduce((sum, value, axis) => sum + value * closing[axis]!, 0)) < .05)
 })
@@ -78,8 +80,8 @@ test('the foreseen way is drawn where Core puts it, and joins its lap', () => {
   const { path, lap } = plan().forecast, [way, after] = plannedPaths({ path, lap })
   assert.deepEqual([way!.kind, way!.positionsM], ['plan', [[0, radiusM + 100_000, 0], [300_000, radiusM + 90_000, 0]]])
   assert.deepEqual([after!.kind, after!.positionsM], ['after', [way!.positionsM[1], [400_000, radiusM + 80_000, 0]]])
-  assert.equal(heights([path[0]!]), '100 km')
-  assert.match(heights([path[0]!, [9, 0, radiusM + 250_000, 0]]), /^100 km to 250 km$/)
+  assert.equal(heights([path[0]!], home.planet), '100 km')
+  assert.match(heights([path[0]!, [9, 0, radiusM + 250_000, 0]], home.planet), /^100 km to 250 km$/)
 })
 
 test('a forecast is dropped as soon as it no longer tells what would happen', () => {

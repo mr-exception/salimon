@@ -97,6 +97,8 @@ export class OnlineConnection {
   /** The character's own latest state, kept as last known while not live. */
   get self() { return this.lastSeen?.self }
   get clock() { return this.lastSeen }
+  /** The planet on which the character is. */
+  get world() { return this.lastSeen?.world }
   /** The Scout that Core assigned to the character. */
   get ownedShipId() { return this.shipId }
   get scout() { return this.lastSeen && aboardScout(this.lastSeen, this.shipId) }
@@ -260,7 +262,7 @@ export class OnlineConnection {
       let view: OnlineView | undefined
       try {
         message = decodeGameplayMessage(String(data))
-        if (message.kind === 'snapshot') view = readSnapshot(message, this.view?.chart)
+        if (message.kind === 'snapshot') view = readSnapshot(message, this.view)
       } catch (error) {
         report('error', 'message not understood', { connectionId: this.connectionId, protocol: gameplaySubprotocol }, error)
         this.end('incompatible')

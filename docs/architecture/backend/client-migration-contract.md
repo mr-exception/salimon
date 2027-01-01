@@ -86,7 +86,8 @@ an older client. Only the contents of a receipt's `result` are open.
 - Any change to the messages raises `gameplayVersion` and the subprotocol name together. Core is deployed first and the
   client right after it. Core tells a signed-in page of another version so, and that page asks the player to reload. It
   never takes the character from a current page. Until the matching client is deployed, a reload shows the same notice.
-- `catalogRevision` names the published world. A client with another world publication must stop, not guess.
+- `catalogRevision` names the published world. A client without this publication must stop, not guess. The client
+  carries every published planet and takes the one that each snapshot names. It changes during a connection when a Stasis Transfer leads to another planet.
 
 ## Feature parity
 

@@ -4,6 +4,7 @@ import type { GameplayIntent, GameplayReceipt, GameplayResult, VisibleSnapshot }
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import type { Ground } from './notebook.ts'
 import type { AboardScout, OnlineView } from './world.ts'
+import type { PublishedWorld } from './worlds.ts'
 
 export type OwnState = NonNullable<VisibleSnapshot['self']>
 
@@ -38,6 +39,8 @@ export interface PanelServer {
   readonly self: OwnState | undefined
   /** Core's time in that snapshot. The clock of the computer can be wrong. */
   readonly clock: Pick<OnlineView, 'tick' | 'epochS'> | undefined
+  /** The planet on which the character is. It changes when the character moves into a pod on another one. */
+  readonly world: PublishedWorld | undefined
   /** The Scout around the character. It stays as last seen, too. */
   readonly scout: AboardScout | undefined
   /** The ground that the character stands on, outdoors only. */

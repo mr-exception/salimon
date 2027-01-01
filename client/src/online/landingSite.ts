@@ -1,9 +1,7 @@
-import publication from '../../../core/src/world/publications/starter-zone-s000007-environment-v1.json' with { type: 'json' }
 import type { LandingSite, SiteRefusal } from '../../../core/src/gameplay-network/protocol.ts'
-import { openEnvironment } from '../../../core/src/world/environment.ts'
 import { LANDING_SITE } from '../../../core/src/world/landing-pad.ts'
 import { normal, type Vec3 } from '../math.ts'
-import { homePlanet } from './world.ts'
+import type { Planet } from './worlds.ts'
 
 /** Degrees on the planet. The starting zone lies at 0, 0 on the equator, and the ground's Z axis runs through the poles. */
 export interface Coordinates { readonly latitude: number; readonly longitude: number }
@@ -19,7 +17,6 @@ export const noChoice: SiteChoice = { kind: 'left', latitude: '', longitude: '' 
 const radians = Math.PI / 180
 /** About five metres on the ground. */
 const places = 4
-const { climateAt } = openEnvironment(publication, homePlanet.radiusM)
 
 const degrees = (text: string, limit: number) => {
   const value = /^[-−]?\d{1,3}([.,]\d{1,9})?$/.test(text.trim()) ? Number(text.trim().replace('−', '-').replace(',', '.')) : NaN
@@ -49,11 +46,8 @@ export function siteOf(choice: SiteChoice): LandingSite | undefined {
   return coordinates && directionAt(coordinates)
 }
 
-/** Published conditions at a place, before anyone goes there. */
-export const climateThere = (direction: Vec3) => climateAt(direction)
-
 /** Along the ground, from the centre of the starting zone. */
-export const fromStartM = ([x, y, z]: Vec3) => Math.atan2(Math.hypot(x, z), y) * homePlanet.radiusM
+export const fromStartM = ([x, y, z]: Vec3, { radiusM }: Planet) => Math.atan2(Math.hypot(x, z), y) * radiusM
 
 const elsewhere = 'Choose a place a little further away.'
 export const siteRefusals: Readonly<Record<SiteRefusal, string>> = {

@@ -79,6 +79,10 @@ export function OnlineWorld({ origin, session, onMenu }: WorldProps) {
     return () => cancelAnimationFrame(request)
   }, [online, input])
 
+  // What was chosen on one planet means nothing on the next.
+  const { world } = shown.frame?.view ?? {}
+  useEffect(() => { setPicked(undefined); client?.commands.clear() }, [world, client])
+
   const live = status.kind === 'live'
   const binding = online?.connection.binding, own = client?.requests.state().self
   const { frame } = shown

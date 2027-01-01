@@ -1,12 +1,12 @@
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { WALK_STEP_S } from '../../../core/src/movement/walking.ts'
-import type { GroundChart } from '../../../core/src/world/ground.ts'
+import type { Ground, GroundChart } from '../../../core/src/world/ground.ts'
 import type { OnlineConnection } from './connection.ts'
 import { SnapshotHistory } from './interpolation.ts'
 import { correction, MovementPrediction, settle } from './prediction.ts'
 import { minus, plus } from '../../../core/src/movement/step.ts'
 import { Gait } from './gait.ts'
-import { ground, GROUND, frameOf, placeAt, spotOf, wayOf, type OnlineCharacter, type OnlineView, type Spot } from './world.ts'
+import { GROUND, frameOf, placeAt, spotOf, wayOf, type OnlineCharacter, type OnlineView, type Spot } from './world.ts'
 
 export interface ShownCharacter extends Pick<OnlineCharacter, 'id' | 'posture'> {
   readonly spot: Spot
@@ -65,16 +65,17 @@ export class OnlineSession {
   receive(nowMs: number) {
     const { live, view } = this.connection
     if (!live || !view) {
-      this.prediction.reset()
-      this.history.reset()
+      this.forget()
       this.seen = undefined
-      this.drawn = undefined
-      this.target = undefined
-      this.offset = [0, 0]
       return
     }
     if (view === this.seen) return
-    if (this.seen && this.seen.chart !== view.chart) this.rechart(this.seen.chart, view.chart)
+    if (this.seen && this.seen.world !== view.world) {
+      // The character is on another planet now. Nothing that was drawn or asked for there continues here.
+      this.forget()
+      this.connection.release()
+      this.onRelocated()
+    } else if (this.seen && this.seen.chart !== view.chart) this.rechart(view.world.ground, this.seen.chart, view.chart)
     this.seen = view
     this.history.add(view, nowMs)
     if (!this.prediction.confirm(view)) return
@@ -82,8 +83,16 @@ export class OnlineSession {
     this.onRelocated()
   }
 
+  private forget() {
+    this.prediction.reset()
+    this.history.reset()
+    this.drawn = undefined
+    this.target = undefined
+    this.offset = [0, 0]
+  }
+
   /** Spots drawn on another chart do not compare with new ones. */
-  private rechart(from: GroundChart, to: GroundChart) {
+  private rechart(ground: Ground, from: GroundChart, to: GroundChart) {
     this.history.reset()
     this.drawn = undefined
     this.offset = [0, 0]
@@ -116,7 +125,7 @@ export class OnlineSession {
 
   walkTo(spot: Spot) {
     if (!this.seen) return
-    const place = placeAt(spot, this.seen.scouts)
+    const place = placeAt(spot, this.seen)
     const sequence = this.connection.walkTo(frameOf(place, this.seen), place.point)
     if (sequence !== undefined) this.follow(spot, sequence)
   }
@@ -164,7 +173,7 @@ export class OnlineSession {
     const spots = this.history.sample(nowMs)
     const characters = [...view.characters.values()].flatMap(({ id, place, posture }): ShownCharacter[] => {
       if (id === ownId) return []
-      const spot = spots.get(id) ?? spotOf(place, view.scouts)
+      const spot = spots.get(id) ?? spotOf(place, view)
       return spot ? [{ id, own: false, spot, posture, ...this.gait.follow(id, spot, posture, nowMs) }] : []
     })
     const { place, posture } = view.characters.get(ownId)!

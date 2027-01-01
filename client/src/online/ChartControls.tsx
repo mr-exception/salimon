@@ -24,13 +24,13 @@ export function ChartControls({ chart: { bodies, routes, read }, world, state, r
   onWhole?: () => void
 }) {
   const [query, setQuery] = useState('')
-  const { live, clock, self } = state, now = clock!.tick, scanner = self?.scanner
+  const { live, clock, self } = state, now = clock!.tick, scanner = self?.scanner, planet = state.scout!.world
   const wanted = query.trim().toLocaleLowerCase(interfaceLocale)
   const matches = (...texts: string[]) => texts.some(text => text.toLocaleLowerCase(interfaceLocale).includes(wanted))
   const latest = scanner?.chart.bodies ?? '0', powered = !!scanner?.powered
-  const known = bodies.map(body => ({ body, name: bodyName(body.id), trust: knowledge(body, latest, powered), object: measuredObject(body) }))
+  const known = bodies.map(body => ({ body, name: bodyName(body.id, planet), trust: knowledge(body, latest, powered), object: measuredObject(body, planet) }))
   const shown = known.filter(({ name, trust }) => matches(name, trust))
-  const found = routes.filter(route => matches(route.name, route.note, routeEnds(route))).reverse()
+  const found = routes.filter(route => matches(route.name, route.note, routeEnds(route, planet))).reverse()
   const selected = known.find(({ object }) => object && object.id === selectedId), route = routes.find(({ id }) => id === routeId)
   return <>
     <PanelSection title="Navigation chart" icon={<ChartIcon />} status={live ? `${bodies.length} known` : 'Last seen'}>
@@ -62,7 +62,7 @@ export function ChartControls({ chart: { bodies, routes, read }, world, state, r
     {routes.length > 0 && <PanelSection title="Saved routes" icon={<OrbitIcon />} status={`${routes.length} / ${MAX_ROUTES}`}>
       <ul className="cockpit-list" aria-label="Saved routes">{found.map(entry => <li key={entry.id}>
         <Button variant="secondary" active={entry.id === routeId} onClick={() => onRoute(entry.id === routeId ? undefined : entry.id)}>{entry.name}</Button>
-        <small>{routeEnds(entry)}, saved {ago(entry.recordedAtTick, now)}</small>
+        <small>{routeEnds(entry, planet)}, saved {ago(entry.recordedAtTick, now)}</small>
       </li>)}</ul>
     {route && <dl className="flight-plan" aria-label={`Route ${route.name}`}>
       <div><dt>Length, as measured then</dt><dd>{formatDistance(length(sub(route.destination.positionM, route.origin.positionM)))}</dd></div>

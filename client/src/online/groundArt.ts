@@ -2,9 +2,10 @@ import { LANDING_SITE } from '../../../core/src/world/landing-pad.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import type { GroundChart } from '../../../core/src/world/ground.ts'
 import { surfaceArtHash } from '../rendering/surfaceObjects.ts'
-import { groundFrameOf, onlineCatalog } from './world.ts'
+import { groundFrameOf } from './world.ts'
+import type { PublishedWorld } from './worlds.ts'
 
-const cellM = 9, zoneCells = Math.ceil(onlineCatalog.walkLimitM / cellM)
+const cellM = 9
 const unit = (key: string) => surfaceArtHash(key) / 0x100000000
 
 /** The cells of stones around a spot, as the first and last column and row. */
@@ -14,8 +15,8 @@ export const stoneCells = ([x, y]: Point2, halfWidthM: number, halfHeightM: numb
 
 /** Decorative stones that make movement visible on the ground. On one chart every client draws the same ones,
  * and none of them has collision or holds a resource. The slopes around the starting zone have none, because nobody walks there. */
-export function groundStones(chart: GroundChart, [left, right, top, bottom]: StoneCells) {
-  const frame = groundFrameOf(chart), stones = []
+export function groundStones(world: PublishedWorld, chart: GroundChart, [left, right, top, bottom]: StoneCells) {
+  const frame = groundFrameOf(world, chart), zoneCells = Math.ceil(world.walkLimitM / cellM), stones = []
   for (let column = left; column <= right; column++) for (let row = top; row <= bottom; row++) {
     const inZone = column >= -zoneCells && column < zoneCells && row >= -zoneCells && row < zoneCells
     if (!chart.id && !inZone && Math.hypot(column, row) * cellM < LANDING_SITE.closedRadiusM) continue

@@ -7,7 +7,9 @@ import { interfaceLocale, provenance } from '../ui/interfaceText.ts'
 import { Decision, Field, PanelColumn, PanelColumns, PanelRow, PanelRows, PanelSection, tabIds, Tabs } from '../ui/panels.tsx'
 import { Button, EquipmentDialog } from '../ui/primitives.tsx'
 import { itemName } from './cargo.ts'
-import { guidanceText, placeIdOf, regionName, typed, type Notebook } from './notebook.ts'
+import { firstBodyId } from './worlds.ts'
+import type { FieldMark } from '../../../core/src/exploration/surface-field.ts'
+import { elsewhere, guidanceText, regionName, typed, type Notebook } from './notebook.ts'
 import type { PanelState, ShipRequests } from './shipRequests.ts'
 import { PanelFeedback, RetryAction, usePanel, type OnlinePanelProps } from './usePanel.tsx'
 
@@ -24,7 +26,7 @@ export function OnlineNotebookPanel({ requests, notebook, onClose, onCue }: Onli
   const { marks, markers } = useSyncExternalStore(notebook.subscribe, notebook.state)
   const [list, setList] = useState<List>('Notes'), [query, setQuery] = useState('')
   const [reviewing, setReviewing] = useState(false)
-  const placeId = ground && placeIdOf(ground.positionM)
+  const placeId = ground?.placeId
   const show = (next: List) => { setList(next); setQuery('') }
   // A new entry comes into view, also when a search would hide it.
   useEffect(() => {
@@ -111,21 +113,23 @@ function Deployment({ state: { self, blocked }, requests, placeId, markers, revi
 }
 
 /** Everything that the notebook holds, one list at a time. The search looks only at the list in view. */
-function Entries({ state: { self, closed, live }, requests, notebook, list, onList, query, onQuery }: {
+function Entries({ state: { self, closed, live, world }, requests, notebook, list, onList, query, onQuery }: {
   state: PanelState; requests: ShipRequests; notebook: Notebook; list: List; onList: (list: List) => void; query: string; onQuery: (query: string) => void
 }) {
   const { marks, visits, markers, read, followed } = useSyncExternalStore(notebook.subscribe, notebook.state)
   const wanted = query.trim().toLocaleLowerCase(interfaceLocale)
   const matches = (...texts: string[]) => texts.some(text => text.toLocaleLowerCase(interfaceLocale).includes(wanted))
-  const latest = visits.at(-1)?.regionId
+  const bodyId = world?.bodyId ?? firstBodyId, latest = visits.at(-1)?.regionId
+  /** Where the information comes from, and whether its place is out of reach on foot. */
+  const origin = ({ provenance: source, bodyId: there = firstBodyId }: FieldMark) => provenance[source] + (there === bodyId ? '' : `, ${elsewhere}`)
   const { count, limit, label, search, empty, rows, about }: { count: number; limit: number; label: string; search: string; empty: string; rows: ReactNode[]; about?: string } = {
     Notes: { count: marks.length, limit: MAX_FIELD_MARKS, label: 'Notes and observations', search: 'Search notes', empty: 'Nothing recorded yet.',
-      rows: marks.filter(mark => matches(mark.name, mark.note, provenance[mark.provenance])).map(mark =>
-        <PanelRow key={mark.id} icon={sourceIcons[mark.provenance]} name={mark.name} detail={provenance[mark.provenance]} stacked>{mark.note && <p>{mark.note}</p>}</PanelRow>) },
+      rows: marks.filter(mark => matches(mark.name, mark.note, origin(mark))).map(mark =>
+        <PanelRow key={mark.id} icon={sourceIcons[mark.provenance]} name={mark.name} detail={origin(mark)} stacked>{mark.note && <p>{mark.note}</p>}</PanelRow>) },
     Regions: { count: visits.length, limit: MAX_VISITS, label: 'Visited regions, latest first', search: 'Search regions', empty: 'No region visited yet.',
       about: 'Each region is about 64 m wide. The numbers count right and down from the middle of the landing zone, or of another side of the planet.',
-      rows: [...visits].reverse().filter(({ regionId }) => matches(regionName(regionId))).map(({ regionId }) =>
-        <PanelRow key={regionId} icon={<PlaceIcon />} name={regionName(regionId)} value={regionId === latest ? 'Latest' : undefined} />) },
+      rows: [...visits].reverse().filter(({ regionId }) => matches(regionName(regionId, bodyId))).map(({ regionId }) =>
+        <PanelRow key={regionId} icon={<PlaceIcon />} name={regionName(regionId, bodyId)} value={regionId === latest ? 'Latest' : undefined} />) },
     Markers: { count: markers.length, limit: MAX_FIELD_MARKS, label: 'Your field markers', search: 'Search markers', empty: 'You have not deployed a marker.',
       rows: markers.filter(({ name }) => matches(name)).map(marker =>
         <Marker key={marker.id} marker={marker} requests={requests} closed={closed} followed={followed === marker.id} guidance={self?.guidance}

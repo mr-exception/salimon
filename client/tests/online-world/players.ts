@@ -6,7 +6,8 @@ import { WALK_RADIUS_M } from '../../../core/src/movement/surface-physics.ts'
 import { RESOURCE_SAVE_KEY } from '../../src/resourceCatalog.ts'
 import { observeAudio } from '../audioCapture.ts'
 import { objectAt } from '../../src/online/objects.ts'
-import { ground, GROUND, readSnapshot, spotOf, type OnlineView } from '../../src/online/world.ts'
+import type { PublishedWorld } from '../../src/online/worlds.ts'
+import { GROUND, readSnapshot, spotOf, type OnlineView } from '../../src/online/world.ts'
 
 export const localSave = 'a local expedition that online play must not touch'
 
@@ -33,6 +34,10 @@ export const server = ({ page }: Player, online: boolean) => page.request.post('
 export const freshWorld = async ({ request }: { request: APIRequestContext }) => {
   expect((await request.post('/server/core', { data: { fresh: true }, timeout: 60_000 })).ok()).toBe(true)
 }
+/** Let new characters begin on one of the approved planets. Core restarts with all of them. */
+export const startIn = async ({ request }: { request: APIRequestContext }, { groundFrame }: PublishedWorld) => {
+  expect((await request.post('/server/core', { data: { startIn: groundFrame.slice('planet:'.length) }, timeout: 60_000 })).ok()).toBe(true)
+}
 /** Move Core's clock forward, while it runs or while it is down. */
 export async function time({ page }: Player, value: { advanceS: number } | { skipS: number }) {
   expect((await page.request.post('/server/core', { data: value, timeout: 60_000 })).ok()).toBe(true)
@@ -47,8 +52,7 @@ export async function drawn({ page }: Player, id: string): Promise<Point2 | unde
 
 /** Where Core says that a character is. */
 export function canonical(player: Player, id: string): Point2 {
-  const { characters, scouts } = player.view()
-  const spot = spotOf(characters.get(id)!.place, scouts)!
+  const view = player.view(), spot = spotOf(view.characters.get(id)!.place, view)!
   expect(spot.space).toBe(GROUND)
   return spot.point
 }
@@ -69,7 +73,7 @@ export function watch(page: Page, name: string): Player {
       const message = decodeGameplayMessage(String(payload))
       if (message.kind === 'receipt' && message.result) results.push(message.result)
       if (message.kind !== 'snapshot') return
-      try { view = readSnapshot(message, view?.chart) } catch { /* The stale catalog test sends these on purpose. */ }
+      try { view = readSnapshot(message, view) } catch { /* The stale catalog test sends these on purpose. */ }
     })
   })
   return { name, page, sent, results, sockets, view: () => view!, heard: async () => [] }
@@ -121,9 +125,9 @@ export async function clickGround(player: Player, spot: Point2) {
 /** Core plans routes around Scouts and outcrops, not around people. Step past anyone in the way first. */
 function aroundPeople(player: Player, from: Point2, to: Point2): Point2 {
   const length = distance(from, to), along: Point2 = [(to[0] - from[0]) / length, (to[1] - from[1]) / length]
-  const { characters, scouts } = player.view()
-  for (const { id, place } of characters.values()) {
-    const spot = id === ownId(player) ? undefined : spotOf(place, scouts)
+  const view = player.view()
+  for (const { id, place } of view.characters.values()) {
+    const spot = id === ownId(player) ? undefined : spotOf(place, view)
     if (spot?.space !== GROUND) continue
     const [x, y] = minus(spot.point, from), ahead = x * along[0] + y * along[1], aside = x * along[1] - y * along[0]
     if (ahead <= 0 || ahead >= length || Math.abs(aside) >= 1) continue
@@ -135,10 +139,10 @@ function aroundPeople(player: Player, from: Point2, to: Point2): Point2 {
 
 /** Whether a route can end here: on open ground, neither at a Scout, nor at an outcrop, nor where somebody else stands. */
 export function free(player: Player, spot: Point2): boolean {
-  const { scouts, objects, characters, chart } = player.view()
-  if (ground.beyondWalking(chart, canonical(player, ownId(player)))(spot) > 0) return false
+  const view = player.view(), { world, scouts, objects, characters, chart } = view
+  if (world.ground.beyondWalking(chart, canonical(player, ownId(player)))(spot) > 0) return false
   for (const { id, place } of characters.values()) {
-    const other = id === ownId(player) ? undefined : spotOf(place, scouts)
+    const other = id === ownId(player) ? undefined : spotOf(place, view)
     if (other?.space === GROUND && distance(other.point, spot) < 1.2) return false
   }
   return [...scouts.values()].every(({ space, at }) => space !== GROUND || Math.abs(spot[0] - at[0]) >= 5 || Math.abs(spot[1] - at[1]) >= 9) &&
@@ -151,7 +155,7 @@ function besideThings(player: Player, from: Point2, spot: Point2): Point2 {
   const view = player.view(), plain = (point: Point2) => !objectAt(view, { space: GROUND, point })
   if (plain(spot)) return spot
   const people = [...view.characters.values()].flatMap(({ id, place }) => {
-    const other = id === ownId(player) ? undefined : spotOf(place, view.scouts)
+    const other = id === ownId(player) ? undefined : spotOf(place, view)
     return other?.space === GROUND ? [other.point] : []
   })
   const passes = ([x, y]: Point2) => people.every(other => Math.max(Math.abs(x - other[0]), Math.abs(y - other[1])) > 2 * WALK_RADIUS_M + .04)
@@ -201,7 +205,7 @@ export async function travel(player: Player, goal: Point2) {
     while (distance(from, to) > 2 && !(await onScreen(player, to)).open) to = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]
     to = besideThings(player, from, to)
     const round = (spot: Point2) => spot.map(value => value.toFixed(2)).join()
-    const people = [...player.view().characters.values()].filter(other => other.id !== id).map(({ place }) => spotOf(place, scouts)).map(spot => spot && round(spot.point)).join(' ')
+    const people = [...player.view().characters.values()].filter(other => other.id !== id).map(({ place }) => spotOf(place, player.view())).map(spot => spot && round(spot.point)).join(' ')
     legs.push(`from ${round(from)} to ${round(to)}, others at ${people}`)
     const before = player.sent.length
     await clickGround(player, to)

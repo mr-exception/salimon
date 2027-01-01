@@ -77,7 +77,7 @@ function nextProgram(flight: OnlineFlight | undefined, goal: Goal): FlightProgra
   if (!flight) return 'takeoff'
   return flight.status === 'orbit' ? flight.spin ? 'steadying' : goal === 'free' ? undefined : goal : flight.status === 'holding' ? 'docking' : flight.status === 'docked' ? 'undocking' : undefined
 }
-const goals = [['landing', 'Land'], ['meeting', 'Meet a ship or the station'], ['free', 'Fly freely']] as const
+const goals = (station: boolean) => [['landing', 'Land'], ['meeting', station ? 'Meet a ship or the station' : 'Meet a ship'], ['free', 'Fly freely']] as const
 const freely: readonly FlightStatus[] = ['orient', 'burn', 'coast', 'velocity', 'capture']
 
 export function OnlineCockpitPanel({ requests, chart, onClose, onCue }: OnlinePanelProps) {
@@ -177,7 +177,7 @@ function Programs({ state, flight, requests, choice, onChoice, aim: { goal, targ
       stopped[flight!.status] ?? (flies ? 'The program was stopped. The Scout keeps its motion.' : undefined) ?? 'The flight program was stopped.')}>Stop the flight program</Button>}</PanelSection>
   const queue = <FlightQueue state={state} requests={requests} onAgain={(draft: FreeDraft) => { setGoal('free'); free.setDraft(draft) }} />
   // A Scout that drifts can only fly freely. A round default orbit leaves the choice.
-  const choices = flight?.status === 'orbit' && !flight.spin && <div role="group" aria-label="Next flight" className="cockpit-choices">{goals.map(([kind, label]) =>
+  const choices = flight?.status === 'orbit' && !flight.spin && <div role="group" aria-label="Next flight" className="cockpit-choices">{goals(!!scout!.world.station).map(([kind, label]) =>
     <Button key={kind} variant="secondary" active={goal === kind} onClick={() => setGoal(kind)}>{label}</Button>)}</div>
   if (flies || !program && startsNow(flight)) return <>{running}{queue}<PanelSection title="Flight plan" icon={<FlightPlanIcon />}>{choices}<FreePrograms state={state} requests={requests} aim={free} /></PanelSection></>
   if (!program) return <>{running || <PanelSection title="Flight plan" icon={<FlightPlanIcon />}><p>No flight program can start from here.</p></PanelSection>}{queue}</>
@@ -199,7 +199,7 @@ function Programs({ state, flight, requests, choice, onChoice, aim: { goal, targ
     {program === 'docking' && flight!.port === undefined && <p>{wreck ? 'From here the Scout can dock with the wreck, because nobody owns it. Then you can walk across and take what lies there.' : 'From here the Scout can dock with the other one, if its owner allows it. Then you can walk across.'}</p>}
     {program === 'undocking' && flight!.port === undefined && <p>{wreck ? 'The Scout and the wreck drift as one. With your door open, people walk across. The wreck has no door, so nobody may stand in its opening when you undock.' : 'Both Scouts drift as one. With both doors open, people walk across. Before you undock, everyone has to be in the Scout where they want to stay.'}</p>}
     {choices}
-    {landing && <LandingSites choice={choice} onChoice={onChoice} />}
+    {landing && <LandingSites world={state.scout!.world} choice={choice} onChoice={onChoice} />}
     {meeting && <MeetingTargets scout={scout!} chosen={target} onChoice={setTarget} />}
     <Button variant={current ? 'secondary' : 'primary'} unavailable={!!blocked} disabledReason={denial ?? nowhere}
       onClick={() => requests.send({ kind: 'forecast-flight', program, ...chosen }, `The ${name} is planned. Nothing has started yet.`)}>Plan {name}</Button>

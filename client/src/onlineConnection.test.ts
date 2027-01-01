@@ -5,8 +5,10 @@ import { ConnectionLost, OnlineConnection, type SessionState } from './online/co
 import { ObjectCommands } from './online/objectCommands.ts'
 import { OnlineSession } from './online/session.ts'
 import type { Use } from './online/uses.ts'
-import { GROUND, onlineCatalog } from './online/world.ts'
+import { GROUND } from './online/world.ts'
+import { onlineWorlds } from './online/worlds.ts'
 
+const [home] = onlineWorlds
 const settled = async () => { for (let turn = 0; turn < 20; turn++) await Promise.resolve() }
 type Body<Message> = Message extends unknown ? Omit<Message, 'version'> : never
 
@@ -30,9 +32,9 @@ class FakeSocket {
     await settled()
   }
   world(tick: number, self: Partial<NonNullable<VisibleSnapshot['self']>> | null = {}, extra: Partial<VisibleSnapshot> = {}) {
-    this.say({ kind: 'snapshot', tick: String(tick), epochS: 0, catalogRevision: onlineCatalog.revision,
+    this.say({ kind: 'snapshot', tick: String(tick), epochS: 0, catalogRevision: home.revision,
       entities: self ? [{ id: 'me', kind: 'character', revision: '0', posture: 'standing',
-        position: { frameId: onlineCatalog.groundFrame, cells: ['0', '0', '0'], offsets: ['0', '2741085', '40'] } }] : [],
+        position: { frameId: home.groundFrame, cells: ['0', '0', '0'], offsets: ['0', '2741085', '40'] } }] : [],
       ...(self && { self: { characterId: 'me', lastProcessedInputSequence: '0', ...self } }), ...extra })
   }
 }
@@ -216,7 +218,7 @@ test('key changes merge while Core is behind, and a route ends only on real inpu
   assert.equal(connection.steer([0, 0], 240), 5)
   assert.equal(moves(), 4)
   await latest().answer('accepted')
-  assert.equal(connection.walkTo(onlineCatalog.groundFrame, [1, 2]), 6)
+  assert.equal(connection.walkTo(home.groundFrame, [1, 2]), 6)
   await latest().answer('accepted')
   assert.equal(connection.steer([0, 0], 500), undefined)
   assert.equal(connection.halt(), 7)
@@ -235,8 +237,8 @@ test('a chosen destination shows from the request until the route ends', async t
   const spot = { space: GROUND, point: [3, 40] } as const
   online.walkTo(spot)
   const { sequence, intent } = latest().sent.at(-1)!
-  assert.deepEqual(intent, { kind: 'walk-to', frameId: onlineCatalog.groundFrame, x: 3, y: 40 })
-  const way = (...points: [number, number][]) => ({ frameId: onlineCatalog.groundFrame, points })
+  assert.deepEqual(intent, { kind: 'walk-to', frameId: home.groundFrame, x: 3, y: 40 })
+  const way = (...points: [number, number][]) => ({ frameId: home.groundFrame, points })
   // What Core still reports about an earlier walk says nothing about this one.
   latest().world(103, { lastProcessedInputSequence: '1', route: 'moving', way: way([-9, 40]) })
   assert.deepEqual(online.walk, { requested: spot })
@@ -283,7 +285,7 @@ test('an action chosen from afar walks there, happens once, and ends with any ot
   commands.execute = use => { done.push(use) }
   const object = { kind: 'outcrop', id: 'ore' } as const
   const at = (id: string, kind: 'character' | 'object', x: number, extra = {}) => ({ id, kind, revision: '0', ...extra,
-    position: { frameId: onlineCatalog.groundFrame, cells: ['0', '0', '0'] as [string, string, string], offsets: [String(x), '2741085', '40'] as [string, string, string] } })
+    position: { frameId: home.groundFrame, cells: ['0', '0', '0'] as [string, string, string], offsets: [String(x), '2741085', '40'] as [string, string, string] } })
   let tick = 200
   const world = async (self: Parameters<FakeSocket['world']>[1], x = 0, remaining: number | null = 3) => {
     latest().world(tick += 3, self, { entities: [at('me', 'character', x, { posture: 'standing' }), ...remaining === null ? [] : [at('ore', 'object', 9, { deposit: { itemId: 'mineral', remaining } })]] })

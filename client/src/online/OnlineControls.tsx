@@ -131,7 +131,7 @@ export function OnlineControls({ commands, picked, onPicked, online, requests, n
   }, [])
 
   const Panel = open && panels[open]
-  const situation = command?.phase === 'approaching' ? command.message : self?.route === 'failed' ? onlineText.routeFailed : atEdge(frame.own.spot, frame.view.chart) ? onlineText.edge : ''
+  const situation = command?.phase === 'approaching' ? command.message : self?.route === 'failed' ? onlineText.routeFailed : atEdge(frame.own.spot, frame.view) ? onlineText.edge : ''
   const failure = !open && command?.phase === 'failed' ? command.message : ''
   // A quick answer needs no notice that it is awaited.
   const answer = open || state.phase === 'waiting' ? '' : state.message
@@ -175,6 +175,6 @@ export function OnlineControls({ commands, picked, onPicked, online, requests, n
     {menu && <ObjectContextMenu key={`${picked!.x}:${picked!.y}`} selection={picked!} label={menu.name} actions={menu.actions} onClose={closeMenu}
       onChoose={id => { requests.clear(); commands?.choose(picked!.object, id) }} />}
     {help && <OnlineHelp progress={guide.progress} onReset={guide.reset} onClose={() => setHelp(false)} />}
-    {Panel && <Panel requests={requests} notebook={notebook} chart={chart} onClose={close} onCue={onCue} />}
+    {Panel && <Panel key={open === 'cockpit' ? state.world?.revision : undefined} requests={requests} notebook={notebook} chart={chart} onClose={close} onCue={onCue} />}
   </>
 }

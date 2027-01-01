@@ -2,7 +2,7 @@ import { GATHERING_REACH_M } from '../../../core/src/crafting/resourceGathering.
 import { SCOUT_LOCKER, SCOUT_POD_BERTH, SCOUT_POINTS, type Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { into, minus } from '../../../core/src/movement/step.ts'
 import type { OnlineFrame } from './session.ts'
-import { doorAwayM, doorsInReach, GROUND, spotOf, station } from './world.ts'
+import { doorAwayM, doorsInReach, GROUND, spotOf } from './world.ts'
 
 /** Machines and storage aboard a Scout. */
 export type Fixture = 'storage' | 'core' | 'fabricator' | 'bench' | 'cockpit' | 'locker'
@@ -23,7 +23,7 @@ const fixtures = ['storage', 'core', 'fabricator', 'bench', 'cockpit'] as const
 
 /** Everything in reach, nearest first. Other people come last, so that nobody gets between a player and its work. */
 export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
-  const { self, scouts, objects, characters } = view
+  const { self, world, scouts, objects, characters } = view
   const place = self && characters.get(self.characterId)?.place
   if (own.posture === 'seated') return [{ kind: 'fixture', fixture: 'cockpit' }]
   if (own.posture === 'in-pod') return [{ kind: 'pod' }]
@@ -35,12 +35,12 @@ export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
     // Someone who stood up from the chair stands exactly at its limit, and the axes of a docked Scout round that.
     if (distanceM <= reachM + 1e-9) found.push({ use, distanceM })
   }
-  for (const door of doorsInReach(spot, scouts)) {
+  for (const door of doorsInReach(spot, view)) {
     found.push({ use: { kind: 'door', shipId: door.id, closed: door.closed, ...(door.flight?.dockedTo !== undefined && door.id !== place.shipId && { across: true }) }, distanceM: doorAwayM(door, spot) })
   }
   // Core lists what lies in reach. All of it is one use.
   for (const { id } of self.loot ?? []) {
-    const lying = objects.get(id), at = lying && spotOf(lying.place, scouts)
+    const lying = objects.get(id), at = lying && spotOf(lying.place, view)
     if (at && !found.some(({ use }) => use.kind === 'loot')) offer({ kind: 'loot' }, at.point, spot.point, Infinity)
   }
   const { shipId } = place
@@ -50,7 +50,7 @@ export function usesInReach({ view, own }: OnlineFrame): readonly Use[] {
       const { itemId } = deposit
       if (Object.hasOwn(GATHERING_REACH_M, itemId)) offer({ kind: 'outcrop', id, itemId }, point, spot.point, GATHERING_REACH_M[itemId as keyof typeof GATHERING_REACH_M])
     }
-  } else if (shipId !== station.id) {
+  } else if (shipId !== world.station?.id) {
     const scout = scouts.get(shipId), local = scout ? into(scout, spot.point) : spot.point
     // A pod can belong to a traveler who may not use the rest of the ship. The one in a wreck is destroyed.
     if (!scout?.wreck) offer({ kind: 'pod' }, SCOUT_POD_BERTH, local, fixtureReachM)

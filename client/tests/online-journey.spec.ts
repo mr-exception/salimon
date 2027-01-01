@@ -2,10 +2,12 @@ import { expect, test } from '@playwright/test'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { outOf } from '../../core/src/movement/step.ts'
 import { onlineGuide } from '../src/online/guide.ts'
-import { homePlanet, spotOf, station } from '../src/online/world.ts'
+import { spotOf } from '../src/online/world.ts'
+import { onlineWorlds } from '../src/online/worlds.ts'
 import { RESOURCE_SAVE_KEY } from '../src/resourceCatalog.ts'
 import { agrees, canonical, carried, clickGround, distance, free, freshWorld, gather, join, live, localSave, openFromMenu, ownId, server, time, travel, type Player } from './online-world/players.ts'
 
+const [{ planet: homePlanet, station }] = onlineWorlds
 const self = (player: Player) => player.view().self!
 const dialog = ({ page }: Player, name: string) => page.getByRole('dialog', { name, exact: true })
 
@@ -618,8 +620,8 @@ async function takeOff(player: Player) {
 /** Walk aboard ships in flight, to a spot in the space that the page draws. */
 async function stepTo(player: Player, goal: Point2) {
   const place = () => {
-    const { characters, scouts } = player.view()
-    return spotOf(characters.get(ownId(player))!.place, scouts)!.point
+    const view = player.view()
+    return spotOf(view.characters.get(ownId(player))!.place, view)!.point
   }
   await clickGround(player, goal)
   await expect.poll(() => distance(place(), goal)).toBeLessThan(.12)
@@ -976,7 +978,7 @@ test('AC-2 two Scouts dock with the turning station, and one pilot walks through
   await page.getByRole('button', { name: 'Open door', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Close door', exact: true })).toBeVisible()
   await stepTo(late, [0, 0])
-  expect(at()).toBe(station.id)
+  expect(at()).toBe(station!.id)
   await page.screenshot({ path: info.outputPath('station-hall-1280x800.png') })
   await stepTo(late, aboard(other)([0, 6.5]))
   await page.getByRole('button', { name: 'Open door', exact: true }).click()
@@ -996,7 +998,7 @@ test('AC-2 two Scouts dock with the turning station, and one pilot walks through
   await expect(page.locator('[data-scout]')).toHaveCount(1)
   await time(early, { advanceS: Math.ceil(seconds) + 20 })
   await expect.poll(() => ownScout(early).flight?.status).toBe('holding')
-  expect(at()).toBe(station.id)
+  expect(at()).toBe(station!.id)
 })
 
 test('AC-1 a finder walks into the wreck of a crashed Scout and takes what lies there', async ({ browser }, info) => {

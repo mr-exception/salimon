@@ -3,9 +3,11 @@ import test from 'node:test'
 import { FIRST_USE_KEY, guideOrder, nextGuideTopic, readGuideProgress } from './firstUseGuide.ts'
 import { guideSignals, onlineGuide, type GuideScene, type OnlineTopic } from './online/guide.ts'
 import type { AboardScout } from './online/world.ts'
+import { onlineWorlds } from './online/worlds.ts'
 
+const [home] = onlineWorlds
 const fine = { health: 200, hunger: 1, fatigue: 1 }
-const scout: AboardScout = { positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: true }
+const scout: AboardScout = { world: home, positionM: [0, 2_741_085, 0], owned: true, posture: 'standing', closed: true }
 function scene({ self = {}, own = {}, ...rest }: { self?: object; own?: object } & Partial<Omit<GuideScene, 'frame'>> = {}): GuideScene {
   return { frame: { view: { self: { vitals: fine, ...self } }, own: { posture: 'standing', walking: false, ...own } } as unknown as GuideScene['frame'],
     state: { phase: 'idle', scout }, uses: [], open: undefined, help: false, ...rest }

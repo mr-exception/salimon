@@ -4,12 +4,13 @@ import { decodeGameplayCommand, decodeGameplayMessage, encodeGameplayMessage, ga
 import { conditionsOf } from './online/condition.ts'
 import { OnlineConnection } from './online/connection.ts'
 import { ShipRequests } from './online/shipRequests.ts'
-import { onlineCatalog } from './online/world.ts'
 import { SampleServer, settle } from '../tests/online-panels/sampleServer.ts'
+import { onlineWorlds } from './online/worlds.ts'
 
+const [home] = onlineWorlds
 type Self = NonNullable<VisibleSnapshot['self']>
-const snapshot = (self: Partial<Self>) => ({ version: gameplayVersion, kind: 'snapshot', tick: '1', epochS: 0, catalogRevision: onlineCatalog.revision,
-  entities: [{ id: 'me', kind: 'character', revision: '0', posture: 'standing', position: { frameId: onlineCatalog.groundFrame, cells: ['0', '0', '0'], offsets: ['0', '2741085', '40'] } }],
+const snapshot = (self: Partial<Self>) => ({ version: gameplayVersion, kind: 'snapshot', tick: '1', epochS: 0, catalogRevision: home.revision,
+  entities: [{ id: 'me', kind: 'character', revision: '0', posture: 'standing', position: { frameId: home.groundFrame, cells: ['0', '0', '0'], offsets: ['0', '2741085', '40'] } }],
   self: { characterId: 'me', lastProcessedInputSequence: '0', ...self } }) as GameplayMessage
 
 test('the codec knows the pod in reach, and the answers to both warnings about a sleeper', () => {

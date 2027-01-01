@@ -61,3 +61,29 @@ Extend the existing [Backoffice contract](../../architecture/backend/backoffice.
 Build in dependency order: catalog contracts/storage and compatibility; scientific ingestion; deterministic fictional completion and indexed resolution; astronomical ephemeris and time-aware spatial querying; prepared neighborhood/starter qualification; durable pool and atomic provisioning; admin read API/UI; integration, resource and failure qualification. Preserve the existing four approved worlds/64 lifetime sites, owner-controlled activation and old checkpoint/receipt behavior during migration; never enlarge active runtime regions by assuming the 10 prepared allocations are 10 active owners. Only open new qualified worlds with an explicit, recoverable migration/activation path; no public-launch gate silently waived.
 
 Measure source/query throughput and reproducibility, storage/index/RSS and generation cost for 5,000 and ten concurrent preparations, cache eviction and cross-neighborhood deduplication, tick/checkpoint pressure during import, restart and provider outage, readiness recovery, concurrent/retried claims and no-site exhaustion, plus client registration/provision/enter and cross-planet Stasis Transfer regression. Demonstrate the normal ready-pool path does no ingestion or bulk generation and does not add avoidable startup delay. Report p50/p95/p99 latency, preparation/refill duration and resource pressure with test-host specification; owner approves production operational bounds where not specified. Backoffice must show real data and correct unavailable/stale states during faults. No claim of production performance or scientific completeness from fixtures alone.
+
+## 8. Delivery
+
+What is built, in the order of the issues. Anything that is not listed here is not built.
+
+### Catalog storage
+
+[#1546](https://github.com/mr-exception/salimon/issues/1546), in [`core/src/universe`](../../../core/src/universe/store.ts). The game does not read it yet.
+
+**Places.** The frame `galactocentric-v1` is the published one of the [awakening worlds](canonical-planet-generation.md#u10-generation-recipe-boundary-411): metres, the origin at the galactic centre, the first axis towards the published place of the Sun 8.2 kpc away, the third one towards the galactic north pole. A place is a cell of 2⁴⁰ m in whole numbers and an offset inside it, which keeps about 0.1 mm everywhere. Epochs are terrestrial time as in the published motions. A sector is a fixed cube of 2¹⁶ cells, about 7.6 light-years. It only sorts records by where they were at their epoch.
+
+**Names.** `salimon-fiction:` and `salimon-real:` start the permanent names of fictional and observed bodies. The name of a body in a source is an alias with that source and its release, and never the permanent name. Everything that was published before keeps its name.
+
+**Records.** A system has a place and, if known, a velocity. Everything else has a parent and, if known, an orbit. Each value has its unit in its name, its basis (`observed`, `inferred`, `authored` or `fictional`), its source or model, and its uncertainty if there is one. 64-bit seeds are decimal text, because JSON numbers would round them.
+
+**Layers and releases.** A layer is a fixed set of records from one origin, cut by sector into parts of at most 1,000. A release names its layers and at most one recipe for everything that they do not have. Every record, part, layer and release has a SHA-256 digest of its canonical JSON, and each one contains those below it. A reader starts from the digest of its release, so a record that was changed, lost or added later is refused and never used.
+
+| Collection | Holds |
+| --- | --- |
+| `universe_records`, `universe_partitions`, `universe_layers` | Records, the parts that name them, and the layers that name the parts |
+| `universe_releases` | Immutable releases |
+| `universe_heads`, `universe_activations` | The one active release, and every change of it |
+
+**Publishing.** A layer is written in the background and counts only once it is complete. A crash in between is repaired by the same call. Publishing a release checks that no body is defined twice, no alias belongs to two bodies and no parent is missing. Activating it is a separate transaction that replaces only the release that the caller saw. Going back is the same step with the earlier release.
+
+**Existing worlds.** `npm run migrate:universe` copies the eight published awakening systems, with the four starting planets and their documents, into the layer `awakening-v1` and the release `universe-v1`. It repeats the arithmetic of the archived builder and refuses to go on if a planet differs from the documents that the game uses. It changes no checkpoint, reservation or other record of the game. It activates the release only where none is active.

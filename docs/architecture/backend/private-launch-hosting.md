@@ -68,8 +68,8 @@ If Core runs from [`compose.staging.yml`](../../../core/compose.staging.yml) ins
 A new version of Core can need indexes that the database does not have yet, and Core refuses to run without those of accounts, and with administration on also without those of staff. With `AUTO_MIGRATE_INDEXES=true` the image adds them before it
 starts the clock daemon and the game. It accepts only `true` or `false`, and without the variable it is off.
 
-- **What it changes.** It runs `migrate:accounts`, `migrate:characters` and then `migrate:admin`, which is for the [Backoffice](backoffice.md) and is harmless without it. They create missing collections and indexes and one marker of the schema version. They never drop, rename or change an index, and never
-  touch a player's data. Existing indexes are kept, not built again. It never moves the world: `migrate:starter-world` stays a command that you run yourself.
+- **What it changes.** It runs `migrate:accounts`, `migrate:characters`, `migrate:admin`, which is for the [Backoffice](backoffice.md) and is harmless without it, and then `migrate:universe`. They create missing collections and indexes and one marker of the schema version. They never drop, rename or change an index, and never
+  touch a player's data. Existing indexes are kept, not built again. The last one also copies the worlds of the image into the [universe catalog](../../specifications/universe/universe-catalog-and-starter-pool.md#8-delivery) where they are missing, and never replaces an active catalog. It never moves the world: `migrate:starter-world` stays a command that you run yourself.
 - **What it needs.** `readWrite` on the one database, which Core has anyway. In detail these are `createCollection`, `createIndex`, `find`, `insert` and `update`. It uses Core's own `MONGODB_URI`.
 - **How long it takes.** Well under a second when nothing is missing. An index on a large collection takes longer, and Core is not ready meanwhile.
 - **If the database does not answer**, it tries six times within about a minute and then ends the container. The restart policy starts it again.
@@ -84,9 +84,10 @@ who may create indexes. They print nothing on success and can run again:
 node dist/accounts/migrate.js
 node dist/characters/migrate.js
 node dist/admin/migrate.js
+node dist/universe/baseline.js
 ```
 
-With `compose.staging.yml` these are `docker compose -f compose.staging.yml run --rm account-migrate`, `character-migrate` and `admin-migrate`, with that user in `CORE_STAGING_MIGRATION_URI`.
+With `compose.staging.yml` these are `docker compose -f compose.staging.yml run --rm account-migrate`, `character-migrate`, `admin-migrate` and `universe-migrate`, with that user in `CORE_STAGING_MIGRATION_URI`.
 
 ## 3. Turn on sign-in and the game
 

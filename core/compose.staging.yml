@@ -27,7 +27,7 @@ services:
       HOST: 0.0.0.0
       PORT: "3000"
       HEALTH_LOG_SECONDS: ${HEALTH_LOG_SECONDS:-60}
-      # With `true` Core adds missing indexes at its start with its own database user, and account-migrate, character-migrate and admin-migrate are not needed.
+      # With `true` Core adds missing indexes at its start with its own database user, and account-migrate, character-migrate, admin-migrate and universe-migrate are not needed.
       AUTO_MIGRATE_INDEXES: ${AUTO_MIGRATE_INDEXES:-false}
       AUTH_ENABLED: ${AUTH_ENABLED:-false}
       AUTH_TRUSTED_PROXY_IPS: ${AUTH_TRUSTED_PROXY_IPS:-}
@@ -133,6 +133,14 @@ services:
     <<: *staging-image
     profiles: [operations]
     command: ["node", "dist/admin/migrate.js"]
+    environment:
+      <<: *staging-database
+      MONGODB_URI: ${CORE_STAGING_MIGRATION_URI:-}
+
+  universe-migrate:
+    <<: *staging-image
+    profiles: [operations]
+    command: ["node", "dist/universe/baseline.js"]
     environment:
       <<: *staging-database
       MONGODB_URI: ${CORE_STAGING_MIGRATION_URI:-}

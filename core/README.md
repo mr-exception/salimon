@@ -218,7 +218,7 @@ node --env-file=.env dist/accounts/migrate.js
 With configuration already supplied in the environment, use
 `npm run migrate:accounts`. Run this before using the account repository.
 The additive migration can be rerun and never drops indexes. `npm start` performs no
-schema changes. The image's [entry point](src/hosting.ts) runs this migration and those of characters and staff before
+schema changes. The image's [entry point](src/hosting.ts) runs this migration and those of characters, staff and the universe catalog before
 anything else if `AUTO_MIGRATE_INDEXES=true`, and [tries again](src/index-preflight.ts) when the database does not answer.
 The [hosting guide](../docs/architecture/backend/private-launch-hosting.md#database-indexes) has its rights, limits and the manual way.
 

@@ -51,7 +51,7 @@ export AWS_REGION=us-east-1
   const { services, volumes } = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
   assert.equal(volumes, undefined)
   const { core, "mail-worker": worker, "mail-sns": sns, "account-migrate": migration } = services
-  for (const [name, script] of [["character-migrate", "characters/migrate"], ["starter-world-migrate", "world/migrate-starter"]]) {
+  for (const [name, script] of [["character-migrate", "characters/migrate"], ["universe-migrate", "universe/baseline"], ["starter-world-migrate", "world/migrate-starter"]]) {
     assert.deepEqual(services[name].command, ["node", `dist/${script}.js`])
     assert.deepEqual(services[name].environment, migration.environment)
   }

@@ -61,6 +61,8 @@ export interface PodOffer {
   /** The tick at which it ends on the universe clock. */
   readonly expiresAtTick: string
   readonly hostRunId: string
+  /** The region of the host and the pod, if it is another one. */
+  readonly hostRegionId?: string
   readonly podId: string
   readonly shipId: string
   /** The character asleep in the pod, until the host confirmed its death. */
@@ -123,8 +125,15 @@ export type LifecycleRequest =
   | Admission & { readonly kind: 'intent'; readonly token: string; readonly operationId: string;
       /** Its window is closed, so it can only find the outcome that it already has. */
       readonly replayOnly?: boolean
+      /** The turn in which another region waits for the outcome. */
+      readonly joint?: string
       readonly intent: Exclude<LifecycleIntent, ForecastIntent> | Extract<GameplayIntent, { kind: 'enter' | 'interact' }> }
   | { readonly kind: 'lost' | 'outage'; readonly connectionId: string }
+  | HoldRequest
+  | OfferCheckRequest
+
+/** Keeps the characters and ships of this region as they are until another region has decided something that concerns both. */
+export interface HoldRequest { readonly kind: 'hold'; readonly joint: string }
 
 /** Held walking input. It lasts until the same connection replaces it or ends. */
 export interface Walk {
@@ -247,6 +256,7 @@ export interface OrbitalWreckRequest { readonly kind: 'orbital-wreck'; readonly 
 /** An open pod offer that ran out, or for which something changed. */
 export interface OfferCheckRequest {
   readonly kind: 'check-offer'
+  readonly joint?: string
   /** The character that the pod is offered to. */
   readonly avatar: Avatar
   readonly proposalId: string
@@ -261,7 +271,7 @@ export interface QueuedStartRequest { readonly kind: 'start-queued'; readonly sh
 type AvatarEvent = { readonly kind: 'disconnect' | 'expire' | 'die'; readonly avatar: Avatar }
 
 export interface LifecycleEffect {
-  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest | OfferCheckRequest | QueuedStartRequest
+  readonly request: Extract<LifecycleRequest, { kind: 'intent' }> | HoldRequest | AvatarEvent | CrashEvent | PodFailureEvent | GatherRequest | VisitRequest | ExpiryRequest | OrbitalWreckRequest | OfferCheckRequest | QueuedStartRequest
   /** Physical facts at the causal tick. No other lifecycle outcome can settle before this one. */
   readonly world: World
   /** Ship machines after their work at the causal tick. */
@@ -430,7 +440,7 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   for (const { command } of commands) {
     if (command.kind === 'act' || command.kind === 'look') continue
     if (command.kind !== 'move') {
-      if (command.kind !== 'intent') stop(command.connectionId)
+      if (command.kind === 'lost' || command.kind === 'outage') stop(command.connectionId)
       queue.push(command)
       continue
     }
@@ -456,9 +466,9 @@ export function stepOnline(state: Readonly<OnlineState>, tick: SimulationTick,
   if (expired) request = { kind: 'expire', avatar: expired }
   while (!request && queue.length) {
     const next = queue.shift()!
-    if (next.kind === 'intent') { request = next; continue }
-    const avatar = Object.values(avatars).find(entry =>
-      inWorld(entry, tick.fence) && !entry.grace && entry.connectionId === next.connectionId)
+    if (next.kind === 'intent' || next.kind === 'hold' || next.kind === 'check-offer') { request = next; continue }
+    const { connectionId } = next, avatar = Object.values(avatars).find(entry =>
+      inWorld(entry, tick.fence) && !entry.grace && entry.connectionId === connectionId)
     if (!avatar) continue
     if (next.kind === 'lost') request = { kind: 'disconnect', avatar }
     // Core dropped the connection. Withdraw the avatar as a restart would, with no grace and no loss.

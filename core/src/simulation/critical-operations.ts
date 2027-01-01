@@ -18,8 +18,16 @@ export interface CriticalIdentity {
   readonly replayOnly?: boolean
 }
 
+/** What one operation changes in a second region. It settles in the same transaction, in the sequence of that region. */
+export interface OutcomeElsewhere {
+  readonly regionId: string
+  readonly tick: string
+  readonly identity: CriticalIdentity
+  readonly recovery: string
+}
+
 export type CriticalOutcome =
-  | { readonly kind: 'committed'; readonly receipt: string; readonly recovery: string }
+  | { readonly kind: 'committed'; readonly receipt: string; readonly recovery: string; readonly elsewhere?: OutcomeElsewhere }
   | { readonly kind: 'rejected'; readonly receipt: string }
 
 /** Thrown by a domain commit to refuse the operation. The owner rolls back every write made by the

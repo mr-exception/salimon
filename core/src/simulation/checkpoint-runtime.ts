@@ -4,7 +4,7 @@ import type { WorldPublicationReference } from '../world/catalog'
 import {
   checkpointIntervalTicks, checkpointStaleAfterMs, physicalCheckpointStore, type PhysicalChunk,
 } from './checkpoints'
-import { criticalOperations, OperationRejected, type CriticalIdentity, type CriticalOutcome, type CriticalResult } from './critical-operations'
+import { criticalOperations, OperationRejected, type CriticalIdentity, type CriticalOutcome, type CriticalResult, type OutcomeElsewhere } from './critical-operations'
 import { verifyEffectEntities, type Epoch, type RegionDomain, type SimulationTick } from './scheduler'
 
 /** How much history one checkpoint may clean up. It is far more than what the world adds until the next one. */
@@ -38,6 +38,13 @@ interface RecoveryClock {
   assertHealthy(): void
 }
 
+/** A second region that waits for the outcome of an effect, because it may change both. */
+export interface JointOutcome {
+  /** The outcome is durable. Without a result it changed nothing in the second region. */
+  settled(elsewhere: CriticalResult | null): void
+  failed(error: unknown): void
+}
+
 export interface CheckpointedRegion<State, Command, Effect> {
   readonly id: string
   /** The world of this region, if the universe has several. Its checkpoints name it. */
@@ -67,6 +74,10 @@ export interface CheckpointedRegion<State, Command, Effect> {
    * to refuse after staging writes; the owner rolls them back.
    */
   commit(context: SimulationTick, effect: Effect, session: ClientSession): Promise<CriticalOutcome>
+  /** The second region that an effect of this one may change. It is asked once, before the transaction. */
+  joint?(effect: Effect): JointOutcome | undefined
+  /** An effect that only holds this region still while another one decides. It is settled there and not here. */
+  held?(context: SimulationTick, effect: Effect): Promise<CriticalResult | null> | undefined
   publish(context: SimulationTick, state: Readonly<State>, session: ClientSession): Promise<void>
   /** The outcome is durable and its recovery record has been applied to the live state. */
   settled?(effect: Effect, result: CriticalResult): void
@@ -223,21 +234,45 @@ export function checkpointRuntime(db: Db, universe: WorldPublicationReference | 
 
       return {
         state: recovered.state,
-        commit(tick: SimulationTick, effect: Effect) {
-          const identity = definition.identity(effect)
+        commit(tick: SimulationTick, effect: Effect): Promise<{ readonly result: CriticalResult; readonly tick: SimulationTick }> {
+          const waiting = definition.held?.(tick, effect)
+          if (waiting) {
+            const operation = settlement.then(() => waiting)
+            settlement = operation
+            return operation.then(result => ({ result: result ?? { kind: 'rejected', receipt: '' }, tick }))
+          }
+          const identity = definition.identity(effect), joint = definition.joint?.(effect)
           const settle = (execute: (session: ClientSession) => Promise<CriticalOutcome>) =>
             transact(tick.fence, async session => {
               clock?.assertHealthy()
-              const result = await operations.settle(tick.regionId, tick.tick, identity, session, () => execute(session))
+              let also: OutcomeElsewhere | undefined
+              const result = await operations.settle(tick.regionId, tick.tick, identity, session, async () => {
+                const outcome = await execute(session)
+                also = outcome.kind === 'committed' ? outcome.elsewhere : undefined
+                return outcome
+              })
+              const elsewhere = also ? await settleElsewhere(also, session) : null
               clock?.assertHealthy()
-              return result
+              return { result, elsewhere }
             })
+          async function settleElsewhere({ regionId, tick, identity, recovery }: OutcomeElsewhere, session: ClientSession) {
+            if (!joint) throw Error('The other region does not wait for this outcome')
+            const settled = await operations.settle(regionId, tick, identity, session, async () => ({ kind: 'committed', receipt: '', recovery }))
+            if (settled.kind !== 'committed' || settled.recovery === undefined) throw Error('The other region already has another outcome')
+            return settled
+          }
           const operation = settlement.then(() => settle(session => definition.commit(tick, effect, session))
             .catch(error => {
               if (!(error instanceof OperationRejected)) throw error
               const { message } = error
               return settle(async () => ({ kind: 'rejected', receipt: message }))
-            }))
+            })).then(({ result, elsewhere }) => {
+              joint?.settled(elsewhere)
+              return result
+            }).catch(error => {
+              joint?.failed(error)
+              throw error
+            })
           settlement = operation
           return operation.then(result => ({ result, tick }))
         },

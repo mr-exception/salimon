@@ -507,6 +507,16 @@ existing owners. The arrival outcome provides a revisioned control cleanup and
 unsafe-exit warning. The current pod interior can recheck that warning without
 blocking a voluntary exit.
 
+If the traveler and the pod are on two planets, one transaction writes two recovery
+records: the departure into the sequence of the traveler's region and the arrival
+into that of the pod's region, each at the tick of its own region. The receipt
+belongs to the region that was asked. Each region applies only its own record, live
+and after a restart. Their checkpoints can be of different age, because a record
+that a checkpoint covers is never applied again. If the transaction fails or the
+owner is lost, neither record exists. The [tests](../../../core/test/online/region-transfers.test.cjs)
+take the owner away before and after the commit
+([#1534](https://github.com/mr-exception/salimon/issues/1534)).
+
 Personal inventory remains available, and the internal nearby-equipment
 operation validates a consented, reachable offer against both sessions and both
 carried revisions. It moves the packed gear instance and installed modules

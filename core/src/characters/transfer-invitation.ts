@@ -15,6 +15,8 @@ const approvalMs = 60 * 1000
 const combatTicks = BigInt(60 * POD_TICK_HZ)
 
 export interface TransferInvitationPorts extends LifecycleAuthority {
+  /** Whether the live facts of a region are known at this tick. Without it they always are. */
+  readonly covers?: (regionId: string) => boolean
   /** Fence the host's session, reach, physical occupancy and Assign player permission through commit. */
   readonly assignAccess: (host: Run, pod: PodModule, tick: LiveTick, session: ClientSession) => Promise<{
     readonly revision: number
@@ -27,6 +29,15 @@ export interface TransferInvitationPorts extends LifecycleAuthority {
     readonly active: boolean
     readonly lastDamageTick: string | null
   } | null>
+}
+
+const verifierOf = (secret: Uint8Array, code: string) => createHmac('sha256', secret).update(code).digest('hex')
+
+/** The region of the character that a valid code belongs to. It only says which regions have to decide together. */
+export async function inviteeRegion(db: Db, secret: Uint8Array, code: string, now: Date) {
+  const invitation = await db.collection<Invitation>('transfer_invitations')
+    .findOne({ verifier: verifierOf(secret, code), status: 'issued', expiresAt: { $gt: now } }, { projection: { _id: 1 } })
+  return invitation && (await db.collection<Run>('characters').findOne({ _id: invitation._id, version: 1, status: 'alive' }, { projection: { 'frame.regionId': 1 } }))?.frame.regionId
 }
 
 interface Proposal {
@@ -88,7 +99,7 @@ export function openTransferInvitations(db: Db, ports: TransferInvitationPorts, 
   const guesses = db.collection<GuessLimit>('transfer_guess_limits')
   const presence = openPresence(db)
   const systemRuns = new RunPersistence(db, ports, validateCarriedStock)
-  const verifier = (code: string) => createHmac('sha256', key).update(code).digest('hex')
+  const verifier = (code: string) => verifierOf(key, code)
 
   function execute<Result extends Document>(admitted: GameplayContext, intent: Document,
     work: (records: Records, context: GameplayContext, now: Date) => Promise<Result>) {
@@ -220,7 +231,9 @@ export function openTransferInvitations(db: Db, ports: TransferInvitationPorts, 
             { 'proposal.hostRunId': { $in: [host._id, target.invitee._id] } }] }, { session: records.session })
         for await (const active of pending) {
           if (!active.proposal) continue
-          const recipient = await records.run(active._id)
+          const recipient = await records.run(active._id), offering = await records.run(active.proposal.hostRunId)
+          // Nobody can tell here whether an offer of another region still stands. It ends soon enough by itself.
+          if ([recipient, offering].some(run => run && ports.covers?.(run.frame.regionId) === false)) return unknown()
           if (recipient && await validate(records, active.proposal, recipient, now)) return unknown()
           await codes.updateOne(proposalFilter(active._id, active.proposal.id),
             { $unset: { proposal: '' } }, { session: records.session })

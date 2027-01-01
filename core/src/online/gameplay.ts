@@ -9,11 +9,12 @@ import { gearJobTicks } from '../crafting/gear-bench'
 import { resourceInventoryUsage } from '../crafting/resourceInventory'
 import { FABRICATOR_TICKS } from '../crafting/scoutFabricator'
 import type { FieldJournal } from '../exploration/journal-custody'
-import { isPhysicalAction, type CargoView, type GameplayResult, type GearView, type LifetimeView, type LootView, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
+import { isPhysicalAction, type CargoView, type GameplayIntent, type GameplayResult, type GearView, type LifetimeView, type LootView, type MachineView, type ShipView, type VisibleEntity } from '../gameplay-network/protocol'
 import { occasionalLog } from '../log'
 import { validatePowerLedger } from '../power/powerLedger'
 import { scoutFuelCatalog } from '../power/scoutFuelCatalog'
 import type { Run } from '../characters/presence'
+import { inviteeRegion } from '../characters/transfer-invitation'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import type { SimulationTick } from '../simulation/scheduler'
 import { decidingRegion } from '../simulation/critical-operations'
@@ -31,9 +32,10 @@ import { wornInventory, type Exposure } from './exposure'
 import { flightStatus, stationPort } from './flights'
 import { lockerBuilt, UTILITY_LOCKER } from '../ship/utility-locker'
 import { liveUniverse, liveWorld } from './observation'
-import { offerOf, requestView } from './offers'
+import { openJointTurns } from './joint'
+import { dueOfferAbroad, offerOf, requestView } from './offers'
 import { partners, tradeView } from './trades'
-import { openOnlineRegion, type OnlineRegionOptions } from './region'
+import { openOnlineRegion, type OnlineRegionOptions, type Partner } from './region'
 import { operationBudget } from './operation-budget'
 import { operationWindowRenewalMs, operationWindows } from './operation-window'
 import { besideShip, unitViews } from './stabilizing'
@@ -160,6 +162,9 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   const attached = new Map<string, Set<Home>>()
   /** The region that each connection is in since its character last entered. */
   const inside = new Map<string, Home>()
+  /** Connections whose character a transfer took to another region, until that region has shown it. Meanwhile they see what they saw last. */
+  const arriving = new Map<string, { readonly from: Home; readonly view: NonNullable<Home['view']>; readonly tick: string }>()
+  let checking = false, lastChecked: string | undefined
   /** Where the operations that are being decided right now belong. */
   const underway = new Map<string, { readonly home: Promise<Home>; users: number }>()
   /** Connections whose character is in the world. */
@@ -177,7 +182,10 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   const { reference, worlds } = await openWorldRegistry(registry, root)
   const { startingRegions = [worlds[0]!.bundle.regionId] } = options
   if (!startingRegions.length || startingRegions.some(regionId => !worlds.some(({ bundle }) => bundle.regionId === regionId))) throw Error('Runs can only begin in a region that runs')
-  const shared: Pick<OnlineRegionOptions, 'settled' | 'looked'> = {
+  const waitMs = Math.ceil(limits.ownerRequestMs / 2)
+  const joint = openJointTurns<Partner>({ waitMs, waiting: 16 })
+  const shared: Pick<OnlineRegionOptions, 'settled' | 'looked' | 'joint' | 'publications'> = {
+    joint, publications: worlds.map(({ bundle }) => worldReference(bundle)),
     settled(token, { accepted, result, reason }) {
       waiting.get(token)?.({ status: accepted ? 'accepted' : 'rejected', ...(result && { result: result as GameplayResult }) }, reason)
       waiting.delete(token)
@@ -199,6 +207,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
         home.publishedAt = new Date()
         reportEnded()
         for (const listener of listeners) listener(connectionId => homeOf(connectionId) === home)
+        checkOffers()
       } }) }
     return home
   }))
@@ -224,15 +233,61 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       return
     }
     const regions = new Set([home])
-    attached.set(connectionId, regions)
-    signal.addEventListener('abort', () => {
+    const end = () => {
       attached.delete(connectionId)
       playing.delete(connectionId)
       inside.delete(connectionId)
+      arriving.delete(connectionId)
       followed.delete(connectionId)
       for (const home of regions) ended.set(home.region.id + ' ' + connectionId, { home, request: { kind: signal.reason as ConnectionEnd, connectionId } })
       reportEnded()
-    }, { once: true })
+    }
+    if (signal.aborted) return end()
+    attached.set(connectionId, regions)
+    signal.addEventListener('abort', end, { once: true })
+  }
+
+  /** Let a region hold still while another one decides something that concerns both. */
+  const holdStill = ({ region }: Home) => (turn: string) => { simulation.admit(region.id, { kind: 'hold', joint: turn }, [lifecycleScope]) }
+
+  /** The connection belongs to the region of its character as soon as the transfer there is durable. */
+  function follow(connection: GameplayConnection, from: Home, to: Home, tick: string) {
+    const { connectionId } = connection
+    if (from.view) arriving.set(connectionId, { from, view: from.view, tick })
+    inside.set(connectionId, to)
+    attach(connection, to)
+  }
+
+  /** The other region that an intent of a pod offer concerns. Its own region refuses what is wrong with it. */
+  async function otherHome(intent: GameplayIntent, connection: GameplayConnection, home: Home) {
+    if (homes.length === 1) return undefined
+    let regionId: string | undefined
+    if (intent.kind === 'submit-transfer') regionId = await inviteeRegion(db, options.transferKey, intent.code, (options.clock ?? utcClock).now()) ?? undefined
+    else if (intent.kind === 'confirm-transfer-death') regionId = homes.find(({ view }) => view && Object.hasOwn(view.world.avatars, intent.runId))?.region.id
+    else if (intent.kind === 'review-transfer' || intent.kind === 'commit-transfer') {
+      const offer = ownAvatar(connection, home.view)?.transferRequest
+      if (offer?.proposalId === intent.proposalId) regionId = offer.hostRegionId
+    }
+    return regionId === undefined || regionId === home.region.id ? undefined : homeNamed(regionId)
+  }
+
+  /** Check the next offer between two regions that ran out, or for which something changed in either one. */
+  function checkOffers() {
+    if (homes.length === 1 || checking) return
+    for (const { region, view } of homes) {
+      const due = view && dueOfferAbroad(view.world, view.fence, view.tick, regionId => homeNamed(regionId)?.view?.world)
+      // The outcome of the last check does not show yet.
+      const now = region.id + ' ' + due?.tick
+      if (!due || now === lastChecked) continue
+      const host = homeNamed(due.avatar.transferRequest!.hostRegionId!)!
+      checking = true
+      lastChecked = now
+      joint.run(host.region, holdStill(host), async turn => { simulation.admit(region.id, { ...due, joint: turn }, [lifecycleScope]) })
+        // Nothing was decided, so the reason for the check is still there.
+        .catch(error => { if (simulation.ready()) logUnavailable('check-offer', 'warn', 'core.offer_check_failed', { regionId: region.id }, error) })
+        .finally(() => { checking = false })
+      return
+    }
   }
 
   /** The region of the living character of an account. A client never names it. */
@@ -343,7 +398,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       // Entry belongs to one connection. Every other operation can be retried from a later one.
       const identity = createHash('sha256').update(JSON.stringify(intent.kind === 'enter' ? ['enter', connectionId, sequence] : ['client', operationId])).digest('hex')
       let refusal: string | undefined
-      async function ask(home: Home): Promise<Reply> {
+      async function ask(home: Home, turn?: string): Promise<Reply> {
         const token = randomUUID(), { region } = home
         const reply = new Promise<Reply>(resolve => waiting.set(token, (reply, reason) => { refusal = reason; resolve(reply) }))
         try {
@@ -351,7 +406,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
             const { action, targetId } = intent
             simulation.admit(region.id, { kind: 'act', connectionId, token, action, targetId }, ['walk:' + connectionId])
           } else simulation.admit(region.id, { kind: 'intent', token, accountId, sessionId, connectionId, intent, operationId: identity,
-            ...(admission === 'replay' && { replayOnly: true }) }, [lifecycleScope])
+            ...(admission === 'replay' && { replayOnly: true }), ...(turn !== undefined && { joint: turn }) }, [lifecycleScope])
         } catch (error) {
           waiting.delete(token)
           throw error
@@ -372,7 +427,11 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           answer = await inDecidingRegion(accountId, identity, likely!, ask)
           // A planet without a free site leaves the choice to the next one. All of them record their refusal, so a repeated request goes the same way.
           for (const next of others) if (refusal === noStartingSite && connection.current()) answer = await ask(next)
-        } else answer = await inDecidingRegion(accountId, identity, home, ask)
+        } else answer = await inDecidingRegion(accountId, identity, home, async target => {
+          const other = target === home ? await otherHome(intent, connection, home) : undefined
+          return other ? joint.run(other.region, holdStill(other), turn => ask(home, turn),
+            intent.kind === 'commit-transfer' ? (_, { tick }) => follow(connection, home, other, tick.tick) : undefined) : ask(target)
+        })
       } catch (error) { return unavailable(connectionId, intent.kind, error) }
       const { status, result } = answer
       if (status === 'accepted' && !connection.signal.aborted) {
@@ -386,10 +445,14 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
     },
 
     async observe({ accountId, connectionId }) {
-      const { region, view, catalogRevision } = homeOf(connectionId), regionId = region.id
+      let home = homeOf(connectionId), { view } = home
+      const arrival = arriving.get(connectionId)
+      if (arrival && !(view && BigInt(view.tick) > BigInt(arrival.tick))) ({ from: home, view } = arrival)
+      else arriving.delete(connectionId)
+      const { region, catalogRevision } = home, regionId = region.id
       if (!view) throw Error('Online world has not been published')
       const { tick, fence, world } = view
-      const own = ownAvatar({ accountId, connectionId })
+      const own = ownAvatar({ accountId, connectionId }, view)
       const snapshot = { tick, epochS: world.epochS ?? 0, catalogRevision }
       if (!own) return { regionId, snapshot: { ...snapshot, entities: [] }, interest: new Set(), scanner: new Set() }
       // Each position stays in its own support frame. The snapshot holds every ship and wreck that a frame names.
@@ -430,7 +493,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       const ship = region.shipInUse(world, own)
       const loot = region.lootInReach(lying, own), wreck = region.lifetimes.around(world, own)
       const assigned = world.assigned[own.runId], pod = region.podInReach(world, own)
-      const tool = gathering.progress(world, own.runId), offer = offerOf(world, fence, own.runId)
+      const tool = gathering.progress(world, own.runId), offer = homes.reduce<ReturnType<typeof offerOf>>((found, { view }) => found ?? (view && offerOf(view.world, view.fence, own.runId)), undefined)
       const trade = tradeView(world, own.runId), tradeEnd = world.tradeEnds[own.runId], others = partners(world, fence, own)
       return { regionId, snapshot: { ...snapshot, entities: [...seen, ...found], self: { characterId: own.runId,
         lastProcessedInputSequence: walk?.sequence ?? '0', ...(walk?.route && { route: walk.route }), ...(way && { way: { frameId: frameId(way.frame) + (way.chart ? ':' + way.chart : ''), points: way.points } }),

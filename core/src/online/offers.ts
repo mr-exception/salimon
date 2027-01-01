@@ -19,13 +19,27 @@ function witness(state: OnlineState, invitee: Avatar, offer: PodOffer): string {
     storage[hostRunId]?.find(store => store.shipId === shipId)?.revision])
 }
 
-/** The next pod offer that ran out, or whose circumstances changed. Its durable record then decides whether it still stands. */
-export function dueOffer(state: OnlineState, fence: number, tick: string): OfferCheckRequest | undefined {
+/** The next pod offer that ran out, or whose circumstances changed. Its durable record then decides whether it still stands.
+ * A region does not know what an offer from another one depends on. For those, name that region and add its state. */
+export function dueOffer(state: OnlineState, fence: number, tick: string, hostRegionId?: string): OfferCheckRequest | undefined {
   for (const avatar of Object.values(state.avatars)) {
     const { transferRequest: offer } = avatar
-    if (!offer || !inWorld(avatar, fence)) continue
+    if (!offer || !inWorld(avatar, fence) || offer.hostRegionId !== hostRegionId) continue
     const expired = BigInt(tick) >= BigInt(offer.expiresAtTick), seen = witness(state, avatar, offer)
     if (expired || seen !== offer.witness) return { kind: 'check-offer', avatar, proposalId: offer.proposalId, expired, witness: seen, tick }
+  }
+  return undefined
+}
+
+/** The next such offer among those from other regions. */
+export function dueOfferAbroad(here: OnlineState, fence: number, tick: string, stateOf: (regionId: string) => OnlineState | undefined): OfferCheckRequest | undefined {
+  for (const { transferRequest } of Object.values(here.avatars)) {
+    const there = transferRequest?.hostRegionId === undefined ? undefined : stateOf(transferRequest.hostRegionId)
+    if (!there) continue
+    const both = { ...here, machines: there.machines, storage: there.storage, avatars: { ...there.avatars, ...here.avatars },
+      assigned: { ...there.assigned, ...here.assigned }, cargo: { ...there.cargo, ...here.cargo } }
+    const due = dueOffer(both, fence, tick, transferRequest!.hostRegionId)
+    if (due) return due
   }
   return undefined
 }

@@ -111,7 +111,7 @@ One living run per account and one reservation per site stay unique in the datab
 
 ## Transfer between planets
 
-Both regions run in one process under one fence, so one MongoDB transaction can change both.
+Both regions run in one process under one fence, so one MongoDB transaction can change both. This is built ([#1534](https://github.com/mr-exception/salimon/issues/1534)).
 
 1. Every step of an offer that concerns two regions takes the lifecycle turn of both. Only one such step runs at a time, so two transfers in opposite directions cannot wait for each other. If the other region does not answer in time, the step is refused and changes nothing.
 2. The transaction checks the fence, both sessions, the offer, the pod and the place of departure. It then drops what the traveller carries, changes the pod assignment, moves the run and consumes the code.

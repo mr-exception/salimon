@@ -35,8 +35,9 @@ const limits = { marks: MAX_FIELD_MARKS, visits: MAX_VISITS, routes: MAX_ROUTES 
 const contents = (row: JournalRecord | null): FieldJournal => ({ marks: row?.marks ?? nothing, visits: row?.visits ?? nothing, routes: row?.routes ?? nothing })
 
 /** The private journal of each living character. It belongs to the run, so Stasis Transfer keeps it and a new
- * character starts without it. Only its own run can read or change it. The caller holds the region owner's fence. */
-export function openFieldJournals(db: Db, publication: WorldPublicationReference) {
+ * character starts without it. Only its own run can read or change it. The caller holds the region owner's fence.
+ * A journal names the world that it began in, which can be any of those that run. */
+export function openFieldJournals(db: Db, publication: WorldPublicationReference, worlds: readonly WorldPublicationReference[] = [publication]) {
   const records = db.collection<JournalRecord>('field_journals')
 
   async function load({ _id, accountId }: JournalOwner, session: ClientSession) {
@@ -45,7 +46,7 @@ export function openFieldJournals(db: Db, publication: WorldPublicationReference
       throw Error('Field journal belongs to no living character of this account')
     }
     const row = await records.findOne({ _id }, { session })
-    if (row && (row.version !== 1 || row.accountId !== accountId || !isDeepStrictEqual(row.publication, { ...publication }) ||
+    if (row && (row.version !== 1 || row.accountId !== accountId || !worlds.some(world => isDeepStrictEqual(row.publication, { ...world })) ||
         (['marks', 'visits', 'routes'] as const).some(part => {
           const { revision, entries } = part === 'routes' ? row.routes ?? nothing : row[part]
           return !nonnegative(revision) || !Array.isArray(entries) || entries.length > limits[part]

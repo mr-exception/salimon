@@ -41,12 +41,13 @@ import { shipKey, type LiveTick } from '../ship/ship-custody'
 import { liveStabilizers, openStabilizerCustody, type LiveStabilizer, type StabilizedShip } from '../ship/stabilizer-custody'
 import { occupiesScoutEntry } from '../movement/walking'
 import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
-import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
+import { OperationRejected, type CriticalIdentity, type CriticalOutcome, type CriticalResult, type OutcomeElsewhere } from '../simulation/critical-operations'
 import type { SimulationTick } from '../simulation/scheduler'
 import { SCOUT_MOUNTS } from '../stabilization/scout-units'
 import { openGround } from '../world/ground'
 import { LANDING_SITE } from '../world/landing-pad'
 import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
+import type { WorldPublicationReference } from '../world/catalog'
 import { worldReference, type OpenedWorld } from '../world/registry'
 import { scale, type Vec3 } from '../world/vector'
 import { openCrashes } from './crashes'
@@ -57,6 +58,7 @@ import { openGathering, type PlacedDeposit } from './gathering'
 import { openLandingSites } from './landing-sites'
 import { openLifetimes } from './lifetimes'
 import { lootEntityId, lootRecordId, openLiveLoot } from './loot'
+import type { Held, JointTurns } from './joint'
 import { dueOffer } from './offers'
 import { AUTOPILOT, autopilotOf, dueProgram, holdView, programFrom, type Hold, type QueuedProgram, type QueueEdit } from './autopilot'
 import { openOrbitalWrecks } from './orbital-wrecks'
@@ -82,12 +84,34 @@ interface Commit {
   readonly tick: LiveTick
   readonly epoch: SimulationTick['epoch']
   readonly effect: LifecycleEffect
+  /** A second region that holds still until this is settled. */
+  readonly partner?: Held<Partner>
   /** Ship admitted by this transaction's verified starter allocation. */
   allocatedShip?: string
 }
 /** What a flight is planned from: the facts of a settling request, or those of one tick for a forecast. */
 type FlightFacts = Omit<LifecycleEffect, 'request'>
 type Planning = Omit<Commit, 'effect' | 'allocatedShip'> & { readonly effect: FlightFacts }
+
+/** What one outcome says and changes, here and in the region that took part in it. */
+interface Settled { readonly result: Result; readonly change?: WorldChange; readonly elsewhere?: WorldChange }
+
+/** What a region tells another one that decides for both. */
+export interface Partner {
+  readonly id: string
+  facts(effect: LifecycleEffect): Facts
+  arrived(avatar: Avatar, lootId: string | undefined, session: ClientSession): Promise<WorldChange>
+}
+/** The live world of one region, for the rules of the character lifecycle. */
+interface Facts {
+  /** A place where a character, a ship or things can be. */
+  validFrame(frame: LifecycleFrame): boolean
+  occupantOf(pod: PodModule): Avatar | undefined
+  /** The record of a pod with the condition that its live ship gives it. */
+  livePod(pod: PodModule): PodModule
+  /** Whoever leaves the pod comes to harm outside. */
+  unsafeOutside(pod: PodModule): boolean
+}
 
 export interface OnlineRegionOptions {
   readonly transferKey: Uint8Array
@@ -100,6 +124,10 @@ export interface OnlineRegionOptions {
   readonly published: (tick: LiveTick, state: OnlineState) => void
   readonly graceSeconds?: number
   readonly clock?: Clock
+  /** The turns with the other regions, if there are any. */
+  readonly joint?: JointTurns<Partner>
+  /** The worlds of all regions, which a journal can come from. */
+  readonly publications?: readonly WorldPublicationReference[]
 }
 
 const avatarRadiusM = 0.5
@@ -141,7 +169,7 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
   const loot = openLiveLoot(db, regionId, policy)
   const orbital = openOrbitalWrecks(db, { regionId, planetId, frameId: kernel.frameId, station, radiusM, muM3PerS2 }, { loot, wrecks })
   const fieldwork = openFieldwork(openStarterField(opened))
-  const journals = openFieldJournals(db, publication)
+  const journals = openFieldJournals(db, publication, options.publications)
   const markers = openFieldMarkers(db, regionId, publication)
   const presence = openPresence(db)
   const { clock = utcClock } = options
@@ -167,8 +195,21 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
   }
   const carrier = (run: Pick<Run, '_id' | 'actorId' | 'ownedShipId'>) =>
     ({ characterId: run._id, actorId: run.actorId, regionId, shipId: run.ownedShipId })
-  const avatarOf = (run: Run) => current().effect.world.avatars[run._id]
-  const occupantOf = (pod: PodModule) => Object.values(current().effect.world.avatars).find(avatar => occupies(avatar, pod))
+  const avatarOf = ({ _id }: Pick<Run, '_id'>) => current().effect.world.avatars[_id] ?? current().partner?.effect.world.avatars[_id]
+  const own = () => facts(current().effect, current().allocatedShip)
+  /** The live facts of a region that takes part in this outcome. */
+  function factsIn(id: string): Facts | undefined {
+    if (id === regionId) return own()
+    const { partner } = current()
+    return partner?.region.id === id ? partner.region.facts(partner.effect) : undefined
+  }
+  function needFacts(id: string) {
+    const found = factsIn(id)
+    if (!found) throw Error('This region does not take part')
+    return found
+  }
+  const occupantOf = (pod: PodModule) => needFacts(pod.frame.regionId).occupantOf(pod)
+  const livePod = (pod: PodModule) => factsIn(pod.frame.regionId)?.livePod(pod) ?? pod
 
   /** People, ships and their things can rest anywhere on the published ground. */
   function onSurface(position: Point) {
@@ -177,8 +218,7 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
   }
 
   /** The place where the ship that this outcome destroys came to rest. It can be anywhere on the planet. */
-  function crashSite(position: Point) {
-    const { effect: { request, world } } = current()
+  function crashSite({ request, world }: LifecycleEffect, position: Point) {
     const flight = request.kind === 'crash' ? world.ships[request.shipId]?.flight : undefined
     return flight?.down !== undefined && distance(flight.motion.positionM, position) === 0
   }
@@ -191,9 +231,27 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
     const hull = hullOf(world, frame)
     return hull && !hull.flight ? environment.climateAt(hull.frame.position) : undefined
   }
-  const unsafeOutside = (pod: PodModule) => {
-    const climate = outside(current().effect.world, pod.frame)
-    return !climate || hazardous(climate)
+
+  function facts(effect: LifecycleEffect, allocatedShip?: string): Facts {
+    const { world, machines } = effect
+    return {
+      validFrame(frame) {
+        if (frame.regionId !== regionId) return false
+        if (frame.kind === 'planet-fixed') return frame.supportId === planetId && (onSurface(frame.position) || crashSite(effect, frame.position))
+        if (frame.kind === 'station-local') return frame.supportId === station?.id && frame.position[1] === 0 && Math.max(...frame.position.map(Math.abs)) <= station.portM
+        return Math.hypot(...frame.position) <= hullM &&
+          (frame.kind === 'ship-local' && frame.supportId === allocatedShip || hullOf(world, frame) !== undefined)
+      },
+      occupantOf: pod => Object.values(world.avatars).find(avatar => occupies(avatar, pod)),
+      livePod(pod) {
+        const live = machines[pod.shipId]?.machines.pod
+        return live?.power.podId === pod._id ? { ...pod, power: live.power } : pod
+      },
+      unsafeOutside(pod) {
+        const climate = outside(world, pod.frame)
+        return !climate || hazardous(climate)
+      },
+    }
   }
 
   /** An ended connection frees the chair. The character stays in it only while every spot beside it is taken. */
@@ -201,12 +259,6 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
     if (!avatar.seated) return avatar
     const { seated, ...rest } = avatar
     return { ...rest, frame: walking.rise(current().effect.world, avatar) ?? avatar.frame }
-  }
-
-  /** The record of a pod with the condition that its live ship gives it. */
-  function livePod(pod: PodModule): PodModule {
-    const live = current().effect.machines[pod.shipId]?.machines.pod
-    return live?.power.podId === pod._id ? { ...pod, power: live.power } : pod
   }
 
   async function assignedPodOf(runId: string, session: ClientSession) {
@@ -242,14 +294,12 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
       const { tick } = current()
       return command.regionId === regionId && command.tick.fence === tick.fence && command.tick.tick === tick.tick
     },
+    // Both regions have the same owner, whose fence this transaction holds.
+    async authorizeRelatedRegion(id) { return current().partner?.region.id === id },
+    covers: id => factsIn(id) !== undefined,
     async validateFrame(frame) {
       assertLifecycleFrame(frame)
-      const { effect, allocatedShip } = current()
-      if (frame.regionId !== regionId) return false
-      if (frame.kind === 'planet-fixed') return frame.supportId === planetId && (onSurface(frame.position) || crashSite(frame.position))
-      if (frame.kind === 'station-local') return frame.supportId === station?.id && frame.position[1] === 0 && Math.max(...frame.position.map(Math.abs)) <= station.portM
-      return Math.hypot(...frame.position) <= hullM &&
-        (frame.kind === 'ship-local' && frame.supportId === allocatedShip || hullOf(effect.world, frame) !== undefined)
+      return factsIn(frame.regionId)?.validFrame(frame) ?? false
     },
     livePod,
     async liveClock(tick) {
@@ -289,7 +339,7 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
     },
     async assignAccess(host, pod, tick, session) {
       const avatar = avatarOf(host)
-      const ship = await ships.findOne({ _id: shipKey(regionId, pod.shipId) }, { session })
+      const ship = await ships.findOne({ _id: shipKey(pod.frame.regionId, pod.shipId) }, { session })
       const account = await db.collection<{ _id: string; username?: string }>('accounts').findOne({ _id: host.accountId }, { session })
       if (!ship || !account?.username || pod.shipId !== host.ownedShipId || !inWorld(avatar, tick.fence) ||
           !sameFrame(avatar.frame, pod.frame) || distance(avatar.frame.position, pod.frame.position) > podReachM) return null
@@ -303,10 +353,10 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
     },
     async arrival(_run, pod, tick) {
       return { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick.tick, ready: !occupantOf(pod),
-        habitable: operationalPod(pod), outsideUnsafe: unsafeOutside(pod) }
+        habitable: operationalPod(pod), outsideUnsafe: needFacts(pod.frame.regionId).unsafeOutside(pod) }
     },
     async offlineLootAnchor(_run, pod, tick) { return { frame: pod.frame, proofId: 'pod:' + pod._id + ':' + tick.tick } },
-    async exitHazard(_run, pod) { return unsafeOutside(pod) },
+    async exitHazard(_run, pod) { return needFacts(pod.frame.regionId).unsafeOutside(pod) },
     async equipmentGift() { return false },
   }
 
@@ -400,8 +450,8 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
           fence: context.tick.fence, frame, ownedShipId: run.ownedShipId, vitals: rested(avatar ?? run, context.tick.tick), ...(meters && { exposure: { meters } }), ...(damagedAt !== undefined && { damagedAt }) }] } }
   }
 
-  async function perform(request: Intent, context: GameplayContext, commit: Commit): Promise<{ result: Result; change?: WorldChange }> {
-    const { session, effect: { world, machines, loot: lying } } = commit
+  async function perform(request: Intent, context: GameplayContext, commit: Commit): Promise<Settled> {
+    const { session, partner, effect: { world, machines, loot: lying } } = commit
     const { intent, accountId, connectionId, operationId } = request
     const avatar = Object.values(world.avatars).find(entry => entry.accountId === accountId)
     if (intent.kind === 'enter') return enter(request, context, commit)
@@ -424,6 +474,9 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
       const { transferRequest, ...rest } = invitee
       return { avatars: [rest] }
     }
+    /** Change a character of either region. */
+    const changed = (avatar: Avatar): Pick<Settled, 'change' | 'elsewhere'> =>
+      ({ [Object.hasOwn(world.avatars, avatar.runId) ? 'change' : 'elsewhere']: { avatars: [avatar] } })
     const podExit = async () => {
       const binding = await bindings.findOne({ runId, active: true }, { session })
       if (!binding) throw Error('Safe logout requires an assigned pod')
@@ -487,12 +540,12 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
         return { result: await invitations.revoke(context, runId), change: withoutRequest(runId) }
       case 'submit-transfer': {
         const result = await invitations.submit(context, runId, intent.podId, intent.code, presenceRevision)
-        const invitee = result.kind === 'pending' ? world.avatars[result.request.runId] : undefined
+        const invitee = result.kind === 'pending' ? avatarOf({ _id: result.request.runId }) : undefined
         if (result.kind !== 'pending' || !invitee) return { result }
         const { request: { proposalId }, expiresAt, offlineDeath } = result, leftMs = Math.max(0, expiresAt.getTime() - clock.now().getTime())
-        return { result, change: { avatars: [{ ...invitee, transferRequest: { proposalId, expiresAt: expiresAt.toISOString(),
+        return { result, ...changed({ ...invitee, transferRequest: { proposalId, expiresAt: expiresAt.toISOString(),
           expiresAtTick: String(BigInt(context.tick.tick) + BigInt(Math.floor(leftMs * 60 / 1000))), hostRunId: runId, podId: intent.podId, shipId: avatar.frame.supportId,
-          ...(offlineDeath !== null && { offlineDeath }) } }] } }
+          ...(invitee.frame.regionId !== regionId && { hostRegionId: regionId }), ...(offlineDeath !== null && { offlineDeath }) } }) }
       }
       case 'review-transfer': {
         const result = await invitations.review(context, { runId, proposalId: intent.proposalId }, intent.decision)
@@ -502,10 +555,10 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
       case 'confirm-transfer-death': {
         const { runId: invitee, proposalId, offlineRunId } = intent
         const result = await invitations.confirmOfflineDeath(context, { runId: invitee, proposalId }, offlineRunId, true)
-        const offered = world.avatars[invitee], offer = offered?.transferRequest
+        const offered = avatarOf({ _id: invitee }), offer = offered?.transferRequest
         if (result.kind !== 'confirmed' || offer?.proposalId !== proposalId) return { result }
         const { offlineDeath, ...confirmed } = offer
-        return { result, change: { avatars: [{ ...offered!, transferRequest: confirmed }] } }
+        return { result, ...changed({ ...offered!, transferRequest: confirmed }) }
       }
       case 'move-items':
       case 'move-gear': {
@@ -676,12 +729,25 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
       case 'commit-transfer': {
         const result = await transfer.commit(context, { runId, proposalId: intent.proposalId })
         const { transferRequest, seated, ...rest } = avatar
+        const moved: Avatar = { ...rest, frame: result.frame, presenceRevision: result.presenceRevision }
+        if (result.frame.regionId !== regionId) return { result, change: { removed: [runId], ...await loot.read([result.lootId], session) },
+          elsewhere: await partner!.region.arrived(moved, result.offlineOutcome?.lootId, session) }
         const run = (await runs.findOne({ _id: runId }, { session }))!
         const pod = (await assignedPodOf(runId, session))!
         return { result, change: { ...await resting(runId, session), assigned: { runId, pod: { podId: pod._id, shipId: pod.shipId } }, ...await loot.read([result.lootId, result.offlineOutcome?.lootId], session), cargo: [{ runId, ...await items.carried(carrier(run), session) }],
-          avatars: [{ ...rest, frame: result.frame, presenceRevision: result.presenceRevision }] } }
+          avatars: [moved] } }
       }
     }
+  }
+
+  /** What this region learns of a character that a transfer brought here from another one. Like an entry, it reads everything again. */
+  async function arrived(avatar: Avatar, lootId: string | undefined, session: ClientSession): Promise<WorldChange> {
+    const { runId } = avatar
+    const run = (await runs.findOne({ _id: runId, version: 1, status: 'alive' }, { session }))!
+    const { _id: podId, shipId } = (await assignedPodOf(runId, session))!
+    return { ...await resting(runId, session), assigned: { runId, pod: { podId, shipId } }, ...await loot.read([lootId], session),
+      cargo: [{ runId, ...await items.carried(carrier(run), session) }], access: { runId, storage: await items.stored(regionId, run.actorId, session) },
+      journal: { runId, ...await journals.read(run, session) }, avatars: [avatar] }
   }
 
   /** Inventory rules refuse what does not fit, or does not exist, with a RangeError. */
@@ -708,7 +774,7 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
     const traders = request.kind === 'intent' && request.intent.kind === 'confirm-trade' ? trading?.trades[request.intent.tradeId]?.between : undefined
     for (const { runId, actorId, accountId, ownedShipId, frame, exposure } of Object.values(world.avatars)) {
       const involved = request.kind === 'crash' ? frame.supportId === request.shipId
-        : request.kind !== 'pod-failure' && request.kind !== 'expire-loot' && request.kind !== 'orbital-wreck' && request.kind !== 'check-offer' && request.kind !== 'start-queued' && accountId === ('avatar' in request ? request.avatar : request).accountId
+        : request.kind !== 'hold' && request.kind !== 'pod-failure' && request.kind !== 'expire-loot' && request.kind !== 'orbital-wreck' && request.kind !== 'check-offer' && request.kind !== 'start-queued' && accountId === ('avatar' in request ? request.avatar : request).accountId
       if (!(involved || traders?.includes(runId)) || !exposure?.wear || !ownedShipId) continue
       await items.wear({ characterId: runId, actorId, regionId, shipId: ownedShipId }, inventory => wornInventory(inventory, exposure.wear), session)
     }
@@ -1090,8 +1156,11 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
 
   /** Keep or end an open pod offer after something that it depends on changed. */
   async function checkOffer({ avatar, proposalId, expired, witness, tick }: OfferCheckRequest, context: GameplayContext): Promise<{ result: Result; change: WorldChange }> {
-    const { transferRequest, ...rest } = avatar
     const result = await invitations.recheck(context, { runId: avatar.runId, proposalId }, { expired, tick })
+    // A check that waited for another region can come after the offer has ended or the character has left.
+    const now = avatarOf({ _id: avatar.runId })
+    if (now?.transferRequest?.proposalId !== proposalId) return { result, change: {} }
+    const { transferRequest, ...rest } = now
     return { result, change: { avatars: [result.kind === 'pending' ? { ...rest, transferRequest: { ...transferRequest!, witness } } : rest] } }
   }
 
@@ -1103,6 +1172,7 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
   }
 
   function identify({ request }: Pick<LifecycleEffect, 'request'>) {
+    if (request.kind === 'hold') throw Error('A region that holds still decides nothing')
     if (request.kind === 'crash') {
       // A ship crashes once, so the ship itself identifies the outcome.
       return { accountId: request.shipId, operationId: 'crash:' + request.shipId, facts: { ...request } }
@@ -1156,10 +1226,16 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
       actorId: request.kind === 'intent' ? 'actor:' + accountId : 'avatar' in request ? request.avatar.actorId : accountId,
       sessionId: request.kind === 'intent' ? request.sessionId : 'avatar' in request ? request.avatar.sessionId : accountId }
     if (active) throw Error('Overlapping lifecycle settlement')
-    active = { session, tick: live, epoch: tick.epoch, effect }
+    const joint = 'joint' in request ? request.joint : undefined, partner = joint === undefined ? undefined : options.joint!.partner(joint)
+    if (joint !== undefined && !partner) {
+      if (request.kind === 'intent') throw new OperationRejected('The other region did not wait long enough')
+      // The check comes again as long as there is a reason for it.
+      return { kind: 'committed', receipt: '{}', recovery: '{}' }
+    }
+    active = { session, tick: live, epoch: tick.epoch, effect, ...(partner && { partner }) }
     try {
       await settleWear(effect, session)
-      const { result, change = {} } = request.kind === 'intent' ? await perform(request, context, active) :
+      const settled: Settled = request.kind === 'hold' ? { result: {} } : request.kind === 'intent' ? await perform(request, context, active) :
         request.kind === 'crash' ? await crash(request.shipId, effect, context, session) :
         request.kind === 'pod-failure' ? await failPod(request, context, session) :
         request.kind === 'expire-loot' ? await expire(request, context, active) :
@@ -1169,12 +1245,9 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
         request.kind === 'gather' ? await settleGathered(request, session) :
         request.kind === 'visit' ? await settleVisit(request, session) :
         await settleAvatar(request.kind, request.avatar, context, session)
-      const inPlace = (change.avatars ?? []).filter(({ runId, frame, seated }) => {
-        const before = effect.world.avatars[runId]
-        return before?.frame === frame && before.seated === seated
-      })
-        .map(({ runId }) => runId)
-      return { kind: 'committed', receipt: JSON.stringify(result), recovery: JSON.stringify(inPlace.length ? { ...change, inPlace } : change) }
+      const { result, change = {}, elsewhere } = settled
+      return { kind: 'committed', receipt: JSON.stringify(result), recovery: recordOf(change, effect),
+        ...(elsewhere && { elsewhere: elsewhereOf(partner!, effect, elsewhere) }) }
     } catch (error) {
       // Lifecycle rules refuse a player's request with a plain Error. Anything else, and any refusal of
       // the server's own presence events, suspends the owner instead of leaving the world undecided.
@@ -1184,6 +1257,29 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
       }
       throw error
     } finally { active = undefined }
+  }
+
+  /** The durable record of a change, which tells who was not moved by it. */
+  function recordOf(change: WorldChange, { world }: LifecycleEffect) {
+    const inPlace = (change.avatars ?? []).filter(({ runId, frame, seated }) => {
+      const before = world.avatars[runId]
+      return before?.frame === frame && before.seated === seated
+    }).map(({ runId }) => runId)
+    return JSON.stringify(inPlace.length ? { ...change, inPlace } : change)
+  }
+
+  /** The part of the other region, at its own tick and under a name of its own. The receipt stays here. */
+  function elsewhereOf({ region, tick, effect: theirs }: Held<Partner>, effect: LifecycleEffect, change: WorldChange): OutcomeElsewhere {
+    const { scope, operationId, intentDigest } = identity(effect)
+    return { regionId: region.id, tick: tick.tick, identity: { scope, operationId: 'from-elsewhere:' + operationId, intentDigest }, recovery: recordOf(change, theirs) }
+  }
+
+  function identity(effect: LifecycleEffect): CriticalIdentity {
+    const { accountId, operationId, facts } = identify(effect)
+    const ordered = Object.entries(facts).sort(([a], [b]) => a < b ? -1 : 1)
+    // Keyed so that a stored digest cannot be searched for a short transfer code.
+    return { scope: accountId, operationId, intentDigest: createHmac('sha256', key).update(JSON.stringify(ordered)).digest('hex'),
+      ...(effect.request.kind === 'intent' && effect.request.replayOnly && { replayOnly: true }) }
   }
 
   const region: CheckpointedRegion<OnlineState, OnlineCommand, LifecycleEffect> = {
@@ -1271,14 +1367,10 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
         }
       },
     },
-    identity(effect) {
-      const { accountId, operationId, facts } = identify(effect)
-      const ordered = Object.entries(facts).sort(([a], [b]) => a < b ? -1 : 1)
-      // Keyed so that a stored digest cannot be searched for a short transfer code.
-      return { scope: accountId, operationId, intentDigest: createHmac('sha256', key).update(JSON.stringify(ordered)).digest('hex'),
-        ...(effect.request.kind === 'intent' && effect.request.replayOnly && { replayOnly: true }) }
-    },
+    identity,
     commit,
+    joint({ request }) { return 'joint' in request && request.joint !== undefined ? options.joint?.claim(request.joint) : undefined },
+    held(tick, effect) { return effect.request.kind === 'hold' ? options.joint?.held(effect.request.joint, tick, effect) : undefined },
     async publish() {},
     published: (tick, state) => options.published(tick, state),
     settled({ request }, result: CriticalResult) {
@@ -1311,5 +1403,5 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
   const lootInReach = (lying: readonly LiveLoot[], avatar: Avatar) => lying.filter(container => loot.reaches(avatar, container))
   /** The ship whose scanner a character reads: its own, from the pilot seat. */
   const scannerInUse = ({ ownedShipId, seated, frame }: Avatar) => seated && frame.supportId === ownedShipId ? ownedShipId : undefined
-  return { ...region, forecast, gathering, fieldwork, lifetimes, scanner, scannerInUse, lootInReach, podInReach, storageInReach, shipInUse, planetFrameId, outside, nearby: walking.nearby, nearest: walking.nearest, way: walking.way }
+  return { ...region, facts, arrived, forecast, gathering, fieldwork, lifetimes, scanner, scannerInUse, lootInReach, podInReach, storageInReach, shipInUse, planetFrameId, outside, nearby: walking.nearby, nearest: walking.nearest, way: walking.way }
 }

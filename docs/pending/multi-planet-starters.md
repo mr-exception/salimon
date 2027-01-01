@@ -62,15 +62,12 @@ These come from the [canonical cohort](../specifications/universe/canonical-plan
 
 ## Decisions for the owner
 
+The owner chose on 2027-01-01: [four planets, 64 starts and today's conditions](../specifications/universe/canonical-planet-generation.md#approved-starting-planets-2027-01-01). Sites are still never reused. Eight planets would have given 128 starts with gravity up to 11.14 m/s².
+
 | Decision | Proposal | Why |
 | --- | --- | --- |
-| **Open:** number of planets and runs | Four planets with 16 sites each, 64 runs over the life of the universe: s000007.p00, s000006.p01, s000006.p00 and s000007.p01 | All are studied, their gravity is at most 6.06 m/s², and four idle regions were cheap. Eight planets would give 128 runs with gravity up to 11.14 m/s² |
-| **Open:** conditions | The start area and the ground outside get [today's approved conditions](../specifications/characters/spacesuit-and-hazards.md#approved-conditions-on-the-live-starting-planet-2026-12-24) | The start equipment is qualified for them |
-| **Open:** stations | None on the new planets at first | A station is not needed to start a run |
-| **Open:** limits | `regions` is the number of published planets. Visibility, players and ticks stay as they are. Recovery of all regions has to fit `clockGapMs` | Nothing measured calls for a new limit. #1536 measures the real composition under load first |
-| Reuse of sites | No change: never | Approved in #1250 |
-
-Fixture planets do not wait for these decisions. Production publications and a second open planet do.
+| **Open:** stations | None on the new planets at first | A station is not needed to start a run, and it can be added later as a document of its own |
+| **Open:** limits | `regions` is the number of published planets. Visibility, players and ticks stay as they are. Recovery of all regions has to fit `clockGapMs` | Nothing measured calls for a new limit. [#1536](https://github.com/mr-exception/salimon/issues/1536) measures the real composition under load first |
 
 ## Publications
 

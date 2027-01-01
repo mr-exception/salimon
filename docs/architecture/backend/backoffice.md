@@ -139,7 +139,7 @@ All are `GET` below `/api/v1/admin`, except the search by a mail address. Today'
 **Collections of the administration**: `admin_staff`, `admin_sessions`, which also holds the short-lived steps of a sign-in and an enrollment, `admin_audit` and the short-lived `admin_limits`. Their indexes are added like those of [accounts](private-launch-hosting.md#database-indexes): additive,
 repeatable, and never by dropping or changing one. An older Core ignores them, so going back needs no migration. Lists of existing collections need further indexes there. Each arrives with the route that uses it and with a query plan as evidence, and `migrate:admin` adds them all.
 
-**Not available now:** a galaxy beyond the published starter system, a history of retention, deaths or resource use, and a count of players across several Cores. Do not show a number for them.
+**Not available now:** a galaxy beyond the published planets, a history of retention, deaths or resource use, and a count of players across several Cores. Do not show a number for them.
 
 ### Accounts and their sessions
 
@@ -176,9 +176,10 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 
 - `celestial-bodies` takes `type` (`star`, `planet`, `station`), `parent`, the whole ID of the body that it moves around, and `id`, the start of an ID. `world-publications` takes `status` (`current`, `superseded`). Both are sorted by `id`.
 - The values come from the [documents in Core's image](../../../core/src/world/catalog.ts), each checked against its pinned digest when somebody first asks. If that fails the answer is 503, and the next request tries again. Superseded documents are listed by their digest only.
+- The planets are those that the database was set up for, as in the game ([#1536](https://github.com/mr-exception/salimon/issues/1536)): today one, and four after [`migrate:planets add`](../../../core/README.md#live-gameplay). A database of planets that this Core does not know gives 503.
 - Each value has its unit in its name and all digits of the document. `null` means that the document has no such value. The period and distance of the station follow from its published height and the mass of the planet, by the rule that moves it in the game.
 - An orbit starts at `phaseRadians` from the first axis towards the second at the reference epoch, around the centre of the parent, in the axes of the publication.
-- A list asks for one parent, type or start of an ID, comes in pages and gives no total, so a larger catalog can keep these routes. It will have to filter by its own index, not in memory like today's three bodies.
+- A list asks for one parent, type or start of an ID, comes in pages and gives no total, so a larger catalog can keep these routes. It will have to filter by its own index, not in memory like the few bodies of today.
 
 ### System health and mail
 
@@ -199,7 +200,9 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 - `startingSites` has the published, reserved and unreserved sites for new runs, in total and for each planet ([#1529](https://github.com/mr-exception/salimon/issues/1529)). It needs `world.read`. The sites come from the verified catalog and the
   reservations from `starter_site_reservations`, where a site counts once, whichever of its two keys it has. It counts neither accounts nor living characters, because a reservation outlives its run. Only the 25 planets with the fewest sites left are
   listed, and `more` says that there are others. Without the catalog or the database it is `unavailable`, never 0. It works without a running game.
-- Unreserved is an upper bound. Core still refuses a site without clearance or with used-up resources. No answer has the ID, place or ship of a reservation. The figure changes nothing: no site is released or added.
+- Each planet also has its star, its publication, its region, whether new runs can begin there (`open`) and the health of its region by the rules of [system health](#system-health-and-mail), for which the member also needs `system.read`.
+  `available` counts only the sites on open planets. A Core without the game does not know what is open, so both are `null`.
+- Unreserved and available are upper bounds. Core still refuses a site without clearance or with used-up resources. No answer has the ID, place or ship of a reservation. The figure changes nothing: no site is released or added.
 - There is no history of players, deaths or resources, so there is no chart of them.
 
 ### The staff session

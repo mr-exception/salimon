@@ -1,5 +1,6 @@
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
+import Chip from '@mui/material/Chip'
 import Link from '@mui/material/Link'
 import Paper from '@mui/material/Paper'
 import ToggleButton from '@mui/material/ToggleButton'
@@ -24,7 +25,7 @@ const schema = z.object({
   days: z.number(), accounts: figure({ active: count, unverified: count, suspended: count, deleted: count }),
   registrations: figure({ total: z.number().int(), days: z.array(z.object({ date: z.iso.date(), count: z.number().int() })).max(90) }),
   characters: figure({ alive: count, dead: count }), connected: readingSchema(z.number().int()).nullable(), ships: figure({ active: count, lost: count }), mail: figure({ pending: count, failed: count }),
-  startingSites: figure({ ...sites, planets: z.array(z.object({ id: z.string(), ...sites })).max(25), more: z.boolean() }),
+  startingSites: figure({ ...sites, available: z.number().int().nullable(), planets: z.array(z.object({ id: z.string(), parentId: z.string(), revision: z.string(), regionId: z.string(), open: z.boolean().nullable(), region: healthStatusSchema.nullable(), ...sites })).max(25), more: z.boolean() }),
   health: z.object({ observedAt: timeSchema, database: healthStatusSchema, simulation: healthStatusSchema, mailWorker: healthStatusSchema, mailEvents: healthStatusSchema }).nullable(),
 })
 
@@ -83,15 +84,24 @@ export default function DashboardPage() {
               <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}><Time value={health.observedAt} />. <Link component={RouterLink} to="/system">Details</Link></Typography>
             </Card>}
             {startingSites && <Card title="Starting sites" wide>
-              <ReadingValue reading={startingSites} block>{({ published, reserved, unreserved, planets, more }) => <>
-                {!unreserved && <Alert severity="error" sx={{ mb: 1.5 }}>Every published site is reserved. Nobody can begin a new run.</Alert>}
-                <Typography sx={{ fontSize: '1.75rem', fontWeight: 600, lineHeight: 1.2 }}>At most {quantity(unreserved, '')} left</Typography>
-                <Typography variant="body2" sx={{ mb: 1 }}>{quantity(reserved, '')} of {quantity(published, '')} published sites are reserved. A site stays reserved after its character dies.
+              <ReadingValue reading={startingSites} block>{({ published, reserved, unreserved, available, planets, more }) => <>
+                {!(available ?? unreserved) && <Alert severity="error" sx={{ mb: 1.5 }}>Every site that is open is reserved. Nobody can begin a new run.</Alert>}
+                <Typography sx={{ fontSize: '1.75rem', fontWeight: 600, lineHeight: 1.2 }}>At most {quantity(available ?? unreserved, '')} left</Typography>
+                <Typography variant="body2" sx={{ mb: 1 }}>{quantity(reserved, '')} of {quantity(published, '')} published sites are reserved. {available === null ? 'This Core cannot say which planets are open for new runs. ' : available !== unreserved && `${quantity(unreserved - available, '')} more are free on planets that are not open for new runs. `}A site stays reserved after its character dies.
                   One that is left can still be refused, when something stands on it or its resources are used up.</Typography>
-                {planets.map(({ id, ...planet }) => (
-                  <Typography key={id} variant="body2" sx={{ overflowWrap: 'anywhere' }}><Link component={RouterLink} to={'/celestial-bodies/' + id}>{id}</Link>:{' '}
-                    {planet.unreserved ? `at most ${quantity(planet.unreserved, '')} of ${quantity(planet.published, '')} left` : `all ${quantity(planet.published, '')} reserved`}</Typography>
-                ))}
+                <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }}>
+                  {planets.map(({ id, ...planet }) => (
+                    <Box key={id} component="li" sx={{ py: 0.75, overflowWrap: 'anywhere' }}>
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, rowGap: 0.5 }}>
+                        <Link component={RouterLink} to={'/celestial-bodies/' + id} variant="body2">{id}</Link>
+                        {planet.open !== null && <Chip component="span" size="small" variant="outlined" label={planet.open ? 'Open for new runs' : 'Closed for new runs'} color={planet.open ? 'success' : 'default'} />}
+                        {planet.region && <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}><Typography component="span" variant="caption" color="textSecondary">Region</Typography><HealthStatus status={planet.region} /></Box>}
+                      </Box>
+                      <Typography variant="body2">{planet.unreserved ? `At most ${quantity(planet.unreserved, '')} of ${quantity(planet.published, '')} left` : `All ${quantity(planet.published, '')} reserved`}</Typography>
+                      <Typography variant="caption" color="textSecondary" component="span">Region {planet.regionId}, star {planet.parentId}, publication {planet.revision}</Typography>
+                    </Box>
+                  ))}
+                </Box>
                 {more && <Typography variant="body2">Only the planets with the fewest sites left are listed.</Typography>}
               </>}</ReadingValue>
             </Card>}

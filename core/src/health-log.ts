@@ -8,7 +8,7 @@ import type { CoreSimulation, RegionMetrics } from './simulation/runtime'
 export interface HealthSources {
   database(): Promise<boolean>
   /** Absent in a Core without the game. */
-  readonly simulation?: Pick<CoreSimulation, 'ready' | 'metrics'>
+  readonly simulation?: Pick<CoreSimulation, 'ready' | 'metrics' | 'startingRegions'>
   mail(): ReturnType<EmbeddedMail['states']>
 }
 

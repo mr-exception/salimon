@@ -133,7 +133,7 @@ export interface CelestialBody {
 export interface PublishedDocument { readonly revision: string; readonly kind: 'world' | 'motion' | 'environment' | 'station'; readonly digest: string; readonly status: 'current' | 'superseded' }
 
 /** Where new runs can begin. Only Core itself needs the IDs of the sites. */
-export interface StartingPlanet { readonly id: string; readonly regionId: string; readonly siteIds: readonly string[] }
+export interface StartingPlanet { readonly id: string; readonly parentId: string; readonly revision: string; readonly regionId: string; readonly siteIds: readonly string[] }
 
 /** Every body and document of a registry, each checked against its pinned digest. */
 export async function openCelestialCatalog(registry = publishedWorlds, root?: string): Promise<{ readonly bodies: readonly CelestialBody[]; readonly documents: readonly PublishedDocument[]; readonly startingPlanets: readonly StartingPlanet[] }> {
@@ -168,6 +168,6 @@ export async function openCelestialCatalog(registry = publishedWorlds, root?: st
       ...world.revision === starterWorldPublication.revision ? superseded : [],
       { revision: environment.revision, kind: 'environment', digest: environment.digest, status: 'current' },
       ...station ? [{ revision: station.revision, kind: 'station' as const, digest: station.digest, status: 'current' as const }] : []]),
-    startingPlanets: worlds.map(({ bundle: { bodyId, regionId }, sites }) => ({ id: bodyId, regionId, siteIds: sites.map(({ id }) => id) })),
+    startingPlanets: worlds.map(({ bundle: { bodyId, starId, regionId, world }, sites }) => ({ id: bodyId, parentId: starId, revision: world.revision, regionId, siteIds: sites.map(({ id }) => id) })),
   }
 }

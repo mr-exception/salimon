@@ -160,7 +160,24 @@ machine with 4 cores. This is no production capacity.
 | Lost database | Players were disconnected within 3 s, without a false confirmation |
 | Restart with one ship landing after 86 minutes | Resumes the flight. About 0.2 s of work for each flying ship |
 
-Not run: hosted network and TLS, a real identity provider or CAPTCHA, a database failover, several days of play, and more than one zone.
+Not run: hosted network and TLS, a real identity provider or CAPTCHA, a database failover, and several days of play.
+
+Another run on 2027-01-01 with the [proposed settings](private-launch-hosting.md#proposed-limits), the compiled Core on a cloud machine with 4 cores that also ran MongoDB and the clients ([#1536](https://github.com/mr-exception/salimon/issues/1536)). Everybody changed direction ten times a second for 20 s.
+
+| Measure | One planet, 16 players | Four planets, 32 players | Bound |
+| --- | --- | --- | --- |
+| Ticks per second | 60 | 60 | 60 |
+| Backlog | 0 ticks | 0 ticks | Stop at `simulation.tickDebt` |
+| One processor core | 51% | 78% | 100%. The game runs in one thread |
+| Event loop | 42% | 69% | 100% |
+| Memory of the process | 183 MB | 260 MB | None agreed |
+| Move acknowledged, median and 95% | 10 ms, 11 ms | 10 ms, 21 ms | None agreed |
+| Longest checkpoint write | 25 ms | 106 ms | Play stops 30 s after the last checkpoint |
+| Saved data in MongoDB | 0.5 MB | 1.0 MB | None agreed |
+| Ready after 2.9 days offline, all ships landed | 2.5 s | 2.7 s | 20 s, `simulation.clockGapMs` |
+
+Four planets share one processor core. 32 connections are the most that the proposed settings admit, and more were not measured.
+This is a laboratory result and does not qualify a production server. Not measured: that server, its network, and the growth of the database over weeks.
 
 ## Cutover
 

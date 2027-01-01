@@ -56,6 +56,8 @@ export interface CoreSimulation {
   metrics?(): Readonly<Record<string, RegionMetrics>>
   /** The live world as last published, for readers that change nothing. Null while it is not ready. */
   observe?(): LiveWorld | null
+  /** The regions in which new runs can begin. */
+  readonly startingRegions?: readonly string[]
 }
 
 const nanosecondsPerMs = 1_000_000n

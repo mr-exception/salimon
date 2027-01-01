@@ -187,7 +187,7 @@ network budgets still require qualification. The shipped browser client plays on
 
 ### Several planets in one Core
 
-[`openOnlineGameplay`](../../../core/src/online/gameplay.ts) opens one region for each planet of a [world registry](../../../core/src/world/registry.ts). The entry point runs the planets that its database [was set up for](../../../core/README.md#live-gameplay), which is the published planet unless an operator adds the others. New runs begin only on that planet, and no setting of a deployment changes that, so players cannot reach another one yet ([#1532](https://github.com/mr-exception/salimon/issues/1532), [#1533](https://github.com/mr-exception/salimon/issues/1533)).
+[`openOnlineGameplay`](../../../core/src/online/gameplay.ts) opens one region for each planet of a [world registry](../../../core/src/world/registry.ts). The entry point runs the planets that its database [was set up for](../../../core/README.md#live-gameplay), which is the published planet unless an operator adds the others. New runs begin only on the first planet unless the setting `startingRegions` names more ([#1532](https://github.com/mr-exception/salimon/issues/1532), [#1533](https://github.com/mr-exception/salimon/issues/1533)).
 
 - **One owner.** All regions run in one process, at the same ticks and epoch, under one fence. `simulation.regions` in the settings is the most that may run. Each region has its own state, collisions, scanner, outcrops, sequence, receipts and checkpoints, and its checkpoints name the world of its own planet.
 - **Turns.** Every durable write also writes the owner's row. The transactions of one process therefore take turns. Without that they ran into each other, and a checkpoint of four regions took up to 1.7 s instead of 0.1 s.
@@ -203,8 +203,8 @@ network budgets still require qualification. The shipped browser client plays on
 ### Live character admission
 
 The [online composition](../../../core/src/online/gameplay.ts) binds gameplay
-connections to canonical characters in the live regions. Only the published
-starter region is live today. The compiled
+connections to canonical characters in the live regions. A new database has
+only the first planet. The compiled
 entry point starts it only when `GAMEPLAY_ENABLED=true`; see the [activation
 settings](../../../core/README.md#live-gameplay). A connection starts without a
 character. `provision` explicitly creates the run, Scout and pod. `enter` places

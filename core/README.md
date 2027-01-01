@@ -84,8 +84,7 @@ default is `false`. Supply:
 
 `startingRegions` lists the regions in which new runs can begin, such as `["starter-s000007", "starter-s000006-p01"]`.
 Without it only the first planet of the database is open. Core does not start if it names a region that the database does
-not have. Leave it out: opening more planets to players is not approved before
-[#1536](https://github.com/mr-exception/salimon/issues/1536). It exists for the browser tests and for that work. An earlier Core refuses settings that name it.
+not have. Leave it out until you [open the other planets](../docs/architecture/backend/private-launch-hosting.md#open-more-planets). An earlier Core refuses settings that name it.
 
 `epoch` is the universe's TT origin. The first activation pins it to the database.
 `simulation.tickDebt` also bounds how much downtime a restart can recover, at 60
@@ -105,13 +104,13 @@ policy brings the world back. `npm start` runs Core without that.
 `visibility.distanceM` is how far a player sees other characters and Scouts. The
 approved value is 100.
 
-The published zone has 16 landing sites. A Scout keeps its site after its owner
-dies, so a database supports 16 runs in total.
+The first planet has 16 landing sites. A Scout keeps its site after its owner
+dies, so a database with only this planet supports 16 runs in total.
 
-Three more planets with 16 sites each are approved, and Core can run all four in one process. Players cannot start on
-them yet: no setting opens them until [moving between planets and the game screen](../docs/pending/multi-planet-starters.md) are done. So there is no reason
-to run the next command on a real database now. It sets a stopped database up for all four, and `remove` undoes it
-while nobody has begun on a new planet. Make a backup and check it first.
+Three more planets with 16 sites each are approved, and Core can run all four in one process, which gives 64 runs. A
+database has only the first one until the next command sets it up for all four, and new runs still begin only on the first one
+until `startingRegions` names others. `remove` undoes the command while nobody has begun on a new planet. The hosting guide has
+[all steps](../docs/architecture/backend/private-launch-hosting.md#open-more-planets), with the backup that comes first.
 
 ```sh
 npm run build

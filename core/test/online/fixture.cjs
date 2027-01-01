@@ -175,8 +175,9 @@ console.log(['C0000201', '192.0.2.1', 2, ((Date.now() + offsetMs) / 1000).toFixe
           unsavedMs += advanceMs
           if (unsavedMs < checkpointDueMs) continue
           savedAt = await until(async () => {
-            const { publishedAt } = await heads.findOne({})
-            return publishedAt.getTime() !== savedAt && publishedAt.getTime()
+            // Each region saves on its own.
+            const now = new Map((await heads.find({}).toArray()).map(({ _id, publishedAt }) => [_id, publishedAt.getTime()]))
+            return now.size > 0 && [...now].every(([id, at]) => at !== savedAt?.get(id)) && now
           }, 'Core stopped saving checkpoints: ' + output)
           unsavedMs = 0
         }

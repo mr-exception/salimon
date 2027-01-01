@@ -69,6 +69,9 @@ interface StarterScoutState extends FabricatorCustody {
     readonly runId: string; readonly podId: string; readonly landed: LifecycleFrame }
 }
 
+/** Why no run began: every site of the region is taken or cannot be used now. */
+export const noStartingSite = 'Canonical starting site unavailable'
+
 export const canonicalStarterSiteKey = (planetId: string, siteId: string) => shipKey('canonical', planetId, siteId)
 
 export function validateCarriedStock(stock: Readonly<ResourceInventory>) {
@@ -136,7 +139,7 @@ export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports
     return runs.execute(command, async records => {
       if (await records.activeRun(accountId)) throw Error('Account already has a living run')
       const site = await ports.allocate(context, shipId, records.session)
-      if (!site || site.version !== 1) throw Error('Canonical starting site unavailable')
+      if (!site || site.version !== 1) throw Error(noStartingSite)
       const { siteId, proofId, landedScout, exteriorAvatar, supportedPod } = site
       requireLifecycleIds(siteId, proofId)
       if (!await ports.verifyAllocation(site, context, shipId, records.session)) throw Error('Unverified canonical starting site')
@@ -150,7 +153,7 @@ export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports
       const canonicalKey = canonicalStarterSiteKey(landedScout.supportId, siteId)
       const regionalKey = shipKey(regionId, siteId)
       if (await reservations.findOne({ _id: manifest.version === 2 ? regionalKey : canonicalKey }, { session })) {
-        throw Error('Canonical starting site unavailable')
+        throw Error(noStartingSite)
       }
       await reservations.insertOne({ _id: manifest.version === 2 ? canonicalKey : regionalKey, shipId }, { session })
       const inventory = { ...startingResourceInventory(), items: manifest.characterItems, equipment: starterEquipment(id) }

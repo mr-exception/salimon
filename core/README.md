@@ -103,6 +103,21 @@ approved value is 100.
 The published zone has 16 landing sites. A Scout keeps its site after its owner
 dies, so a database supports 16 runs in total.
 
+Three more planets with 16 sites each are approved, and Core can run all four in one process. Players cannot start on
+them yet: no setting opens them until [moving between planets and the game screen](../docs/pending/multi-planet-starters.md) are done. So there is no reason
+to run the next command on a real database now. It sets a stopped database up for all four, and `remove` undoes it
+while nobody has begun on a new planet. Make a backup and check it first.
+
+```sh
+npm run build
+npm run migrate:planets -- add
+```
+
+It changes only the name of the universe in the owner's record. Characters, ships, sites, checkpoints and receipts stay as they
+are. It makes no change if it fails, if Core still runs or if it has already been done. A database of an older publication
+needs `migrate:starter-world` first. Core then runs the planets that its database names, and `simulation.regions` has to
+be at least 4.
+
 A database first activated with an earlier publication of the zone needs one move to
 the current one. Core refuses to activate gameplay on it until then. Stop Core, make a
 [backup and check it](../docs/architecture/backend/backup-and-restore.md), then run:

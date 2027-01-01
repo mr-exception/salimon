@@ -73,10 +73,11 @@ export async function migrateCriticalOperations(db: Db) {
   await db.collection('simulation_critical_events').createIndex({ regionId: 1, sequenceKey: 1 }, { unique: true })
 }
 
-/** Which of some regions already decided an operation. A player can ask again from another region. */
+/** Which of some regions already decided an operation. A player can ask again from another region. If several refused it and
+ * one carried it out, that one counts. */
 export async function decidingRegion(db: Db, regionIds: readonly string[], scope: string, operationId: string) {
   const keys = regionIds.map(regionId => markerKey(regionId, scope, operationId))
-  const found = await db.collection<Marker>('simulation_critical_operations').findOne({ _id: { $in: keys } }, { projection: { _id: 1 } })
+  const found = await db.collection<Marker>('simulation_critical_operations').findOne({ _id: { $in: keys } }, { projection: { _id: 1 }, sort: { kind: 1 } })
   return found ? regionIds[keys.indexOf(found._id)] : undefined
 }
 

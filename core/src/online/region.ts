@@ -94,7 +94,7 @@ export interface OnlineRegionOptions {
   /** Age of this region's last verified checkpoint, reported by its running owner. */
   readonly checkpointAgeMs: () => number
   /** Reports each lifecycle request after its outcome is durable and live, and each physical action at its tick. */
-  readonly settled: (token: string, outcome: { readonly accepted: boolean; readonly result?: Result }) => void
+  readonly settled: (token: string, outcome: { readonly accepted: boolean; readonly result?: Result; readonly reason?: string }) => void
   /** Hands over the world at one tick. States never change, so it stays as it was. */
   readonly looked: (token: string, tick: SimulationTick, state: OnlineState) => void
   readonly published: (tick: LiveTick, state: OnlineState) => void
@@ -1286,7 +1286,7 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
       const code = codes.get(request.token)
       codes.delete(request.token)
       options.settled(request.token, result.kind === 'committed'
-        ? { accepted: true, result: { ...JSON.parse(result.receipt) as Result, ...(code && { code }) } } : { accepted: false })
+        ? { accepted: true, result: { ...JSON.parse(result.receipt) as Result, ...(code && { code }) } } : { accepted: false, ...(result.kind === 'rejected' && { reason: result.receipt }) })
     },
   }
   /** Storage that a character may use from where it stands. */

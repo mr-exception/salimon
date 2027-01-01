@@ -12,8 +12,9 @@ import { openOnlineGameplay } from './online/gameplay'
 import { physicalCheckpointStore } from './simulation/checkpoints'
 import { migrateCriticalOperations } from './simulation/critical-operations'
 import { openCheckpointedSimulation } from './simulation/runtime'
-import { openWorldCatalog, starterWorldPublication } from './world/catalog'
 import type { worldEpochAfterTicks } from './world/epoch'
+import { databaseWorlds } from './world/planet-migration'
+import { worldReference } from './world/registry'
 
 /** Check a backup that `scripts/restore-check.sh` restored into its own disposable MongoDB: the records, their indexes and
  * whether Core opens the world from them. It changes that database, so it takes no address and only connects to a server that the script made.
@@ -92,10 +93,13 @@ export async function checkRestored(mongodbUri: string, mongodbDatabase: string)
     const later = (tick: unknown) => { if (typeof tick === 'string' && BigInt(tick) > latest) latest = BigInt(tick) }
     await step('The newest checkpoint of the world is complete', 'The newest checkpoint of the world is damaged', async () => {
       epoch = (JSON.parse(metadata.timeline) as [unknown, NonNullable<typeof epoch>])[1]
-      const store = physicalCheckpointStore(db, starterWorldPublication, epoch,
+      const worlds = new Map((await databaseWorlds(db)).bundles.map(bundle => [bundle.regionId, worldReference(bundle)]))
+      const store = (regionId: string) => physicalCheckpointStore(db, worlds.get(regionId)!, epoch!,
         (_fence, action) => client.withSession(session => session.withTransaction(() => action(session))), ioTimeoutMs)
+      const saved = await db.collection<{ _id: string }>('simulation_checkpoint_heads').distinct('_id')
+      if (saved.some(regionId => !worlds.has(regionId))) throw Error('It belongs to a planet that this database does not have')
       for (const { _id: regionId, entries } of await db.collection<{ _id: string; entries: { digest: string }[] }>('simulation_checkpoint_heads').find().toArray()) {
-        const newest = (await store.retained(regionId, Number.MAX_SAFE_INTEGER).next()).value
+        const newest = (await store(regionId).retained(regionId, Number.MAX_SAFE_INTEGER).next()).value
         if (newest?.manifest._id !== entries[0]?.digest) throw Error('Its parts do not match their checksums')
         const sequence = (await db.collection<{ _id: string; sequence: string }>('simulation_critical_sequences').findOne({ _id: regionId }))?.sequence
         if (sequence === undefined || BigInt(sequence) < BigInt(newest!.manifest.watermark)) throw Error('It is newer than the operations beside it')
@@ -112,10 +116,10 @@ export async function checkRestored(mongodbUri: string, mongodbDatabase: string)
     async function openWorld(epoch: NonNullable<ReturnType<typeof worldEpochAfterTicks>>, latest: bigint) {
       // The Core that made the backup held the world. It cannot be on this server.
       await db.collection<{ _id: string }>('simulation_metadata').updateOne({ _id: 'universe' }, { $set: { owner: null, expiresAt: new Date(0) } })
-      await openWorldCatalog(starterWorldPublication)
-      const limits = { pulseMs: 10, leaseMs: 60_000, heartbeatMs: 10_000, ioTimeoutMs, clockGapMs: 40_000, regions: 1, catchUpSteps: 600, tickDebt: 100_000,
+      const registry = await databaseWorlds(db)
+      const limits = { pulseMs: 10, leaseMs: 60_000, heartbeatMs: 10_000, ioTimeoutMs, clockGapMs: 40_000, regions: registry.bundles.length, catchUpSteps: 600, tickDebt: 100_000,
         queuedCommands: 8, pendingEffects: 64, snapshotEveryTicks: 2 }
-      const { simulation } = await openOnlineGameplay(db, { transferKey: randomBytes(32), visibility: { distanceM: 100 },
+      const { simulation } = await openOnlineGameplay(db, { transferKey: randomBytes(32), visibility: { distanceM: 100 }, worlds: { registry },
         limits: { connections: 1, handshakeMs: 1000, revalidateMs: 1000, ownerRequestMs: 1000, inboundBytes: 1024, queuedCommands: 1, commandsPerSecond: 1, outboundBytes: 65_536 } },
       (regions, universe) => openCheckpointedSimulation(db, universe, { epoch, liveTick: String(latest + 60n), monotonicNs: process.hrtime.bigint() }, limits, regions))
       const local = 'http://127.0.0.1'

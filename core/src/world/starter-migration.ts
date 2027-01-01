@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { ClientSession, Db } from 'mongodb'
-import { servicePodPower, type PodRating } from '../characters/pod-power'
+import { servicePodPower } from '../characters/pod-power'
 import type { PodModule } from '../characters/run-persistence'
 import type { LiveMachines, MachineShip } from '../ship/machine-custody'
 import { freshScoutModules } from '../ship/scout-modules'
 import { shipTransaction } from '../ship/ship-custody'
-import { refitStarterCore, type StarterCore } from '../ship/starter-refit'
+import { refitStarterCore } from '../ship/starter-refit'
 import { physicalCheckpointStore } from '../simulation/checkpoints'
 import { criticalOperations } from '../simulation/critical-operations'
 import { refitChunks, refitRecovery } from '../online/region-state'
@@ -29,8 +29,7 @@ interface OwnerRecord {
  */
 export async function migrateStarterWorld(db: Db, ioTimeoutMs: number): Promise<'fresh' | 'current' | 'migrated'> {
   const { world } = await openStarterCatalog()
-  const { regionId, manifest: { core, pod: rating } } = (world as { starter: { regionId: string;
-    manifest: { core: StarterCore; pod: PodRating } } }).starter
+  const { regionId, manifest: { core, pod: rating } } = world.starter
   const refit = (live: LiveMachines): LiveMachines => ({ ...live, machines: { ...refitStarterCore(live.machines, core),
     modules: live.machines.modules ?? freshScoutModules() } })
   const owners = db.collection<OwnerRecord>('simulation_metadata')

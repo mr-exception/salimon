@@ -1,9 +1,6 @@
-import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { openVesperFlightKernel } from '../flight/vesper-flight-kernel'
-import { openEnvironment, type EnvironmentPublication } from './environment'
-import { openStation, type StationPublication } from './station'
+import { openWorldBundle, openWorldRegistry, type WorldRegistry } from './registry'
 import { openVesperMotionSource } from './vesper-motion-source'
 
 export interface WorldPublicationReference {
@@ -41,6 +38,39 @@ export const supersededStarterPublications: readonly WorldPublicationReference[]
   }),
 ])
 
+/** The planet on which runs begin today. */
+export const publishedWorlds: WorldRegistry = {
+  version: 1,
+  revision: 'starter-worlds-v1',
+  bundles: [{
+    bodyId: 'salimon-fiction:awakening.s000007.p00', starId: 'salimon-fiction:awakening.s000007.star', regionId: 'starter-s000007',
+    world: { revision: starterWorldPublication.revision, file: 'starter-zone-s000007-v4.json', digest: starterWorldPublication.worldDigest },
+    motion: { file: 'starter-zone-s000007-motion-v4.json', digest: starterWorldPublication.motionDigest },
+    environment: { revision: 'starter-zone-s000007-environment-v1', file: 'starter-zone-s000007-environment-v1.json', digest: '6c60d7450bbb60d0fbcb4b2fd5e357f3996d20cef556f7cd75b618dd1e74ede1' },
+    station: { revision: 'starter-zone-s000007-station-v1', file: 'starter-zone-s000007-station-v1.json', digest: '23e6a128128e504efbe457bfcf50e01e269a82872a7738e3c1ac23870332d2ee' },
+  }],
+}
+
+/** The four approved starting planets. Core can read them, but it does not run them yet, so no run can begin on the three new ones. */
+export const approvedWorlds: WorldRegistry = {
+  version: 1,
+  revision: 'starter-worlds-v2',
+  bundles: [...publishedWorlds.bundles,
+    { bodyId: 'salimon-fiction:awakening.s000006.p01', starId: 'salimon-fiction:awakening.s000006.star', regionId: 'starter-s000006-p01',
+      world: { revision: 'starter-s000006-p01-world-v1', file: 'starter-s000006-p01-world-v1.json', digest: '82aabd3d0045356f3fddfc96532fdbfda240e7d0c38785dcffdce516267bb134' },
+      motion: { file: 'starter-s000006-p01-motion-v1.json', digest: '09f014a10f6613adac932dcfd69478d8c1931702e1f29806129ae8f4b3c20d47' },
+      environment: { revision: 'starter-s000006-p01-environment-v1', file: 'starter-s000006-p01-environment-v1.json', digest: '2ea82b681ff2eaf5cdc4956c3c673cc997671213d07538309fd3410020d3ffae' }, station: null },
+    { bodyId: 'salimon-fiction:awakening.s000006.p00', starId: 'salimon-fiction:awakening.s000006.star', regionId: 'starter-s000006-p00',
+      world: { revision: 'starter-s000006-p00-world-v1', file: 'starter-s000006-p00-world-v1.json', digest: '73c21d2bccf4f7ab1a6f35b3613d474c537465fd976cbce8a34665546ee49b2d' },
+      motion: { file: 'starter-s000006-p00-motion-v1.json', digest: '9a484f3c87921a03411692e93871648a79fb76078747bdbf50ef7686098eadde' },
+      environment: { revision: 'starter-s000006-p00-environment-v1', file: 'starter-s000006-p00-environment-v1.json', digest: 'd577dc1506a5c6949700d5f23aa9c2f360fa5af7dfa61895bef82075bdd96bcf' }, station: null },
+    { bodyId: 'salimon-fiction:awakening.s000007.p01', starId: 'salimon-fiction:awakening.s000007.star', regionId: 'starter-s000007-p01',
+      world: { revision: 'starter-s000007-p01-world-v1', file: 'starter-s000007-p01-world-v1.json', digest: 'c68583b7f7197471de7363b5fb57d19ef36c81c11ce0193a7bfafba3cee47f27' },
+      motion: { file: 'starter-s000007-p01-motion-v1.json', digest: '1c6e12a2dbf154a44c4d1906034754a04a14013719d3083ba29e764da35ecdd7' },
+      environment: { revision: 'starter-s000007-p01-environment-v1', file: 'starter-s000007-p01-environment-v1.json', digest: '84289f7606d81ee82bc0724c9b5600d0bdc1803ed81219a9c10f44d582243e1c' }, station: null },
+  ],
+}
+
 async function loadWorld(starter: boolean) {
   const root = join(__dirname, 'publications')
   const [worldBytes, motionBytes] = await Promise.all([
@@ -63,64 +93,20 @@ async function loadWorld(starter: boolean) {
         terrain: { ...source.terrain, elevationBoundsM: [...source.terrain.elevationBoundsM] } }
     },
   }
-  return { catalog, worldBytes, motionBytes }
+  return catalog
 }
 
 /** Load the immutable world selected for this owner. The archived Vesper reader is the default. */
 export async function openWorldCatalog(requested?: WorldPublicationReference) {
-  const { catalog } = await loadWorld(requested?.revision === starterWorldPublication.revision)
+  const catalog = await loadWorld(requested?.revision === starterWorldPublication.revision)
   if (requested) catalog.requireSource(requested)
   return catalog
 }
 
-/** The approved conditions on the starting planet. They supplement its world publication, which stays as it is. */
-const environmentDigest = '6c60d7450bbb60d0fbcb4b2fd5e357f3996d20cef556f7cd75b618dd1e74ede1'
-
-async function readEnvironment({ arrival }: WorldSource) {
-  const bytes = await readFile(join(__dirname, 'publications', 'starter-zone-s000007-environment-v1.json'), 'utf8')
-  const publication = JSON.parse(bytes) as EnvironmentPublication
-  if (createHash('sha256').update(bytes).digest('hex') !== environmentDigest || publication.bodyId !== arrival.bodyId) {
-    throw Error('Unverified environmental publication')
-  }
-  return publication
-}
-const loadEnvironment = async (source: WorldSource) => openEnvironment(await readEnvironment(source), source.terrain.radiusM)
-
-/** The approved first station of the zone. It supplements the world publication, too. */
-const stationDigest = '23e6a128128e504efbe457bfcf50e01e269a82872a7738e3c1ac23870332d2ee'
-
-async function readStation({ arrival, terrain, sampleTtOffsetS }: WorldSource) {
-  const bytes = await readFile(join(__dirname, 'publications', 'starter-zone-s000007-station-v1.json'), 'utf8')
-  const publication = JSON.parse(bytes) as StationPublication, body = sampleTtOffsetS(0).bodies.find(({ id }) => id === arrival.bodyId)
-  if (createHash('sha256').update(bytes).digest('hex') !== stationDigest || !body || publication.bodyId !== body.id) {
-    throw Error('Unverified station publication')
-  }
-  return { publication, station: openStation(publication, { radiusM: terrain.radiusM, muM3PerS2: body.muM3PerS2 }) }
-}
-const loadStation = async (source: WorldSource) => (await readStation(source)).station
-
+/** The first published planet. It has a station. */
 export async function openStarterCatalog() {
-  const { catalog, worldBytes, motionBytes } = await loadWorld(true)
-  const source = catalog.requireSource(starterWorldPublication)
-  return { source, environment: await loadEnvironment(source), station: await loadStation(source), world: JSON.parse(worldBytes) as unknown,
-    flight: await openVesperFlightKernel(worldBytes, motionBytes, starterWorldPublication) }
-}
-
-interface PublishedStarter {
-  readonly planet: { readonly id: string }
-  readonly star: { readonly id: string }
-  readonly resources: { readonly outcrops: readonly unknown[] }
-  readonly starter: { readonly regionId: string; readonly earthDistanceLy: readonly [number, number]; readonly sites: readonly { readonly id: string }[] }
-}
-interface PublishedMotion {
-  readonly semi_major_axis_meters: number
-  readonly period_seconds: number
-  readonly eccentricity: number
-  readonly phase_radians: number
-  readonly axes: readonly (readonly number[])[]
-  readonly star_mass_kg: number
-  readonly planet_mass_kg: number
-  readonly star_radius_meters: number
+  const opened = await openWorldBundle(publishedWorlds.bundles[0]!)
+  return { ...opened, station: opened.station! }
 }
 
 /** What is published about a body, in the units that the names say. Null is what its publication does not have or what its type cannot have. */
@@ -149,32 +135,39 @@ export interface PublishedDocument { readonly revision: string; readonly kind: '
 /** Where new runs can begin. Only Core itself needs the IDs of the sites. */
 export interface StartingPlanet { readonly id: string; readonly regionId: string; readonly siteIds: readonly string[] }
 
-/** Every body and document of the starter zone, each checked against its pinned digest. */
-export async function openCelestialCatalog(): Promise<{ readonly bodies: readonly CelestialBody[]; readonly documents: readonly PublishedDocument[]; readonly startingPlanets: readonly StartingPlanet[] }> {
-  const { catalog, worldBytes, motionBytes } = await loadWorld(true), source = catalog.requireSource(starterWorldPublication)
-  const [environment, { publication, station }] = await Promise.all([readEnvironment(source), readStation(source)])
-  // The seeds in these bytes are too large for `JSON.parse`. Nothing here reads one.
-  const world = JSON.parse(worldBytes) as PublishedStarter, motion = JSON.parse(motionBytes) as PublishedMotion
-  const { planet, star } = world, epoch = source.referenceEpoch, revision = source.worldRevision
+/** Every body and document of a registry, each checked against its pinned digest. */
+export async function openCelestialCatalog(registry = publishedWorlds, root?: string): Promise<{ readonly bodies: readonly CelestialBody[]; readonly documents: readonly PublishedDocument[]; readonly startingPlanets: readonly StartingPlanet[] }> {
+  const { worlds } = await openWorldRegistry(registry, root)
   const none = { orbit: null, spinRadPerS: null, surfacePressurePa: null, earthDistanceLy: null, climate: null, outcrops: null, landingSites: null, ports: null }
-  const { equatorC, poleC, radiation, toxicity } = environment.outside
-  const documents = [starterWorldPublication, ...supersededStarterPublications].flatMap(({ revision, worldDigest, motionDigest }, at): PublishedDocument[] => {
-    const status = at ? 'superseded' : 'current'
-    return [{ revision, kind: 'world', digest: worldDigest, status }, { revision, kind: 'motion', digest: motionDigest, status }]
-  })
-  return {
-    bodies: [
-      { ...none, id: star.id, type: 'star', parentId: null, revision, massKg: motion.star_mass_kg, radiusM: motion.star_radius_meters, earthDistanceLy: world.starter.earthDistanceLy },
-      { ...none, id: planet.id, type: 'planet', parentId: star.id, revision, massKg: motion.planet_mass_kg, radiusM: source.terrain.radiusM,
+  const superseded = supersededStarterPublications.flatMap(({ revision, worldDigest, motionDigest }): PublishedDocument[] =>
+    [{ revision, kind: 'world', digest: worldDigest, status: 'superseded' }, { revision, kind: 'motion', digest: motionDigest, status: 'superseded' }])
+  const stars = new Map<string, CelestialBody>()
+  const bodies = worlds.flatMap(({ bundle, source, world, motion, environmentPublication, station, stationPublication }): CelestialBody[] => {
+    const { bodyId, starId } = bundle, epoch = source.referenceEpoch, revision = source.worldRevision
+    const { equatorC, poleC, radiation, toxicity } = environmentPublication.outside
+    // Planets of one star name the same star.
+    const star: CelestialBody = { ...none, id: starId, type: 'star', parentId: null, revision, massKg: motion.star_mass_kg, radiusM: motion.star_radius_meters, earthDistanceLy: world.starter.earthDistanceLy }
+    const before = stars.get(starId)
+    if (before && (before.massKg !== star.massKg || before.radiusM !== star.radiusM)) throw Error('Publications disagree about a star')
+    stars.set(starId, before ?? star)
+    return [
+      ...before ? [] : [star],
+      { ...none, id: bodyId, type: 'planet', parentId: starId, revision, massKg: motion.planet_mass_kg, radiusM: source.terrain.radiusM,
         orbit: { radiusM: motion.semi_major_axis_meters, periodS: motion.period_seconds, eccentricity: motion.eccentricity, phaseRadians: motion.phase_radians, axes: motion.axes.slice(0, 2), epoch },
         spinRadPerS: Math.hypot(...source.axialSpinRadPerS), surfacePressurePa: source.surfacePressurePa, climate: { equatorC, poleC, radiation, toxicity },
         outcrops: world.resources.outcrops.length, landingSites: world.starter.sites.length },
-      { ...none, id: station.id, type: 'station', parentId: planet.id, revision: publication.revision, massKg: null, radiusM: null,
-        orbit: { radiusM: station.orbitM, periodS: station.periodS, eccentricity: 0, phaseRadians: publication.orbit.phaseRadians, axes: [publication.orbit.up, publication.orbit.along], epoch },
-        spinRadPerS: publication.spin.degreesPerS * Math.PI / 180, ports: station.ports.map(({ id }) => id) },
-    ],
-    documents: [...documents, { revision: environment.revision, kind: 'environment', digest: environmentDigest, status: 'current' },
-      { revision: publication.revision, kind: 'station', digest: stationDigest, status: 'current' }],
-    startingPlanets: [{ id: planet.id, regionId: world.starter.regionId, siteIds: world.starter.sites.map(({ id }) => id) }],
+      ...station && stationPublication ? [{ ...none, id: station.id, type: 'station' as const, parentId: bodyId, revision: stationPublication.revision, massKg: null, radiusM: null,
+        orbit: { radiusM: station.orbitM, periodS: station.periodS, eccentricity: 0, phaseRadians: stationPublication.orbit.phaseRadians, axes: [stationPublication.orbit.up, stationPublication.orbit.along], epoch },
+        spinRadPerS: stationPublication.spin.degreesPerS * Math.PI / 180, ports: station.ports.map(({ id }) => id) }] : [],
+    ]
+  })
+  return {
+    bodies,
+    documents: worlds.flatMap(({ bundle: { world, motion, environment, station } }): PublishedDocument[] => [
+      { revision: world.revision, kind: 'world', digest: world.digest, status: 'current' }, { revision: world.revision, kind: 'motion', digest: motion.digest, status: 'current' },
+      ...world.revision === starterWorldPublication.revision ? superseded : [],
+      { revision: environment.revision, kind: 'environment', digest: environment.digest, status: 'current' },
+      ...station ? [{ revision: station.revision, kind: 'station' as const, digest: station.digest, status: 'current' as const }] : []]),
+    startingPlanets: worlds.map(({ bundle: { bodyId, regionId }, sites }) => ({ id: bodyId, regionId, siteIds: sites.map(({ id }) => id) })),
   }
 }

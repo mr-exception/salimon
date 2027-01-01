@@ -1,3 +1,4 @@
+import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Link from '@mui/material/Link'
 import Paper from '@mui/material/Paper'
@@ -17,11 +18,13 @@ import { Registrations } from './registrations'
 const ranges = [7, 30, 90]
 const count = z.object({ count: z.number().int(), more: z.boolean() })
 type Count = z.output<typeof count>
+const sites = { published: z.number().int(), reserved: z.number().int(), unreserved: z.number().int() }
 const figure = <Shape extends z.ZodRawShape>(shape: Shape) => readingSchema(z.object(shape)).nullable()
 const schema = z.object({
   days: z.number(), accounts: figure({ active: count, unverified: count, suspended: count, deleted: count }),
   registrations: figure({ total: z.number().int(), days: z.array(z.object({ date: z.iso.date(), count: z.number().int() })).max(90) }),
   characters: figure({ alive: count, dead: count }), connected: readingSchema(z.number().int()).nullable(), ships: figure({ active: count, lost: count }), mail: figure({ pending: count, failed: count }),
+  startingSites: figure({ ...sites, planets: z.array(z.object({ id: z.string(), ...sites })).max(25), more: z.boolean() }),
   health: z.object({ observedAt: timeSchema, database: healthStatusSchema, simulation: healthStatusSchema, mailWorker: healthStatusSchema, mailEvents: healthStatusSchema }).nullable(),
 })
 
@@ -63,7 +66,7 @@ export default function DashboardPage() {
         {ranges.map(range => <ToggleButton key={range} value={range} sx={{ textTransform: 'none' }}>{range} days</ToggleButton>)}
       </ToggleButtonGroup>
       <EntityDetail path={'dashboard?days=' + days} name="dashboard" schema={schema} everyMs={60_000}>
-        {({ accounts, registrations, characters, connected, ships, mail, health }) => (
+        {({ accounts, registrations, characters, connected, ships, mail, startingSites, health }) => (
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 15rem), 1fr))' }}>
             {connected && <Card title="Players in the game">
               <ReadingValue reading={connected}>{value => <Typography component="span" sx={{ display: 'block', mb: 1, fontSize: '1.75rem', fontWeight: 600, lineHeight: 1.2 }}>{quantity(value, '')}</Typography>}</ReadingValue>
@@ -78,6 +81,19 @@ export default function DashboardPage() {
                 <Box key={label} sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, py: 0.25 }}><Typography variant="body2">{label}</Typography><HealthStatus status={status} /></Box>
               ))}
               <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}><Time value={health.observedAt} />. <Link component={RouterLink} to="/system">Details</Link></Typography>
+            </Card>}
+            {startingSites && <Card title="Starting sites" wide>
+              <ReadingValue reading={startingSites} block>{({ published, reserved, unreserved, planets, more }) => <>
+                {!unreserved && <Alert severity="error" sx={{ mb: 1.5 }}>Every published site is reserved. Nobody can begin a new run.</Alert>}
+                <Typography sx={{ fontSize: '1.75rem', fontWeight: 600, lineHeight: 1.2 }}>At most {quantity(unreserved, '')} left</Typography>
+                <Typography variant="body2" sx={{ mb: 1 }}>{quantity(reserved, '')} of {quantity(published, '')} published sites are reserved. A site stays reserved after its character dies.
+                  One that is left can still be refused, when something stands on it or its resources are used up.</Typography>
+                {planets.map(({ id, ...planet }) => (
+                  <Typography key={id} variant="body2" sx={{ overflowWrap: 'anywhere' }}><Link component={RouterLink} to={'/celestial-bodies/' + id}>{id}</Link>:{' '}
+                    {planet.unreserved ? `at most ${quantity(planet.unreserved, '')} of ${quantity(planet.published, '')} left` : `all ${quantity(planet.published, '')} reserved`}</Typography>
+                ))}
+                {more && <Typography variant="body2">Only the planets with the fewest sites left are listed.</Typography>}
+              </>}</ReadingValue>
             </Card>}
             {registrations && <Card title={`New accounts in the last ${days} days`} wide>
               <ReadingValue reading={registrations} block>{({ total, days: each }) => <>

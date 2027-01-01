@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { dashboardReader } = require('../../dist/admin/dashboard')
+const { starterSiteKeys } = require('../../dist/characters/canonical-starter-allocation')
+const { openCelestialCatalog } = require('../../dist/world/catalog')
 const { permissionsOf } = require('../../dist/admin/permissions')
 const { adminCore } = require('./fixture.cjs')
 
@@ -38,11 +40,11 @@ test('a member gets only the figures that the member may see, and one failed sou
   const core = await adminCore(t), { db } = core
   const health = async () => ({ observedAt: '', database: { status: 'healthy' }, simulation: { status: 'off' }, mail: { worker: { status: 'unknown' }, sqs: { status: 'unknown' } } })
   const failing = { collection: name => name === 'accounts' ? { countDocuments: async () => { throw Error('secret') }, aggregate: () => ({ toArray: async () => { throw Error('secret') } }) } : db.collection(name) }
-  const read = dashboardReader(failing, () => null, health)
+  const read = dashboardReader(failing, () => null, health, async () => [])
   const all = await read({}, permissionsOf('viewer'))
   assert.deepEqual([all.accounts, all.registrations, all.ships.state, all.mail.state], [{ state: 'unavailable' }, { state: 'unavailable' }, 'known', 'known'])
   const some = await read({}, ['dashboard.read', 'ships.read'])
-  assert.deepEqual([some.ships.state, some.accounts, some.registrations, some.characters, some.connected, some.mail, some.health], ['known', null, null, null, null, null, null])
+  assert.deepEqual([some.ships.state, some.accounts, some.registrations, some.characters, some.connected, some.mail, some.startingSites, some.health], ['known', null, null, null, null, null, null, null])
 })
 
 test('many looks cost one read, and each read stays in its index', { timeout: 40_000 }, async t => {
@@ -52,9 +54,47 @@ test('many looks cost one read, and each read stays in its index', { timeout: 40
   const since = new Date(), answers = await Promise.all(Array.from({ length: 8 }, () => page.get('dashboard?days=7')))
   await db.command({ profile: 0 })
   assert.equal(new Set(answers.map(({ body }) => JSON.stringify(body.registrations))).size, 1)
-  const work = await db.collection('system.profile').find({ ts: { $gte: since }, ns: /\.(accounts|characters|ship_custody|mail_outbox|ship_terminal_outcomes)$/ }).toArray()
-  assert.equal(work.length, 11)
+  const work = await db.collection('system.profile').find({ ts: { $gte: since }, ns: /\.(accounts|characters|ship_custody|mail_outbox|ship_terminal_outcomes|starter_site_reservations)$/ }).toArray()
+  assert.equal(work.length, 12)
   assert.ok(work.every(({ planSummary }) => !/COLLSCAN/.test(planSummary)))
   // The week reads its own days, not all accounts.
   assert.ok(work.find(({ command }) => command.pipeline?.some(stage => stage.$group?._id?.$dateTrunc)).keysExamined <= 75)
+})
+
+test('the sites left for new runs are those without a reservation under either of its keys', { timeout: 40_000 }, async t => {
+  const core = await adminCore(t), { db } = core, { page } = await core.member('ada', 'viewer')
+  const [{ id, regionId, siteIds }] = (await openCelestialCatalog()).startingPlanets
+  const reservations = db.collection('starter_site_reservations'), keys = site => starterSiteKeys(id, regionId, site)
+  const figures = async () => {
+    core.pass(11_000)
+    const { startingSites } = (await page.get('dashboard')).body, { value: { planets, more, ...total } } = startingSites
+    assert.deepEqual([planets, more, startingSites.source], [[{ id, ...total }], false, 'durable'])
+    // Who has which site stays in Core.
+    assert.ok(!siteIds.some(site => JSON.stringify(startingSites).includes(site)))
+    return [total.published, total.reserved, total.unreserved]
+  }
+  assert.equal(siteIds.length, 16)
+  assert.deepEqual(await figures(), [16, 0, 16])
+  const [canonical, regional] = siteIds.map(keys)
+  // An old key, a new one, both for one site, and one that is not published.
+  await reservations.insertMany([{ _id: regional[1], shipId: 'a' }, { _id: canonical[0], shipId: 'b' }, { _id: canonical[1], shipId: 'b' }, { _id: 'elsewhere', shipId: 'c' }])
+  assert.deepEqual(await figures(), [16, 2, 14])
+  // A run that ended keeps its site, and the next one of the same account takes another.
+  await db.collection('characters').insertMany([{ _id: 'dead', status: 'dead', accountId: '1' }, { _id: 'next', status: 'alive', accountId: '1' }])
+  await reservations.insertOne({ _id: keys(siteIds[2])[0], shipId: 'd' })
+  assert.deepEqual(await figures(), [16, 3, 13])
+  await reservations.insertMany(siteIds.slice(3).map(site => ({ _id: keys(site)[0], shipId: site })))
+  assert.deepEqual(await figures(), [16, 16, 0])
+})
+
+test('starting sites without a source are unavailable, and a long list keeps its totals', { timeout: 40_000 }, async t => {
+  const core = await adminCore(t), { db } = core, health = async () => { throw Error('Not asked') }, may = ['world.read']
+  const read = (planets, records = db) => dashboardReader(records, () => null, health, planets)({}, may).then(({ startingSites }) => startingSites)
+  const planet = number => ({ id: 'planet-' + String(number).padStart(2, '0'), regionId: 'region-' + number, siteIds: ['one', 'two'] })
+  assert.deepEqual(await read(async () => { throw Error('Unverified') }), { state: 'unavailable' })
+  assert.deepEqual(await read(async () => [planet(1)], { collection: () => { throw Error('secret') } }), { state: 'unavailable' })
+  // The same name of a site on another planet is another site.
+  await db.collection('starter_site_reservations').insertOne({ _id: starterSiteKeys('planet-29', 'region-29', 'one')[0] })
+  const { value } = await read(async () => Array.from({ length: 30 }, (_, number) => planet(number)))
+  assert.deepEqual([value.published, value.reserved, value.unreserved, value.planets.length, value.more, value.planets[0]], [60, 1, 59, 25, true, { id: 'planet-29', published: 2, reserved: 1, unreserved: 1 }])
 })

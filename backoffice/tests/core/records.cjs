@@ -1,5 +1,7 @@
 // Made-up game records for the browser tests, in the shape that Core stores.
 const { freshEquipment } = require('../../../core/dist/crafting/equipment')
+const { starterSiteKeys } = require('../../../core/dist/characters/canonical-starter-allocation')
+const { openCelestialCatalog } = require('../../../core/dist/world/catalog')
 const { insertRecords, planetFrame, starterRecords } = require('../../../core/test/admin/records.cjs')
 
 const id = (kind, number) => `0000000${kind}-0000-4000-8000-` + String(number).padStart(12, '0')
@@ -30,6 +32,8 @@ exports.seed = async db => {
   await db.collection('ship_terminal_outcomes').insertOne({ _id: 'ship:run:first', version: 1, regionId: 'starter-region', wreckId: 'wreck:first' })
   await db.collection('wreck_custody').insertOne({ _id: 'wreck:first', version: 1, shipId: 'ship:run:first', regionId: 'starter-region', pose: planetFrame([10.5, 6371000.25, -3]), parts: [] })
   await db.collection('character_terminal_outcomes').insertOne({ _id: 'run:first', version: 1, cause: 'starvation', tick: { tick: '1' }, revision: 1 })
+  const [{ id: planet, regionId, siteIds }] = (await openCelestialCatalog()).startingPlanets
+  await db.collection('starter_site_reservations').insertMany(siteIds.slice(0, 3).map(site => ({ _id: starterSiteKeys(planet, regionId, site)[0], shipId: 'must-never-show' })))
   const mail = (number, values) => ({ _id: id(4, number), accountId: id(1, 100), kind: 'verification', status: 'sent', outcome: 'accepted', attempts: 1, createdAt: new Date(start + number * 1000), nextAttemptAt: new Date(start),
     providerMessageId: 'must-never-show', ...values })
   await db.collection('mail_outbox').insertMany([...Array.from({ length: 30 }, (_, number) => mail(number)), mail(40, { kind: 'reset', status: 'pending', outcome: 'retry', nextAttemptAt: soon, payload: 'must-never-show' }),

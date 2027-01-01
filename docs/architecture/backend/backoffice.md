@@ -133,7 +133,7 @@ All are `GET` below `/api/v1/admin`, except the search by a mail address. Today'
 | `world-publications`, `celestial-bodies`, `celestial-bodies/:id` | `world.read` | The [verified catalog](../../../core/src/world/catalog.ts) in Core's image. There is no collection of it | Bodies that are not published |
 | `system/health` | `system.read` | Readiness, simulation metrics and [embedded mail states](../../../core/src/mail/embedded.ts) | Hosts, connection strings, configuration |
 | `mail`, `mail/summary` | `mail.read` | `mail_outbox`: kind, status, attempts, times and Core's own outcome words | Payload, recipient or its digest, provider message ID, `mail_suppression` |
-| `dashboard` | `dashboard.read`, and the permission of each figure | Bounded counts of the owners above | Personal data |
+| `dashboard` | `dashboard.read`, and the permission of each figure | Bounded counts of the owners above and of `starter_site_reservations` | Personal data, single reservations |
 | `audit-logs` | `audit.read` | `admin_audit`, names from `admin_staff` | Operation IDs, request bodies |
 
 **Collections of the administration**: `admin_staff`, `admin_sessions`, which also holds the short-lived steps of a sign-in and an enrollment, `admin_audit` and the short-lived `admin_limits`. Their indexes are added like those of [accounts](private-launch-hosting.md#database-indexes): additive,
@@ -196,6 +196,10 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 - Players in the game are the connected characters of the live world. Sessions are not players, so without a world the figure is `unavailable` and never 0.
 - `unverified` counts every address that was never verified, whatever the status, like the list behind it. So the four numbers of the accounts do not add up to a total.
 - A count stops at 100,000 and then has `more`. If there were more new accounts than that, the days are `unavailable`, because a part of them would look like a drop. All members share one answer of the database for ten seconds, with its own time.
+- `startingSites` has the published, reserved and unreserved sites for new runs, in total and for each planet ([#1529](https://github.com/mr-exception/salimon/issues/1529)). It needs `world.read`. The sites come from the verified catalog and the
+  reservations from `starter_site_reservations`, where a site counts once, whichever of its two keys it has. It counts neither accounts nor living characters, because a reservation outlives its run. Only the 25 planets with the fewest sites left are
+  listed, and `more` says that there are others. Without the catalog or the database it is `unavailable`, never 0. It works without a running game.
+- Unreserved is an upper bound. Core still refuses a site without clearance or with used-up resources. No answer has the ID, place or ship of a reservation. The figure changes nothing: no site is released or added.
 - There is no history of players, deaths or resources, so there is no chart of them.
 
 ### The staff session

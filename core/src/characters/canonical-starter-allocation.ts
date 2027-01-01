@@ -38,6 +38,9 @@ interface StarterSiteAuthority extends LifecycleAuthority {
     context: ProvisioningAdmission, session: ClientSession): Promise<boolean>
 }
 
+/** The reservation of a site has one of these keys. The second one is from before sites belonged to a planet. */
+export const starterSiteKeys = (planetId: string, regionId: string, siteId: string) => [canonicalStarterSiteKey(planetId, siteId), shipKey(regionId, siteId)]
+
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 function allocationFor(planetId: string, site: CanonicalStarterSite, shipId: string): StarterAllocation {
@@ -103,8 +106,7 @@ export function openCanonicalStarterProvisioning(db: Db, manifest: Extract<Start
           const siteIndex = randomInt(sites.length)
           const site = sites[siteIndex]!
           sites.splice(siteIndex, 1)
-          const reserved = await reservations.findOne({ _id: { $in: [canonicalStarterSiteKey(planetId, site.siteId),
-            shipKey(context.regionId, site.siteId)] } }, { session })
+          const reserved = await reservations.findOne({ _id: { $in: starterSiteKeys(planetId, context.regionId, site.siteId) } }, { session })
           if (reserved) continue
           const allocation = allocationFor(planetId, site, shipId)
           if (await verify(allocation, context, session)) return allocation

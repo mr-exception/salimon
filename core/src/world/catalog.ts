@@ -110,7 +110,7 @@ interface PublishedStarter {
   readonly planet: { readonly id: string }
   readonly star: { readonly id: string }
   readonly resources: { readonly outcrops: readonly unknown[] }
-  readonly starter: { readonly earthDistanceLy: readonly [number, number]; readonly sites: readonly unknown[] }
+  readonly starter: { readonly regionId: string; readonly earthDistanceLy: readonly [number, number]; readonly sites: readonly { readonly id: string }[] }
 }
 interface PublishedMotion {
   readonly semi_major_axis_meters: number
@@ -146,8 +146,11 @@ export interface CelestialBody {
 }
 export interface PublishedDocument { readonly revision: string; readonly kind: 'world' | 'motion' | 'environment' | 'station'; readonly digest: string; readonly status: 'current' | 'superseded' }
 
+/** Where new runs can begin. Only Core itself needs the IDs of the sites. */
+export interface StartingPlanet { readonly id: string; readonly regionId: string; readonly siteIds: readonly string[] }
+
 /** Every body and document of the starter zone, each checked against its pinned digest. */
-export async function openCelestialCatalog(): Promise<{ readonly bodies: readonly CelestialBody[]; readonly documents: readonly PublishedDocument[] }> {
+export async function openCelestialCatalog(): Promise<{ readonly bodies: readonly CelestialBody[]; readonly documents: readonly PublishedDocument[]; readonly startingPlanets: readonly StartingPlanet[] }> {
   const { catalog, worldBytes, motionBytes } = await loadWorld(true), source = catalog.requireSource(starterWorldPublication)
   const [environment, { publication, station }] = await Promise.all([readEnvironment(source), readStation(source)])
   // The seeds in these bytes are too large for `JSON.parse`. Nothing here reads one.
@@ -172,5 +175,6 @@ export async function openCelestialCatalog(): Promise<{ readonly bodies: readonl
     ],
     documents: [...documents, { revision: environment.revision, kind: 'environment', digest: environmentDigest, status: 'current' },
       { revision: publication.revision, kind: 'station', digest: stationDigest, status: 'current' }],
+    startingPlanets: [{ id: planet.id, regionId: world.starter.regionId, siteIds: world.starter.sites.map(({ id }) => id) }],
   }
 }

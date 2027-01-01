@@ -219,10 +219,14 @@ async function online(t, options = {}) {
 
   /** Advance the shared clock in steps that keep checkpoints fresh. */
   async function elapse(core, seconds) {
-    const settled = () => Object.values(core.simulation.metrics()).every(({ checkpointAgeMs, lagTicks }) => checkpointAgeMs < 5000 && lagTicks === '0')
+    const regions = () => Object.values(core.simulation.metrics())
     for (let left = seconds; left > 0; left -= 20) {
-      offset += BigInt(Math.min(left, 20)) * 1_000_000_000n
-      await until(settled)
+      const step = Math.min(left, 20)
+      // Without the ticks, a look before the next pulse of Core would take the time as already passed.
+      const due = regions().map(({ tick }) => BigInt(tick) + BigInt(step) * 60n)
+      offset += BigInt(step) * 1_000_000_000n
+      await until(() => regions().every(({ checkpointAgeMs, lagTicks, tick }, index) =>
+        checkpointAgeMs < 5000 && lagTicks === '0' && BigInt(tick) >= due[index]))
     }
   }
   /** Let time pass while Core is down. */

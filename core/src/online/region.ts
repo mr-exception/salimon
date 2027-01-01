@@ -116,8 +116,7 @@ const occupies = (avatar: Avatar, pod: PodModule) =>
 export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const catalog = await openStarterCatalog()
   const { source, environment, station, world: publication, flight: kernel } = catalog
-  const { starter: { regionId }, resources } = publication as { starter: { regionId: string };
-    resources: { outcrops: readonly { id: string }[] } }
+  const { starter: { regionId }, resources } = publication
   const planetId = source.arrival.bodyId
   const hullM = source.arrival.shipClearanceRadiusM
   const { radiusM, groundM } = source.terrain

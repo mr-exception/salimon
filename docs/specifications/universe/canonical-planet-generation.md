@@ -144,6 +144,14 @@ New runs begin on four planets with 16 sites each, which gives 64 starts over th
 
 The three new planets get the [conditions of today's planet](../characters/spacesuit-and-hazards.md#approved-conditions-on-the-live-starting-planet-2026-12-24). They stay closed to players until Stasis Transfer between planets, the online client and the database migration are qualified. The [design](../../pending/multi-planet-starters.md) has the measurements and what is still open.
 
+Their documents are published and verified, but Core does not run them yet. The [registry](../../../core/src/world/registry.ts) holds one bundle for each planet: its body, star, region, world, motion, environment and, if there is one, its station, each pinned by digest. `publishedWorlds` in the [catalog](../../../core/src/world/catalog.ts) is what the game runs, and `approvedWorlds` has all four. Radius, mass, orbit and both seeds come from the cohort recipe. The ground around the sites, the 16 sites, the outcrops and the start equipment are those of today's planet under IDs of their own.
+
+- Core refuses a registry if a document is missing, changed, used twice or belongs to another body, star, region or world, if two places have one ID, or if the planets do not share one reference epoch.
+- It refuses a world whose distance, conditions, sites or walks to the own resources do not meet the rules above, also if its digest is right.
+- Seeds have up to 64 bits. They are read from the text, because `JSON.parse` rounds them. Terrain and resources never share one.
+- All planets are opened at the start. One has about 8 KB of documents and takes about 1 ms and 52 KB of memory.
+- The approved Scout takes off, orbits and lands again on each planet, also with 5% weaker engines, on less than its starting charge.
+
 ## U11 permanent selected-world publication (#412)
 
 [Nacre Reach / Vesper](https://github.com/mr-exception/salimon/blob/3434c4b45a42539236d97e8d9298c758a9fddc3c/docs/universe-starting-system.md) now has a frozen full manifest

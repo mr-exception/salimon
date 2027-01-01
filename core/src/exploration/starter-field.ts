@@ -6,8 +6,7 @@ type Starter = Awaited<ReturnType<typeof openStarterCatalog>>
 /** Exploration of the live starting zone. Its flat ground has no published ridges or boulders, so the
  * outcrops are its only features that a player can inspect. */
 export function openStarterField({ source, world }: Pick<Starter, 'source' | 'world'>) {
-  const { recipe_sha256: geography, starter: { regionId }, resources } = world as { recipe_sha256: string;
-    starter: { regionId: string }; resources: { outcrops: readonly { id: string }[] } }
+  const { recipe_sha256: geography, starter: { regionId }, resources } = world
   return openSurfaceField({ regionId, bodyId: source.arrival.bodyId, radiusM: source.terrain.radiusM, geography,
     landmarks: resources.outcrops.map(({ id }): FieldWorld['landmarks'][number] => {
       const { material, positionM } = source.arrivalOutcrop(id)!

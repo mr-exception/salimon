@@ -42,6 +42,12 @@ export interface ImportJob {
   readonly updatedAt: Date
 }
 interface StoredArtifact { readonly _id: string; readonly bytes: number; readonly gzip: Binary; readonly storedAt: Date }
+/** An artifact as text, checked against its name. */
+export async function readArtifact(db: Db, digest: string): Promise<string> {
+  const stored = await db.collection<StoredArtifact>('universe_artifacts').findOne({ _id: digest }), bytes = stored && gunzipSync(stored.gzip.buffer, { maxOutputLength: 64 * 1024 * 1024 })
+  if (!bytes || sha256(bytes) !== digest) throw Error('Artifact is missing or changed: ' + digest)
+  return bytes.toString('utf8')
+}
 interface StoredProvider { readonly _id: string; readonly nextRequestAt: Date }
 
 /** Additive and idempotent. */
@@ -109,11 +115,7 @@ export function universeImports(db: Db, adapters: readonly Adapter<never>[], { s
     await artifacts.updateOne({ _id: sha256(bytes) }, { $setOnInsert: { bytes: bytes.byteLength, gzip: new Binary(gzipSync(bytes)), storedAt: now() } }, { upsert: true, ...majority })
   }
 
-  async function loadPage({ cursor, artifact }: StoredPage): Promise<Page> {
-    const stored = await artifacts.findOne({ _id: artifact }), bytes = stored && gunzipSync(stored.gzip.buffer, { maxOutputLength: maximumPageBytes })
-    if (!bytes || sha256(bytes) !== artifact) throw new SourceError('internal')
-    return { cursor, text: bytes.toString('utf8') }
-  }
+  const loadPage = async ({ cursor, artifact }: StoredPage): Promise<Page> => ({ cursor, text: await readArtifact(db, artifact) })
 
   async function nextPage(job: ImportJob, adapter: Adapter, signal: AbortSignal) {
     const cursor = job.cursor!

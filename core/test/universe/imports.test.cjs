@@ -7,6 +7,7 @@ const { gunzipSync } = require('node:zlib')
 const { MongoClient } = require('mongodb')
 const { localAuthMongoUri, requireLocalReplicaPrimary } = require('../local-auth-mongo.cjs')
 const { publishBaseline } = require('../../dist/universe/baseline')
+const { openUniverse } = require('../../dist/universe/universe')
 const { activeRelease, applyUniverseIndexes, openRelease, universePublisher } = require('../../dist/universe/store')
 const { requestSource } = require('../../dist/universe/imports/fetch')
 const { gaiaAdapter, realSystemId } = require('../../dist/universe/imports/gaia')
@@ -162,6 +163,8 @@ test('planets join their imported star, and published bodies stay while newer sc
   assert.deepEqual(system.map(({ name, kind }) => name ?? kind).sort(), ['Proxima Cen b', 'Proxima Cen d', 'star', 'system'])
   const [motion] = universe.ephemerides('salimon-real:sol.b399'), bytes = gunzipSync((await db.collection('universe_artifacts').findOne({ _id: motion.digest })).gzip.buffer)
   assert.equal(JSON.parse(bytes).body, 'salimon-real:sol.b399')
+  const sol = await (await openUniverse(db, await activeRelease(db))).motion('salimon-real:sol'), noon = { day: 10_957, nanos: 432e11, scale: 'tt' }
+  assert.ok(Math.abs(Math.hypot(...sol.between('salimon-real:sol.b399', 'salimon-real:sol.b10', noon).positionM) / 1.471e11 - 1) < 1e-3)
   const { manifest } = await db.collection('universe_layers').findOne({ _id: 'planets-v1' })
   assert.ok(manifest.sources.some(({ attribution }) => attribution.startsWith('Basant et al. 2025')))
 

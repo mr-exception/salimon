@@ -909,6 +909,7 @@ These are proposals, not shipped API signatures. The [client migration contract]
 
 ## 4. Interest management and single-universe ownership
 
+The future [shared universe catalog and starter pool](../../specifications/universe/universe-catalog-and-starter-pool.md) extends the current bundled registry with background source ingestion, immutable virtual definitions, indexed time-dependent astronomical resolution and prequalified starter allocations. It is not a second universe or second simulation owner. Do not query scientific providers on the tick or account path, and do not activate all preprepared objects/regions at full fidelity.
 An observer subscribes to authorized nearby physical entities in the same canonical world. Space proximity, planet surface cells, and ship-local interior occupancy can determine simulation/interest regions, but exact partition sizing is unselected. Future radar contacts must remain filtered by the approved scanner and player-known discovery rules; "loaded by server" does not mean "visible to client".
 
 Inactive regions are eligible for event-driven or analytic advancement only when it preserves the required motion, power, collision and causal outcomes. Do not skip destructive ship encounters because both pilots are offline. When a region becomes active, reconstruct its state at the common universe epoch and validate any scheduled/possible contacts before publishing it. If available ephemeris/collider information is insufficient, block affected activation rather than fabricate safety. No user-controlled time acceleration.

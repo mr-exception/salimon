@@ -4,6 +4,7 @@ import { logCommandFailure } from '../log'
 import { approvedWorlds } from '../world/catalog'
 import { openWorldRegistry } from '../world/registry'
 import { AWAKENING, awakeningRecords } from './awakening'
+import { applyImportIndexes } from './imports/jobs'
 import { activeRelease, applyUniverseIndexes, universePublisher, type LayerInput } from './store'
 
 /** The systems and worlds that Core already ships. Later releases keep this layer as it is. */
@@ -29,6 +30,7 @@ export async function migrateUniverse({ mongodbUri, mongodbDatabase }: Pick<Core
   try {
     const db = client.db(mongodbDatabase)
     await applyUniverseIndexes(db, signal)
+    await applyImportIndexes(db, signal)
     await publishBaseline(db)
   } finally {
     signal?.removeEventListener('abort', close)

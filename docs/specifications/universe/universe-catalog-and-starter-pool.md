@@ -87,3 +87,32 @@ What is built, in the order of the issues. Anything that is not listed here is n
 **Publishing.** A layer is written in the background and counts only once it is complete. A crash in between is repaired by the same call. Publishing a release checks that no body is defined twice, no alias belongs to two bodies and no parent is missing. Activating it is a separate transaction that replaces only the release that the caller saw. Going back is the same step with the earlier release.
 
 **Existing worlds.** `npm run migrate:universe` copies the eight published awakening systems, with the four starting planets and their documents, into the layer `awakening-v1` and the release `universe-v1`. It repeats the arithmetic of the archived builder and refuses to go on if a planet differs from the documents that the game uses. It changes no checkpoint, reservation or other record of the game. It activates the release only where none is active.
+
+### Import of observed stars
+
+[#1547](https://github.com/mr-exception/salimon/issues/1547), in [`core/src/universe/imports`](../../../core/src/universe/imports/jobs.ts). An operator starts an import with a command. Core itself has no import worker, so no player, login or tick ever waits for a source, and an outage of a source changes nothing in the game.
+
+```sh
+npm run import:universe -- run nearby-stars-v1 --source gaia-dr3-stars-v1 --parameters '{"minimumParallaxMas":100}'
+npm run import:universe -- status nearby-stars-v1   # or retry, or cancel
+```
+
+**Jobs.** The job is kept in the database with its pinned query, its next page, the hash and size of every answer, its tries and its last failure. A command that is started again goes on at the page where it stopped. Only one worker at a time holds a job. The rate of a provider is also kept there and applies to all workers together. A timeout, an outage or a rate limit is tried up to eight times with growing pauses, or later if the source asks for that. An answer that cannot be read is tried three times, and a refused request once. An import reads at most 500 pages and 256 MiB. An answer is at most 8 MiB and comes only from the host of its source over HTTPS.
+
+**Result.** The import counts the rows first and fails if another number arrives. A complete import is a finished layer with its query, the hashes of its answers, the time and the attribution. No release names it, so a person decides whether it is used. A refresh is another import with another name.
+
+| Collection | Holds |
+| --- | --- |
+| `universe_import_jobs`, `universe_import_providers` | Jobs, and when each provider may be asked again |
+| `universe_artifacts` | Compressed answers under their SHA-256 |
+| `universe_quarantine` | Rows that gave no star, with the reason |
+
+**Gaia.** The source is `gaiadr3.gaia_source` of Gaia DR3 at the archive of ESA, for everything with at least the given parallax (20 mas or more, so up to 163 light-years). Later releases need their own adapter and a review.
+
+- A star gets a place only with a positive parallax of at least ten times its error and a RUWE of at most 1.4. Everything else is listed as unplaced. A direction alone never gives a distance. These two limits are authored import quality limits and no game balance.
+- The distance is the inverse of the parallax, marked as inferred, with the interval of one standard error. The zero point of the parallax, some hundredths of a mas, is not corrected.
+- The place is moved from the epoch of the observation (J2016.0, TCB) to that of the catalog with the measured motion, and turned into the frame above. Without a radial velocity the velocity of the star stays unknown.
+- The velocity around the galactic centre adds the motion of the Sun from `solar-motion-v1`, which is authored from published estimates.
+- The name of a star is made once from its first source name. Rows that contradict themselves, or two different rows with one name, are quarantined. Companions are not resolved, and mass and radius stay unknown.
+
+The use of all observed data is marked `unreviewed`: private development only. SIMBAD and VizieR are not used.

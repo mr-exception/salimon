@@ -12,9 +12,12 @@ export type BodyKind = typeof kinds[number]
 /** The unit belongs to the name, so that no value travels without it. */
 export const quantityNames = ['massKg', 'minimumMassKg', 'radiusM', 'temperatureK', 'luminosityW', 'ageS', 'metallicityDex', 'surfacePressurePa', 'apparentMagnitudeG', 'distanceM',
   // What is known of an orbit when its plane or its phase is not.
-  'semiMajorAxisM', 'orbitalPeriodS', 'eccentricity', 'inclinationRad', 'periapsisArgumentRad'] as const
+  'semiMajorAxisM', 'orbitalPeriodS', 'eccentricity', 'inclinationRad', 'periapsisArgumentRad',
+  // What a telescope measured, at the epoch of its release.
+  'rightAscensionDeg', 'declinationDeg', 'parallaxMas', 'properMotionRaMasPerYr', 'properMotionDecMasPerYr', 'radialVelocityMps'] as const
 export type QuantityName = typeof quantityNames[number]
-const signed = new Set<QuantityName>(['metallicityDex', 'apparentMagnitudeG', 'periapsisArgumentRad'])
+const signed = new Set<QuantityName>(['metallicityDex', 'apparentMagnitudeG', 'periapsisArgumentRad',
+  'declinationDeg', 'parallaxMas', 'properMotionRaMasPerYr', 'properMotionDecMasPerYr', 'radialVelocityMps'])
 const positive = new Set<QuantityName>(['massKg', 'minimumMassKg', 'radiusM', 'distanceM', 'semiMajorAxisM', 'orbitalPeriodS'])
 
 export interface Quantity {
@@ -142,5 +145,7 @@ export function checkRecord(record: CatalogRecord): CatalogRecord {
 }
 
 export const recordDigest = (record: CatalogRecord) => canonicalDigest('record', record)
+/** Midnight at the start of 2026, when the published places and motions are true. */
+export const REFERENCE_EPOCH: Epoch = Object.freeze({ day: 20_454, nanos: 69_184_000_000, scale: 'tt' })
 export const quantity = (value: number, basis: Basis, from: string, interval: Quantity['interval'] = null): Quantity => ({ value, basis, from, interval })
 export const noDetails = { name: null, aliases: [], state: null, orbit: null, quantities: {}, seeds: {}, documents: [] } as const

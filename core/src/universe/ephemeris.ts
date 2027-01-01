@@ -1,7 +1,6 @@
 import { add, cross, scale, sub as subtract, type Vec3 } from '../world/vector'
 import { galactocentric } from './astrometry'
 import { galacticPosition, translated, type GalacticPosition } from './coordinates'
-import type { EphemerisDocument } from './imports/horizons'
 import { galacticPull, localCircle, metresFromCentre } from './potential'
 import { isEpoch, type CatalogRecord, type Epoch, type GalacticState, type Orbit, type Rotation } from './records'
 
@@ -87,6 +86,22 @@ export function galacticMotion(state: GalacticState, body: string) {
       return { position, velocityMps: add(velocity, scale(pull, t)), accelerationMps2: pull, errorM: errorM + (state.errorM ?? 0) }
     },
   }
+}
+
+/** Exact places and speeds of one body in metres from the barycentre of the Solar System. Nothing is known outside of these samples. */
+export interface EphemerisDocument {
+  readonly schema: 1
+  readonly kind: 'ephemeris'
+  readonly body: string
+  readonly center: 'solar-system-barycentre'
+  readonly frame: 'icrf'
+  /** Never more than 2 ms from terrestrial time, and used as such. */
+  readonly scale: 'tdb'
+  /** The model of JPL, such as DE441. */
+  readonly model: string
+  readonly startJd: number
+  readonly stepS: number
+  readonly states: readonly (readonly [x: number, y: number, z: number, vx: number, vy: number, vz: number])[]
 }
 
 /** Measured states between two samples, by the cubic that has the place and the speed of both. */

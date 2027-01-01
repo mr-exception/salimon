@@ -34,6 +34,7 @@ export async function adminModule(options: AdminOptions): Promise<Required<Pick<
   const sessions = await staffSessions(options)
   const { records } = options.repository, live = options.live ?? (() => null)
   const system = systemReader(options.health ?? { database: async () => { throw Error('No source') }, mail: () => ({}) })
+  const celestial = celestialReader(options.catalog)
   const audit = adminAudit(options.repository, options.clock ?? utcClock)
   return {
     origin: options.config.origin,
@@ -44,8 +45,8 @@ export async function adminModule(options: AdminOptions): Promise<Required<Pick<
     providers: [{ provide: STAFF_SESSIONS, useValue: sessions }, { provide: ADMIN_AUDIT, useValue: audit },
       { provide: ACCOUNT_READER, useValue: accountReader(records) }, { provide: CHARACTER_READER, useValue: characterReader(records, live) },
       { provide: SHIP_READER, useValue: shipReader(records, live) }, { provide: INVENTORY_READER, useValue: inventoryReader(records) }, { provide: POD_READER, useValue: podReader(records, live) },
-      { provide: CELESTIAL_READER, useValue: celestialReader(options.catalog) }, { provide: MAIL_READER, useValue: mailReader(records) },
-      { provide: SYSTEM_READER, useValue: system }, { provide: DASHBOARD_READER, useValue: dashboardReader(records, live, system, options.clock) }, { provide: AUDIT_READER, useValue: auditReader(records) },
+      { provide: CELESTIAL_READER, useValue: celestial }, { provide: MAIL_READER, useValue: mailReader(records) },
+      { provide: SYSTEM_READER, useValue: system }, { provide: DASHBOARD_READER, useValue: dashboardReader(records, live, system, celestial.startingPlanets, options.clock) }, { provide: AUDIT_READER, useValue: auditReader(records) },
       ...options.config.commands ? [{ provide: STAFF_COMMANDS, useValue: staffCommands(options.accounts, options.repository, options.clock) }] : []],
   }
 }

@@ -16,6 +16,7 @@ export function celestialReader(open = openCelestialCatalog) {
     throw error
   })
   return {
+    startingPlanets: async () => (await catalog()).startingPlanets,
     async bodies(query: unknown) {
       const page = listQuery(query, 'celestial-bodies', { filters: ['type', 'parent', 'id'], sorts: byId }), { type, parent, id } = page.filters
       if (type !== undefined && !types.includes(type)) throw new BadRequestException(adminFailure)

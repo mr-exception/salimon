@@ -33,7 +33,7 @@ test('a universe with one planet grows to four, and its players fly and move bet
     core = await world.relaunch(core, people, signal, downtimeS)
     for (const { client, runId } of people) assert.equal((await client.ask({ kind: 'enter' })).result.runId, runId)
     for (const person of people) await see(person)
-    for (const regionId of regions) assert.ok(core.output().includes(`"event":"core.region_recovered","regionId":"${regionId}"`) || people.length === 1, regionId)
+    for (const regionId of regions) assert.ok(core.output().includes(`"event":"core.region_recovered","regionId":"${regionId}"`), regionId)
   }
 
   // Somebody already plays on the only planet. Core stops, the database gets the others, and Core opens them.
@@ -88,7 +88,13 @@ test('a universe with one planet grows to four, and its players fly and move bet
   for (const pilot of pilots) await pilot.client.see(() => flight(pilot) === 'takeoff')
   await relaunch('SIGKILL', Math.ceil(Math.max(...takeoffs.map(({ seconds }) => seconds))))
   for (const pilot of pilots) assert.equal(flight(pilot), 'orbit', pilot.regionId)
-  for (const pilot of pilots) await sit(pilot)
+  for (const pilot of pilots) {
+    await sit(pilot)
+    // The scanner finds the own planet, and no other one that runs beside it.
+    const { bodyId } = approvedWorlds.bundles.find(({ regionId }) => regionId === pilot.regionId), others = approvedWorlds.bundles.filter(other => other.bodyId !== bodyId)
+    await pilot.client.see(({ self }) => self.scanner?.powered && self.scanner.bodies.includes(bodyId))
+    assert.ok(!others.some(other => pilot.client.last().self.scanner.bodies.includes(other.bodyId)))
+  }
   const landings = await Promise.all(pilots.map(pilot => fly(pilot, 'landing')))
 
   // A traveler agrees to move into a pod on another planet, and Core is killed while it decides.

@@ -277,8 +277,36 @@ Docker's restart policy starts it again. Coolify needs no extra service for this
 | Database back after a short outage | About 20 s after its return |
 | Core process killed | 31 s |
 | Stopped for 2.9 days, 16 characters | On the first start |
+| Stopped for 2.9 days, four planets, 32 characters, 12 ships in orbit | 17 s, on the first start |
+| The same with 24 ships in orbit | On the second start, which took 4 s |
 
 After a kill the log shows a few `core.startup_failed` lines, until the dead process's claim on the world runs out.
+
+## Open more planets
+
+Everything works with one planet, which holds 16 runs for the life of the database. Three more planets with 16 sites each are [approved and tested](../../specifications/universe/canonical-planet-generation.md#approved-starting-planets-2027-01-01), but closed. Opening them is your decision, and nothing opens them by itself.
+Look at **Starting sites** on the Backoffice dashboard to see how many are left. Do the steps first on a copy of the database, as in [the check of a backup](backup-and-restore.md#check-a-backup).
+
+1. Deploy a Core and a client from the same commit, both with [#1536](https://github.com/mr-exception/salimon/issues/1536). An older client shows the notice about another version to everybody.
+2. Stop Core. [Make a backup and check it](backup-and-restore.md). After the first run on a new planet only this backup leads back.
+3. Run `node dist/world/migrate-planets.js add` in the image of this Core, with its `MONGODB_URI` and `MONGODB_DATABASE`. It answers `migrated`, or `current` if that was done before. It refuses while a Core still runs, also for up to 30 s after one was killed.
+4. In `GAMEPLAY_SETTINGS` set `simulation.regions` to `4` and start Core. Nothing changes for players yet. Check that `core.region_recovered` appears in the log for all four regions, that `core.health` shows `ready` for each, and that the **System** page of the Backoffice shows them as healthy.
+5. Play for a while like this. Until now you can go back: stop Core, run the command of step 3 with `remove`, and set `simulation.regions` to `1` again.
+6. Add `"startingRegions": ["starter-s000007", "starter-s000006-p01", "starter-s000006-p00", "starter-s000007-p01"]` to `GAMEPLAY_SETTINGS`, or only some of them, and restart. New runs now begin on a random one of these planets.
+
+| To go back | What to do |
+| --- | --- |
+| Close a planet for new runs | Take it out of `startingRegions` and restart. Who lives there goes on playing, so the planet keeps running |
+| Take the planets away, nobody began there | Step 5. The command refuses if somebody did, and changes nothing |
+| Take the planets away after somebody began there | Only a [restore](backup-and-restore.md#restore-for-real) of the backup of step 2. All play since then is lost, on the first planet too |
+| Deploy an older Core | It refuses a database with four planets and the setting `startingRegions`. Take the planets away first |
+
+Limits to know before:
+
+- **Processor.** With 32 moving players on four planets, the most that the [proposed limits](#proposed-limits) let in, one test machine used 78% of one processor core. Core can use only one core for the game. So measure your server before you raise `transport.connections`.
+- **Long stops.** After a stop Core flies every ship in orbit through the missed time, one planet after the other. On the test machine this took about 0.4 s for each ship and day. Four planets can have more ships in orbit than one. If it takes longer than `simulation.clockGapMs` (20 s), the first start ends with
+  `core.simulation_suspended` and the reason `clock`. Nothing is lost: what was caught up is saved, and the image restarts Core by itself. In the test the second start was ready after 4 s. For one planet alone it must stay below `simulation.leaseMs` (30 s).
+- **No station and no wreck in orbit** on the three new planets.
 
 ## Watch a running Core
 
@@ -317,7 +345,7 @@ Core names the reason in its log, never a secret. [Find the cause of a failure](
 | `database_schema_outdated` | Indexes are missing. Set `AUTO_MIGRATE_INDEXES=true` or [add them yourself](#database-indexes) |
 | The container restarts again and again | Stop the application in Coolify, so that it stops asking the time servers and the database. Correct the cause in the last `error` line, then deploy. The previous version also runs with the new indexes |
 | `core.clock_unsynchronized` | Check the server's clock and outgoing UDP port 123 |
-| `downtime_exceeds_recovery_bound` | Core was off for longer than three days. Raise `simulation.tickDebt` to the downtime in seconds times 60. Starting takes about 1 s for each day and must stay within `simulation.clockGapMs`, so after more than about two weeks raise that and `simulation.leaseMs` for this start, too. At 30 s Core never opens the world, because its last checkpoint is then too old |
+| `downtime_exceeds_recovery_bound` | Core was off for longer than three days. Raise `simulation.tickDebt` to the downtime in seconds times 60. Starting takes about 1 s for each day and must stay within `simulation.clockGapMs`, so after more than about two weeks raise that and `simulation.leaseMs` for this start, too. What a start has caught up is saved, so the next one has less to do. At 30 s for a single planet Core never opens the world, because its lease has then run out |
 | `core.startup_failed` in phase `gameplay_setup` for more than two minutes | Another Core still runs on this database, the first day in `GAMEPLAY_SETTINGS` changed, or the indexes are missing |
 | `HTTPS required.` when signing in | The proxy's address changed. Update `AUTH_TRUSTED_PROXY_IPS`. This can happen when the proxy is recreated |
 
@@ -348,6 +376,9 @@ On 2026-12-24 on one cloud machine, with Core in a container behind Traefik over
 migrations, signed-in play over the public WebSocket route, a lost database, a killed Core, a killed clock daemon and an orderly stop. With the proposed limits 16 moving players
 kept 59.6 of 60 ticks per second. The client image was built and served. The crash tests used the same code on another base image. The unchanged Core image passed the
 start, play and lost database checks.
+
+On 2027-01-01 the steps for [more planets](#open-more-planets) on one cloud machine with 4 cores, with the compiled Core, a local MongoDB and the test clients beside it: an existing database that got the planets, 21 runs on four planets, takeoff, scanner and landing on each, a move between two planets
+and three kills of Core ([source](../../../core/test/online/readiness-planets.test.cjs)). The [limits](client-migration-contract.md#measured-limits) were measured on the same machine.
 
 The launch check was tested on 2026-12-26 against a running Core behind a simulated proxy, and against a client with a simulated password.
 

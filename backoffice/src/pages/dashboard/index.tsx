@@ -87,7 +87,7 @@ export default function DashboardPage() {
               <ReadingValue reading={startingSites} block>{({ published, reserved, unreserved, available, planets, more }) => <>
                 {!(available ?? unreserved) && <Alert severity="error" sx={{ mb: 1.5 }}>Every site that is open is reserved. Nobody can begin a new run.</Alert>}
                 <Typography sx={{ fontSize: '1.75rem', fontWeight: 600, lineHeight: 1.2 }}>At most {quantity(available ?? unreserved, '')} left</Typography>
-                <Typography variant="body2" sx={{ mb: 1 }}>{quantity(reserved, '')} of {quantity(published, '')} published sites are reserved. {available === null ? 'This Core has no game, so it cannot say which planets are open. ' : available !== unreserved && `${quantity(unreserved - available, '')} more are free on planets that are not open for new runs. `}A site stays reserved after its character dies.
+                <Typography variant="body2" sx={{ mb: 1 }}>{quantity(reserved, '')} of {quantity(published, '')} published sites are reserved. {available === null ? 'This Core cannot say which planets are open for new runs. ' : available !== unreserved && `${quantity(unreserved - available, '')} more are free on planets that are not open for new runs. `}A site stays reserved after its character dies.
                   One that is left can still be refused, when something stands on it or its resources are used up.</Typography>
                 <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }}>
                   {planets.map(({ id, ...planet }) => (
@@ -95,7 +95,7 @@ export default function DashboardPage() {
                       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 1, rowGap: 0.5 }}>
                         <Link component={RouterLink} to={'/celestial-bodies/' + id} variant="body2">{id}</Link>
                         {planet.open !== null && <Chip component="span" size="small" variant="outlined" label={planet.open ? 'Open for new runs' : 'Closed for new runs'} color={planet.open ? 'success' : 'default'} />}
-                        {planet.region && <HealthStatus status={planet.region} />}
+                        {planet.region && <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}><Typography component="span" variant="caption" color="textSecondary">Region</Typography><HealthStatus status={planet.region} /></Box>}
                       </Box>
                       <Typography variant="body2">{planet.unreserved ? `At most ${quantity(planet.unreserved, '')} of ${quantity(planet.published, '')} left` : `All ${quantity(planet.published, '')} reserved`}</Typography>
                       <Typography variant="caption" color="textSecondary" component="span">Region {planet.regionId}, star {planet.parentId}, publication {planet.revision}</Typography>

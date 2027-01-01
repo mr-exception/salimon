@@ -46,7 +46,7 @@ test('a figure without a source says so, and one that is not allowed is not ther
   await expect(page.getByRole('region', { name: /New accounts/ })).toContainText('Not available right now')
   await expect(page.getByRole('region', { name: 'Starting sites' }).getByRole('alert')).toContainText('Nobody can begin a new run')
   const planets = page.getByRole('region', { name: 'Starting sites' }).getByRole('listitem')
-  await expect(planets).toHaveText([/planet-1Open for new runsHealthyAll 16 reserved/, /planet-2Closed for new runsHas a problemAt most 16 of 16 left/])
+  await expect(planets).toHaveText([/planet-1Open for new runsRegionHealthyAll 16 reserved/, /planet-2Closed for new runsRegionHas a problemAt most 16 of 16 left/])
   await expect(page.getByRole('region', { name: 'Starting sites' })).toContainText('At most 0 left16 of 32 published sites are reserved. 16 more are free on planets that are not open')
   await expect(page.getByRole('region', { name: 'Accounts', exact: true })).toHaveCount(0)
   await picture(page, 'dashboard-outage')

@@ -67,7 +67,8 @@ The owner chose on 2027-01-01: [four planets, 64 starts and today's conditions](
 | Decision | Proposal | Why |
 | --- | --- | --- |
 | **Open:** stations | None on the new planets at first | A station is not needed to start a run, and it can be added later as a document of its own |
-| **Open:** limits | `regions` is the number of published planets. Visibility, players and ticks stay as they are. Recovery of all regions has to fit `clockGapMs` | Nothing measured calls for a new limit. [#1536](https://github.com/mr-exception/salimon/issues/1536) measures the real composition under load first |
+| **Open:** limits | `regions` is the number of published planets. Visibility, players and ticks stay as they are | [Measured](../architecture/backend/client-migration-contract.md#measured-limits) in [#1536](https://github.com/mr-exception/salimon/issues/1536): 32 players on four planets keep the full speed on 78% of one processor core. A long stop with many ships in orbit needs [a second start](../architecture/backend/private-launch-hosting.md#open-more-planets) |
+| **Open:** when to open | Closed until the owner follows the [steps](../architecture/backend/private-launch-hosting.md#open-more-planets) | Opening cannot be undone without the loss of all play since the backup |
 
 ## Publications
 
@@ -144,4 +145,4 @@ The ship of the traveller stays where it is, belongs to the traveller and keeps 
 - The load tables: a built Core, the values of `gameplay-settings.example.json` with more connections, entered and walking clients, 60 s offline and 600 s offline. The scripts are not part of the repository.
 - The cohort: the archived generator at `8f112bb`, which reproduced the published recipe digest.
 - The flights: the existing balance report with the approved Scout. It does not cover s000007.p02 and p03.
-- Not measured: a production server, several regions after days offline, and disk use over weeks.
+- Not measured: a production server, and disk use over weeks.

@@ -137,7 +137,7 @@ account with a verified gameplay session. It locks and rechecks the account,
 session and current region ownership within the durable transaction. An
 eligible account can receive a new run after a terminal outcome. The prior
 run, ship ownership, equipment IDs and receipt history remain associated with
-the old run. Registration and login remain separate entry points.
+the old run. Registration and login remain separate entry points. The future [prepared starter-region pool](../../specifications/universe/universe-catalog-and-starter-pool.md#5-prepared-starter-region-pool) supplies prequalified ready allocations to this provision operation, not external provider requests or bulk generation during registration. Pool claim and new-run provisioning must share the fenced durable transaction; exhaustion gives explicit availability/retry without an incomplete run.
 
 The server supplies a versioned starter manifest. B3 must allocate via the approved [starting-zone contract](../../specifications/universe/canonical-planet-generation.md#approved-starting-zone-placement-2026-12-21), using an eligible planet in the 40–75 light-year range, not a mandatory Vesper fixture or a client-selected spawn. The allocator must provide
 and verify the canonical landed site, hull support, safe exterior avatar

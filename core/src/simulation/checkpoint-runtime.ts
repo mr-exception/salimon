@@ -40,6 +40,8 @@ interface RecoveryClock {
 
 export interface CheckpointedRegion<State, Command, Effect> {
   readonly id: string
+  /** The world of this region, if the universe has several. Its checkpoints name it. */
+  readonly publication?: WorldPublicationReference
   readonly domain: Pick<RegionDomain<State, Command, Effect, never>, 'step'>
   readonly checkpoint: {
     /** Explicitly provisioned only for a new region. Invalid/missing history never loads it. */
@@ -72,12 +74,16 @@ export interface CheckpointedRegion<State, Command, Effect> {
   published?(context: SimulationTick, state: Readonly<State>): void
 }
 
-export function checkpointRuntime(db: Db, publication: WorldPublicationReference, origin: Epoch,
+export function checkpointRuntime(db: Db, universe: WorldPublicationReference | null, origin: Epoch,
   transact: OwnerTransaction, ioTimeoutMs: number, now: () => bigint, clock?: RecoveryClock) {
-  const store = physicalCheckpointStore(db, publication, origin, transact, ioTimeoutMs)
   const operations = criticalOperations(db)
+  function storeOf(publication = universe) {
+    if (!publication) throw Error('A region of several worlds has to name its own')
+    return physicalCheckpointStore(db, publication, origin, transact, ioTimeoutMs)
+  }
+  type Store = ReturnType<typeof storeOf>
 
-  async function recover<State, Command, Effect>(region: CheckpointedRegion<State, Command, Effect>,
+  async function recover<State, Command, Effect>(store: Store, region: CheckpointedRegion<State, Command, Effect>,
     activation: SimulationTick, context: (tick: bigint) => SimulationTick) {
     const { checkpoint } = region
     const began = now()
@@ -175,7 +181,8 @@ export function checkpointRuntime(db: Db, publication: WorldPublicationReference
   return {
     async open<State, Command, Effect>(definition: CheckpointedRegion<State, Command, Effect>,
       activation: SimulationTick, context: (tick: bigint) => SimulationTick) {
-      const recovered = await recover(definition, activation, context)
+      const store = storeOf(definition.publication)
+      const recovered = await recover(store, definition, activation, context)
       log('info', 'core.region_recovered', { regionId: activation.regionId, fence: activation.fence, tick: activation.tick,
         restoredTick: recovered.restoredTick, reconciliationMs: Math.round(recovered.reconciliationMs) })
       let watermark = recovered.watermark

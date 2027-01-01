@@ -112,7 +112,8 @@ settings for pulse, lease and renewal intervals, I/O timeout, clock gap,
 region count, catch-up steps, tick debt, queues, pending effects and snapshot
 cadence. There are no production timing defaults. The process uses the
 monotonic clock for elapsed simulation time and MongoDB time for its durable
-owner lease. The stored timeline binds catalog identity and TT origin.
+owner lease. The stored timeline binds the TT origin and the identity of the one
+world, or of the registry when there are several.
 Ownership contention or unknown ephemeris prevents activation.
 
 The [region scheduler](../../../core/src/simulation/scheduler.ts) orders
@@ -184,10 +185,23 @@ input rate and outbound buffer limits. The gateway closes overloaded sockets
 and signals temporary unavailability on authority or storage failure. Production
 network budgets still require qualification. The shipped browser client plays only through this connection.
 
+### Several planets in one Core
+
+[`openOnlineGameplay`](../../../core/src/online/gameplay.ts) opens one region for each planet of a [world registry](../../../core/src/world/registry.ts). The default registry holds only the published planet, and no setting of a deployment changes that, so players cannot reach another one yet ([#1532](https://github.com/mr-exception/salimon/issues/1532)).
+
+- **One owner.** All regions run in one process, at the same ticks and epoch, under one fence. `simulation.regions` in the settings is the most that may run. Each region has its own state, collisions, scanner, outcrops, sequence, receipts and checkpoints, and its checkpoints name the world of its own planet.
+- **Turns.** Every durable write also writes the owner's row. The transactions of one process therefore take turns. Without that they ran into each other, and a checkpoint of four regions took up to 1.7 s instead of 0.1 s.
+- **Routing.** The server takes the region of a connection from the living run when its character enters. A client never names a region, and the IDs of another region are refused like unknown ones.
+- **Retries.** An operation that a region already decided goes back to that region, wherever the player is by then. Requests with one ID at the same time go to the same region.
+- **Sight.** A snapshot holds only the region of the character. Ticks and the catalog revision go on within one region, and they may jump when the character enters another one.
+- **Failure.** If one region has no valid checkpoint, loses the fence or stops, nothing is ready.
+- **Without a station.** Flight, scanner and stabilizers work. The mode that turns a hull with the station brings it to rest instead. No abandoned Scout comes, because its approved orbit counts from the station.
+
 ### Live character admission
 
 The [online composition](../../../core/src/online/gameplay.ts) binds gameplay
-connections to canonical characters in the published starter region. The compiled
+connections to canonical characters in the live regions. Only the published
+starter region is live today. The compiled
 entry point starts it only when `GAMEPLAY_ENABLED=true`; see the [activation
 settings](../../../core/README.md#live-gameplay). A connection starts without a
 character. `provision` explicitly creates the run, Scout and pod. `enter` places

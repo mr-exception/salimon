@@ -44,10 +44,10 @@ import type { CheckpointedRegion } from '../simulation/checkpoint-runtime'
 import { OperationRejected, type CriticalOutcome, type CriticalResult } from '../simulation/critical-operations'
 import type { SimulationTick } from '../simulation/scheduler'
 import { SCOUT_MOUNTS } from '../stabilization/scout-units'
-import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
 import { openGround } from '../world/ground'
 import { LANDING_SITE } from '../world/landing-pad'
 import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
+import { worldReference, type OpenedWorld } from '../world/registry'
 import { scale, type Vec3 } from '../world/vector'
 import { openCrashes } from './crashes'
 import { hazardous, wornInventory } from './exposure'
@@ -112,11 +112,10 @@ const sameFrame = (a: LifecycleFrame, b: LifecycleFrame) =>
 const occupies = (avatar: Avatar, pod: PodModule) =>
   sameFrame(avatar.frame, pod.frame) && distance(avatar.frame.position, pod.frame.position) === 0
 
-/** Compose the durable character lifecycle with the starter zone's fenced region owner. */
-export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
-  const catalog = await openStarterCatalog()
-  const { source, environment, station, world: publication, flight: kernel } = catalog
-  const { starter: { regionId }, resources } = publication
+/** Compose the durable character lifecycle with the fenced owner of one planet's region. */
+export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: OnlineRegionOptions) {
+  const { bundle, source, environment, station, world: { resources }, flight: kernel } = opened
+  const { regionId } = bundle, publication = worldReference(bundle)
   const planetId = source.arrival.bodyId
   const hullM = source.arrival.shipClearanceRadiusM
   const { radiusM, groundM } = source.terrain
@@ -137,13 +136,13 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const wrecks = openLiveWrecks(db, regionId)
   const policy = liveLootRetention()
   const lifetimes = openLifetimes(policy, walking)
-  const items = openItemCustody(db, outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId)))
+  const items = openItemCustody(db, outcropDepletion(db, publication, arrivalSiteId(planetId)))
   const machinery = openMachineCustody(db), stabilizers = openStabilizerCustody(db, machinery), stabilizing = openStabilizing(station)
   const loot = openLiveLoot(db, regionId, policy)
   const orbital = openOrbitalWrecks(db, { regionId, planetId, frameId: kernel.frameId, station, radiusM, muM3PerS2 }, { loot, wrecks })
-  const fieldwork = openFieldwork(openStarterField(catalog))
-  const journals = openFieldJournals(db, starterWorldPublication)
-  const markers = openFieldMarkers(db, regionId, starterWorldPublication)
+  const fieldwork = openFieldwork(openStarterField(opened))
+  const journals = openFieldJournals(db, publication)
+  const markers = openFieldMarkers(db, regionId, publication)
   const presence = openPresence(db)
   const { clock = utcClock } = options
   const key = Buffer.from(options.transferKey)
@@ -152,7 +151,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
   const scanner = openScanner(key, flights.secondsAt, epochS => {
     const { bodies, originVelocityMps } = source.sampleTtOffsetS(epochS)
     return bodies.map(body => ({ ...body, velocityMps: body.id === planetId ? [0, 0, 0] as const : scale(originVelocityMps, -1) }))
-  }, station, starterWorldPublication.revision)
+  }, station, publication.revision)
   const runs = db.collection<Run>('characters')
   const presences = db.collection<Presence>('presence_records')
   const pods = db.collection<PodModule>('stasis_pods')
@@ -248,7 +247,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       const { effect, allocatedShip } = current()
       if (frame.regionId !== regionId) return false
       if (frame.kind === 'planet-fixed') return frame.supportId === planetId && (onSurface(frame.position) || crashSite(frame.position))
-      if (frame.kind === 'station-local') return frame.supportId === station.id && frame.position[1] === 0 && Math.max(...frame.position.map(Math.abs)) <= station.portM
+      if (frame.kind === 'station-local') return frame.supportId === station?.id && frame.position[1] === 0 && Math.max(...frame.position.map(Math.abs)) <= station.portM
       return Math.hypot(...frame.position) <= hullM &&
         (frame.kind === 'ship-local' && frame.supportId === allocatedShip || hullOf(effect.world, frame) !== undefined)
     },
@@ -311,7 +310,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
     async equipmentGift() { return false },
   }
 
-  const provision = await openPublishedStarterProvisioning(db, {
+  const provision = openPublishedStarterProvisioning(db, opened, {
     authorize: ports.authorize, validateFrame: ports.validateFrame, transaction: ports.transaction,
     async verifyClearance(allocation: StarterAllocation) {
       const commit = current()
@@ -378,6 +377,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
       return { result: outcome ? { kind: 'terminal', outcome } : { kind: 'no-run' } }
     }
     const row = await presences.findOne({ _id: run._id }, { session })
+    if (run.frame.regionId !== regionId) throw Error('Character is in another region')
     const avatar = effect.world.avatars[run._id]
     let entered
     if (row?.state !== 'online') entered = await safe.admit(context, run._id, row?.revision ?? null)
@@ -636,7 +636,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
         const ship = avatar.ownedShipId === undefined ? undefined : commit.effect.world.ships[avatar.ownedShipId]
         if (!avatar.seated || !ship || avatar.frame.supportId !== ship.shipId) throw Error('Only the seated owner can plot a route')
         const plotted = plotRoute(request, { scan: commit.effect.sensed!.scans[ship.shipId], shipM: shipM(ship), tick: context.tick.tick,
-          frameId: planetFrameId, catalogRevision: starterWorldPublication.revision })
+          frameId: planetFrameId, catalogRevision: publication.revision })
         const { revision, route } = await journals.route(await requireLive(avatar, session), Number(routesRevision), plotted, session)
         return { result: { kind: 'route-recorded', route, revision: String(revision) }, change: { noted: { runId, revision, route } } }
       }
@@ -1188,6 +1188,7 @@ export async function openOnlineRegion(db: Db, options: OnlineRegionOptions) {
 
   const region: CheckpointedRegion<OnlineState, OnlineCommand, LifecycleEffect> = {
     id: regionId,
+    publication,
     domain: {
       step(state, tick, commands, blocked) {
         // Machines run first, so a request at this tick builds on the work that this tick paid for.

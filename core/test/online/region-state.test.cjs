@@ -137,11 +137,13 @@ test('a wreck in orbit keeps its motion in a checkpoint, and outcomes reach its 
 })
 
 test('each period brings at most one wreck into orbit, as soon as none is there', () => {
-  const orbital = openOrbitalWrecks({}, {}, {}), period = ORBITAL_WRECK.periodTicks, due = (tick, state = {}) => orbital.due({ wrecks: {}, ...state }, String(tick))
+  const orbital = openOrbitalWrecks({}, { station: {} }, {}), period = ORBITAL_WRECK.periodTicks, due = (tick, state = {}) => orbital.due({ wrecks: {}, ...state }, String(tick))
   const there = { w: { flight: {} } }, lying = { w: {} }
   assert.deepEqual([due(60), due(61), due(60, { wrecks: lying })], [{ kind: 'orbital-wreck', period: 0 }, undefined, { kind: 'orbital-wreck', period: 0 }])
   assert.equal(due(period - 60, { wreckPeriod: 0 }), undefined)
   assert.deepEqual(due(period, { wreckPeriod: 0 }), { kind: 'orbital-wreck', period: 1 })
   assert.equal(due(period * 3, { wreckPeriod: 0, wrecks: there }), undefined)
   assert.deepEqual(due(period * 3 + 60, { wreckPeriod: 0 }), { kind: 'orbital-wreck', period: 3 })
+  // Its orbit counts from the station.
+  assert.equal(openOrbitalWrecks({}, { station: null }, {}).due({ wrecks: {} }, '60'), undefined)
 })

@@ -4,6 +4,7 @@ import { SCOUT_FLIGHT } from '../flight/scout-flight'
 import { exactLoot } from '../loot/physical-recovery'
 import { SCOUT_POINTS } from '../movement/scout-geometry'
 import type { LiveTick } from '../ship/ship-custody'
+import { publishedWorlds } from '../world/catalog'
 import type { Station } from '../world/station'
 import { ORBITAL_WRECK, orbitalWreck, wreckPeriod } from '../wrecks/orbital-wreck'
 import type { Wreck } from '../wrecks/terminal-conversion'
@@ -17,19 +18,21 @@ const checkEveryTicks = 60n
 
 /** Bring abandoned Scouts into orbit. Each one is a wreck with its own record and cargo from the start. */
 export function openOrbitalWrecks(db: Db, { regionId, planetId, frameId, station, radiusM, muM3PerS2 }: { readonly regionId: string; readonly planetId: string; readonly frameId: string
-  readonly station: Station; readonly radiusM: number; readonly muM3PerS2: number }, { loot, wrecks }: { readonly loot: ReturnType<typeof openLiveLoot>; readonly wrecks: ReturnType<typeof openLiveWrecks> }) {
+  readonly station: Station | null; readonly radiusM: number; readonly muM3PerS2: number }, { loot, wrecks }: { readonly loot: ReturnType<typeof openLiveLoot>; readonly wrecks: ReturnType<typeof openLiveWrecks> }) {
+  // The first planet was alone, so its wrecks have names without a region.
+  const suffix = regionId === publishedWorlds.bundles[0]!.regionId ? '' : '-' + regionId
   return {
-    /** The next one, unless one is still there or this period already brought one. */
+    /** The next one, unless one is still there or this period already brought one. Its approved orbit counts from the station, so none comes without a station. */
     due({ wrecks, wreckPeriod: latest = -1 }: Pick<OnlineState, 'wrecks' | 'wreckPeriod'>, tick: string): OrbitalWreckRequest | undefined {
       const at = BigInt(tick), period = wreckPeriod(at)
-      return at % checkEveryTicks || period <= latest || Object.values(wrecks).some(({ flight }) => flight) ? undefined : { kind: 'orbital-wreck', period }
+      return !station || at % checkEveryTicks || period <= latest || Object.values(wrecks).some(({ flight }) => flight) ? undefined : { kind: 'orbital-wreck', period }
     },
 
     /** Create it inside the region owner's transaction. Its orbit follows from the period and the universe clock. */
     async place({ period }: OrbitalWreckRequest, { operationId, tick, epochS }: { readonly operationId: string; readonly tick: LiveTick; readonly epochS: number }, session: ClientSession): Promise<WorldChange> {
-      const wreckId = 'wreck:orbital-' + period, { items, modules } = ORBITAL_WRECK
-      const cargo = exactLoot({ ...items }, [{ id: `gear:0:orbital-wreck-${period}`, definitionId: modules[period % modules.length]!, remaining: '1000/1', location: { kind: 'inventory' } }])
-      const { plan, positionM, velocityMps, ...hull } = orbitalWreck(period, station.poseAt(epochS), radiusM, muM3PerS2)
+      const wreckId = 'wreck:orbital-' + period + suffix, { items, modules } = ORBITAL_WRECK
+      const cargo = exactLoot({ ...items }, [{ id: `gear:0:orbital-wreck-${period}${suffix}`, definitionId: modules[period % modules.length]!, remaining: '1000/1', location: { kind: 'inventory' } }])
+      const { plan, positionM, velocityMps, ...hull } = orbitalWreck(period, station!.poseAt(epochS), radiusM, muM3PerS2)
       const place = { version: 1, regionId, supportId: planetId, position: positionM } as const
       await db.collection<Wreck>('wreck_custody').insertOne({ _id: wreckId, version: 1, regionId, shipId: wreckId, eventId: operationId, sourceHistoryRef: operationId,
         pose: { ...place, kind: 'open-space', velocity: velocityMps, angularVelocity: hull.spin, orientation: attitude(hull.heading), gravityModelId: frameId }, tick,

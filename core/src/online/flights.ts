@@ -89,19 +89,20 @@ interface FreeStart {
 }
 
 /** Fly ships on the universe clock with the shared kernel and the energy set aside for them. */
-export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: string; readonly referenceEpoch: Epoch }, muM3PerS2: number, station: Station) {
+export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: string; readonly referenceEpoch: Epoch }, muM3PerS2: number, station: Station | null) {
   const { referenceEpoch: reference, frameId } = kernel
   const world: FlightWorld = { kernel, frameId, muM3PerS2 }
   const secondsAt = ({ day, nanos }: Epoch) => (day - reference.day) * 86_400 + (nanos - reference.nanos) * 1e-9
 
-  /** The station's motion is published, so its port is known at any time. */
-  const portAt = (port: string | undefined, epochS: number) => stationNeighbour(station, port!, epochS)
+  const isStation = (id: string | undefined): id is string => station !== null && id === station.id
+  /** The station's motion is published, so its port is known at any time. Nothing holds a port where no station is. */
+  const portAt = (port: string | undefined, epochS: number) => stationNeighbour(station!, port!, epochS)
   const approach = (port: string | undefined, epochS: number): Course =>
     ({ now: portAt(port, epochS), after: ticks => approach(port, epochS + ticks / 60) })
   /** A ship at a port of the station, moving with it. */
   function mooredAt({ motion, program, spin, ...flight }: LiveFlight, port: string, { tick, epochS }: { readonly tick: string; readonly epochS: number }): LiveFlight {
-    const { positionM, velocityMps, ...hull } = dockedAt(station, port, epochS)
-    return { ...flight, ...hull, tick, orbiting: true, moored: { stationId: station.id, port }, motion: { ...motion, epochS, positionM, velocityMps } }
+    const { positionM, velocityMps, ...hull } = dockedAt(station!, port, epochS)
+    return { ...flight, ...hull, tick, orbiting: true, moored: { stationId: station!.id, port }, motion: { ...motion, epochS, positionM, velocityMps } }
   }
 
   type Step = { readonly kind: FlightStep['kind']; readonly flight: LiveFlight; readonly speedMps?: number; readonly ended?: FreeStep['ended'] }
@@ -122,7 +123,7 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
     let target = mark === undefined ? meetable(other) : drifting(ships[mark])
     return {
       /** What a free program aims at, at the time that the ship itself has reached. */
-      markAt: (epochS: number) => mark === station.id ? station.poseAt(epochS) : target?.motion,
+      markAt: (epochS: number) => isStation(mark) ? station!.poseAt(epochS) : target?.motion,
       /** Its owner no longer lets the ship come to the port. */
       closed: aim?.port === undefined && !(other && welcomes(other)),
       get target() { return target },
@@ -272,7 +273,7 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
         [targetId]: { ...ships[targetId]!, flight: { ...there, tick: me.tick, orbiting: true as const, docked: shipId } } }
       ships = drift(docked, [targetId, shipId], at, ticksPerStep)
     }
-    return { ...withHulls(state, ships), machines, thrust, epochS: secondsAt(at.epoch), stationM: station.poseAt(secondsAt(at.epoch)).positionM }
+    return { ...withHulls(state, ships), machines, thrust, epochS: secondsAt(at.epoch), ...(station && { stationM: station.poseAt(secondsAt(at.epoch)).positionM }) }
   }
 
   return {
@@ -326,11 +327,11 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
       const others = known.flatMap((id): Bystander[] => {
         const other = ships[id]?.flight
         // The way of a ship with a program of its own is not known. It counts as if it coasted.
-        return id === station.id ? [{ id, at: epochS => station.poseAt(epochS) }] : other && !other.down ? [coaster(id, other.motion, world)] : []
+        return isStation(id) ? [{ id, at: epochS => station!.poseAt(epochS) }] : other && !other.down ? [coaster(id, other.motion, world)] : []
       })
       const targetOf = (program: FreeProgram) => {
         const mark = markOf(program)
-        return mark === undefined || mark !== station.id && !drifting(ships[mark]) ? undefined : others.find(({ id }) => id === mark)
+        return mark === undefined || !isStation(mark) && !drifting(ships[mark]) ? undefined : others.find(({ id }) => id === mark)
       }
       const begun = (from: FreeFlight, program: FreeProgram): FreeFlight => ({ ...from, motion: { ...from.motion, massKg }, program })
       let free = freely(flight), queuedQ = 0
@@ -362,8 +363,8 @@ export function openFlights(kernel: FlightWorld['kernel'] & { readonly frameId: 
     /** The flight to another ship or to a free port of the station, or why nobody can meet it now. */
     meet({ flight, shipId }: LandedShip, targetId: string | undefined, ships: Ships): LiveFlight | MeetingRefusal {
       if (!flight?.orbiting || flight.program || flight.spin || isDocked(flight)) throw Error('A meeting starts from a verified orbit')
-      if (targetId === station.id) {
-        const port = station.ports.find(({ id }) => !Object.values(ships).some(({ flight }) => flight && stationPort(flight) === id))
+      if (isStation(targetId)) {
+        const port = station!.ports.find(({ id }) => !Object.values(ships).some(({ flight }) => flight && stationPort(flight) === id))
         return port ? { ...beside(flight, { kind: 'meeting', targetId, port: port.id, stage: 'wait' }), tick: flight.tick } : 'occupied'
       }
       if (targetId !== undefined && targetId !== shipId && ships[targetId]?.flight && isDocked(ships[targetId]!.flight!)) return 'occupied'

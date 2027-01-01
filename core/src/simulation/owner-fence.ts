@@ -25,6 +25,8 @@ export function simulationOwnerFence(db: Db, timeline: string, leaseMs: number, 
   const live = (fence: number) => ({
     ...id, owner, fence, timeline, $expr: { $gt: ['$expiresAt', '$$NOW'] },
   })
+  /** The newest transaction. All of them write the owner's row, so the regions take turns here instead of in conflicts that the driver retries. */
+  let newest: Promise<unknown> = Promise.resolve()
   const expiry = [{ $set: { expiresAt: { $add: ['$$NOW', leaseMs] } } }]
 
   async function lock(fence: number, session: ClientSession) {
@@ -61,14 +63,20 @@ export function simulationOwnerFence(db: Db, timeline: string, leaseMs: number, 
     lock,
     /** The driver retries conflicts for up to two minutes. Start no attempt after the timeout. */
     async transact<T>(fence: number, action: (session: ClientSession) => Promise<T>) {
-      const deadline = performance.now() + ioTimeoutMs
+      const deadline = performance.now() + ioTimeoutMs, before = newest
+      let done = () => {}
+      newest = new Promise<void>(resolve => { done = resolve })
+      let timer: ReturnType<typeof setTimeout> | undefined
+      // A transaction that hangs must not hold up the others for longer than their own time.
+      await Promise.race([before, new Promise(resolve => { timer = setTimeout(resolve, ioTimeoutMs) })])
+      clearTimeout(timer)
       return db.client.withSession(session => session.withTransaction(async () => {
         if (performance.now() > deadline) throw Error('Simulation transaction timed out')
         if (!await lock(fence, session)) throw Error('Stale simulation owner')
         const result = await action(session)
         if (!await records.findOne(live(fence), { session, projection: { _id: 1 } })) throw Error('Simulation lease expired')
         return result
-      }, { ...shipTransaction, maxCommitTimeMS: ioTimeoutMs }))
+      }, { ...shipTransaction, maxCommitTimeMS: ioTimeoutMs })).finally(done)
     },
   }
 }

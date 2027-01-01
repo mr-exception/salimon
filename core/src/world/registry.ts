@@ -49,6 +49,7 @@ const largestSeed = 0xffff_ffff_ffff_ffffn
 const known = /^[A-Za-z0-9:._-]{1,128}$/, hash = /^[a-f0-9]{64}$/
 
 /** What an owner of a universe pins. Two registries with one reference have the same planets and documents. */
+export type RegistryReference = ReturnType<typeof registryReference>
 export function registryReference({ version, revision, bundles }: WorldRegistry) {
   return { revision, digest: sha256(JSON.stringify([version, revision, bundles.map(({ bodyId, starId, regionId, world, motion, environment, station }) =>
     [bodyId, starId, regionId, world.revision, world.digest, motion.digest, environment.revision, environment.digest, station?.revision ?? null, station?.digest ?? null])])) }
@@ -97,6 +98,8 @@ export async function openWorldBundle(bundle: WorldBundle, root = join(__dirname
     flight: await openVesperFlightKernel(worldBytes, motionBytes, digests),
   }
 }
+/** The name of a planet's documents in records. */
+export const worldReference = ({ world, motion }: WorldBundle) => ({ revision: world.revision, worldDigest: world.digest, motionDigest: motion.digest })
 export type OpenedWorld = Awaited<ReturnType<typeof openWorldBundle>>
 
 /** Open every planet of a registry. They share one clock, and no two of them share a body, region, document or place. */

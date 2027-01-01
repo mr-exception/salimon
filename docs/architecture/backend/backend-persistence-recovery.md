@@ -127,13 +127,14 @@ the committed sequence untouched.
 
 **A name proves when it was made.** Core issues each account a [window](../../../core/src/online/operation-window.ts), and an operation ID is that window
 plus a name that the client chooses. The window holds the protocol version, the time of issue on Core's clock and an
-HMAC-SHA-256 over them, the region and the account, under `GAMEPLAY_TRANSFER_KEY` with its own domain. Nothing about it is stored.
+HMAC-SHA-256 over them, the first region of this Core and the account, under `GAMEPLAY_TRANSFER_KEY` with its own domain. Nothing about it is stored.
 
 - For one hour an ID can name a new operation. A connection gets a new window every ten minutes.
 - After that, the same ID only finds the outcome that it already has. Without one the answer is `rejected`, and nothing is written.
   The shortest retention is 24 hours, so an ID is closed at least 23 hours before its record can go. The clocks of Core and
   MongoDB must therefore not differ by that much. Core's clock is qualified by Chrony.
-- A forged window, or one of another account or region, is refused before any durable work.
+- A forged window, or one of another account, is refused before any durable work. One window serves all regions of a Core, and a
+  name that one region decided is never executed in another one.
 - An ID without a window, or of another protocol version, only finds an outcome. So protocol 21 never executes a name from before
   it, and the outcomes of older names stay readable for their time.
 - Changing the key ends pending retries, as before.

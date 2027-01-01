@@ -1,6 +1,6 @@
 import type { ClientSession, Db } from 'mongodb'
 import type { Clock } from '../accounts/lifecycle'
-import { openStarterCatalog, starterWorldPublication } from '../world/catalog'
+import { worldReference, type OpenedWorld } from '../world/registry'
 import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
 import { openCanonicalStarterProvisioning } from './canonical-starter-allocation'
 import type { ProvisioningAdmission, StarterAllocation } from './provisioning'
@@ -12,16 +12,16 @@ interface StarterRegionOwner extends LifecycleAuthority {
 }
 
 /** Use the pinned world publication and starter equipment under the regional owner. */
-export async function openPublishedStarterProvisioning(db: Db, owner: StarterRegionOwner, clock?: Clock) {
-  const { source, world, sites } = await openStarterCatalog()
+export function openPublishedStarterProvisioning(db: Db, { bundle, source, world, sites }: OpenedWorld, owner: StarterRegionOwner, clock?: Clock) {
+  const publication = worldReference(bundle)
   const { regionId, manifest, siteClearanceM, pod, earthDistanceLy } = world.starter
   const planetId = source.arrival.bodyId
   const bySite = new Map(sites.map(({ id, supplies }) => [id, supplies]))
   const qualified = sites.map(site => ({ regionId, siteId: site.id, proofId: site.id + ':v1',
     scout: source.terrain.surfacePointM(site.scout), avatar: source.terrain.surfacePointM(site.avatar),
     pod, clearanceRadiusM: siteClearanceM }))
-  const depletion = outcropDepletion(db, starterWorldPublication, arrivalSiteId(planetId))
-  return openCanonicalStarterProvisioning(db, manifest, { version: 1, world: starterWorldPublication,
+  const depletion = outcropDepletion(db, publication, arrivalSiteId(planetId))
+  return openCanonicalStarterProvisioning(db, manifest, { version: 1, world: publication,
     manifestId: manifest.id, planets: [{ planetId, earthDistanceLy, sites: qualified }] }, {
     authorize: (command, session) => owner.authorize(command, session),
     validateFrame: (frame, tick, session) => owner.validateFrame(frame, tick, session),

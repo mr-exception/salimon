@@ -41,8 +41,11 @@ export interface GameplayAuthority {
     readonly snapshot: VisibleSnapshot
     readonly interest: ReadonlySet<string>
     readonly scanner: ReadonlySet<string>
+    /** The region that the snapshot shows. Ticks and the catalog revision only go on within one. */
+    readonly regionId?: string
   }>
-  onPublished?(listener: () => void): () => void
+  /** `sees` tells which connections the publication concerns. Without it all of them. */
+  onPublished?(listener: (sees?: (connectionId: string) => boolean) => void): () => void
   /** Names the operations of one account for a while. The gateway hands out a new window after `renewMs`. */
   readonly windows?: { issue(accountId: string): string; readonly renewMs: number }
 }
@@ -95,6 +98,7 @@ interface Peer {
   refresh(): Promise<void>
   refreshSession(): Promise<void>
   probe(): void
+  readonly connectionId: string
   /** The order in which connections asked to come in. */
   readonly attempt: number
 }
@@ -192,6 +196,7 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
     let snapshot: Promise<void> | undefined
     let lastSnapshotTick: bigint | undefined
     let catalogRevision: string | undefined
+    let shownRegion: string | undefined
     let windowAt = -Infinity
 
     function renewWindow() {
@@ -292,9 +297,13 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
       if (!current()) return Promise.resolve()
       return snapshot ??= (async () => {
         if (!await authorize()) return
-        const { snapshot: visible, interest, scanner } = await bounded(() => options.authority.observe(connection))
+        const { snapshot: visible, interest, scanner, regionId } = await bounded(() => options.authority.observe(connection))
         if (!await authorize()) return
         const tick = BigInt(visible.tick)
+        if (regionId !== shownRegion) {
+          shownRegion = regionId
+          lastSnapshotTick = catalogRevision = undefined
+        }
         if ((lastSnapshotTick !== undefined && tick < lastSnapshotTick) ||
             (catalogRevision !== undefined && visible.catalogRevision !== catalogRevision)) {
           unavailable({ during: 'observe', cause: 'snapshot_out_of_order', tick: visible.tick, lastTick: String(lastSnapshotTick) })
@@ -311,7 +320,7 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
       })().catch(error => { if (current()) unavailable({ during: 'observe' }, error) }).finally(() => { snapshot = undefined })
     }
 
-    const peer = { attempt, refresh, stop, probe, refreshSession: async () => { await authorize() } }
+    const peer = { attempt, connectionId, refresh, stop, probe, refreshSession: async () => { await authorize() } }
     const replaced = peers.get(accountId)
     peers.set(accountId, peer)
     replaced?.stop(1008, 'Session replaced')
@@ -446,7 +455,7 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
     }
   }
 
-  const publish = () => { for (const peer of peers.values()) void peer.refresh() }
+  const publish = (sees?: (connectionId: string) => boolean) => { for (const peer of peers.values()) if (!sees || sees(peer.connectionId)) void peer.refresh() }
   const unsubscribe = options.authority.onPublished?.(publish)
   const revalidation = setInterval(() => { for (const peer of peers.values()) void peer.refreshSession() }, limits.revalidateMs)
   revalidation.unref()

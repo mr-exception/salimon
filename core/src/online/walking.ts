@@ -18,7 +18,7 @@ type Everything = World & { readonly machines: Machines; readonly loot: OnlineSt
 export interface WalkingGround {
   readonly regionId: string
   readonly planetId: string
-  readonly station: Station
+  readonly station: Station | null
   /** The axes in which people walk, anywhere on the planet. */
   readonly ground: Ground
   /** The point of the ground in a direction from the planet's centre. */
@@ -57,9 +57,9 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
     ({ version: 1, kind: 'planet-fixed', regionId, supportId: planetId, position: surfaceOf(chart, point) })
   const aboard = (supportId: string, [x, z]: Point2, kind: 'ship-local' | 'wreck-local' | 'station-local' = 'ship-local'): LifecycleFrame =>
     ({ version: 1, kind, regionId, supportId, position: [x, 0, z] })
-  const inHall = ({ kind, supportId }: LifecycleFrame) => kind === 'station-local' && supportId === station.id
+  const inHall = ({ kind, supportId }: LifecycleFrame) => kind === 'station-local' && supportId === station?.id
   /** Where a Scout docked with the station is on the deck. */
-  const mooring = (ship: LandedShip | undefined) => ship?.flight?.moored && mooringAt(station, ship.flight.moored.port)
+  const mooring = (ship: LandedShip | undefined) => ship?.flight?.moored && mooringAt(station!, ship.flight.moored.port)
 
   /** Where a frame is on a chart, unless it is too far away for that chart. */
   function groundPoint(world: World, frame: LifecycleFrame, chart: GroundChart): Point2 | undefined {
@@ -218,8 +218,8 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
       if (at) scouts.push({ shipId: wreckId, at, closed: false })
     }
     const beyondGround = ground.beyondWalking(chart, plus(origin, start))
-    const hall = deck && hallSolids(station, deck.ports)
-    const beyond = onShip?.flight ? () => 0 : deck ? beyondHall(station, deck.ports) : (point: Point2) => beyondGround(plus(origin, point))
+    const hall = deck && hallSolids(station!, deck.ports)
+    const beyond = onShip?.flight ? () => 0 : deck ? beyondHall(station!, deck.ports) : (point: Point2) => beyondGround(plus(origin, point))
 
     let next = walk
     let sweeps: readonly Point2[]
@@ -229,7 +229,7 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
       const planTo = ({ shipId, chart: id = '', point }: NonNullable<Walk['destination']>) => {
         const support = shipId === null ? undefined : hullById(world, shipId), base = support && support.shipId !== docked?.shipId ? inFrame(support.frame) : undefined
         const chosen = shipId === null ? ground.chartOf(id) : undefined, spot = chosen && ground.pointOn(chart, ground.directionOf(chosen, point))
-        const goal = deck ? shipId === station.id ? point : support && mooring(support) && outOf(mooring(support)!, point) : spot ? minus(spot, origin) : support && support.shipId === docked?.shipId ? outOf(DOCKED, point) : base && plus(base, point)
+        const goal = deck ? shipId === station!.id ? point : support && mooring(support) && outOf(mooring(support)!, point) : spot ? minus(spot, origin) : support && support.shipId === docked?.shipId ? outOf(DOCKED, point) : base && plus(base, point)
         return goal && planRoute(start, goal, solids, permitted)
       }
       const approach = walk.approach === undefined ? undefined : approachTo(world, avatar, walk.approach, around, scouts, outcropAt)
@@ -257,7 +257,7 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
       const inside = (id: string, point: Point2) => aboard(id, point, Object.hasOwn(world.wrecks, id) ? 'wreck-local' : 'ship-local')
       if (deck) {
         const own = onShip && !crossed ? onShip : undefined
-        moved = own ? inside(own.shipId, into(mooring(own)!, point)) : crossed && !onShip ? inside(crossed.shipId, into(crossed, point)) : aboard(station.id, point, 'station-local')
+        moved = own ? inside(own.shipId, into(mooring(own)!, point)) : crossed && !onShip ? inside(crossed.shipId, into(crossed, point)) : aboard(station!.id, point, 'station-local')
       } else if (docked && crossed) {
         moved = inside(docked.shipId, into(DOCKED, point))
         // The rest of a planned way goes on in the axes of the other ship.
@@ -278,7 +278,7 @@ export function openWalking({ regionId, planetId, station, ground, groundM }: Wa
       const hull = hullOf(world, frame)
       // A ship that docked or left meanwhile ends the walk at the next step.
       if ((chart === DECK) !== !!(mooring(hull) || inHall(frame))) return
-      if (chart === DECK) return { frame: aboard(station.id, [0, 0], 'station-local'), points: waypoints }
+      if (chart === DECK) return { frame: aboard(station!.id, [0, 0], 'station-local'), points: waypoints }
       const axes = ground.chartOf(chart)
       if (!axes) return
       if (!hull?.flight) return { frame: { kind: 'planet-fixed', regionId, supportId: planetId }, chart, points: waypoints }

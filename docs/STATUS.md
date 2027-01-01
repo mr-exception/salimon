@@ -26,6 +26,7 @@ The shipped client is the online game and requires a sign-in ([#1219](https://gi
 
 ## Backend
 
+**Future approved expansion (2027-01-02, not delivered):** [shared universe catalog, simulation and starter-region pool](specifications/universe/universe-catalog-and-starter-pool.md) specifies source ingestion, virtual deterministic catalog/database materialization, ephemeris and 5,000-body prepared neighborhoods with ten ready allocations, plus staff monitoring. The existing bundled four-world rollout below is the implementation baseline; no new worlds, provider integrations or pool are activated by this design.
 The compiled Core serves accounts and the online game when both are configured. That is integrated and tested on test machines. Public registration and a hosted game are **not established** by this record. [Core README](../core/README.md), [B1 validation](../core/B1-validation.md), [architecture](architecture/backend/backend-architecture.md), [persistence](architecture/backend/backend-persistence-recovery.md).
 
 | Phase | Current boundary | Remaining work |

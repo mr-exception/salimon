@@ -1,6 +1,7 @@
 import { canonicalJson, sha256 } from '../canonical'
 import { SOLAR_MOTION } from '../astrometry'
 import { SUN, frame } from '../coordinates'
+import type { EphemerisDocument } from '../ephemeris'
 import { REFERENCE_EPOCH, noDetails, quantity, type BodyKind, type CatalogRecord } from '../records'
 import type { EphemerisReference } from '../store'
 import type { Adapter, Issue } from './adapter'
@@ -22,22 +23,6 @@ const maximumSamples = 20_000
 
 /** From the first to the last day, in barycentric dynamical time. Another step is only for tests and short checks. */
 export interface HorizonsParameters { readonly start: string; readonly stop: string; readonly bodies: readonly string[]; readonly stepHours?: number }
-
-/** Exact places and speeds of one body in metres from the barycentre of the Solar System. Nothing is known outside of these samples. */
-export interface EphemerisDocument {
-  readonly schema: 1
-  readonly kind: 'ephemeris'
-  readonly body: string
-  readonly center: 'solar-system-barycentre'
-  readonly frame: 'icrf'
-  /** Never more than 2 ms from terrestrial time, and used as such. */
-  readonly scale: 'tdb'
-  /** The model of JPL, such as DE441. */
-  readonly model: string
-  readonly startJd: number
-  readonly stepS: number
-  readonly states: readonly (readonly [x: number, y: number, z: number, vx: number, vy: number, vz: number])[]
-}
 
 const entry = (code: string) => {
   const found = inventory.find(([known]) => known === code)

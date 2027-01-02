@@ -161,3 +161,20 @@ npm run import:universe -- run solar-system-2027 --source jpl-horizons-vectors-v
 **Together with observations.** The recipe pins the layers that were there when it was published. Each known system in them replaces the nearest fictional place of its sector, and no fictional system is within 0.1 light-years of one. Nothing is made up within 30 light-years of Earth, where the real stars are almost completely known. What an observation does not say stays unknown. A star that is imported later is added and removes no fictional system, so import the stars before the first release with a recipe.
 
 **Nothing changes later.** Publishing refuses a release that drops or changes the recipe of the active one. A fictional system can be written into a layer. It is then the same record with the same digest as the computed one.
+
+### Motion at any time
+
+[#1550](https://github.com/mr-exception/salimon/issues/1550), in [`ephemeris.ts`](../../../core/src/universe/ephemeris.ts) and [`potential.ts`](../../../core/src/universe/potential.ts). The place and the speed of a body follow from its record and the time alone. Nothing is stored for each tick, and the same time gives the same bits after a restart. The game does not use it yet, and ship flight, gravity and the published planets are unchanged.
+
+| What moves | Model | Accuracy and validity |
+| --- | --- | --- |
+| A system in the galaxy | Its velocity, bent by the pull of the galaxy at its epoch | 1,000 years to both sides. The error is stated with each answer, about 10,000 km after 1,000 years near the Sun, and tests compare it with a numerical integration. |
+| Two stars, planets, moons, small bodies | Ellipses around their parent or common centre (Kepler) | 1,000 years to both sides. For a fictional body this is its definition. Bodies do not disturb each other, and a planet does not move its star. |
+| The Solar System | A cubic between two samples of Horizons | Only inside of the samples |
+| The turn of a body | A constant turn about a fixed axis | 1,000 years to both sides |
+
+- **The galaxy** pulls by model I of [Irrgang et al. (2013)](https://arxiv.org/abs/1211.4353): a bulge, a disc and a dark halo, plus the central black hole. No system goes around the black hole alone. Nearer than 5 parsecs to it the model does not hold, and motion there is unknown. This model has a closed form. Its pull is within 10% of that of McMillan (2017) near the Sun, which the density of stars uses.
+- **Precision.** Whole days and cells are kept apart from their fractions, so a place keeps a few millimetres even after 1,000 years. A way between two bodies adds only the frames that they do not share.
+- **Unknown stays unknown.** A body without an orbit, a measured star without its full velocity at another time than its epoch, and every time outside of the validity give an error and no place. Nobody may take that for free space. Exoplanets have no measured orientation, so they have no place on their way.
+- A fictional system without a velocity, such as those of the published cohort, moves with the average of its neighbourhood. That average is the circular speed of the model. Nothing in the game depended on a velocity before.
+- The four published planets and the station give the same places as the code that the running game uses.

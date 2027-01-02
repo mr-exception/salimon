@@ -1,6 +1,8 @@
 import type { Db } from 'mongodb'
 import { SECTOR_M, sectorCorner, sectorKey, sectorsAround, offsetBetween, type GalacticPosition, type SectorCoordinates } from './coordinates'
 import { fictionalGalaxy, type FictionDefinition, type Slot } from './fiction'
+import { openEphemeris, systemMotion, type EphemerisDocument, type SystemMotion } from './ephemeris'
+import { readArtifact } from './imports/jobs'
 import { recordDigest, type CatalogRecord } from './records'
 import { openRelease, type ActiveRelease, type LayerInput } from './store'
 
@@ -30,13 +32,22 @@ export async function openUniverse(db: Db, reference: Pick<ActiveRelease, 'relea
     return slot ? galaxy!.bodies(slot) : []
   }
 
+  async function system(systemId: string): Promise<CatalogRecord[]> {
+    const stored = await release.system(systemId)
+    if (stored.some(({ id }) => id === systemId)) return stored
+    return (await fictional(systemId)).filter(record => record.systemId === systemId).sort((a, b) => a.id < b.id ? -1 : 1)
+  }
+
   return {
     release,
     /** A system with all its bodies, sorted by name. Empty if there is none. */
-    async system(systemId: string): Promise<CatalogRecord[]> {
-      const stored = await release.system(systemId)
-      if (stored.some(({ id }) => id === systemId)) return stored
-      return (await fictional(systemId)).filter(record => record.systemId === systemId).sort((a, b) => a.id < b.id ? -1 : 1)
+    system,
+    /** How a system and its bodies move, with the measured motion that the release has. Null if there is no such system. */
+    async motion(systemId: string): Promise<SystemMotion | null> {
+      const records = await system(systemId)
+      if (!records.length) return null
+      const references = records.flatMap(({ id }) => release.ephemerides(id))
+      return systemMotion(records, await Promise.all(references.map(async ({ digest }) => openEphemeris(JSON.parse(await readArtifact(db, digest)) as EphemerisDocument))))
     },
     async byId(id: string): Promise<CatalogRecord | null> {
       return await release.byId(id) ?? (await fictional(id)).find(record => record.id === id) ?? null

@@ -26,6 +26,7 @@ const schema = z.object({
   registrations: figure({ total: z.number().int(), days: z.array(z.object({ date: z.iso.date(), count: z.number().int() })).max(90) }),
   characters: figure({ alive: count, dead: count }), connected: readingSchema(z.number().int()).nullable(), ships: figure({ active: count, lost: count }), mail: figure({ pending: count, failed: count }),
   startingSites: figure({ ...sites, available: z.number().int().nullable(), planets: z.array(z.object({ id: z.string(), parentId: z.string(), revision: z.string(), regionId: z.string(), open: z.boolean().nullable(), region: healthStatusSchema.nullable(), ...sites })).max(25), more: z.boolean() }),
+  startPool: figure({ ready: z.number().int(), target: z.number().int().nullable(), prepared: z.number().int(), preparing: z.boolean() }),
   health: z.object({ observedAt: timeSchema, database: healthStatusSchema, simulation: healthStatusSchema, mailWorker: healthStatusSchema, mailEvents: healthStatusSchema }).nullable(),
 })
 
@@ -67,7 +68,7 @@ export default function DashboardPage() {
         {ranges.map(range => <ToggleButton key={range} value={range} sx={{ textTransform: 'none' }}>{range} days</ToggleButton>)}
       </ToggleButtonGroup>
       <EntityDetail path={'dashboard?days=' + days} name="dashboard" schema={schema} everyMs={60_000}>
-        {({ accounts, registrations, characters, connected, ships, mail, startingSites, health }) => (
+        {({ accounts, registrations, characters, connected, ships, mail, startingSites, startPool, health }) => (
           <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 15rem), 1fr))' }}>
             {connected && <Card title="Players in the game">
               <ReadingValue reading={connected}>{value => <Typography component="span" sx={{ display: 'block', mb: 1, fontSize: '1.75rem', fontWeight: 600, lineHeight: 1.2 }}>{quantity(value, '')}</Typography>}</ReadingValue>
@@ -82,6 +83,14 @@ export default function DashboardPage() {
                 <Box key={label} sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, py: 0.25 }}><Typography variant="body2">{label}</Typography><HealthStatus status={status} /></Box>
               ))}
               <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}><Time value={health.observedAt} />. <Link component={RouterLink} to="/system">Details</Link></Typography>
+            </Card>}
+            {startPool && <Card title="Ready starts">
+              <ReadingValue reading={startPool} block>{({ ready, target, prepared, preparing }) => <>
+                {target !== null && !ready && <Alert severity="error" sx={{ mb: 1.5 }}>No start is ready. Nobody can begin a new run.</Alert>}
+                <Typography sx={{ fontSize: '1.75rem', fontWeight: 600, lineHeight: 1.2 }}>{quantity(ready, '')}{target !== null && ` of ${quantity(target, '')}`}</Typography>
+                <Typography variant="body2">{target === null ? 'No Core with the game has kept starts here yet. ' : ''}{quantity(prepared, '')} more on prepared planets that are not open. {preparing ? 'More are being prepared.' : 'Nobody prepares more.'}</Typography>
+                <Link component={RouterLink} to="/universe" variant="body2">Universe</Link>
+              </>}</ReadingValue>
             </Card>}
             {startingSites && <Card title="Starting sites" wide>
               <ReadingValue reading={startingSites} block>{({ published, reserved, unreserved, available, planets, more }) => <>

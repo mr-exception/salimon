@@ -112,7 +112,7 @@ test('the role decides what is offered, and a lost Core does not sign anybody ou
   await page.goto('/mail')
   await expect(page.getByText('Your role does not allow this.')).toBeVisible()
   if (project.name === 'narrow') await page.getByRole('button', { name: 'Open the menu' }).click()
-  await expect(page.getByRole('navigation').getByRole('link')).toHaveCount(7)
+  await expect(page.getByRole('navigation').getByRole('link')).toHaveCount(8)
   await expect(page.getByRole('navigation').getByText('Operations')).toHaveCount(0)
   await page.unroute(core + '/api/v1/admin/auth/me')
 

@@ -21,6 +21,13 @@ const StasisPodPage = lazy(() => import('@/pages/stasis-pod'))
 const CelestialBodiesPage = lazy(() => import('@/pages/celestial-bodies'))
 const CelestialBodyPage = lazy(() => import('@/pages/celestial-body'))
 const WorldPublicationsPage = lazy(() => import('@/pages/world-publications'))
+const UniversePage = lazy(() => import('@/pages/universe'))
+const UniverseImportsPage = lazy(() => import('@/pages/universe-imports'))
+const UniverseQuarantinePage = lazy(() => import('@/pages/universe-quarantine'))
+const UniverseBodiesPage = lazy(() => import('@/pages/universe-bodies'))
+const UniverseBodyPage = lazy(() => import('@/pages/universe-body'))
+const UniversePlanetsPage = lazy(() => import('@/pages/universe-planets'))
+const UniversePreparationsPage = lazy(() => import('@/pages/universe-preparations'))
 const SystemPage = lazy(() => import('@/pages/system'))
 const MailPage = lazy(() => import('@/pages/mail'))
 const AuditPage = lazy(() => import('@/pages/audit-logs'))
@@ -30,7 +37,7 @@ const NotFoundPage = lazy(() => import('@/pages/not-found'))
 
 const pages: Record<SectionPath, ReactNode> = {
   '/': <DashboardPage />, '/accounts': <AccountsPage />, '/characters': <CharactersPage />, '/ships': <ShipsPage />, '/inventories': <InventoriesPage />,
-  '/stasis-pods': <StasisPodsPage />, '/celestial-bodies': <CelestialBodiesPage />, '/system': <SystemPage />, '/mail': <MailPage />, '/audit-logs': <AuditPage />, '/staff': <StaffPage />,
+  '/stasis-pods': <StasisPodsPage />, '/celestial-bodies': <CelestialBodiesPage />, '/universe': <UniversePage />, '/system': <SystemPage />, '/mail': <MailPage />, '/audit-logs': <AuditPage />, '/staff': <StaffPage />,
 }
 
 /** A page that breaks leaves the frame and the menu usable. */
@@ -52,6 +59,12 @@ export const routes: RouteObject[] = [{
       { path: '/stasis-pods/:id', element: <Allowed permission="pods.read" title="Stasis Pod"><StasisPodPage /></Allowed> },
       { path: '/celestial-bodies/:id', element: <Allowed permission="world.read" title="Celestial body"><CelestialBodyPage /></Allowed> },
       { path: '/world-publications', element: <Allowed permission="world.read" title="World publications"><WorldPublicationsPage /></Allowed> },
+      { path: '/universe/imports', element: <Allowed permission="world.read" title="Imports"><UniverseImportsPage /></Allowed> },
+      { path: '/universe/quarantine', element: <Allowed permission="world.read" title="Records set aside"><UniverseQuarantinePage /></Allowed> },
+      { path: '/universe/bodies', element: <Allowed permission="world.read" title="Bodies of the universe"><UniverseBodiesPage /></Allowed> },
+      { path: '/universe/bodies/:id', element: <Allowed permission="world.read" title="Body of the universe"><UniverseBodyPage /></Allowed> },
+      { path: '/universe/planets', element: <Allowed permission="world.read" title="Prepared planets"><UniversePlanetsPage /></Allowed> },
+      { path: '/universe/preparations', element: <Allowed permission="world.read" title="Preparations"><UniversePreparationsPage /></Allowed> },
       { path: '*', element: <NotFoundPage /> },
     ],
   }],

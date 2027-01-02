@@ -64,12 +64,15 @@ function seedsOf(worldBytes: string) {
   return { terrain: BigInt(terrain), resources: BigInt(resources) }
 }
 
+/** Where the documents are: a folder, or a reader by file name. Their digests are checked either way. */
+export type DocumentSource = string | ((file: string) => Promise<string>)
+
 /** Open and verify all documents of one planet. Anything missing, changed or unfitting throws. */
-export async function openWorldBundle(bundle: WorldBundle, root = join(__dirname, 'publications')) {
+export async function openWorldBundle(bundle: WorldBundle, root: DocumentSource = join(__dirname, 'publications')) {
   const { bodyId, starId, regionId } = bundle
   const read = (file: string) => {
     if (!/^[a-z0-9-]+\.json$/.test(file)) throw Error('Invalid publication file')
-    return readFile(join(root, file), 'utf8')
+    return typeof root === 'string' ? readFile(join(root, file), 'utf8') : root(file)
   }
   async function supplement<Publication extends { readonly revision: string; readonly bodyId: string }>({ file, digest, revision }: PinnedDocument) {
     const bytes = await read(file)
@@ -103,7 +106,7 @@ export const worldReference = ({ world, motion }: WorldBundle) => ({ revision: w
 export type OpenedWorld = Awaited<ReturnType<typeof openWorldBundle>>
 
 /** Open every planet of a registry. They share one clock, and no two of them share a body, region, document or place. */
-export async function openWorldRegistry(registry: WorldRegistry, root?: string) {
+export async function openWorldRegistry(registry: WorldRegistry, root?: DocumentSource) {
   const { version, revision, bundles } = registry
   if (version !== 1 || !known.test(revision) || !bundles.length) throw Error('Unsupported world registry')
   const unique = (kind: string, ids: readonly string[]) => {

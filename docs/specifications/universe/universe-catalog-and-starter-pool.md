@@ -199,3 +199,27 @@ Measured with `npm run measure:universe` on four shared cores of an Intel Xeon a
 | Systems dropped from memory | 794 | 0 |
 
 The database held 113 KB, because computed bodies are not stored. This is one development machine and no promise for production.
+
+### Prepared regions and new starting planets
+
+[#1552](https://github.com/mr-exception/salimon/issues/1552), in [`neighborhoods.ts`](../../../core/src/universe/neighborhoods.ts) and [`starting-world.ts`](../../../core/src/world/starting-world.ts). Core can prepare a new starting planet with the 5,000 bodies around it. Prepared does not mean open: no player can begin there, and the published planets and their 64 sites stay as they are.
+
+**The region.** It holds exactly the 5,000 bodies nearest to the planet at the reference epoch, whole systems first. Stars, planets, moons and individual small bodies count. Systems as such do not. The search begins at 20 light-years and grows to at most 40. If there are still too few, preparing fails with the number that it found, and nothing fills the gap. Each body is stored once under the digest of its record, so regions that overlap share them. A region names the digests of all its bodies and the release that they come from, and opening it checks every one.
+
+**The planet.** Candidates come from sectors between 40 and 75 light-years from Earth, in an order that the recipe fixes, and at most one from each system.
+
+- It is a fictional rocky planet of the recipe with the size and pull of the four approved planets: a radius of 2,700 to 4,400 km and 4.2 to 6.1 m/s². It is not warmer than 330 K. These bounds keep to what was approved and are no new balance.
+- It stays between 40 and 75 light-years from Earth for the next hundred years, with both orbits counted.
+- The ground around the sites, the 16 sites, the outcrops, the conditions and the equipment are those of the first planet under new names. The template writes the three approved planets again byte for byte.
+- Size, mass, both seeds, period and plane of the orbit are those of the recipe. The published motion is a circle that begins where the planet is at the epoch, and the planet does not turn. The game has no other motion today. So the published record replaces the computed one in the release that opens the planet.
+
+**Checks.** The documents pass everything that an approved planet has to pass: pinned digests, distance, level ground, footprints, walks to the own resources and safe conditions. Then the approved Scout takes off, orbits and lands, also with 5% weaker engines, on less than its starting charge. The pod has to last ten days, and lasts sixty. A planet that fails is remembered and never tried again. Current obstacles are checked when somebody begins there.
+
+| Collection | Holds |
+| --- | --- |
+| `universe_bodies` | Bodies of prepared regions under their digests |
+| `universe_neighborhoods` | Regions |
+| `universe_starting_worlds` | Prepared planets with their documents, results and region |
+| `universe_refused_planets` | Planets that failed, with the reason |
+
+Measured on one core of an Intel Xeon at 2.3 GHz with a local MongoDB: eleven planets in 48 s, of which one failed its landing. Each took 1.3 to 9 s, mostly for the flights. Ten regions of 5,000 bodies have 42,808 different ones, which take 20 MB and 6.5 MB for their indexes. The process used 264 MB of memory.

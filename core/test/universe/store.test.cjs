@@ -8,6 +8,10 @@ const { activeRelease, applyUniverseIndexes, openRelease, universePublisher } = 
 const { distanceBetween, sectorsAround } = require('../../dist/universe/coordinates')
 const { fictionDefinition, fictionRecipe } = require('../../dist/universe/fiction')
 const { openUniverse } = require('../../dist/universe/universe')
+const { applyNeighborhoodIndexes, neighborhoodStore, resolveNeighborhood } = require('../../dist/universe/neighborhoods')
+const { REFERENCE_EPOCH } = require('../../dist/universe/records')
+const { universeResolver } = require('../../dist/universe/spatial')
+const { candidates } = require('./galaxy-fixture.cjs')
 const { canonicalDigest } = require('../../dist/universe/canonical')
 
 async function database(t) {
@@ -185,4 +189,39 @@ test('a release with a recipe resolves every body, and writing one down changes 
   // Neither another recipe nor none can take its place.
   for (const other of [null, fictionRecipe({ ...recipe.definition, seed: '2' })]) await assert.rejects(publisher.publish({ ...v2, id: 'universe-v4', recipe: other }), /must keep the published recipe/)
   await assert.rejects(publisher.publish({ ...v2, id: 'universe-v4' }), /must keep the published body/)
+})
+
+test('prepared regions share their bodies, and a prepared planet waits without touching the game', async t => {
+  const { db, publisher } = await database(t)
+  await applyNeighborhoodIndexes(db)
+  await publishBaseline(db)
+  const { manifest } = await db.collection('universe_releases').findOne({ _id: 'universe-v1' })
+  await publisher.publish({ ...manifest, id: 'universe-v2', recipe: fictionRecipe(fictionDefinition(manifest.layers)) })
+  const resolver = universeResolver(await openUniverse(db, await publisher.activate('universe-v2', 'universe-v1'))), store = neighborhoodStore(db), target = { bodies: 1200, radiusLy: 10, mostLy: 20 }
+  const outside = async () => (await db.listCollections().toArray()).map(({ name }) => name).filter(name => !name.startsWith('universe_'))
+  const first = await store.prepareStartingWorld(resolver, candidates[1], { target }), again = await store.prepareStartingWorld(resolver, candidates[1], { target })
+  assert.deepEqual(again, first)
+  assert.deepEqual(await outside(), [])
+  const { neighborhood, records } = await store.openNeighborhood(first.neighborhood), planet = records.find(({ id }) => id === candidates[1])
+  assert.deepEqual([records.length, planet, planet.orbit.basis, planet.documents.length, planet.rotation], [1200, first.record, 'authored', 3, undefined])
+  assert.deepEqual([...await store.known([candidates[0], candidates[1]])], [candidates[1]])
+
+  // The test flight of this planet does not end on the ground, so nobody can begin there.
+  const never = 'salimon-fiction:mw1.3513_2_6.s0000.p01'
+  await assert.rejects(store.prepareStartingWorld(resolver, never, { target }), /does not land again/)
+  assert.deepEqual([[...await store.known([never])], await db.collection('universe_starting_worlds').countDocuments()], [[never], 1])
+
+  // A region around a neighbour has most of the same bodies, and stores only the others.
+  const other = (await resolver.systemsNear((await resolver.motion(planet.systemId)).galactic(REFERENCE_EPOCH).position, 1e17, REFERENCE_EPOCH)).systems[1].id, count = () => db.collection('universe_bodies').countDocuments(), before = await count()
+  const second = await resolveNeighborhood(resolver, other + '.a', target), known = new Set(neighborhood.bodies.map(([, digest]) => digest)), fresh = second.neighborhood.bodies.filter(([, digest]) => !known.has(digest)).length
+  await store.saveNeighborhood(second)
+  assert.equal(await count(), before + fresh)
+  assert.ok(fresh < 900)
+
+  const [id, digest] = neighborhood.bodies[700]
+  await db.collection('universe_bodies').updateOne({ _id: digest }, { $set: { 'record.quantities.massKg.value': 1 } })
+  await assert.rejects(store.openNeighborhood(first.neighborhood), new RegExp('missing or changed: ' + id.replaceAll('.', '\\.')))
+  await db.collection('universe_bodies').deleteOne({ _id: digest })
+  await assert.rejects(store.openNeighborhood(first.neighborhood), /missing or changed/)
+  await assert.rejects(store.prepareStartingWorld(resolver, candidates[1].replace('.p02', '.p01'), { target }), /cannot have a starting zone/)
 })

@@ -14,7 +14,7 @@ test('a member sets up access, reloads, signs out and comes back to the same add
   // Not even the file of the page is loaded.
   expect(files.filter(url => /dashboard/.test(url))).toEqual([])
   await picture(page, 'sign-in')
-  const { name, key, codes } = await enroll(page, 'super-admin')
+  const { name, key, used, codes } = await enroll(page, 'super-admin')
   // The session exists already. Going to a password manager and back must not take the codes away.
   await comeBack(page)
   await page.waitForTimeout(300)
@@ -41,7 +41,7 @@ test('a member sets up access, reloads, signs out and comes back to the same add
 
   await firstStep(page, name)
   await expect(heading(page)).toHaveText('Second step')
-  await page.getByLabel('Code from the app').fill(codeOf(key))
+  await page.getByLabel('Code from the app').fill(used)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('alert')).toContainText('This code was not accepted')
   await picture(page, 'refused')

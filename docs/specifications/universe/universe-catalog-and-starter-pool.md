@@ -68,7 +68,7 @@ What is built, in the order of the issues. Anything that is not listed here is n
 
 ### Catalog storage
 
-[#1546](https://github.com/mr-exception/salimon/issues/1546), in [`core/src/universe`](../../../core/src/universe/store.ts). The game does not read it yet.
+[#1546](https://github.com/mr-exception/salimon/issues/1546), in [`core/src/universe`](../../../core/src/universe/store.ts). The game reads it only to prepare and open planets. What runs comes from the documents of each planet.
 
 **Places.** The frame `galactocentric-v1` is the published one of the [awakening worlds](canonical-planet-generation.md#u10-generation-recipe-boundary-411): metres, the origin at the galactic centre, the first axis towards the published place of the Sun 8.2 kpc away, the third one towards the galactic north pole. A place is a cell of 2⁴⁰ m in whole numbers and an offset inside it, which keeps about 0.1 mm everywhere. Epochs are terrestrial time as in the published motions. A sector is a fixed cube of 2¹⁶ cells, about 7.6 light-years. It only sorts records by where they were at their epoch.
 
@@ -144,7 +144,7 @@ npm run import:universe -- run solar-system-2027 --source jpl-horizons-vectors-v
 
 ### Fictional systems
 
-[#1549](https://github.com/mr-exception/salimon/issues/1549), in [`fiction.ts`](../../../core/src/universe/fiction.ts) and [`universe.ts`](../../../core/src/universe/universe.ts). A release can name one recipe. The recipe describes every system that no layer has, and a body is computed only when somebody asks for it. No release with a recipe is active, and the game does not use it yet.
+[#1549](https://github.com/mr-exception/salimon/issues/1549), in [`fiction.ts`](../../../core/src/universe/fiction.ts) and [`universe.ts`](../../../core/src/universe/universe.ts). A release can name one recipe. The recipe describes every system that no layer has, and a body is computed only when somebody asks for it. No release with a recipe is active until an owner makes one. Prepared planets come from it.
 
 **Names and seeds.** A sector has numbered places for systems, and a system has numbered bodies, as in `salimon-fiction:mw1.3509_0_-1.s0002.p01`. The name says where the system was born and never changes. Each value of each body comes from a SHA-256 hash of the seed, the name and the field. So the answer does not depend on who asks, in what order, in which process, or on any other value. Values are rounded to twelve digits. Tests pin the digest of the recipe and of a sample of bodies.
 
@@ -296,3 +296,34 @@ Numbers are only those of written records. How many bodies the recipe describes 
 ### Staff pages
 
 [#1556](https://github.com/mr-exception/salimon/issues/1556), in [`pages/universe`](../../../backoffice/src/pages/universe/index.tsx) of the Backoffice. An overview shows the active release with its layers and credits, each source with its last success and failure, the written bodies, the starts and the preparer. Lists show imports, records that were set aside, bodies, prepared planets and preparations. The dashboard has the ready starts. The pages cannot change anything.
+
+### The whole way
+
+[#1557](https://github.com/mr-exception/salimon/issues/1557), in [`qualify-universe.cjs`](../../../core/scripts/qualify-universe.cjs). `npm run qualify:universe` takes a new database and the compiled Core through everything above and stops at the first rule that does not hold. The same run with one planet is part of Core's tests. The [hosting guide](../../architecture/backend/private-launch-hosting.md#open-a-prepared-planet) has the steps for the owner.
+
+What it checks: an import of stars through an outage of the source while four players walk, the release with a recipe, planets with exactly 5,000 different bodies around each, new runs at the same time and each asked twice, `kill -9` while runs begin, all 64 sites used, a clear answer without a start, the next planet opened, the same request working then, the way back to the first release and forward, and the check of a backup. After each step every run has one Scout, one pod and one site of its own, and the pool knows exactly these runs. No player hears of a planet that is only prepared, or of the catalog.
+
+Other tests have the parts that need more play: a new run after a death in [`starting-planets.test.cjs`](../../../core/test/online/starting-planets.test.cjs), flights and transfers between four planets through kills in [`readiness-planets.test.cjs`](../../../core/test/online/readiness-planets.test.cjs), changed science in [`imports.test.cjs`](../../../core/test/universe/imports.test.cjs), and the game and the Backoffice in a browser.
+
+Measured on 2027-01-02 on 4 shared cores of an Intel Xeon at 2.3 GHz with a local MongoDB, Node.js 22.24, five regions at most, and ten planets prepared two at a time. The stars are 15 recorded rows of Gaia, and the clock of the import is made up, so each run gets the same release and planets.
+
+| | Four planets alone | With the import and ten preparations |
+| --- | --- | --- |
+| Answer to a step, median / 95% / 99% | 10.3 / 11.1 / 11.4 ms | 10.9 / 12.5 / 14.3 ms |
+| Ticks in a second, the fewest | 59.9 | 59.9 |
+| Oldest checkpoint seen | 4.5 s | 4.5 s |
+| Slowest write of a checkpoint | 151 ms | 181 ms |
+| Memory of Core | 182 MB, 207 MB at most | 302 MB, 328 MB at most |
+
+| | |
+| --- | --- |
+| Prepare a planet | 22 s in the middle and 51 s at most, with two at a time. All ten took 126 s. Most of it is the test flight of the Scout, which depends on the planet |
+| 16 new runs at the same time | 472 ms in the middle, 797 ms at most. One after the other a run takes [71 ms](#new-runs-from-the-pool) |
+| Ten starts ready again after these | At once, with the last of them |
+| Everybody plays again after `kill -9` | 2.5 s, with a stop of 120 s to catch up |
+| Bodies of 13 regions | 65,000 in the regions, 51,128 stored, because regions near each other share them |
+| Database | 80 MB for the universe, 33 MB on disk, with 11.5 MB of indexes. 1.7 MB for the game |
+
+Limits of these numbers: four walking players and no flights meanwhile, one machine that others share, and no network. Sixteen runs are too few for a 99% figure. With [four full planets](../../architecture/backend/private-launch-hosting.md#open-more-planets) one core was 78% busy without any preparing.
+
+**Not done.** No import ran against the live sources, only against recorded answers. Nobody approved the use of their data in public, and the client shows no credit for it. Nothing was measured on the server of the game. Each of these needs the owner.

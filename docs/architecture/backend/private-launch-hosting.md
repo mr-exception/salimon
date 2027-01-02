@@ -311,15 +311,48 @@ Limits to know before:
 
 ### Open a prepared planet
 
-Core can prepare further planets, each with 16 sites. They are checked by the program but not approved by a person, so look at each one on a copy first. Opening one is your decision.
+Core can prepare further planets, each with 16 sites. They are checked by the program but not approved by a person, so look at each one on a copy first. Opening one is your decision. Before you start, decide whether real stars should be in the galaxy, because that order cannot be changed later: [Import real stars and planets](#import-real-stars-and-planets).
 
-1. Once, with the migrations done: run `npm run release:universe -- <name>` in `core`. It gives the universe catalog its recipe for fictional planets. Import real stars before, because the recipe never changes afterwards.
+1. Once, with the migrations done: run `npm run release:universe -- <name>` in `core`. It gives the universe catalog its recipe for fictional planets, which never changes afterwards.
 2. Set `"starterPool": {"prepared": 10}` in `GAMEPLAY_SETTINGS` and restart. Core prepares the planets beside the game and logs `core.starter_preparer_failed` if it cannot.
 3. Run `node dist/world/migrate-planets.js prepared`. It lists the region and body of each planet that is ready.
 4. Stop Core, make a backup and check it. Then run `node dist/world/migrate-planets.js open <region>`.
 5. Raise `simulation.regions` by one and add the region to `startingRegions`. Start Core.
 
 `close <region>` takes the planet away while nobody has begun there. An older Core refuses a database with such a planet. Clients get what they need from Core, but need a build with [#1554](https://github.com/mr-exception/salimon/issues/1554).
+
+| `starterPool` | Meaning | Start with |
+| --- | --- | --- |
+| `open` | Starts that Core keeps ready on planets that run | Nothing. It is 10 |
+| `prepared` | Starts on planets that nobody opened, each on a planet of its own | `10`, or a few on a small server. `0` turns the preparing off |
+| `concurrent` | Planets that are prepared at the same time | Nothing. It is 1 |
+
+The preparer is one thread of low priority with at most 512 MB. Its caches hold 20,000 records and 20,000 sectors. These two are fixed in the program. Watch **Universe** in the Backoffice: how many starts are ready, whether the preparer runs, and its last problem.
+
+| To go back | What to do |
+| --- | --- |
+| Stop preparing | Set `prepared` to `0` and restart. Planets that are ready stay |
+| Take an opened planet away, nobody began there | Stop Core and run `node dist/world/migrate-planets.js close <region>`. Lower `simulation.regions` and take the region out of `startingRegions` |
+| Take it away after somebody began there | Only a [restore](backup-and-restore.md#restore-for-real) of the backup of step 4. All play since then is lost. To stop new runs there, take it out of `startingRegions` |
+| Use an earlier release of the catalog | It changes no planet that runs and no run. Prepared starts of the later release become invalid and are prepared again. There is no command for it, because nothing needs it in normal operation |
+| Deploy an older Core | Take opened planets away and remove `starterPool` from the settings first |
+
+### Import real stars and planets
+
+This is optional, and the game never waits for it. Without it the catalog has the published planets and the recipe. These steps were tested with recorded answers of the sources. **Nobody has qualified a full import from the live sources yet, and nothing here approves the use of their data.** Do this first on a copy.
+
+1. Read the terms and the required credits of [each source](../../specifications/universe/universe-catalog-and-starter-pool.md#2-scientific-source-ingestion-and-fictional-completion). The Backoffice shows them with each layer, but the client does not show any credit yet. Decide whether that is enough before players see such data.
+2. Use a machine that reaches `gea.esac.esa.int`, `exoplanetarchive.ipac.caltech.edu` and `ssd.jpl.nasa.gov` by HTTPS and the database. Core itself needs none of them.
+3. Begin with a small request, such as the stars within 10 parsecs: `npm run import:universe -- run nearby-v1 --source gaia-dr3-stars-v1 --parameters '{"minimumParallaxMas":100}'`. It can be stopped at any time. The same command goes on. `status`, `retry` and `cancel` take the same name.
+4. Look at **Imports** and **Records set aside** in the Backoffice. A record without a usable distance is set aside and not guessed. A new value for a body that is already published is only a proposal and changes nothing. Import the Solar System now as well.
+5. Publish them: `npm run release:universe -- <name> nearby-v1 <other layers>`. Only this makes them active. The first such release also fixes the recipe for the rest of the galaxy, which keeps its invented systems away from the stars that are in it. A star that comes later is added beside them.
+6. Import the planets of other stars now, because each of them joins a star of the active release. Then publish again under another name.
+
+If a source is down, the import waits longer and longer and ends as `failed` after eight tries. Nothing active changes, and planets are still prepared from what is there.
+
+### Check the whole way
+
+`npm run build && npm run qualify:universe` in `core` does all of it in about three minutes on a disposable database of the [local MongoDB](../../../core/README.md): an import through an outage, ten planets with 5,000 bodies each, new runs at the same time, `kill -9`, all 64 sites used, the next planet opened, and the check of a backup. Run it on a machine like your server and compare with the [measured numbers](../../specifications/universe/universe-catalog-and-starter-pool.md#the-whole-way). It tells nothing about the live sources, the network or a server under other load.
 
 ## Watch a running Core
 

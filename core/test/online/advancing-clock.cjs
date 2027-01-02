@@ -1,6 +1,7 @@
 /** Preloaded into the compiled Core by the readiness check, so that a long walk or flight takes seconds.
  * It moves the wall and monotonic clocks together. Core still simulates every tick in between. */
 const { renameSync, writeFileSync } = require('node:fs')
+const { isMainThread } = require('node:worker_threads')
 
 const RealDate = Date
 const realNow = Date.now, realHrtime = process.hrtime.bigint
@@ -20,7 +21,8 @@ function share() {
   renameSync(file + '.next', file)
 }
 share()
-process.on('message', ({ advanceMs }) => {
+// The planets are prepared in a thread, which has no such channel and needs no moving clock.
+if (isMainThread) process.on('message', ({ advanceMs }) => {
   // Small steps stay inside Core's clock uncertainty and gap limits.
   const until = offsetMs + advanceMs
   const timer = setInterval(() => {
@@ -31,4 +33,4 @@ process.on('message', ({ advanceMs }) => {
     process.send({ offsetMs })
   }, everyMs)
 })
-process.channel.unref()
+if (isMainThread) process.channel.unref()

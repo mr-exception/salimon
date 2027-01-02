@@ -292,3 +292,7 @@ Measured on 4 shared cores of an Intel Xeon at 2.3 GHz with a local MongoDB, fou
 [#1555](https://github.com/mr-exception/salimon/issues/1555), in [`universe.ts`](../../../core/src/admin/universe.ts). The [Backoffice contract](../../architecture/backend/backoffice.md#the-universe) has the routes, their permissions and what they never return. They read the active release, the jobs, the quarantine, the prepared planets and the pool, with a limit of time for each read and an index for each list. Nothing of the game waits for them.
 
 Numbers are only those of written records. How many bodies the recipe describes is not known and is not shown. The preparer also writes the counts of its caches into its state, whenever it finishes a round.
+
+### Staff pages
+
+[#1556](https://github.com/mr-exception/salimon/issues/1556), in [`pages/universe`](../../../backoffice/src/pages/universe/index.tsx) of the Backoffice. An overview shows the active release with its layers and credits, each source with its last success and failure, the written bodies, the starts and the preparer. Lists show imports, records that were set aside, bodies, prepared planets and preparations. The dashboard has the ready starts. The pages cannot change anything.

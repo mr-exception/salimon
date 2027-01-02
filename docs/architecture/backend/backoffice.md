@@ -155,6 +155,7 @@ repeatable, and never by dropping or changing one. An older Core ignores them, s
 - `universe/imports` takes `status` (`waiting`, `staged`, `failed`, `cancelled`) and `source`. `universe/quarantine` takes `job` and `outcome` (`unplaced`, `quarantined`, `proposal`). `universe/preparations` takes `state`. `universe/planets` takes `id`, the start of an ID, and has for each prepared planet its starts by state and the region around it.
 - `universe/bodies` takes `kind`, `system` and `id`, the start of an ID. It has only written bodies of the active release. `universe/bodies/:id` compares the record with its digest first and answers 503 if they differ. Each value has its basis, origin and interval.
 - The lists are sorted by `id` and come in pages without a total. Their indexes come with `migrate:admin`. Until it ran, the parts that need them are `unavailable`.
+- The [pages](../../../backoffice/README.md) are `Universe` with its parts and one list for each route ([#1556](https://github.com/mr-exception/salimon/issues/1556)). They say who wrote or observed a body in words, never only by a color, and show a missing value as missing. The summary reads again each minute while it is visible. There is no history of these numbers, so there is no chart of them.
 - `celestial-bodies` and `world-publications` stay as they are: the planets that the game runs, with the documents in Core's image.
 
 ### Accounts and their sessions

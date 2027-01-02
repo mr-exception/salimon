@@ -11,6 +11,7 @@ export const sectionGroups = [
     { path: '/inventories', title: 'Inventories', permission: 'inventories.read' },
     { path: '/stasis-pods', title: 'Stasis Pods', permission: 'pods.read' },
     { path: '/celestial-bodies', title: 'Celestial bodies', permission: 'world.read' },
+    { path: '/universe', title: 'Universe', permission: 'world.read' },
   ] },
   { title: 'Operations', sections: [
     { path: '/system', title: 'System health', permission: 'system.read' },

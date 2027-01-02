@@ -14,7 +14,7 @@ test('every section opens from the menu, by its address and after a reload', asy
   const menu = page.getByRole('navigation', { name: 'Main' })
   const openMenu = async () => { if (project.name === 'narrow') await page.getByRole('button', { name: 'Open the menu' }).click() }
   await openMenu()
-  await expect(menu.getByRole('link')).toHaveText(['Dashboard', 'Accounts', 'Characters', 'Ships', 'Inventories', 'Stasis Pods', 'Celestial bodies', 'System health', 'Mail', 'Audit log'])
+  await expect(menu.getByRole('link')).toHaveText(['Dashboard', 'Accounts', 'Characters', 'Ships', 'Inventories', 'Stasis Pods', 'Celestial bodies', 'Universe', 'System health', 'Mail', 'Audit log'])
   await menu.getByRole('link', { name: 'Stasis Pods' }).click()
   await expect(page).toHaveURL('/stasis-pods')
   const heading = page.getByRole('heading', { level: 1 })

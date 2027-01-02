@@ -223,3 +223,46 @@ The database held 113 KB, because computed bodies are not stored. This is one de
 | `universe_refused_planets` | Planets that failed, with the reason |
 
 Measured on one core of an Intel Xeon at 2.3 GHz with a local MongoDB: eleven planets in 48 s, of which one failed its landing. Each took 1.3 to 9 s, mostly for the flights. Ten regions of 5,000 bodies have 42,808 different ones, which take 20 MB and 6.5 MB for their indexes. The process used 264 MB of memory.
+
+### Pool of ready starts
+
+[#1553](https://github.com/mr-exception/salimon/issues/1553), in [`pool.ts`](../../../core/src/universe/pool.ts), [`preparer.ts`](../../../core/src/universe/preparer.ts) and [`preparer-thread.ts`](../../../core/src/universe/preparer-thread.ts). Core can keep starts ready before anybody asks for one. A start is one site of one planet, and it is named like the lifelong reservation of that site, so no site can be in the pool twice.
+
+**Two numbers that are never mixed.**
+
+| Start | Where | Default | Who fills it |
+| --- | --- | --- | --- |
+| `open` | In a region that runs. A new run can take it at once | 10 | The process that runs the universe, with a few short queries |
+| `prepared` | On a planet that is checked but not opened. Nobody can begin there | 0, which turns it off | The preparer, beside the game |
+
+`GAMEPLAY_SETTINGS.starterPool` sets both, and how many planets are prepared at the same time. Ten prepared starts are on ten different planets. Opening a planet stays a decision of the owner. Nothing that is prepared creates a character, a ship or a running region.
+
+**States.** A start is `ready`, `claimed` or `invalid`. It is pinned to the documents of its planet, its prepared region and the release that it was checked with.
+
+- A claim belongs to the transaction that creates the run. Two claims of one start cannot both succeed. A claimed start stays as it is for good, and its site never returns, also after a death.
+- A start becomes `invalid` if its site was used before, its documents or region are gone or have changed, a new release describes the planet differently, its region no longer runs, or somebody could not use it. Another one takes its place. Only a start that was blocked or lay in a closed region can become ready again, after the same checks.
+
+**Preparing.** One preparer per database holds a lease that is renewed and numbered. Each of its writes is in one transaction with that number, so an older one can write nothing once another has taken over. Every planet has one lasting entry with its state, tries and reason: `preparing`, `waiting`, `ready` or `failed`. An error waits 5 seconds and then twice as long each time, up to an hour, and after eight tries the planet is given up. Meanwhile it keeps its turn, so a disturbance does not use up one planet after the other. A planet that fails a check is given up at once.
+
+After a start, a takeover or a new release the preparer trusts nothing. It puts aside what was half done, opens the documents of every prepared start again and counts the bodies of its region before it goes on. Without a release with a recipe it only waits. It asks no provider, so an outage of one changes nothing. It works in its own thread with low priority, its own connections and at most 512 MB of heap. If it dies, the game goes on and it starts again after 30 seconds.
+
+| Collection | Holds |
+| --- | --- |
+| `universe_starter_places` | Starts with their state, pins and claim |
+| `universe_starter_preparations` | One entry for each planet that was tried |
+| `universe_starter_preparer` | Lease, number and state of the preparer |
+| `universe_starter_targets` | How many open starts Core keeps, and where |
+
+Measured with `npm run measure:pool` on 4 shared cores of an Intel Xeon at 2.3 GHz with a local MongoDB and one walking player, while ten planets with 5,000 bodies each were prepared at the same time. They took 29 s together.
+
+| | Alone | Beside ten preparations |
+| --- | --- | --- |
+| Answer to a step, median / 95% / 99% | 10.4 / 11.1 / 11.5 ms | 10.7 / 11.6 / 12.5 ms |
+| Oldest checkpoint | 5.0 s | 5.0 s |
+| Slowest write of a checkpoint | 22 ms | 27 ms |
+| Ticks behind | 0 | 0 |
+| Memory of the process | 167 MB | 369 MB |
+
+This is one small test world on one machine, and no promise for production. A host with a single core was not measured.
+
+Registration does not use the pool yet. That is [#1554](https://github.com/mr-exception/salimon/issues/1554).

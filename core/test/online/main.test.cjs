@@ -16,6 +16,12 @@ test('live gameplay stays off by default and rejects incomplete activation', () 
   // Where new runs begin is optional. Without it only the first planet is open.
   const opened = { ...settings, startingRegions: ['starter-s000007', 'starter-s000006-p01'] }
   assert.deepEqual(loadGameplayRuntimeConfig({ ...enabled, GAMEPLAY_SETTINGS: JSON.stringify(opened) }).settings, opened)
+  // So is the pool of starts. Without it no planet is prepared ahead.
+  const pool = { ...settings, starterPool: { prepared: 10, concurrent: 2 } }
+  assert.deepEqual(loadGameplayRuntimeConfig({ ...enabled, GAMEPLAY_SETTINGS: JSON.stringify(pool) }).settings, pool)
+  for (const starterPool of [[], null, 10, { ready: 10 }, { prepared: -1 }, { prepared: 1000 }, { open: 0 }, { concurrent: 0 }, { prepared: 1.5 }]) {
+    assert.throws(() => loadGameplayRuntimeConfig({ ...enabled, GAMEPLAY_SETTINGS: JSON.stringify({ ...settings, starterPool }) }), { variable: 'GAMEPLAY_SETTINGS.starterPool' })
+  }
   for (const startingRegions of [[], null, 'starter-s000007', [7], ['starter-s000007', 'starter-s000007']]) {
     assert.throws(() => loadGameplayRuntimeConfig({ ...enabled, GAMEPLAY_SETTINGS: JSON.stringify({ ...settings, startingRegions }) }),
       { variable: 'GAMEPLAY_SETTINGS.startingRegions' })

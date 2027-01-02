@@ -59,7 +59,7 @@ export async function applyNeighborhoodIndexes(db: Db, signal?: AbortSignal) {
 
 /** The bodies nearest to a planet at the reference epoch, whole systems first. The last system gives only as many as are missing. `published` is the center as its documents say. Aggregates, systems as such and bodies without a known place do not count. */
 export async function resolveNeighborhood(resolver: UniverseResolver, center: string, target: NeighborhoodTarget = neighborhoodTarget, published?: CatalogRecord): Promise<{ readonly neighborhood: Neighborhood; readonly records: readonly CatalogRecord[] }> {
-  const systemId = resolver.universe.systemOf(center), motion = systemId && await resolver.motion(systemId)
+  const systemId = resolver.universe.systemOf(center) ?? (await resolver.universe.byId(center))?.systemId, motion = systemId && await resolver.motion(systemId)
   if (!motion) throw Error('Unknown center of a region: ' + center)
   const { position } = motion.galactic(REFERENCE_EPOCH)
   for (let radiusLy = target.radiusLy; ; radiusLy = Math.min(target.mostLy, radiusLy * 1.25)) {
@@ -174,6 +174,12 @@ export function neighborhoodStore(db: Db, now = () => new Date()) {
         return record
       })
       return { neighborhood: stored.neighborhood, records }
+    },
+    /** Whether a stored region and all its bodies are there, without reading every one. */
+    async holds(digest: string): Promise<boolean> {
+      const stored = await neighborhoods.findOne({ _id: digest })
+      return stored !== null && canonicalDigest('neighborhood', stored.neighborhood) === digest &&
+        await bodies.countDocuments({ _id: { $in: stored.neighborhood.bodies.map(([, body]) => body) } }) === stored.neighborhood.bodies.length
     },
     /** Which of these planets were prepared or refused before. */
     async known(ids: readonly string[]): Promise<ReadonlySet<string>> {

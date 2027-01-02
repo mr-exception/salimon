@@ -73,7 +73,7 @@ default is `false`. Supply:
 - `GAMEPLAY_TRANSFER_KEY`: a base64 32-byte secret for Stasis Transfer codes.
   Changing it invalidates outstanding codes and pending operation retries.
 - `GAMEPLAY_SETTINGS`: one JSON object with exactly the sections `epoch`,
-  `simulation`, `transport`, `visibility`, `chrony` and `clock`, and optionally `startingRegions`. The accepted fields are listed
+  `simulation`, `transport`, `visibility`, `chrony` and `clock`, and optionally `startingRegions` and `starterPool`. The accepted fields are listed
   in the [parser](src/online/runtime-config.ts). Every field needs a value, except the
   [admission limits](src/gameplay-network/gateway.ts) `pendingHandshakes` (8), `handshakesPerClient` (2), `attemptsPerClientPerMinute` (20),
   `heartbeatMs` (30000), `heartbeatTimeoutMs` (10000), `operationsPerMinute` (60), `operationBurst` (12) and `forecastsPerMinute` (6) of `transport`, which have these defaults. Settings from before them stay
@@ -85,6 +85,12 @@ default is `false`. Supply:
 `startingRegions` lists the regions in which new runs can begin, such as `["starter-s000007", "starter-s000006-p01"]`.
 Without it only the first planet of the database is open. Core does not start if it names a region that the database does
 not have. Leave it out until you [open the other planets](../docs/architecture/backend/private-launch-hosting.md#open-more-planets). An earlier Core refuses settings that name it.
+
+`starterPool` sets how many starts Core keeps ready, with the defaults `{"open": 10, "prepared": 0, "concurrent": 1}`. `open` ones
+are in regions that run. `prepared` ones are on new planets that nobody opened yet, and `concurrent` of those planets are prepared
+at the same time. Preparing runs in a thread of its own and needs an active universe release with a recipe. `npm run measure:pool`
+shows what a running world feels of it. The [pool contract](../docs/specifications/universe/universe-catalog-and-starter-pool.md#pool-of-ready-starts) has the details.
+An earlier Core refuses settings that name it.
 
 `epoch` is the universe's TT origin. The first activation pins it to the database.
 `simulation.tickDebt` also bounds how much downtime a restart can recover, at 60

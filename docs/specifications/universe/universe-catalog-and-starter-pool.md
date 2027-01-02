@@ -265,4 +265,24 @@ Measured with `npm run measure:pool` on 4 shared cores of an Intel Xeon at 2.3 G
 
 This is one small test world on one machine, and no promise for production. A host with a single core was not measured.
 
-Registration does not use the pool yet. That is [#1554](https://github.com/mr-exception/salimon/issues/1554).
+### New runs from the pool
+
+[#1554](https://github.com/mr-exception/salimon/issues/1554), in [`gameplay.ts`](../../../core/src/online/gameplay.ts), [`published-starter.ts`](../../../core/src/characters/published-starter.ts) and [`opening.ts`](../../../core/src/universe/opening.ts). Every new run, the first one and each one after a death, takes a ready open start. Accounts, sign-in and the operation that creates a run stay apart.
+
+**One transaction.** The region that runs the planet checks session, living run, documents, supplies and everything that stands near the site. Then it writes the claim, the lifelong reservation, the run, the Scout, the pod, their binding, the receipt and the recovery event together, under its fence and tick. If one fails, none is there.
+
+**Same request, same answer.** Repeated requests at the same time wait for one decision. A later one finds the receipt of the run, also after a crash or a lost answer and from another connection. A start that turns out to be blocked is taken out of the pool, and the next one is tried.
+
+**No start.** After a last quick look for free sites the answer is `unavailable` with `no-start` and 30 seconds. Nothing was written. The client says so and can repeat the same request, which works as soon as there is a place. A used site never comes back.
+
+**Opening a prepared planet.** `migrate-planets.js open <region>` is a command of the owner and needs a stopped Core. It checks the planet again, keeps its documents and the new list of planets in the database, adds its system to the catalog in a new release, and moves the universe to the new list with the fence, as for the approved planets. Every step can be repeated. `close` takes the planet away while nobody has begun there. Where runs begin stays the setting `startingRegions`. The [hosting guide](../../architecture/backend/private-launch-hosting.md#open-a-prepared-planet) has the steps.
+
+**What a client hears.** It contains the four approved planets. For any other one Core sends size, orbit, ridges and climate to whoever is there, before the first view of it. Outcrops, starting sites and seeds stay with Core, and nobody hears of a planet where the own character is not.
+
+Measured on 4 shared cores of an Intel Xeon at 2.3 GHz with a local MongoDB, four planets, and 100 players one after the other:
+
+| Median / 95% / 99% in ms | Before the pool | With it |
+| --- | --- | --- |
+| Create the account and sign in, without mail | 17.6 / 29.8 / 39.3 | 16.5 / 26.2 / 40.2 |
+| Create a run | 71.5 / 101.7 / 177 | 71.4 / 100.3 / 123 |
+| Ask again for the same run | 32 / 61.4 / 73.8 | 10.1 / 10.9 / 11.9 |

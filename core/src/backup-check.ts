@@ -14,6 +14,7 @@ import { migrateCriticalOperations } from './simulation/critical-operations'
 import { openCheckpointedSimulation } from './simulation/runtime'
 import type { worldEpochAfterTicks } from './world/epoch'
 import { databaseWorlds } from './world/planet-migration'
+import { databaseDocuments } from './world/stored-worlds'
 import { worldReference } from './world/registry'
 
 /** Check a backup that `scripts/restore-check.sh` restored into its own disposable MongoDB: the records, their indexes and
@@ -119,7 +120,7 @@ export async function checkRestored(mongodbUri: string, mongodbDatabase: string)
       const registry = await databaseWorlds(db)
       const limits = { pulseMs: 10, leaseMs: 60_000, heartbeatMs: 10_000, ioTimeoutMs, clockGapMs: 40_000, regions: registry.bundles.length, catchUpSteps: 600, tickDebt: 100_000,
         queuedCommands: 8, pendingEffects: 64, snapshotEveryTicks: 2 }
-      const { simulation } = await openOnlineGameplay(db, { transferKey: randomBytes(32), visibility: { distanceM: 100 }, worlds: { registry },
+      const { simulation } = await openOnlineGameplay(db, { transferKey: randomBytes(32), visibility: { distanceM: 100 }, worlds: { registry, root: databaseDocuments(db) },
         limits: { connections: 1, handshakeMs: 1000, revalidateMs: 1000, ownerRequestMs: 1000, inboundBytes: 1024, queuedCommands: 1, commandsPerSecond: 1, outboundBytes: 65_536 } },
       (regions, universe) => openCheckpointedSimulation(db, universe, { epoch, liveTick: String(latest + 60n), monotonicNs: process.hrtime.bigint() }, limits, regions))
       const local = 'http://127.0.0.1'

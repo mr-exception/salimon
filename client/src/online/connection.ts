@@ -6,6 +6,7 @@ import { report } from '../clientLog.ts'
 import type { Point2 } from '../../../core/src/movement/scout-geometry.ts'
 import { groundOf } from './notebook.ts'
 import type { PodBinding, QuickIntent } from './panelServer.ts'
+import { describeWorld } from './worlds.ts'
 import { aboardScout, partnersOf, readSnapshot, type OnlineView } from './world.ts'
 
 export type Receipt = Extract<GameplayMessage, { kind: 'receipt' }>
@@ -39,6 +40,15 @@ interface ConnectionOptions {
 /** The connection ended before Core answered. The outcome is unknown until the same operation is sent again. */
 export class ConnectionLost extends Error {
   constructor() { super('The connection ended before an answer arrived') }
+}
+
+/** Every prepared start is taken. Nothing was created, and the same request can be repeated after a while. */
+export class NoStart extends Error {
+  readonly retryAfterS: number
+  constructor(retryAfterS: number) {
+    super('No start is ready')
+    this.retryAfterS = retryAfterS
+  }
 }
 
 /** A lost connection is reported where it is noticed. Anything else would be a fault of this page. */
@@ -128,8 +138,9 @@ export class OnlineConnection {
   async begin() {
     if (this.status.kind !== 'no-character') return
     this.provisionId ??= this.newOperationId()
-    const { status } = await this.transmit({ kind: 'provision' }, this.provisionId)
+    const { status, result } = await this.transmit({ kind: 'provision' }, this.provisionId)
     if (status !== 'unavailable' && status !== 'limited') this.provisionId = undefined
+    if (status === 'unavailable' && result?.kind === 'no-start') throw new NoStart(typeof result.retryAfterS === 'number' ? result.retryAfterS : 30)
     if (status !== 'accepted') throw Error('Core refused to create a character')
     await this.enter(this.attempt)
   }
@@ -262,6 +273,7 @@ export class OnlineConnection {
       let view: OnlineView | undefined
       try {
         message = decodeGameplayMessage(String(data))
+        if (message.kind === 'world') describeWorld(message.definition)
         if (message.kind === 'snapshot') view = readSnapshot(message, this.view)
       } catch (error) {
         report('error', 'message not understood', { connectionId: this.connectionId, protocol: gameplaySubprotocol }, error)

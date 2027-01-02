@@ -9,6 +9,7 @@ import type { HealthSources } from '../health-log'
 import { AdminSystemController, SYSTEM_READER, systemReader } from './system'
 import { openCelestialCatalog } from '../world/catalog'
 import { databaseWorlds } from '../world/planet-migration'
+import { databaseDocuments } from '../world/stored-worlds'
 import { StaffAuthController, STAFF_SESSIONS } from './auth-controller'
 import { AdminBodiesController, AdminPublicationsController, CELESTIAL_READER, celestialReader } from './celestial'
 import { AdminAccountCommandsController, AdminStaffController, STAFF_COMMANDS, staffCommands, type AccountRepository } from './commands'
@@ -36,7 +37,7 @@ export async function adminModule(options: AdminOptions): Promise<Required<Pick<
   const { records } = options.repository, live = options.live ?? (() => null)
   const system = systemReader(options.health ?? { database: async () => { throw Error('No source') }, mail: () => ({}) })
   // The planets that the database was set up for, as in the game. Core has to stop for a change of them.
-  const celestial = celestialReader(options.catalog ?? (async () => openCelestialCatalog(await databaseWorlds(records))))
+  const celestial = celestialReader(options.catalog ?? (async () => openCelestialCatalog(await databaseWorlds(records), databaseDocuments(records))))
   const audit = adminAudit(options.repository, options.clock ?? utcClock)
   return {
     origin: options.config.origin,

@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto'
 import type { ClientSession, Db } from 'mongodb'
 import { shipKey } from '../ship/ship-custody'
 import type { WorldPublicationReference } from '../world/catalog'
-import { canonicalStarterSiteKey, openStarterProvisioning, type ProvisioningAdmission, type StarterAllocation,
+import { canonicalStarterSiteKey, openStarterProvisioning, type ProvisioningAdmission, type ProvisioningPorts, type StarterAllocation,
   type StarterManifest } from './provisioning'
 import { assertLifecycleFrame, requireLifecycleIds, type LifecycleAuthority, type LifecycleFrame } from './run-persistence'
 
@@ -36,6 +36,9 @@ interface StarterSiteAuthority extends LifecycleAuthority {
    */
   verifySite(world: WorldPublicationReference, manifestId: string, allocation: StarterAllocation,
     context: ProvisioningAdmission, session: ClientSession): Promise<boolean>
+  /** The sites that wait for a run, in the order in which to try them. Without it every free site will do, in random order. */
+  readySites?(planetId: string, context: ProvisioningAdmission, session: ClientSession): Promise<readonly string[]>
+  claimed?: ProvisioningPorts['claimed']
 }
 
 /** The reservation of a site has one of these keys. The second one is from before sites belonged to a planet. */
@@ -95,7 +98,19 @@ export function openCanonicalStarterProvisioning(db: Db, manifest: Extract<Start
     validateFrame: (frame, tick, session) => ports.validateFrame(frame, tick, session),
     transaction: ports.transaction?.bind(ports),
     verifyAllocation: (site, context, _shipId, session) => verify(site, context, session),
+    ...(ports.claimed && { claimed: ports.claimed.bind(ports) }),
     async allocate(context, shipId, session) {
+      if (ports.readySites) {
+        for (const { planetId, sites } of catalog.planets) {
+          for (const siteId of await ports.readySites(planetId, context, session)) {
+            const site = sites.find(site => site.siteId === siteId && site.regionId === context.regionId)
+            if (!site || await reservations.findOne({ _id: { $in: starterSiteKeys(planetId, context.regionId, siteId) } }, { session })) continue
+            const allocation = allocationFor(planetId, site, shipId)
+            if (await verify(allocation, context, session)) return allocation
+          }
+        }
+        return null
+      }
       const planets = catalog.planets.map(planet => ({ planetId: planet.planetId,
         sites: planet.sites.filter(site => site.regionId === context.regionId) })).filter(planet => planet.sites.length)
       while (planets.length) {

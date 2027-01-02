@@ -6,7 +6,7 @@ import { clientKeys, windowedCounter, workSlots } from '../admission'
 import { log, occasionalLog } from '../log'
 import { accessCookie, cookie } from '../sessions/controller'
 import {
-  decodeGameplayCommand, encodeGameplayMessage, gameplayPath, gameplaySubprotocol, gameplayVersion, unsupportedVersion,
+  type WorldDefinition, decodeGameplayCommand, encodeGameplayMessage, gameplayPath, gameplaySubprotocol, gameplayVersion, unsupportedVersion,
   type GameplayCommand, type GameplayMessage, type GameplayReceipt, type GameplayResult, type VisibleSnapshot,
 } from './protocol'
 
@@ -46,6 +46,8 @@ export interface GameplayAuthority {
   }>
   /** `sees` tells which connections the publication concerns. Without it all of them. */
   onPublished?(listener: (sees?: (connectionId: string) => boolean) => void): () => void
+  /** What a client has to know about a planet that it does not contain, or nothing if it has it. */
+  definition?(catalogRevision: string): WorldDefinition | undefined
   /** Names the operations of one account for a while. The gateway hands out a new window after `renewMs`. */
   readonly windows?: { issue(accountId: string): string; readonly renewMs: number }
 }
@@ -196,6 +198,7 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
     let snapshot: Promise<void> | undefined
     let lastSnapshotTick: bigint | undefined
     let catalogRevision: string | undefined
+    let describedRevision: string | undefined
     let shownRegion: string | undefined
     let windowAt = -Infinity
 
@@ -312,6 +315,11 @@ function openGateway(server: Server, options: Options, limits: NonNullable<Retur
         renewWindow()
         const entities = visible.entities.filter(entity =>
           (entity.kind === 'scanner-contact' ? scanner : interest).has(entity.id))
+        if (describedRevision !== visible.catalogRevision) {
+          const definition = options.authority.definition?.(visible.catalogRevision)
+          if (definition && !send({ version: gameplayVersion, kind: 'world', definition })) return
+          describedRevision = visible.catalogRevision
+        }
         if (send({ version: gameplayVersion, kind: 'snapshot', tick: visible.tick, epochS: visible.epochS,
           catalogRevision: visible.catalogRevision, entities, ...(visible.self && { self: visible.self }) })) {
           lastSnapshotTick = tick

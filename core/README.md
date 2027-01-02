@@ -123,6 +123,8 @@ npm run build
 npm run migrate:planets -- add
 ```
 
+`prepared`, `open <region>` and `close <region>` are for planets that Core [prepared itself](../docs/architecture/backend/private-launch-hosting.md#open-a-prepared-planet). `npm run release:universe` gives the catalog the recipe that this needs.
+
 It changes only the name of the universe in the owner's record. Characters, ships, sites, checkpoints and receipts stay as they
 are. It makes no change if it fails, if Core still runs or if it has already been done. A database of an older publication
 needs `migrate:starter-world` first. Core then runs the planets that its database names, and `simulation.regions` has to

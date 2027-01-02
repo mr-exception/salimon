@@ -90,9 +90,11 @@ test('a full planet leaves the choice to the next one, and nothing begins when a
   await world.take({ [bare]: 1 })
   const rivals = [await world.player(core, 'RivalA'), await world.player(core, 'RivalB')]
   const answers = await Promise.all(rivals.map(({ client }, index) => client.ask({ kind: 'provision' }, 'rival-' + index)))
-  assert.deepEqual(answers.map(({ status }) => status).sort(), ['accepted', 'rejected'])
+  assert.deepEqual(answers.map(({ status }) => status).sort(), ['accepted', 'unavailable'])
   const winner = answers.findIndex(({ status }) => status === 'accepted'), { result } = answers[winner]
   assert.equal(await world.regionOf(result.runId), bare)
+  // The other one learns that it can ask again, and nothing was created for it.
+  assert.deepEqual(answers[1 - winner].result, { kind: 'no-start', retryAfterS: 30 })
   assert.equal(await world.collection('characters').countDocuments(), 1)
 
   // Everybody gets the same answer again, also from a new Core.
@@ -119,8 +121,15 @@ test('without more open planets, runs begin only on the first one', options, asy
   const first = await world.player(core, 'Opener'), { result } = await first.client.ask({ kind: 'provision' })
   assert.equal(await world.regionOf(result.runId), home)
   const late = await world.player(core, 'Latecomer')
-  assert.equal((await late.client.ask({ kind: 'provision' })).status, 'rejected')
+  assert.equal((await late.client.ask({ kind: 'provision' }, 'late')).status, 'unavailable')
   assert.equal(await world.collection('characters').countDocuments(), 1)
+  // The same request works as soon as there is a place.
+  await world.reservations.deleteOne({ _id: (await world.reservations.findOne({ shipId: 'earlier', _id: /s000007\.p00/ }))._id })
+  await world.collection('universe_starter_places').updateMany({ state: 'invalid' }, { $set: { checkedAt: new Date(0), reason: 'unavailable' } })
+  const begun = await late.client.ask({ kind: 'provision' }, 'late')
+  assert.deepEqual([begun.status, await world.regionOf(begun.result.runId)], ['accepted', home])
+  assert.deepEqual((await late.client.ask({ kind: 'provision' }, 'late')).result, begun.result)
+  assert.deepEqual([await world.collection('universe_starter_places').countDocuments({ state: 'claimed' }), await world.collection('characters').countDocuments()], [2, 2])
   await assert.rejects(universe(t, { startingRegions: ['starter-unknown'] }).then(world => world.start()), /only begin in a region that runs/)
 })
 

@@ -52,7 +52,8 @@ subprotocol `salimon.gameplay.v21`, the session cookie and the exact client orig
 
 1. Core sends `connected`, a `window` and then snapshots. A new `window` follows every ten minutes. Without a character a snapshot has no `self`.
 2. The client sends commands numbered 1, 2, 3 without gaps, and Core answers each with one receipt.
-3. `provision` creates a character once, and `enter` puts it into the world. A new connection always enters again.
+3. `provision` creates a character once, and `enter` puts it into the world. If no start is ready, the receipt says `unavailable` with the result `no-start` and `retryAfterS`. Nothing was created, and the client repeats the same operation ID later.
+   A `world` message comes before the first snapshot of a planet that the client does not contain. It has what the client draws and predicts with. Only whoever is on that planet gets it. A new connection always enters again.
 4. `move`, `walk-to`, `approach`, `enter`, `read-notebook`, `read-chart` and `follow-marker` belong to the connection. Every other request except `sync` carries an operation ID: the latest window, a colon and a new name. Asking
    again with the same ID and content, also from a new connection, returns the first outcome. Receipts are kept for seven
    days, and definitive refusals for 24 hours. Doors, standing up and the gathering tool also carry an ID, but only name the wanted state

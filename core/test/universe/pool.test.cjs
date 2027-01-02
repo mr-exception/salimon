@@ -64,7 +64,7 @@ test('starts that no longer hold are replaced, also after a restart', async t =>
   const options = { target: 4, supplied: async (_, siteId) => !empty.has(siteId), now: () => new Date(at) }, pool = openPool(db, worlds, regions, options)
   await pool.reconcile()
   const [refused, reserved, changed, other] = await places(db).find().sort({ _id: 1 }).toArray()
-  await pool.refused(refused)
+  await pool.refused([refused])
   await db.collection('starter_site_reservations').insertOne({ _id: canonicalStarterSiteKey(reserved.bodyId, reserved.siteId), shipId: 'before' })
   await places(db).updateOne({ _id: changed._id }, { $set: { 'publication.worldDigest': '0'.repeat(64) } })
   assert.equal(await openPool(db, worlds, regions, options).reconcile(), 4)

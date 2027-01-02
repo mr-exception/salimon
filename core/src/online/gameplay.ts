@@ -25,8 +25,11 @@ import { podView } from '../ship/live-pod'
 import { moduleView, upgradeView } from '../ship/scout-modules'
 import { METER } from '../survival/survival'
 import { noStartingSite } from '../characters/provisioning'
-import { publishedWorlds } from '../world/catalog'
-import { openWorldRegistry, worldReference, type WorldRegistry } from '../world/registry'
+import { approvedWorlds, publishedWorlds } from '../world/catalog'
+import { openPool, readyPlaces } from '../universe/pool'
+import { arrivalSiteId, outcropDepletion } from '../world/outcrop-depletion'
+import { shipKey } from '../ship/ship-custody'
+import { openWorldRegistry, worldDefinition, worldReference, type DocumentSource, type WorldRegistry } from '../world/registry'
 import { number, decode } from '../crafting/exact'
 import { wornInventory, type Exposure } from './exposure'
 import { flightStatus, stationPort } from './flights'
@@ -66,10 +69,12 @@ interface OnlineGameplayOptions {
   readonly visibility: { readonly distanceM: number }
   readonly graceSeconds?: number
   readonly clock?: Clock
-  /** The planets that run, by default the published ones. `root` is the folder of their documents. */
-  readonly worlds?: { readonly registry: WorldRegistry; readonly root?: string }
+  /** The planets that run, by default the published ones. `root` is where their documents are. */
+  readonly worlds?: { readonly registry: WorldRegistry; readonly root?: DocumentSource }
   /** The regions in which new runs begin, by default only the first one. */
   readonly startingRegions?: readonly string[]
+  /** How many starts are kept ready in them. */
+  readonly readyStarts?: number
 }
 
 const frameId = ({ kind, regionId, supportId }: Pick<Frame, 'kind' | 'regionId' | 'supportId'>) =>
@@ -172,6 +177,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   /** The marker that each connection wants to be led to. */
   const followed = new Map<string, string>()
   const listeners = new Set<(sees: (connectionId: string) => boolean) => void>()
+  const logUnavailable = occasionalLog(10_000)
   const limits = gatewayLimits(options.limits)
   if (!limits) throw Error('Invalid gameplay limits')
   const budget = operationBudget(limits)
@@ -215,6 +221,22 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   // One window serves every region. It carries the name of the first one, so windows from before the others stay valid.
   const windows = operationWindows(options.transferKey, first.region.id, () => (options.clock ?? utcClock).now().getTime())
   const simulation = await open(homes.map(({ region }) => region), worlds.length === 1 ? worldReference(worlds[0]!.bundle) : reference)
+  // Every site of a running planet was checked when its documents were opened. What can change is checked here and again by the region that gives it away.
+  const pool = openPool(db, worlds, startingRegions, { target: options.readyStarts, async supplied({ bundle, sites }, siteId) {
+    const depletion = outcropDepletion(db, worldReference(bundle), arrivalSiteId(bundle.bodyId))
+    return db.client.withSession(async session => {
+      for (const supply of sites.find(({ id }) => id === siteId)!.supplies) if (supply.initialGrams - await depletion.removedGrams(supply, session) < supply.itemGrams) return false
+      return true
+    })
+  }, now: () => (options.clock ?? utcClock).now() })
+  const refill = () => pool.refill().catch(error => { logUnavailable('refill', 'warn', 'core.starter_pool_failed', {}, error); return 0 })
+  try { await pool.reconcile() } catch (error) {
+    await simulation.close().catch(() => undefined)
+    throw error
+  }
+  // What blocked a site can go away by itself.
+  const refilling = setInterval(() => { void refill() }, 60_000)
+  refilling.unref()
   const homeOf = (connectionId: string) => inside.get(connectionId) ?? first
   const homeNamed = (regionId: string) => homes.find(({ region }) => region.id === regionId)
 
@@ -325,11 +347,43 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       .map(home => ({ home, at: place(home) })).sort((a, b) => a.at < b.at ? -1 : 1).map(({ home }) => home)
   }
 
-  const logUnavailable = occasionalLog(10_000)
   function unavailable(connectionId: string, intent: string, error: unknown) {
     logUnavailable(intent, 'warn', 'core.request_unavailable', { connectionId, intent, region: simulation.metrics()[homeOf(connectionId).region.id] }, error)
     return 'unavailable' as const
   }
+
+  /** New runs that are being decided. A repeated request waits for the same answer. */
+  const beginning = new Map<string, Promise<Reply>>()
+  /** How long a player waits before asking again when no start is ready. */
+  const noStart: Reply = { status: 'unavailable', result: { kind: 'no-start', retryAfterS: 30 } }
+  /** Give an account a ready start. One request creates one run at most: its first region and the receipt of the run keep its name, and both are asked first.
+   * Nothing is prepared here. Without a ready start the answer says so, nothing is written, and the same request can be repeated. */
+  async function beginRun(accountId: string, name: string, replayOnly: boolean, current: () => boolean, ask: (home: Home, attempt?: string) => Promise<{ readonly answer: Reply; readonly refusal?: string }>): Promise<Reply> {
+    const receipt = await db.collection<{ _id: string; command: { intent: { kind: string } }; result: GameplayResult }>('character_operation_receipts').findOne({ _id: shipKey(accountId, name) })
+    if (receipt?.command.intent.kind === 'starter-provision') return { status: 'accepted', result: { kind: 'provisioned', ...receipt.result } }
+    const decided = await decidingRegion(db, homes.map(({ region }) => region.id), accountId, name)
+    if (decided !== undefined || replayOnly) {
+      const { answer, refusal } = await ask(homeNamed(decided ?? first.region.id)!)
+      if (replayOnly || refusal !== noStartingSite) return answer
+    }
+    let attempt = decided === undefined ? undefined : randomUUID()
+    for (let round = 0; round < 3; round++) {
+      for (const home of startingHomes(accountId, name)) {
+        const ready = await readyPlaces(db, home.region.id)
+        if (!ready.length) continue
+        if (!current()) return { status: 'unavailable' }
+        const { answer, refusal } = await ask(home, attempt)
+        attempt = randomUUID()
+        if (refusal !== noStartingSite) return answer
+        await pool.refused(ready)
+      }
+      if (!await refill()) break
+    }
+    return noStart
+  }
+
+  /** Planets that no client contains. Outcrops, starting places and seeds stay here. */
+  const definitions = new Map(worlds.filter(({ bundle }) => !approvedWorlds.bundles.some(({ bodyId }) => bodyId === bundle.bodyId)).map(world => [world.source.worldRevision, worldDefinition(world)]))
 
   const authority: GameplayAuthority = {
     ready: () => simulation.ready() && homes.every(({ view }) => view !== undefined),
@@ -398,14 +452,14 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       // Entry belongs to one connection. Every other operation can be retried from a later one.
       const identity = createHash('sha256').update(JSON.stringify(intent.kind === 'enter' ? ['enter', connectionId, sequence] : ['client', operationId])).digest('hex')
       let refusal: string | undefined
-      async function ask(home: Home, turn?: string): Promise<Reply> {
+      async function ask(home: Home, turn?: string, attempt?: string): Promise<Reply> {
         const token = randomUUID(), { region } = home
         const reply = new Promise<Reply>(resolve => waiting.set(token, (reply, reason) => { refusal = reason; resolve(reply) }))
         try {
           if (intent.kind === 'interact' && isPhysicalAction(intent.action)) {
             const { action, targetId } = intent
             simulation.admit(region.id, { kind: 'act', connectionId, token, action, targetId }, ['walk:' + connectionId])
-          } else simulation.admit(region.id, { kind: 'intent', token, accountId, sessionId, connectionId, intent, operationId: identity,
+          } else simulation.admit(region.id, { kind: 'intent', token, accountId, sessionId, connectionId, intent, operationId: attempt ?? identity, ...(intent.kind === 'provision' && { runName: identity }),
             ...(admission === 'replay' && { replayOnly: true }), ...(turn !== undefined && { joint: turn }) }, [lifecycleScope])
         } catch (error) {
           waiting.delete(token)
@@ -423,10 +477,15 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           const now = answer.status === 'rejected' ? await livingHome(accountId) : entered
           if (now !== entered && connection.current()) answer = await ask(entered = now)
         } else if (intent.kind === 'provision') {
-          const [likely, ...others] = startingHomes(accountId, identity)
-          answer = await inDecidingRegion(accountId, identity, likely!, ask)
-          // A planet without a free site leaves the choice to the next one. All of them record their refusal, so a repeated request goes the same way.
-          for (const next of others) if (refusal === noStartingSite && connection.current()) answer = await ask(next)
+          const key = JSON.stringify([accountId, identity])
+          let run = beginning.get(key)
+          if (!run) {
+            run = beginRun(accountId, identity, admission === 'replay', connection.current, async (home, attempt) => ({ answer: await ask(home, undefined, attempt), refusal }))
+              .finally(() => { beginning.delete(key) })
+            beginning.set(key, run)
+          }
+          answer = await run
+          if (answer.status === 'accepted') void refill()
         } else answer = await inDecidingRegion(accountId, identity, home, async target => {
           const other = target === home ? await otherHome(intent, connection, home) : undefined
           return other ? joint.run(other.region, holdStill(other), turn => ask(home, turn),
@@ -509,12 +568,19 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
       interest: new Set(seen.map(({ id }) => id)), scanner: new Set(found.map(({ id }) => id)) }
     },
 
+    definition: revision => definitions.get(revision),
+
     onPublished(listener) {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
   }
   // Nobody can join before the first publication, so the server is not ready until then either.
-  return { simulation: { ...simulation, ready: () => authority.ready(),
+  return { simulation: { ...simulation,
+    async close() {
+      clearInterval(refilling)
+      await pool.settled()
+      await simulation.close()
+    }, ready: () => authority.ready(),
     observe: () => authority.ready() ? liveUniverse(homes.flatMap(({ view, publishedAt }) => view ? [liveWorld(view.world, view.fence, publishedAt)] : [])) : null }, transport: { authority, limits: options.limits } satisfies GameplayTransport }
 }

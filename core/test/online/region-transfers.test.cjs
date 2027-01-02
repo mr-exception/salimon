@@ -112,7 +112,8 @@ test('a transfer takes a character to another planet and back, and its ship keep
 
   assert.ok(fabricator().job)
   await world.elapse(world.core(), 21)
-  assert.equal(fabricator().tray.itemId, 'field-marker-kit:v1')
+  // Core shows its last publication, which comes a moment after the ticks.
+  assert.equal((await until(() => fabricator().tray)).itemId, 'field-marker-kit:v1')
 
   // Commands only count on the new planet. Asking again tells the same and moves nobody.
   assert.deepEqual((await there.move(proposalId, 'away')).result, moved.result)

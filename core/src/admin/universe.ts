@@ -1,7 +1,7 @@
 import { BadRequestException, Controller, Get, Inject, Param, Query, Res } from '@nestjs/common'
 import { utcClock, type Clock } from '../accounts/lifecycle'
 import type { CoreSimulation } from '../simulation/runtime'
-import { adapters } from '../universe/imports/command'
+import { importSources } from '../universe/imports/adapter'
 import { poolCounts, type Preparation, type PreparerRecord } from '../universe/preparer'
 import { bases, recordDigest, type CatalogRecord } from '../universe/records'
 import { Admin, adminFailure, available, Staff } from './access'
@@ -57,7 +57,7 @@ export function universeReader(db: AdminDatabase, starts: () => CoreSimulation['
     const jobs = db.collection<Row & { _id: string }>('universe_import_jobs')
     return { jobs: await each(['waiting', 'staged', 'failed', 'cancelled'], status => count('universe_import_jobs', { status }, 'v1_admin_status')),
       quarantine: await each(['unplaced', 'quarantined', 'proposal'], outcome => count('universe_quarantine', { outcome }, 'v1_admin_outcome')),
-      sources: await Promise.all(adapters.map(async ({ id, provider }) => {
+      sources: await Promise.all(Object.values(importSources).map(async ({ id, provider }) => {
         const newest = (filter: object) => jobs.find({ adapter: id, ...filter }, { ...readLimit, hint: 'v1_admin_adapter' }).sort({ updatedAt: -1 }).limit(1).project({ status: 1, lastFailure: 1, nextAttemptAt: 1, updatedAt: 1 }).next() as Promise<Row | null>
         const [last, success] = await Promise.all([newest({}), newest({ status: 'staged' })])
         return { id, provider, lastStatus: last ? String(last.status) : null, lastAttemptAt: time(last?.updatedAt), lastSuccessAt: time(success?.updatedAt), lastFailure: word(last?.lastFailure), nextAttemptAt: last?.status === 'waiting' ? time(last.nextAttemptAt) : null }
@@ -90,7 +90,7 @@ export function universeReader(db: AdminDatabase, starts: () => CoreSimulation['
     async jobs(query: unknown) {
       const page = listQuery(query, 'universe-imports', { filters: ['status', 'source'], sorts: byId }), { status, source } = page.filters
       given(status, ['waiting', 'staged', 'failed', 'cancelled'])
-      given(source, adapters.map(({ id }) => id))
+      given(source, Object.values(importSources).map(({ id }) => id))
       const { items, nextCursor } = await readPage(db, 'universe_import_jobs', page, { ...(status && { status }), ...(source && { adapter: source }) }, ['adapter', 'provider', 'status', 'base.release', 'expected', 'rows', 'bytes', 'attempts', 'nextAttemptAt', 'lastFailure', 'result', 'createdAt', 'updatedAt'])
       return { items: (items as Row[]).map(job => ({ id: job._id, source: job.adapter, provider: job.provider, status: job.status, base: job.base?.release ?? null, rows: job.rows, expected: job.expected ?? null, bytes: job.bytes, attempts: job.attempts, lastFailure: word(job.lastFailure),
         nextAttemptAt: job.status === 'waiting' ? time(job.nextAttemptAt) : null, createdAt: time(job.createdAt), updatedAt: time(job.updatedAt),

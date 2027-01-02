@@ -8,6 +8,7 @@ import { TEN_DAY_TICKS } from '../characters/pod-power'
 import { log } from '../log'
 import { openPresence, operationalPod, type GameplayContext, type Presence, type Run } from '../characters/presence'
 import type { Loot } from '../characters/loot-custody'
+import { claimPlace, readyPlaces } from '../universe/pool'
 import type { StarterAllocation } from '../characters/provisioning'
 import { openPublishedStarterProvisioning } from '../characters/published-starter'
 import { assertLifecycleFrame, type LifecycleFrame, type PodModule, type SpawnBinding,
@@ -361,6 +362,7 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
   }
 
   const provision = openPublishedStarterProvisioning(db, opened, {
+    pool: { ready: (regionId, session) => readyPlaces(db, regionId, session), claim: (place, run, session) => claimPlace(db, place, { ...run, at: clock.now() }, session) },
     authorize: ports.authorize, validateFrame: ports.validateFrame, transaction: ports.transaction,
     async verifyClearance(allocation: StarterAllocation) {
       const commit = current()
@@ -456,7 +458,7 @@ export async function openOnlineRegion(db: Db, opened: OpenedWorld, options: Onl
     const avatar = Object.values(world.avatars).find(entry => entry.accountId === accountId)
     if (intent.kind === 'enter') return enter(request, context, commit)
     if (intent.kind === 'provision') {
-      const provisioned = await provision(context, { operationId })
+      const provisioned = await provision(context, { operationId: request.runName ?? operationId })
       const ship = await ships.findOne({ _id: shipKey(regionId, provisioned.shipId) }, { session })
       if (!ship) throw Error('Provisioned Scout is unavailable')
       return { result: { kind: 'provisioned', ...provisioned },

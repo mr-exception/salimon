@@ -7,6 +7,7 @@ import type { worldEpochAfterTicks } from '../world/epoch'
 import { poolSettings, type PoolSettings } from '../universe/pool'
 import { startPreparer } from '../universe/preparer-thread'
 import { databaseWorlds } from '../world/planet-migration'
+import { databaseDocuments } from '../world/stored-worlds'
 import { openOnlineGameplay } from './gameplay'
 
 interface GameplaySettings {
@@ -83,7 +84,7 @@ export async function openConfiguredGameplay(config: CoreConfig, env: NodeJS.Pro
     const registry = await databaseWorlds(db)
     if (registry.bundles.length > limits.regions) throw new ConfigError('GAMEPLAY_SETTINGS.simulation.regions')
     if (startingRegions?.some(id => !registry.bundles.some(({ regionId }) => regionId === id))) throw new ConfigError('GAMEPLAY_SETTINGS.startingRegions')
-    const online = await openOnlineGameplay(db, { transferKey, limits: transport, visibility, worlds: { registry }, ...(startingRegions && { startingRegions }) }, (regions, universe) =>
+    const online = await openOnlineGameplay(db, { transferKey, limits: transport, visibility, worlds: { registry, root: databaseDocuments(db) }, readyStarts: pool.open, ...(startingRegions && { startingRegions }) }, (regions, universe) =>
       openChronyCheckpointedSimulation(db, universe, epoch, limits, regions, chrony, {
         maxSampleAgeNs: nanos(clock.maxSampleAgeMs), maxUncertaintyNs: nanos(clock.maxUncertaintyMs),
         maxClockDisagreementNs: nanos(clock.maxClockDisagreementMs) }))

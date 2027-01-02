@@ -170,7 +170,7 @@ test('a character away from its pod cannot log out safely, and death requires a 
   assert.equal(await reservations.countDocuments(), 16)
   const latecomer = await world.account('Latecomer')
   const late = await core.connect(await latecomer.login())
-  assert.equal((await late.ask({ kind: 'provision' })).status, 'rejected')
+  assert.equal((await late.ask({ kind: 'provision' })).status, 'unavailable')
   const session = await world.collection('sessions').findOne({ accountId: latecomer.id })
   assert.equal(session.gameplayRevision ?? 0, 0, 'a refused attempt must roll back its session lock')
   assert.equal(await world.collection('characters').countDocuments(), 5)

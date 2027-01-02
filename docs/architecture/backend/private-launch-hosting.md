@@ -309,6 +309,18 @@ Limits to know before:
   `core.simulation_suspended` and the reason `clock`. Nothing is lost: what was caught up is saved, and the image restarts Core by itself. In the test the second start was ready after 4 s. For one planet alone it must stay below `simulation.leaseMs` (30 s).
 - **No station and no wreck in orbit** on the three new planets.
 
+### Open a prepared planet
+
+Core can prepare further planets, each with 16 sites. They are checked by the program but not approved by a person, so look at each one on a copy first. Opening one is your decision.
+
+1. Once, with the migrations done: run `npm run release:universe -- <name>` in `core`. It gives the universe catalog its recipe for fictional planets. Import real stars before, because the recipe never changes afterwards.
+2. Set `"starterPool": {"prepared": 10}` in `GAMEPLAY_SETTINGS` and restart. Core prepares the planets beside the game and logs `core.starter_preparer_failed` if it cannot.
+3. Run `node dist/world/migrate-planets.js prepared`. It lists the region and body of each planet that is ready.
+4. Stop Core, make a backup and check it. Then run `node dist/world/migrate-planets.js open <region>`.
+5. Raise `simulation.regions` by one and add the region to `startingRegions`. Start Core.
+
+`close <region>` takes the planet away while nobody has begun there. An older Core refuses a database with such a planet. Clients get what they need from Core, but need a build with [#1554](https://github.com/mr-exception/salimon/issues/1554).
+
 ## Watch a running Core
 
 Core logs one `core.health` line each minute, so Coolify needs no extra service. Open **Logs** of the Core application and search for `core.health`. [Health summary](../../../core/README.md#health-summary)

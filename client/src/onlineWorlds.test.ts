@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test, { type TestContext } from 'node:test'
-import { encodeGameplayMessage, gameplayVersion, type GameplayMessage, type VisibleEntity, type VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
+import { decodeGameplayMessage, encodeGameplayMessage, gameplayVersion, type GameplayMessage, type VisibleEntity, type VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
 import type { Point2 } from '../../core/src/movement/scout-geometry.ts'
 import { openVesperMotionSource } from '../../core/src/world/vesper-motion-source.ts'
 import { length, scale, sub, type Vec3 } from './math.ts'
@@ -14,7 +14,7 @@ import { Notebook, type NotebookServer } from './online/notebook.ts'
 import { predictStep } from './online/prediction.ts'
 import { OnlineSession } from './online/session.ts'
 import { aboardScout, GROUND, groundFrameOf, readSnapshot, type Place } from './online/world.ts'
-import { onlineWorlds, worldOf, type PublishedWorld } from './online/worlds.ts'
+import { describeWorld, onlineWorlds, worldOf, type PublishedWorld } from './online/worlds.ts'
 import { visibleObject } from './worldView/model.ts'
 
 const [home, far] = onlineWorlds as unknown as readonly [PublishedWorld, PublishedWorld]
@@ -48,6 +48,25 @@ test('this build holds exactly the planets that Core approved, with the same doc
   })
   assert.equal(worldOf(far.revision), far)
   assert.equal(worldOf('starter-zone-s000007-v5'), undefined)
+})
+
+test('a planet that Core describes is drawn and walked like one of this build', () => {
+  const [files] = approved().slice(1), [world, motion, environment] = files!.map(name => JSON.parse(text('publications/' + name))) as [any, any, any]
+  const definition = { revision: 'starter-mw-0123456789abcdef-world-v1', bodyId: world.planet.id, starId: world.star.id, regionId: world.starter.regionId, recipe: world.recipe_sha256, radiusM: world.physical.radius_meters,
+    landingCapM: world.terrain.landing_cap_radius_meters, ridgeFrequency: world.terrain.ridge_frequency, ridgePhase: Math.floor(world.terrain.seed / 2 ** 32) / 2 ** 32, environment,
+    motion: { starMassKg: motion.star_mass_kg, planetMassKg: motion.planet_mass_kg, starRadiusM: motion.star_radius_meters, orbitM: motion.semi_major_axis_meters, periodS: motion.period_seconds, axes: motion.axes } }
+  const sent = (change: object = {}) => decodeGameplayMessage(encodeGameplayMessage({ version: gameplayVersion, kind: 'world', definition: { ...definition, ...change } } as GameplayMessage))
+  assert.equal(worldOf(definition.revision), undefined)
+  const message = sent()
+  assert.ok(message.kind === 'world')
+  describeWorld(message.definition)
+  const described = worldOf(definition.revision)!, same = onlineWorlds[1]!, place: Vec3 = [1000, same.planet.radiusM, 2000]
+  assert.deepEqual([described.planet, described.orbit, described.ridges, described.walkLimitM, described.groundFrame, described.starRadiusM], [same.planet, same.orbit, same.ridges, same.walkLimitM, same.groundFrame, same.starRadiusM])
+  assert.deepEqual([described.climateAt(place), described.placeIdOf(place)], [same.climateAt(place), same.placeIdOf(place)])
+  // Core's word never replaces a planet of this build, and anything incomplete is refused.
+  describeWorld({ ...message.definition, revision: same.revision, radiusM: 1 })
+  assert.equal(worldOf(same.revision), same)
+  for (const change of [{ radiusM: 0 }, { ridgePhase: 1 }, { extra: 1 }, { revision: '' }, { environment: { ...environment, bodyId: 'other' } }, { motion: { ...definition.motion, axes: [[1, 0, 0]] } }]) assert.throws(() => sent(change), /Invalid|Unsupported/, JSON.stringify(change))
 })
 
 test('every planet, its ridges and its star stand where Core has them', async () => {

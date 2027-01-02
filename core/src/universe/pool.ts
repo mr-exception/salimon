@@ -99,11 +99,13 @@ export interface OpenPoolOptions {
 /** The starts in the regions that run. Filling it takes a few short queries and no generation, because these planets were checked when Core opened them.
  * It is the business of the one process that runs the universe. */
 export function openPool(db: Db, worlds: readonly OpenedWorld[], startingRegions: readonly string[], { target = poolSettings.open, supplied, now = () => new Date() }: OpenPoolOptions) {
-  const all = places(db), starting = new Map(worlds.filter(({ bundle }) => startingRegions.includes(bundle.regionId)).map(world => [world.bundle.regionId, world]))
+  const all = places(db)
+  const open = () => new Map(worlds.filter(({ bundle }) => startingRegions.includes(bundle.regionId)).map(world => [world.bundle.regionId, world]))
   let running: Promise<number> | undefined, again = false
 
   /** After a start: take out what this process does not serve, and adopt prepared starts of planets that run now. */
   async function reconcile() {
+    const starting = open()
     await poolTargets(db).updateOne({ _id: 'open' }, { $set: { target, regions: [...starting.keys()], updatedAt: now() } }, { upsert: true, ...majority })
     await all.updateMany({ place: 'prepared', regionId: { $in: worlds.map(({ bundle }) => bundle.regionId) } }, { $set: { place: 'open' }, $inc: { revision: 1 } }, majority)
     for (const place of await all.find({ place: 'open', state: 'ready' }).toArray()) {
@@ -116,7 +118,7 @@ export function openPool(db: Db, worlds: readonly OpenedWorld[], startingRegions
 
   /** Bring every open region to its share of the target. Used sites never return. */
   async function fill() {
-    const regionIds = [...starting.keys()], known = new Map((await all.find({ regionId: { $in: regionIds } }).toArray()).map(place => [place._id, place]))
+    const starting = open(), regionIds = [...starting.keys()], known = new Map((await all.find({ regionId: { $in: regionIds } }).toArray()).map(place => [place._id, place]))
     const ready = new Map(regionIds.map(regionId => [regionId, 0])), at = now(), waiting = new Map<string, { readonly siteId: string; readonly before?: StarterPlace }[]>()
     for (const { state, regionId } of known.values()) if (state === 'ready') ready.set(regionId, ready.get(regionId)! + 1)
     for (const [regionId, { bundle: { bodyId }, sites }] of starting) {
@@ -153,8 +155,10 @@ export function openPool(db: Db, worlds: readonly OpenedWorld[], startingRegions
       } finally { running = undefined }
     })()
   }
-  return { reconcile, refill,
-    /** Take out a start that could not be used when somebody wanted it. */
-    async refused(place: Pick<StarterPlace, '_id' | 'revision'>) { await invalidatePlace(db, place, 'unavailable', now()) } }
+  return { reconcile, refill, settled: async () => { await running?.catch(() => undefined) },
+    /** Take out starts that could not be used when somebody wanted them. */
+    async refused(places: readonly StarterPlace[]) {
+      for (const place of places) await invalidatePlace(db, place, await isReserved(db, place) ? 'reserved' : 'unavailable', now())
+    } }
 }
 export type OpenPool = ReturnType<typeof openPool>

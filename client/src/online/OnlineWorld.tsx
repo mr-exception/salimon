@@ -8,7 +8,7 @@ import { FeedbackScope, StatusMessage } from '../ui/Feedback.tsx'
 import { Button } from '../ui/primitives.tsx'
 import { onlineText } from '../ui/interfaceText.ts'
 import { cockpitDark, dangersOf } from './condition.ts'
-import { ConnectionLost, OnlineConnection, type OnlineStatus, type SessionState } from './connection.ts'
+import { ConnectionLost, NoStart, OnlineConnection, type OnlineStatus, type SessionState } from './connection.ts'
 import { OnlineControls, type PickedObject } from './OnlineControls.tsx'
 import { ObjectCommands } from './objectCommands.ts'
 import { objectAt } from './objects.ts'
@@ -161,7 +161,7 @@ export function OnlineWorld({ origin, session, onMenu }: WorldProps) {
 function ignoreLoss(error: unknown) { if (!(error instanceof ConnectionLost)) throw error }
 
 function Notice({ status, connection, onMenu }: { status: OnlineStatus; connection: OnlineConnection; onMenu: () => void }) {
-  const [refused, setRefused] = useState(false)
+  const [refused, setRefused] = useState<string>()
   const [creating, setCreating] = useState(false)
   const show = (title: string, message: string, actions?: ReactNode) =>
     <section className="ui-panel ui-panel--equipment online-notice" aria-labelledby="online-notice">
@@ -177,11 +177,14 @@ function Notice({ status, connection, onMenu }: { status: OnlineStatus; connecti
     case 'connecting': return show(status.returning ? onlineText.returning : onlineText.connecting, onlineText.connectingDetail, account)
     case 'offline': return show(status.returning ? onlineText.lost : onlineText.unavailable, status.returning ? onlineText.grace : onlineText.retrying,
       <>{again(onlineText.retry)}{account}</>)
-    case 'no-character': return show(status.cause ? onlineText.died : onlineText.newCharacter, refused ? onlineText.createRefused : status.cause === 'hazard' ? onlineText.diedOutside : status.cause === 'reassigned' ? onlineText.diedInPod : status.cause === 'unassigned' ? onlineText.diedUnassigned : onlineText.newCharacterDetail, <>
+    case 'no-character': return show(status.cause ? onlineText.died : onlineText.newCharacter, refused ?? (status.cause === 'hazard' ? onlineText.diedOutside : status.cause === 'reassigned' ? onlineText.diedInPod : status.cause === 'unassigned' ? onlineText.diedUnassigned : onlineText.newCharacterDetail), <>
       <Button pending={creating} onClick={() => {
         setCreating(true)
-        setRefused(false)
-        connection.begin().catch((error: unknown) => { if (!(error instanceof ConnectionLost)) { report('warn', 'character not created', {}, error); setRefused(true) } }).finally(() => setCreating(false))
+        setRefused(undefined)
+        connection.begin().catch((error: unknown) => { if (!(error instanceof ConnectionLost)) {
+          report('warn', 'character not created', {}, error)
+          setRefused(error instanceof NoStart ? onlineText.noStart(error.retryAfterS) : onlineText.createRefused)
+        } }).finally(() => setCreating(false))
       }}>{onlineText.create}</Button>{account}</>)
     case 'ended': {
       const [title, message] = onlineText.ended[status.reason]

@@ -5,6 +5,8 @@ import { openVesperFlightKernel } from '../flight/vesper-flight-kernel'
 import { openEnvironment, type EnvironmentPublication } from './environment'
 import { qualifiedStarterSites, type AuthoredZone } from './starter-sites'
 import { openStation, type StationPublication } from './station'
+import type { Vec3 } from './vector'
+import type { WorldDefinition } from '../gameplay-network/protocol'
 import { openVesperMotionSource } from './vesper-motion-source'
 
 /** A document file in the publications folder. It never changes after its publication. */
@@ -42,6 +44,7 @@ interface WorldDocument extends AuthoredZone {
   readonly recipe_sha256: string
   readonly planet: { readonly id: string }
   readonly star: { readonly id: string }
+  readonly terrain: { readonly landing_cap_radius_meters: number; readonly ridge_frequency: number }
 }
 
 const sha256 = (bytes: string) => createHash('sha256').update(bytes).digest('hex')
@@ -103,6 +106,13 @@ export async function openWorldBundle(bundle: WorldBundle, root: DocumentSource 
 }
 /** The name of a planet's documents in records. */
 export const worldReference = ({ world, motion }: WorldBundle) => ({ revision: world.revision, worldDigest: world.digest, motionDigest: motion.digest })
+/** What a client may know about a planet that it does not contain. */
+export function worldDefinition({ bundle: { bodyId, starId, regionId }, source, motion, world, environmentPublication, seeds }: OpenedWorld): WorldDefinition {
+  const [first, second, third] = motion.axes as readonly [Vec3, Vec3, Vec3]
+  return { revision: world.revision, bodyId, starId, regionId, recipe: world.recipe_sha256, radiusM: source.terrain.radiusM, landingCapM: world.terrain.landing_cap_radius_meters, ridgeFrequency: world.terrain.ridge_frequency,
+    ridgePhase: Number(seeds.terrain >> 32n) / 2 ** 32, environment: environmentPublication,
+    motion: { starMassKg: motion.star_mass_kg, planetMassKg: motion.planet_mass_kg, starRadiusM: motion.star_radius_meters, orbitM: motion.semi_major_axis_meters, periodS: motion.period_seconds, axes: [first, second, third] } }
+}
 export type OpenedWorld = Awaited<ReturnType<typeof openWorldBundle>>
 
 /** Open every planet of a registry. They share one clock, and no two of them share a body, region, document or place. */

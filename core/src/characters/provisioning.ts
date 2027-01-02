@@ -51,7 +51,7 @@ export interface ProvisioningAdmission {
   readonly tick: LiveTick
 }
 
-interface ProvisioningPorts extends LifecycleAuthority {
+export interface ProvisioningPorts extends LifecycleAuthority {
   /**
    * Resolve a verified B1 session and current owner context. The caller supplies only the operation ID
    * to the resulting service. B6 owns transport/admission and revalidation through authorize().
@@ -60,6 +60,8 @@ interface ProvisioningPorts extends LifecycleAuthority {
   // Confirm the allocated hull support, exterior clearance and accessible pod mount together.
   readonly verifyAllocation: (site: StarterAllocation, context: ProvisioningAdmission, shipId: string,
     session: ClientSession) => Promise<boolean>
+  /** Record in the same transaction that the run has this place for good. */
+  readonly claimed?: (site: StarterAllocation, run: { readonly runId: string; readonly shipId: string }, session: ClientSession) => Promise<void>
 }
 
 interface StarterScoutState extends FabricatorCustody {
@@ -156,6 +158,7 @@ export function openStarterProvisioning(db: Db, supplied: StarterManifest, ports
         throw Error(noStartingSite)
       }
       await reservations.insertOne({ _id: manifest.version === 2 ? canonicalKey : regionalKey, shipId }, { session })
+      await ports.claimed?.(site, { runId: id, shipId }, session)
       const inventory = { ...startingResourceInventory(), items: manifest.characterItems, equipment: starterEquipment(id) }
       const run = await records.createRun({ id, ownedShipId: shipId, frame: exteriorAvatar, inventory })
       const pod = await records.createPod(podId, shipId, supportedPod, startPodPower(podId, manifest.pod))

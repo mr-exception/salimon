@@ -3,6 +3,7 @@ import type { ClientSession, Db } from 'mongodb'
 import { shipTransaction } from '../ship/ship-custody'
 import { approvedWorlds, publishedWorlds } from './catalog'
 import { registryReference, worldReference, type WorldRegistry } from './registry'
+import { storedRegistry, type Readable } from './stored-worlds'
 
 interface OwnerRecord {
   readonly _id: 'universe'
@@ -16,15 +17,12 @@ interface OwnerRecord {
 const identityOf = (registry: WorldRegistry) => registry.bundles.length === 1 ? worldReference(registry.bundles[0]!) : registryReference(registry)
 const owners = (db: Db) => db.collection<OwnerRecord>('simulation_metadata')
 
-/** The one read that it takes, so that the database of any owner of a connection will do. */
-interface Readable { collection(name: string): { findOne(filter: object): Promise<unknown> } }
-
 /** The planets that a database was set up for. A new one begins with the published planet. */
 export async function databaseWorlds(db: Readable, known: readonly WorldRegistry[] = [publishedWorlds, approvedWorlds]): Promise<WorldRegistry> {
   const owner = await db.collection('simulation_metadata').findOne({ _id: 'universe' }) as OwnerRecord | null
   if (!owner) return known[0]!
   const [identity] = JSON.parse(owner.timeline) as [unknown]
-  const registry = known.find(registry => isDeepStrictEqual(identity, identityOf(registry)))
+  const registry = known.find(registry => isDeepStrictEqual(identity, identityOf(registry))) ?? await storedRegistry(db, identity)
   if (!registry) throw Error('Database belongs to an unsupported world publication')
   return registry
 }

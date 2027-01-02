@@ -123,6 +123,8 @@ export const isForecast = (intent: GameplayIntent): intent is ForecastIntent => 
 
 export type LifecycleRequest =
   | Admission & { readonly kind: 'intent'; readonly token: string; readonly operationId: string;
+    /** A new run keeps this name however often its region had to look for a place. */
+    readonly runName?: string;
       /** Its window is closed, so it can only find the outcome that it already has. */
       readonly replayOnly?: boolean
       /** The turn in which another region waits for the outcome. */

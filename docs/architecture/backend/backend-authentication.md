@@ -137,14 +137,14 @@ account with a verified gameplay session. It locks and rechecks the account,
 session and current region ownership within the durable transaction. An
 eligible account can receive a new run after a terminal outcome. The prior
 run, ship ownership, equipment IDs and receipt history remain associated with
-the old run. Registration and login remain separate entry points. The future [prepared starter-region pool](../../specifications/universe/universe-catalog-and-starter-pool.md#5-prepared-starter-region-pool) supplies prequalified ready allocations to this provision operation, not external provider requests or bulk generation during registration. Pool claim and new-run provisioning must share the fenced durable transaction; exhaustion gives explicit availability/retry without an incomplete run.
+the old run. Registration and login remain separate entry points. The live game takes a start from the [pool of ready starts](../../specifications/universe/universe-catalog-and-starter-pool.md#pool-of-ready-starts) in the same transaction, and answers that it can be asked again if none is ready. Neither registration nor this operation asks a provider or generates anything.
 
 The server supplies a versioned starter manifest. B3 must allocate via the approved [starting-zone contract](../../specifications/universe/canonical-planet-generation.md#approved-starting-zone-placement-2026-12-21), using an eligible planet in the 40–75 light-year range, not a mandatory Vesper fixture or a client-selected spawn. The allocator must provide
 and verify the canonical landed site, hull support, safe exterior avatar
 position and supported ship-local pod mount using the same transaction.
 The [bundled starter allocator](../../../core/src/characters/published-starter.ts)
 checks a published site's conservative distance range and rejects overlapping
-starter clearance envelopes. It picks a planet and site from the admitted
+starter clearance envelopes. In the live game the pool names the sites, in random order. Without a pool it picks one from the admitted
 region and verifies the site's physical evidence under the provisioning
 transaction. The trusted admission owner can lock the current Core tick in
 that transaction. A canonical reservation uses the planet and stable site

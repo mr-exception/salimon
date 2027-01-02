@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { decodeGameplayCommand, encodeGameplayMessage, type GameplayMessage, type GameplayReceipt, type VisibleSnapshot } from '../../core/src/gameplay-network/protocol.ts'
-import { ConnectionLost, OnlineConnection, type SessionState } from './online/connection.ts'
+import { ConnectionLost, NoStart, OnlineConnection, type SessionState } from './online/connection.ts'
 import { ObjectCommands } from './online/objectCommands.ts'
 import { OnlineSession } from './online/session.ts'
 import type { Use } from './online/uses.ts'
@@ -90,6 +90,24 @@ test('an account without a character is asked first, and one operation creates i
   assert.equal(connection.live, false)
   latest().world(5)
   assert.equal(connection.live, true)
+})
+
+test('without a ready start the player can ask again with the same request', async t => {
+  const { connection, latest } = await open(t)
+  latest().say({ kind: 'connected', connectionId: 'c1' })
+  await latest().answer('accepted', { kind: 'no-run' })
+  const refused = assert.rejects(connection.begin(), (error: unknown) => error instanceof NoStart && error.retryAfterS === 30)
+  await settled()
+  const { operationId } = latest().sent.at(-1)!
+  await latest().answer('unavailable', { kind: 'no-start', retryAfterS: 30 })
+  await refused
+  assert.deepEqual(connection.status, { kind: 'no-character' })
+  const begun = connection.begin()
+  await settled()
+  assert.equal(latest().sent.at(-1)!.operationId, operationId)
+  await latest().answer('accepted', { kind: 'provisioned' })
+  await latest().answer('accepted', { kind: 'admitted', frame: {} })
+  await begun
 })
 
 test('a lost connection blocks the character, resets prediction and returns by itself', async t => {

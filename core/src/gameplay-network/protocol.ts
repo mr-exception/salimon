@@ -5,7 +5,7 @@ import type { FieldMark, RegionVisit } from '../exploration/surface-field.ts'
 import type { Vec3 } from '../world/vector.ts'
 import { MAX_WAYPOINTS } from '../movement/routing.ts'
 import { MAX_HEALTH } from '../survival/survival.ts'
-import type { Climate } from '../world/environment.ts'
+import type { Climate, EnvironmentPublication } from '../world/environment.ts'
 
 /** Browser and Core share this codec. Coordinate components and revisions remain strings on the wire. */
 export const gameplayVersion = 23
@@ -567,6 +567,22 @@ const receiptStatuses = ['accepted', 'rejected', 'unavailable', 'limited'] as co
 export type GameplayReceipt = typeof receiptStatuses[number]
 export type GameplayResult = Readonly<Record<string, unknown>>
 
+/** What a client needs to draw a planet and to foresee steps and flights on it. It has neither the outcrops nor the starting places. */
+export interface WorldDefinition {
+  readonly revision: string
+  readonly bodyId: string
+  readonly starId: string
+  readonly regionId: string
+  readonly recipe: string
+  readonly radiusM: number
+  readonly landingCapM: number
+  readonly ridgeFrequency: number
+  /** From 0 to 1. The seed of the ground stays with Core. */
+  readonly ridgePhase: number
+  readonly motion: { readonly starMassKg: number; readonly planetMassKg: number; readonly starRadiusM: number; readonly orbitM: number; readonly periodS: number; readonly axes: readonly [Vec3, Vec3, Vec3] }
+  readonly environment: EnvironmentPublication
+}
+
 export type GameplayMessage =
   | { readonly version: typeof gameplayVersion; readonly kind: 'connected'; readonly connectionId: string }
   /** New operations are named in the latest window. It replaces the one before, whose operations can still be asked for. */
@@ -575,6 +591,8 @@ export type GameplayMessage =
   | { readonly version: typeof gameplayVersion; readonly kind: 'receipt'; readonly sequence: string;
       readonly status: GameplayReceipt; readonly operationId?: string; readonly result?: GameplayResult }
   | { readonly version: typeof gameplayVersion; readonly kind: 'unavailable' }
+  /** Comes before the first snapshot of a planet that is not part of the client, because its owner opened it later. Nobody hears of a planet where the own character is not. */
+  | { readonly version: typeof gameplayVersion; readonly kind: 'world'; readonly definition: WorldDefinition }
 
 type Fields = Record<string, unknown>
 /** Text that a player wrote. Half of a surrogate pair is no text and would not survive storage. */
@@ -1019,6 +1037,19 @@ function validSelf(value: unknown) {
   return exact(self, expected)
 }
 
+function validDefinition(value: unknown) {
+  const definition = fields(value), motion = definition && fields(definition.motion), environment = definition && fields(definition.environment), outside = environment && fields(environment.outside), safe = environment && fields(environment.safe)
+  const positive = (number: unknown) => Number.isFinite(number) && (number as number) > 0, finite = (value: Fields) => Object.values(value).every(Number.isFinite)
+  return !!definition && !!motion && !!environment && !!outside && !!safe &&
+    exact(definition, ['revision', 'bodyId', 'starId', 'regionId', 'recipe', 'radiusM', 'landingCapM', 'ridgeFrequency', 'ridgePhase', 'motion', 'environment']) &&
+    id(definition.revision) && id(definition.regionId) && bodyId(definition.bodyId) && bodyId(definition.starId) && typeof definition.recipe === 'string' && /^[a-f0-9]{64}$/.test(definition.recipe) &&
+    ['radiusM', 'landingCapM', 'ridgeFrequency'].every(name => positive(definition[name])) && Number.isFinite(definition.ridgePhase) && (definition.ridgePhase as number) >= 0 && (definition.ridgePhase as number) < 1 &&
+    exact(motion, ['starMassKg', 'planetMassKg', 'starRadiusM', 'orbitM', 'periodS', 'axes']) && ['starMassKg', 'planetMassKg', 'starRadiusM', 'orbitM', 'periodS'].every(name => positive(motion[name])) &&
+    Array.isArray(motion.axes) && motion.axes.length === 3 && motion.axes.every(axis => Array.isArray(axis) && axis.length === 3 && axis.every(Number.isFinite)) &&
+    exact(environment, ['version', 'revision', 'bodyId', 'safe', 'outside']) && environment.version === 1 && environment.bodyId === definition.bodyId && exact(outside, ['equatorC', 'poleC', 'radiation', 'toxicity']) && finite(outside) &&
+    exact(safe, ['halfWidthM', 'temperatureC', 'radiation', 'toxicity']) && finite(safe)
+}
+
 export function decodeGameplayMessage(text: string): GameplayMessage {
   const value = fields(JSON.parse(text))
   if (!value || value.version !== gameplayVersion) throw Error('Unsupported gameplay message')
@@ -1050,6 +1081,9 @@ export function decodeGameplayMessage(text: string): GameplayMessage {
           (!expected.includes('result') || fields(value.result))) return value as unknown as GameplayMessage
       break
     }
+    case 'world':
+      if (exact(value, [...envelope, 'definition']) && validDefinition(value.definition)) return value as unknown as GameplayMessage
+      break
     case 'unavailable':
       if (exact(value, envelope)) return { version: gameplayVersion, kind: 'unavailable' }
       break

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { openWorldBundle, openWorldRegistry, type WorldRegistry } from './registry'
+import { openWorldBundle, openWorldRegistry, type DocumentSource, type WorldRegistry } from './registry'
 import { openVesperMotionSource } from './vesper-motion-source'
 
 export interface WorldPublicationReference {
@@ -136,7 +136,7 @@ export interface PublishedDocument { readonly revision: string; readonly kind: '
 export interface StartingPlanet { readonly id: string; readonly parentId: string; readonly revision: string; readonly regionId: string; readonly siteIds: readonly string[] }
 
 /** Every body and document of a registry, each checked against its pinned digest. */
-export async function openCelestialCatalog(registry = publishedWorlds, root?: string): Promise<{ readonly bodies: readonly CelestialBody[]; readonly documents: readonly PublishedDocument[]; readonly startingPlanets: readonly StartingPlanet[] }> {
+export async function openCelestialCatalog(registry = publishedWorlds, root?: DocumentSource): Promise<{ readonly bodies: readonly CelestialBody[]; readonly documents: readonly PublishedDocument[]; readonly startingPlanets: readonly StartingPlanet[] }> {
   const { worlds } = await openWorldRegistry(registry, root)
   const none = { orbit: null, spinRadPerS: null, surfacePressurePa: null, earthDistanceLy: null, climate: null, outcrops: null, landingSites: null, ports: null }
   const superseded = supersededStarterPublications.flatMap(({ revision, worldDigest, motionDigest }): PublishedDocument[] =>

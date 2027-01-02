@@ -358,6 +358,7 @@ async function assembleApp(
           observe: connection => authority.observe(connection),
           onPublished: authority.onPublished?.bind(authority),
           windows: authority.windows,
+          definition: authority.definition?.bind(authority),
         },
       })
     } catch (error) {

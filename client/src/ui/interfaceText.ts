@@ -137,6 +137,8 @@ export const onlineText = {
   diedInPod: 'Another traveler took the pod that it slept in. You start with a new character and a new Scout.',
   newCharacterDetail: 'You start with a new character and a new Scout.',
   create: 'Create character',
+  /** Every prepared place for a new character is taken. */
+  noStart: (seconds: number) => `No starting place is ready right now. Nothing was created. Try again in about ${seconds} seconds.`,
   createRefused: 'The character could not be created. Try again later.',
   playHere: 'Play here',
   enterAgain: 'Enter again',

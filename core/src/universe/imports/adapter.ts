@@ -1,6 +1,13 @@
 import type { Alias, CatalogRecord } from '../records'
 import type { CatalogSource, EphemerisReference } from '../store'
 
+/** The sources by name. Who only shows them takes them from here, because the adapters come with the code that reaches the network. */
+export const importSources = {
+  gaia: { id: 'gaia-dr3-stars-v1', provider: 'esa-gaia' },
+  exoplanets: { id: 'nasa-exoplanets-ps-v1', provider: 'nasa-exoplanet-archive' },
+  horizons: { id: 'jpl-horizons-vectors-v1', provider: 'jpl-ssd' }
+} as const
+
 /** A row that gave no record. `unplaced` is a good observation of something whose place is not known. `quarantined` contradicts itself.
  * `proposal` says that the source now differs from what is published, which stays as it is. */
 export interface Issue { readonly id: string; readonly outcome: 'unplaced' | 'quarantined' | 'proposal'; readonly reason: string }

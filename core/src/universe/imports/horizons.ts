@@ -4,7 +4,7 @@ import { SUN, frame } from '../coordinates'
 import type { EphemerisDocument } from '../ephemeris'
 import { REFERENCE_EPOCH, noDetails, quantity, type BodyKind, type CatalogRecord } from '../records'
 import type { EphemerisReference } from '../store'
-import type { Adapter, Issue } from './adapter'
+import { importSources, type Adapter, type Issue } from './adapter'
 import { MalformedSource } from './csv'
 
 const source = 'jpl-horizons', gravityModel = 'mass-from-gm-v1', G = 6.6743e-11
@@ -79,7 +79,7 @@ export function physicalValues(result: string): CatalogRecord['quantities'] {
 
 /** The Solar System from Horizons of JPL: exact samples for a stretch of time, one request for each body. */
 export const horizonsAdapter: Adapter<HorizonsParameters> = {
-  id: 'jpl-horizons-vectors-v1', provider: 'jpl-ssd', hosts: ['ssd.jpl.nasa.gov'], minimumIntervalMs: 2000,
+  ...importSources.horizons, hosts: ['ssd.jpl.nasa.gov'], minimumIntervalMs: 2000,
   source: { id: source, release: 'horizons', attribution: 'NASA/JPL Solar System Dynamics, Horizons. https://ssd.jpl.nasa.gov/horizons/', use: 'unreviewed' },
   models: [gravityModel, SOLAR_MOTION.id],
   check(value) {

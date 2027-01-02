@@ -1,6 +1,6 @@
 import { canonicalDigest } from '../canonical'
 import { aliasKey, noDetails, type Alias, type Basis, type CatalogRecord, type Quantity, type QuantityName } from '../records'
-import type { Adapter, Issue } from './adapter'
+import { importSources, type Adapter, type Issue } from './adapter'
 import { MalformedSource, optionalNumber, readCsv } from './csv'
 
 const source = 'nasa-exoplanets-ps', degree = Math.PI / 180
@@ -52,7 +52,7 @@ function solution(row: Row, from: string): CatalogRecord['quantities'] | string 
 
 /** Planets of other stars from the table of published solutions. Each planet has the one solution that the archive recommends, so no value is mixed from several papers. */
 export const exoplanetAdapter: Adapter<ExoplanetParameters> = {
-  id: 'nasa-exoplanets-ps-v1', provider: 'nasa-exoplanet-archive', hosts: ['exoplanetarchive.ipac.caltech.edu'], minimumIntervalMs: 2000,
+  ...importSources.exoplanets, hosts: ['exoplanetarchive.ipac.caltech.edu'], minimumIntervalMs: 2000,
   source: { id: source, release: 'ps', use: 'unreviewed',
     attribution: 'NASA Exoplanet Archive, operated by Caltech under contract with NASA under the Exoplanet Exploration Program. Table PS. https://exoplanetarchive.ipac.caltech.edu/docs/acknowledge.html' },
   models: [],

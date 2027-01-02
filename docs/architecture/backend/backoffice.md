@@ -131,6 +131,7 @@ All are `GET` below `/api/v1/admin`, except the search by a mail address. Today'
 | `inventories`, `inventories/:id` | `inventories.read` | Carried items in `characters`, storage in `ship_custody` by [R1](../../specifications/inventory/unified-item-inventory.md) | Raw containers |
 | `stasis-pods`, `stasis-pods/:id` | `pods.read` | `stasis_pods`, `spawn_bindings` by [D1](../../specifications/characters/character-lifecycle-d1.md) | `transfer_invitations`, `transfer_guess_limits`, any code or verifier |
 | `world-publications`, `celestial-bodies`, `celestial-bodies/:id` | `world.read` | The [verified catalog](../../../core/src/world/catalog.ts) in Core's image. There is no collection of it | Bodies that are not published |
+| `universe`, `universe/imports`, `universe/quarantine`, `universe/bodies`, `universe/bodies/:id`, `universe/planets`, `universe/preparations` | `world.read`, and `system.read` for `starts` | The `universe_…` collections of the [universe catalog](../../specifications/universe/universe-catalog-and-starter-pool.md) and, for `starts`, this Core itself | Queries and answers of the providers, cursors, leases and their owners, seeds, rejected records, sites and claims |
 | `system/health` | `system.read` | Readiness, simulation metrics and [embedded mail states](../../../core/src/mail/embedded.ts) | Hosts, connection strings, configuration |
 | `mail`, `mail/summary` | `mail.read` | `mail_outbox`: kind, status, attempts, times and Core's own outcome words | Payload, recipient or its digest, provider message ID, `mail_suppression` |
 | `dashboard` | `dashboard.read`, and the permission of each figure | Bounded counts of the owners above and of `starter_site_reservations` | Personal data, single reservations |
@@ -139,11 +140,22 @@ All are `GET` below `/api/v1/admin`, except the search by a mail address. Today'
 **Collections of the administration**: `admin_staff`, `admin_sessions`, which also holds the short-lived steps of a sign-in and an enrollment, `admin_audit` and the short-lived `admin_limits`. Their indexes are added like those of [accounts](private-launch-hosting.md#database-indexes): additive,
 repeatable, and never by dropping or changing one. An older Core ignores them, so going back needs no migration. Lists of existing collections need further indexes there. Each arrives with the route that uses it and with a query plan as evidence, and `migrate:admin` adds them all.
 
-**Not available now:** a galaxy beyond the published planets, a history of retention, deaths or resource use, and a count of players across several Cores. Do not show a number for them.
+**Not available now:** a count of the bodies that the recipe of the galaxy describes, a history of retention, deaths or resource use, and a count of players across several Cores. Do not show a number for them.
 
-### Future universe operations monitoring (owner-approved 2027-01-02)
+### The universe
 
-The [universe catalog and starter-pool contract](../../specifications/universe/universe-catalog-and-starter-pool.md#6-staff-monitoring) extends the world catalog and dashboard with scientific provider/import health, verified publication and materialized-body coverage, prepared neighborhood and pool readiness, worker/cache state and provisioning latency. Reuse existing authenticated read-only permissions, freshness and indexed list contracts; no source secrets, raw records, gameplay override or generic write. Existing routes describe the bundled catalog **today**; once the database-backed catalog is delivered, extend their verified catalog reader rather than adding an unbounded query. Do not fabricate virtual-population counts or monitor unavailable state as healthy.
+[#1555](https://github.com/mr-exception/salimon/issues/1555), for the [monitoring of the universe](../../specifications/universe/universe-catalog-and-starter-pool.md#6-staff-monitoring). The routes only read. Nothing here starts an import, publishes a release or changes the pool. They work without a running game.
+
+- `universe` is a summary with five parts. Each fails on its own as `unavailable`, and has its source and time. Members share one answer of the database for ten seconds.
+  - `release`: the active release with its digest, number, recipe and layers, and for each layer its records, sources, releases, attribution and terms. It is `null` if the database has no universe yet. A release that is missing or does not fit its digest is a fault.
+  - `coverage`: written bodies of the active release by kind and by how they are known, and how much was prepared. These are exact up to 100,000, where `more` begins. What the [recipe](../../specifications/universe/universe-catalog-and-starter-pool.md) describes was never counted, so `describedByRecipe` only says that there is more. Never show a number for it.
+  - `imports`: jobs by status, quarantined records by outcome, and for each source its last try, last success, last failure in Core's own words and next try. A source that was never asked has `null`, which is not a failure.
+  - `pool`: open and prepared starts by state, their targets, the jobs by state, median and longest time of the last 100 preparations, and the preparer with its caches. `running` comes from its lease by the clock of the database. Without a lease its last words count only if it stopped by itself. Otherwise it is `lost`.
+  - `starts`: how long the last 200 new runs took and how many requests found no place, since this Core started. It is `live`, needs `system.read`, and is `unavailable` without the game.
+- `universe/imports` takes `status` (`waiting`, `staged`, `failed`, `cancelled`) and `source`. `universe/quarantine` takes `job` and `outcome` (`unplaced`, `quarantined`, `proposal`). `universe/preparations` takes `state`. `universe/planets` takes `id`, the start of an ID, and has for each prepared planet its starts by state and the region around it.
+- `universe/bodies` takes `kind`, `system` and `id`, the start of an ID. It has only written bodies of the active release. `universe/bodies/:id` compares the record with its digest first and answers 503 if they differ. Each value has its basis, origin and interval.
+- The lists are sorted by `id` and come in pages without a total. Their indexes come with `migrate:admin`. Until it ran, the parts that need them are `unavailable`.
+- `celestial-bodies` and `world-publications` stay as they are: the planets that the game runs, with the documents in Core's image.
 
 ### Accounts and their sessions
 
@@ -207,6 +219,7 @@ The [universe catalog and starter-pool contract](../../specifications/universe/u
 - Each planet also has its star, its publication, its region, whether new runs can begin there (`open`) and the health of its region by the rules of [system health](#system-health-and-mail), for which the member also needs `system.read`.
   `available` counts only the sites on open planets. A Core without the game does not know what is open, so both are `null`.
 - Unreserved and available are upper bounds. Core still refuses a site without clearance or with used-up resources. No answer has the ID, place or ship of a reservation. The figure changes nothing: no site is released or added.
+- `startPool` has the open starts that are ready, how many there should be, the prepared ones and whether somebody prepares now. It needs `world.read`.
 - There is no history of players, deaths or resources, so there is no chart of them.
 
 ### The staff session

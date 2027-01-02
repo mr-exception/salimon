@@ -2,7 +2,7 @@ import { canonicalDigest } from '../canonical'
 import { frame } from '../coordinates'
 import { distanceFromParallax, epochOfJulianDay, julianDayTtFromTcb, placeStar } from '../astrometry'
 import { REFERENCE_EPOCH, noDetails, quantity, type Basis, type CatalogRecord, type Quantity } from '../records'
-import type { Adapter, Issue, Page } from './adapter'
+import { importSources, type Adapter, type Issue, type Page } from './adapter'
 import { MalformedSource, optionalNumber, readCsv } from './csv'
 
 const source = 'gaia-dr3', distanceModel = 'parallax-distance-v1'
@@ -73,7 +73,7 @@ export const isIssue = (value: object): value is Issue => 'outcome' in value
 
 /** Stars near the Sun from the Gaia archive of ESA. Pages go by source name, so a repeated or interrupted import reads the same rows. */
 export const gaiaAdapter: Adapter<GaiaParameters> = {
-  id: 'gaia-dr3-stars-v1', provider: 'esa-gaia', hosts: ['gea.esac.esa.int'], minimumIntervalMs: 2000,
+  ...importSources.gaia, hosts: ['gea.esac.esa.int'], minimumIntervalMs: 2000,
   source: { id: source, release: 'dr3', attribution: 'ESA Gaia mission, Gaia DPAC. Gaia Collaboration, Vallenari et al. (2023), A&A 674, A1. https://www.cosmos.esa.int/web/gaia/credits', use: 'unreviewed' },
   models: [distanceModel],
   check(value) {

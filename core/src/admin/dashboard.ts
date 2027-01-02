@@ -2,11 +2,12 @@ import { BadRequestException, Controller, Get, Inject, Query, Res } from '@nestj
 import { utcClock, type Clock } from '../accounts/lifecycle'
 import { Admin, adminFailure, available, Staff } from './access'
 import { starterSiteKeys } from '../characters/canonical-starter-allocation'
+import { poolCounts } from '../universe/preparer'
 import type { StartingPlanet } from '../world/catalog'
 import type { Live } from './characters'
 import type { Permission } from './permissions'
 import { readLimit, type AdminDatabase } from './read'
-import { known, unavailable, type Reading } from './reading'
+import { known, sharedReadings, unavailable, type Reading } from './reading'
 import type { StaffSession } from './sessions'
 import type { SystemReader } from './system'
 
@@ -15,8 +16,6 @@ const dayMs = 86_400_000
 export const dashboardDays = [7, 30, 90] as const
 /** Counting stops here, so that many records cost no more than some. */
 const countLimit = 100_000
-/** Everybody who looks shares one answer for this long. Its time says how old it is. */
-const sharedMs = 10_000
 /** The planets with the fewest sites left come first. The totals have all of them. */
 const planetLimit = 25
 
@@ -60,6 +59,12 @@ export function dashboardReader(db: AdminDatabase, observe: Live, system: System
     return { published: total('published'), reserved: total('reserved'), unreserved: total('unreserved'), available, planets: planets.slice(0, planetLimit), more: planets.length > planetLimit }
   }
 
+  /** The starts that wait for new players. Everything else about them is in the universe. */
+  async function startPool() {
+    const { open, prepared, preparer } = await poolCounts(db as never, readLimit), target = await db.collection<{ _id: string; target: number }>('universe_starter_targets').findOne({ _id: 'open' }, readLimit)
+    return { ready: open.ready, target: target?.target ?? null, prepared: prepared.ready, preparing: preparer?.held ?? false }
+  }
+
   const durable = {
     accounts: () => counts({ active: count('accounts', { status: 'active' }, 'v1_admin_status_created'), unverified: count('accounts', { emailVerifiedAt: null }, 'v1_admin_verified_created'),
       suspended: count('accounts', { status: 'suspended' }, 'v1_admin_status_created'), deleted: count('accounts', { status: 'deleted' }, 'v1_admin_status_created') }),
@@ -67,14 +72,7 @@ export function dashboardReader(db: AdminDatabase, observe: Live, system: System
     ships: () => counts({ active: count('ship_custody', {}, 'v1_admin_ship'), lost: count('ship_terminal_outcomes', {}, '_id_') }),
     mail: () => counts({ pending: count('mail_outbox', { status: 'pending' }, 'v1_admin_status_created'), failed: count('mail_outbox', { status: 'failed' }, 'v1_admin_status_created') }),
   }
-  const shared = new Map<string, { readonly until: number; readonly answer: Promise<Reading<unknown>> }>()
-  function read<Value>(name: string, action: () => Promise<Value>): Promise<Reading<Value>> {
-    const now = +clock.now(), before = shared.get(name)
-    if (before && before.until > now) return before.answer as Promise<Reading<Value>>
-    const answer = action().then(value => known(value, 'durable', new Date(now)), () => unavailable)
-    shared.set(name, { until: now + sharedMs, answer })
-    return answer
-  }
+  const read = sharedReadings(clock)
   const connected = (): Reading<number> => {
     const live = observe()
     return live ? known(live.connected, 'live', live.observedAt) : unavailable
@@ -85,16 +83,16 @@ export function dashboardReader(db: AdminDatabase, observe: Live, system: System
     if (!days || Object.keys(rest).length) throw new BadRequestException(adminFailure)
     /** Null is a figure that this member may not see. */
     const may = async <Value>(permission: Permission, figure: () => Promise<Value> | Value) => permissions.includes(permission) ? await figure() : null
-    const [accounts, registered, characters, inGame, ships, mail, sites, observed] = await Promise.all([
+    const [accounts, registered, characters, inGame, ships, mail, sites, pool, observed] = await Promise.all([
       may('accounts.read', () => read('accounts', durable.accounts)), may('accounts.read', () => read('registrations ' + days, () => registrations(days))),
       may('characters.read', () => read('characters', durable.characters)), may('characters.read', connected), may('ships.read', () => read('ships', durable.ships)),
-      may('mail.read', () => read('mail', durable.mail)), may('world.read', () => read('starting sites', readStartingSites)), may('system.read', system),
+      may('mail.read', () => read('mail', durable.mail)), may('world.read', () => read('starting sites', readStartingSites)), may('world.read', () => read('start pool', startPool)), may('system.read', system),
     ])
     const health = observed && { observedAt: observed.observedAt, database: observed.database.status, simulation: observed.simulation.status, mailWorker: observed.mail.worker!.status, mailEvents: observed.mail.sqs!.status }
     /** The sites are shared for some seconds. Whether a region runs is as new as the health beside it. */
     const regionStatus = (id: string): string | null => observed && (observed.simulation.regions.find(region => region.id === id)?.status ?? (observed.simulation.status === 'off' ? 'off' : 'unknown'))
     const startingSites = sites?.state === 'known' ? { ...sites, value: { ...sites.value, planets: sites.value.planets.map(planet => ({ ...planet, region: regionStatus(planet.regionId) })) } } : sites
-    return { days, accounts, registrations: registered, characters, connected: inGame, ships, mail, startingSites, health }
+    return { days, accounts, registrations: registered, characters, connected: inGame, ships, mail, startingSites, startPool: pool, health }
   }
 }
 export type DashboardReader = ReturnType<typeof dashboardReader>

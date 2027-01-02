@@ -33,13 +33,14 @@ export async function enroll(page: Page, role = 'viewer') {
   await page.getByRole('button', { name: 'Next' }).click()
   await expect(heading(page)).toHaveText('Connect your authenticator app')
   const key = await page.locator('code').innerText()
-  await page.getByLabel('Code from the app').fill(codeOf(key))
+  const used = codeOf(key)
+  await page.getByLabel('Code from the app').fill(used)
   if (role === 'super-admin') await picture(page, 'authenticator')
   await page.getByRole('button', { name: 'Finish' }).click()
   await expect(heading(page)).toHaveText('Save your recovery codes')
   const codes = await page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem').allInnerTexts()
   expect(codes).toHaveLength(10)
-  return { name, key, codes }
+  return { name, key, used, codes }
 }
 /** What the browser tells the page when somebody returns to its tab. */
 export const comeBack = (page: Page) => page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange', { bubbles: true })) })

@@ -54,7 +54,7 @@ export const sectorCorner = (sector: SectorCoordinates): GalacticPosition => ({ 
 /** Every sector that a cube around a place touches, in a fixed order. */
 export function sectorsAround(center: GalacticPosition, radiusM: number, atMost = 100_000): SectorCoordinates[] {
   const low = sectorOf(translated(center, [-radiusM, -radiusM, -radiusM])), high = sectorOf(translated(center, [radiusM, radiusM, radiusM]))
-  if ((high[0] - low[0] + 1) * (high[1] - low[1] + 1) * (high[2] - low[2] + 1) > atMost) throw Error('Region holds too many sectors')
+  if ((high[0] - low[0] + 1) * (high[1] - low[1] + 1) * (high[2] - low[2] + 1) > atMost) throw RangeError('Region holds too many sectors')
   const sectors: SectorCoordinates[] = []
   for (let x = low[0]; x <= high[0]; x++) for (let y = low[1]; y <= high[1]; y++) for (let z = low[2]; z <= high[2]; z++) {
     const corner = offsetBetween(sectorCorner([x, y, z]), center)

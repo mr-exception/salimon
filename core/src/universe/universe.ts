@@ -49,6 +49,8 @@ export async function openUniverse(db: Db, reference: Pick<ActiveRelease, 'relea
       const references = records.flatMap(({ id }) => release.ephemerides(id))
       return systemMotion(records, await Promise.all(references.map(async ({ digest }) => openEphemeris(JSON.parse(await readArtifact(db, digest)) as EphemerisDocument))))
     },
+    /** The system of a fictional body, which its name says. */
+    systemOf: (id: string): string | null => galaxy?.locate(id)?.systemId ?? null,
     async byId(id: string): Promise<CatalogRecord | null> {
       return await release.byId(id) ?? (await fictional(id)).find(record => record.id === id) ?? null
     },

@@ -5,7 +5,8 @@ import { Binary, type Db } from 'mongodb'
 import { createIndex } from '../../indexes'
 import { shipTransaction } from '../../ship/ship-custody'
 import { canonicalJson, isName, sha256 } from '../canonical'
-import { universePublisher, type CatalogSource } from '../store'
+import { aliasKey, recordDigest, type Alias, type CatalogRecord } from '../records'
+import { activeRelease, openRelease, universePublisher, type ActiveRelease, type CatalogSource } from '../store'
 import type { Adapter, Issue, Page } from './adapter'
 import { MalformedSource } from './csv'
 import { SourceError, fetchLimits, passing, requestSource, type Failure } from './fetch'
@@ -21,6 +22,8 @@ export interface ImportJob {
   readonly adapter: string
   readonly provider: string
   readonly parameters: object
+  /** The release that was active when the import was asked for. The layer only holds what that one does not have. */
+  readonly base: Pick<ActiveRelease, 'release' | 'digest'> | null
   readonly status: 'waiting' | 'staged' | 'failed' | 'cancelled'
   /** What to ask for next. Null once every page is there. */
   readonly cursor: string | null
@@ -33,7 +36,8 @@ export interface ImportJob {
   readonly nextAttemptAt: Date
   readonly lastFailure: Failure | null
   readonly lease: { readonly token: string; readonly until: Date } | null
-  readonly result: { readonly layer: string; readonly digest: string; readonly records: number; readonly unplaced: number; readonly quarantined: number } | null
+  /** No layer if the source has nothing new. */
+  readonly result: { readonly layer: string | null; readonly digest: string | null; readonly records: number; readonly kept: number; readonly proposals: number; readonly unplaced: number; readonly quarantined: number } | null
   readonly createdAt: Date
   readonly updatedAt: Date
 }
@@ -48,6 +52,23 @@ export async function applyImportIndexes(db: Db, signal?: AbortSignal) {
   }
   await createIndex(db.collection('universe_import_jobs'), { status: 1, nextAttemptAt: 1 }, { name: 'v1_import_due' }, signal)
   await createIndex(db.collection('universe_quarantine'), { job: 1, outcome: 1, reason: 1 }, { name: 'v1_quarantine_reason' }, signal)
+}
+
+/** What of an import is new. A body that is already published stays as it is, and a difference is only reported. */
+function additions(records: readonly CatalogRecord[], issues: readonly Issue[], byId: ReadonlyMap<string, CatalogRecord>, byAlias: ReadonlyMap<string, CatalogRecord>) {
+  const added: CatalogRecord[] = [], more: Issue[] = []
+  for (const record of records) {
+    const before = byId.get(record.id), other = record.aliases.map(alias => byAlias.get(aliasKey(alias))).find(found => found && found.id !== record.id)
+    if (other) more.push({ id: record.id, outcome: 'quarantined', reason: 'alias_of_another_body' })
+    else if (!before) added.push(record)
+    else if (recordDigest(before) !== recordDigest(record)) more.push({ id: record.id, outcome: 'proposal', reason: 'changed:' + differences(before, record).join(',') })
+  }
+  return { records: added, issues: [...issues, ...more] }
+}
+function differences(before: CatalogRecord, after: CatalogRecord) {
+  const fields = (Object.keys(after) as (keyof CatalogRecord)[]).filter(key => key !== 'quantities' && canonicalJson(before[key]) !== canonicalJson(after[key]))
+  const names = new Set([...Object.keys(before.quantities), ...Object.keys(after.quantities)] as (keyof CatalogRecord['quantities'])[])
+  return [...fields, ...[...names].filter(name => canonicalJson(before.quantities[name] ?? null) !== canonicalJson(after.quantities[name] ?? null))].sort()
 }
 
 export interface ImportOptions {
@@ -84,6 +105,10 @@ export function universeImports(db: Db, adapters: readonly Adapter<never>[], { s
     signal.throwIfAborted()
   }
 
+  async function storeArtifact(bytes: Buffer) {
+    await artifacts.updateOne({ _id: sha256(bytes) }, { $setOnInsert: { bytes: bytes.byteLength, gzip: new Binary(gzipSync(bytes)), storedAt: now() } }, { upsert: true, ...majority })
+  }
+
   async function loadPage({ cursor, artifact }: StoredPage): Promise<Page> {
     const stored = await artifacts.findOne({ _id: artifact }), bytes = stored && gunzipSync(stored.gzip.buffer, { maxOutputLength: maximumPageBytes })
     if (!bytes || sha256(bytes) !== artifact) throw new SourceError('internal')
@@ -100,7 +125,7 @@ export function universeImports(db: Db, adapters: readonly Adapter<never>[], { s
     const { rows, next, expected } = adapter.read(text, cursor, job.parameters), artifact = sha256(bytes), retrievedAt = now()
     if (next !== null && (next === cursor || job.pages.some(page => page.cursor === next))) throw new SourceError('malformed')
     // The bytes come first. A crash between the two leaves an artifact that the next try finds again.
-    await artifacts.updateOne({ _id: artifact }, { $setOnInsert: { bytes: bytes.byteLength, gzip: new Binary(gzipSync(bytes)), storedAt: retrievedAt } }, { upsert: true, ...majority })
+    await storeArtifact(bytes)
     return change(job, { cursor: next, attempts: 0, lastFailure: null, lease: { ...job.lease!, until: later(importLimits.leaseMs) }, ...(expected !== undefined && { expected }) },
       { $push: { pages: { cursor, artifact, rows, bytes: bytes.byteLength, retrievedAt } }, $inc: { rows, bytes: bytes.byteLength } })
   }
@@ -109,17 +134,23 @@ export function universeImports(db: Db, adapters: readonly Adapter<never>[], { s
     if (job.expected !== null && job.expected !== job.rows) throw new SourceError('incomplete')
     const pages: Page[] = []
     for (const page of job.pages) pages.push(await loadPage(page))
-    const { records, issues } = adapter.assemble(pages, job.parameters)
-    if (!records.length) throw new SourceError('incomplete')
+    const base = job.base && await openRelease(db, job.base), published = async (aliases: readonly Alias[]) => await base?.byAliases(aliases) ?? new Map<string, CatalogRecord>()
+    const { records: all, issues: found, references = [], documents = [], ephemerides: motions = [] } = await adapter.assemble(pages, job.parameters, published)
+    if (!all.length && !found.length) throw new SourceError('incomplete')
+    const { records, issues } = additions(all, found, await base?.byIds(all.map(({ id }) => id)) ?? new Map<string, CatalogRecord>(), await published(all.flatMap(({ aliases }) => aliases)))
+    const ephemerides = motions.filter(({ body, digest }) => !base?.ephemerides(body).some(reference => reference.digest === digest))
     const source: CatalogSource = { ...adapter.source, query: canonicalJson({ adapter: adapter.id, parameters: job.parameters, request: adapter.request(job.parameters, job.pages.at(-1)!.cursor) }),
       artifacts: [...new Set(job.pages.map(({ artifact }) => artifact))], retrievedAt: job.pages.at(-1)!.retrievedAt.toISOString() }
     const held = await change(job, { lease: { ...job.lease!, until: later(importLimits.leaseMs) } })
     for (let start = 0; start < issues.length; start += 1000) {
       await quarantine.bulkWrite(issues.slice(start, start + 1000).map(issue => ({ replaceOne: { filter: { _id: `${job._id}|${issue.id}` }, replacement: { job: job._id, ...issue }, upsert: true } })), { ordered: false, ...majority })
     }
-    const layer = await universePublisher(db, now).stageLayer({ id: job._id, kind: 'observed', sources: [source], models: adapter.models, records })
+    for (const text of documents) await storeArtifact(Buffer.from(text))
+    // A paper names its values, and the first source names the request that brought them.
+    const sources = [source, ...references.map(reference => ({ ...source, ...reference, query: null, artifacts: [] }))]
+    const layer = records.length || ephemerides.length ? await universePublisher(db, now).stageLayer({ id: job._id, kind: 'observed', sources, models: adapter.models, records, ephemerides }) : null
     const count = (outcome: Issue['outcome']) => issues.filter(issue => issue.outcome === outcome).length
-    return change(held, { status: 'staged', lease: null, result: { layer: layer.id, digest: layer.digest, records: records.length, unplaced: count('unplaced'), quarantined: count('quarantined') } })
+    return change(held, { status: 'staged', lease: null, result: { layer: layer?.id ?? null, digest: layer?.digest ?? null, records: records.length, kept: all.length - records.length, proposals: count('proposal'), unplaced: count('unplaced'), quarantined: count('quarantined') } })
   }
 
   /** Put a job aside until its next try, or for good if another try cannot help. */
@@ -136,8 +167,8 @@ export function universeImports(db: Db, adapters: readonly Adapter<never>[], { s
     async request(name: string, adapterId: string, parameters: object): Promise<ImportJob> {
       const adapter = known.get(adapterId)
       if (!adapter || !isName(name)) throw Error('Unknown import source or invalid name')
-      const checked = adapter.check(parameters), at = now()
-      await jobs.updateOne({ _id: name }, { $setOnInsert: { adapter: adapter.id, provider: adapter.provider, parameters: checked, status: 'waiting', cursor: adapter.first, expected: null, pages: [], rows: 0, bytes: 0,
+      const checked = adapter.check(parameters), at = now(), active = await activeRelease(db)
+      await jobs.updateOne({ _id: name }, { $setOnInsert: { adapter: adapter.id, provider: adapter.provider, parameters: checked, base: active && { release: active.release, digest: active.digest }, status: 'waiting', cursor: adapter.first, expected: null, pages: [], rows: 0, bytes: 0,
         attempts: 0, nextAttemptAt: at, lastFailure: null, lease: null, result: null, createdAt: at, updatedAt: at } }, { upsert: true, ...majority })
       const job = await jobs.findOne({ _id: name })
       if (job?.adapter !== adapter.id || canonicalJson(job.parameters) !== canonicalJson(checked)) throw Error('Another import has this name: ' + name)

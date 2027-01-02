@@ -3,12 +3,15 @@ const { randomUUID } = require('node:crypto')
 const { readFileSync, readdirSync } = require('node:fs')
 const { join } = require('node:path')
 const { test } = require('node:test')
+const { gunzipSync } = require('node:zlib')
 const { MongoClient } = require('mongodb')
 const { localAuthMongoUri, requireLocalReplicaPrimary } = require('../local-auth-mongo.cjs')
 const { publishBaseline } = require('../../dist/universe/baseline')
 const { activeRelease, applyUniverseIndexes, openRelease, universePublisher } = require('../../dist/universe/store')
 const { requestSource } = require('../../dist/universe/imports/fetch')
 const { gaiaAdapter, realSystemId } = require('../../dist/universe/imports/gaia')
+const { exoplanetAdapter } = require('../../dist/universe/imports/exoplanets')
+const { horizonsAdapter } = require('../../dist/universe/imports/horizons')
 const { applyImportIndexes, universeImports } = require('../../dist/universe/imports/jobs')
 
 const real = readFileSync(join(__dirname, 'fixtures/gaia-dr3.csv'), 'utf8').trim().split('\n')
@@ -130,6 +133,49 @@ test('outages, limits and broken answers pause or end an import and never touch 
   assert.deepEqual(await activeRelease(db), before)
 })
 
+test('planets join their imported star, and published bodies stay while newer science is only proposed', async t => {
+  const { db, clock, signal } = await setting(t), publisher = universePublisher(db), fixture = name => readFileSync(join(__dirname, 'fixtures', name), 'utf8')
+  const change = { planets: text => text, count: 10 }
+  const send = async (url, { body }) => {
+    const at = new URL(url)
+    if (at.host === 'gea.esac.esa.int') return new URLSearchParams(body).get('QUERY').includes('COUNT') ? new Response(`n\n${real.length - 1}\n`) : new Response(real.join('\n'))
+    if (at.host === 'exoplanetarchive.ipac.caltech.edu') return new Response(at.searchParams.get('query').includes('count(*)') ? `n\n${change.count}\n` : change.planets(fixture('exoplanets-ps.csv')))
+    return new Response(fixture(`horizons/${at.searchParams.get('COMMAND').slice(1, -1)}.json`))
+  }
+  const imports = universeImports(db, [gaiaAdapter, exoplanetAdapter, horizonsAdapter], { send, now: () => new Date(clock.at), wait: async ms => { clock.at += ms } })
+  await publishBaseline(db)
+  let release = 'universe-v1'
+  const run = async (name, ...request) => { await imports.request(name, ...request); const job = await imports.finish(name, signal); assert.equal(job.status, 'staged', String(job.lastFailure)); return job.result }
+  const use = async (next, results) => {
+    const { manifest } = await db.collection('universe_releases').findOne({ _id: release })
+    await publisher.publish({ ...manifest, id: next, layers: [...manifest.layers, ...results.map(({ layer: id, digest }) => ({ id, digest }))] })
+    const active = await publisher.activate(next, release)
+    release = next
+    return openRelease(db, active)
+  }
+  const sky = { maximumDistancePc: 20 }, days = { start: '2000-01-01', stop: '2000-01-02', bodies: ['10', '399', '301'], stepHours: 12 }
+  // Without its star in the catalog a planet has no place.
+  assert.deepEqual(await run('planets-v0', exoplanetAdapter.id, sky), { layer: null, digest: null, records: 0, kept: 0, proposals: 0, unplaced: 10, quarantined: 0 })
+  await use('universe-v2', [await run('stars-v1', gaiaAdapter.id, parameters)])
+  const universe = await use('universe-v3', [await run('planets-v1', exoplanetAdapter.id, sky), await run('sol-v1', horizonsAdapter.id, days)])
+  const system = await universe.system(realSystemId({ source: 'gaia', release: 'dr3', id: '5853498713190525696' }))
+  assert.deepEqual(system.map(({ name, kind }) => name ?? kind).sort(), ['Proxima Cen b', 'Proxima Cen d', 'star', 'system'])
+  const [motion] = universe.ephemerides('salimon-real:sol.b399'), bytes = gunzipSync((await db.collection('universe_artifacts').findOne({ _id: motion.digest })).gzip.buffer)
+  assert.equal(JSON.parse(bytes).body, 'salimon-real:sol.b399')
+  const { manifest } = await db.collection('universe_layers').findOne({ _id: 'planets-v1' })
+  assert.ok(manifest.sources.some(({ attribution }) => attribution.startsWith('Basant et al. 2025')))
+
+  // The same answers again add nothing. Another mass of a known planet is a proposal, and its layer does not hold it.
+  assert.deepEqual(await run('sol-v2', horizonsAdapter.id, days), { layer: null, digest: null, records: 0, kept: 4, proposals: 0, unplaced: 0, quarantined: 0 })
+  change.planets = text => text.replace('0.00094076', '0.00100000')
+  const again = await run('planets-v2', exoplanetAdapter.id, sky)
+  assert.deepEqual([again.layer, again.kept, again.proposals], [null, 6, 1])
+  assert.equal((await db.collection('universe_quarantine').findOne({ job: 'planets-v2', outcome: 'proposal' })).reason, 'changed:minimumMassKg')
+  // No release can drop or change them either.
+  const { manifest: before } = await db.collection('universe_releases').findOne({ _id: release })
+  await assert.rejects(publisher.publish({ ...before, id: 'universe-v4', layers: before.layers.filter(({ id }) => id !== 'planets-v1') }), /must keep the published body/)
+})
+
 test('a request stays within its host, time and size', async () => {
   const { signal } = new AbortController(), ask = (url, send, limits = { timeoutMs: 30, maximumBytes: 10 }) => requestSource({ url }, ['gea.esac.esa.int'], signal, limits, send)
   const url = 'https://gea.esac.esa.int/x', never = () => { throw Error('sent') }
@@ -142,5 +188,5 @@ test('a request stays within its host, time and size', async () => {
 
 test('only the import command can reach a source', () => {
   const root = join(__dirname, '../../src'), files = readdirSync(root, { recursive: true }).filter(name => name.endsWith('.ts') && !name.startsWith('universe/imports'))
-  for (const name of files) assert.doesNotMatch(readFileSync(join(root, name), 'utf8'), /imports\/(?:fetch|command|gaia)'/, name)
+  for (const name of files) assert.doesNotMatch(readFileSync(join(root, name), 'utf8'), /imports\/(?:fetch|command|gaia|exoplanets|horizons)'/, name)
 })

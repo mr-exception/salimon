@@ -3,7 +3,7 @@ import { createIndex } from '../indexes'
 import { shipTransaction } from '../ship/ship-custody'
 import { canonicalDigest, isDigest, isName } from './canonical'
 import { sectorKey, sectorOf } from './coordinates'
-import { aliasKey, checkRecord, recordDigest, type Alias, type CatalogRecord } from './records'
+import { aliasKey, checkRecord, isBodyId, recordDigest, type Alias, type CatalogRecord } from './records'
 
 /** Where the values of a layer come from. An observation names the exact request and the bytes of its answer. */
 export interface CatalogSource {
@@ -22,7 +22,11 @@ export interface LayerInput {
   readonly sources: readonly CatalogSource[]
   readonly models: readonly string[]
   readonly records: readonly CatalogRecord[]
+  /** Measured motion of bodies for stretches of time. It is no part of the bodies, so that a later stretch changes none of them. */
+  readonly ephemerides?: readonly EphemerisReference[]
 }
+/** The artifact that holds the samples of one body from one Julian day to another. */
+export interface EphemerisReference { readonly body: string; readonly fromJd: number; readonly toJd: number; readonly digest: string }
 interface PartitionReference { readonly sector: string; readonly part: number; readonly records: number; readonly digest: string }
 export interface LayerManifest extends Omit<LayerInput, 'records'> {
   readonly schema: 1
@@ -74,12 +78,13 @@ const partitionId = (layer: string, sector: string, part: number) => `${layer}|$
 const partitionDigest = (layer: string, sector: string, part: number, entries: StoredPartition['entries']) => canonicalDigest('partition', [layer, sector, part, entries])
 
 /** Check a layer as a whole and cut it into bounded parts. The result does not depend on the order of the records. */
-export function layerContent({ id: layer, kind, sources, models, records }: LayerInput) {
+export function layerContent({ id: layer, kind, sources, models, records, ephemerides = [] }: LayerInput) {
   if (!isName(layer) || kind !== 'observed' && kind !== 'published' || !models.every(isName)) throw Error('Invalid catalog layer')
-  if (!records.length || records.length > catalogLimits.recordsPerLayer) throw Error('Catalog layer is empty or too large')
+  if (!records.length && !ephemerides.length || records.length > catalogLimits.recordsPerLayer) throw Error('Catalog layer is empty or too large')
   for (const source of sources) {
     if (!isName(source.id) || !isName(source.release) || !source.attribution || !source.artifacts.every(isDigest) || source.use !== 'authored' && source.use !== 'unreviewed') throw Error('Invalid catalog source')
   }
+  if (ephemerides.length > 1000 || !ephemerides.every(({ body, fromJd, toJd, digest }) => isBodyId(body) && Number.isFinite(fromJd) && fromJd < toJd && Number.isFinite(toJd) && isDigest(digest))) throw Error('Invalid ephemeris of a catalog layer')
   const known = new Set([...sources.map(({ id }) => id), ...models]), ids = new Map<string, CatalogRecord>(), aliases = new Set<string>()
   for (const record of records) {
     checkRecord(record)
@@ -114,7 +119,7 @@ export function layerContent({ id: layer, kind, sources, models, records }: Laye
     }
   }
   if (partitions.length > catalogLimits.partitionsPerLayer) throw Error('Catalog layer has too many partitions')
-  const manifest: LayerManifest = { schema: 1, id: layer, kind, sources, models, records: stored.length,
+  const manifest: LayerManifest = { schema: 1, id: layer, kind, sources, models, records: stored.length, ...(ephemerides.length > 0 && { ephemerides }),
     partitions: partitions.map(({ sector, part, entries, digest }) => ({ sector, part, records: entries.length, digest })) }
   return { manifest, digest: canonicalDigest('layer', manifest), partitions, stored }
 }
@@ -143,6 +148,17 @@ export function universePublisher(db: Db, now = () => new Date()) {
         if (other) throw Error('Catalog already holds something else as ' + other._id)
       }
     }
+  }
+
+  /** A solid body that players can already know never changes and never goes away. Newer science about it is a proposal. */
+  async function keepPublished(next: readonly string[]) {
+    const active = await heads.findOne({ _id: 'active' }), before = active && await releases.findOne({ _id: active.release })
+    const replaced = before?.manifest.layers.map(({ id }) => id).filter(id => !next.includes(id)) ?? []
+    if (!replaced.length) return
+    const [changed] = await records.aggregate([{ $match: { layer: { $in: replaced }, kind: { $in: ['planet', 'moon', 'minor', 'station'] } } }, { $project: { id: 1, digest: 1 } },
+      { $lookup: { from: 'universe_records', localField: 'id', foreignField: 'id', as: 'next', pipeline: [{ $match: { layer: { $in: next } } }, { $project: { digest: 1 } }] } },
+      { $match: { $expr: { $not: { $in: ['$digest', '$next.digest'] } } } }, { $limit: 1 }], { allowDiskUse: true }).toArray()
+    if (changed) throw Error('A release must keep the published body ' + String(changed.id))
   }
 
   return {
@@ -182,6 +198,7 @@ export function universePublisher(db: Db, now = () => new Date()) {
         { $lookup: { from: 'universe_records', localField: '_id.parentId', foreignField: 'id', as: 'parents', pipeline: [{ $match: { layer: { $in: ids } } }, { $project: { systemId: 1 } }] } },
         { $match: { $expr: { $not: { $in: ['$_id.systemId', '$parents.systemId'] } } } }, { $limit: 1 }], { allowDiskUse: true }).toArray()
       if (orphan) throw Error('A release has no parent ' + String(orphan._id.parentId))
+      await keepPublished(ids)
       await releases.updateOne({ _id: manifest.id }, { $setOnInsert: { digest, manifest, publishedAt: now() } }, { upsert: true, ...majority })
       if ((await releases.findOne({ _id: manifest.id }))?.digest !== digest) throw Error('Catalog release already exists with other content: ' + manifest.id)
       return digest
@@ -265,6 +282,23 @@ export async function openRelease(db: Db, { release, digest }: Pick<ActiveReleas
       const [found] = await verified(await records.find({ aliases: aliasKey(alias), ...inRelease }).limit(1).toArray())
       return found ?? null
     },
+    /** Many bodies at once, by the keys of their aliases. */
+    async byAliases(aliases: readonly Alias[]): Promise<Map<string, CatalogRecord>> {
+      const keys = [...new Set(aliases.map(aliasKey))], result = new Map<string, CatalogRecord>()
+      for (let start = 0; start < keys.length; start += catalogLimits.page) {
+        const page = keys.slice(start, start + catalogLimits.page)
+        for (const record of await verified(await records.find({ aliases: { $in: page }, ...inRelease }).toArray())) for (const alias of record.aliases) result.set(aliasKey(alias), record)
+      }
+      return result
+    },
+    /** Many bodies at once, by their names. */
+    async byIds(ids: readonly string[]): Promise<Map<string, CatalogRecord>> {
+      const result = new Map<string, CatalogRecord>()
+      for (let start = 0; start < ids.length; start += catalogLimits.page) {
+        for (const record of await verified(await records.find({ id: { $in: ids.slice(start, start + catalogLimits.page) }, ...inRelease }).toArray())) result.set(record.id, record)
+      }
+      return result
+    },
     /** A system with all its bodies. */
     async system(systemId: string): Promise<CatalogRecord[]> {
       const found = await records.find({ systemId, ...inRelease }).limit(catalogLimits.page + 1).toArray()
@@ -288,6 +322,8 @@ export async function openRelease(db: Db, { release, digest }: Pick<ActiveReleas
         return record
       }).sort(byId)
     },
+    /** Where the measured motion of a body is, the newest layer first. */
+    ephemerides: (body: string) => [...manifests].reverse().flatMap(({ ephemerides = [] }) => ephemerides.filter(reference => reference.body === body)),
     /** The sectors that hold something, without reading it. */
     occupied: (sector: string) => manifests.some(({ partitions }) => partitions.some(reference => reference.sector === sector)),
   }

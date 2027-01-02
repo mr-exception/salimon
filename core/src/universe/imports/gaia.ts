@@ -104,7 +104,7 @@ export const gaiaAdapter: Adapter<GaiaParameters> = {
     if (rows.length > rowsPerPage) throw new MalformedSource('More rows than asked for')
     return { rows: rows.length, next: rows.length === rowsPerPage ? String(last) : null }
   },
-  assemble(pages: readonly Page[]) {
+  async assemble(pages: readonly Page[]) {
     return gaiaRecords(pages.filter(({ cursor }) => cursor !== 'count').flatMap(({ text }) => readCsv(text, columns).rows))
   },
 }

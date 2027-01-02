@@ -104,7 +104,7 @@ npm run import:universe -- status nearby-stars-v1   # or retry, or cancel
 | Collection | Holds |
 | --- | --- |
 | `universe_import_jobs`, `universe_import_providers` | Jobs, and when each provider may be asked again |
-| `universe_artifacts` | Compressed answers under their SHA-256 |
+| `universe_artifacts` | Compressed answers and ephemeris documents under their SHA-256 |
 | `universe_quarantine` | Rows that gave no star, with the reason |
 
 **Gaia.** The source is `gaiadr3.gaia_source` of Gaia DR3 at the archive of ESA, for everything with at least the given parallax (20 mas or more, so up to 163 light-years). Later releases need their own adapter and a review.
@@ -116,3 +116,28 @@ npm run import:universe -- status nearby-stars-v1   # or retry, or cancel
 - The name of a star is made once from its first source name. Rows that contradict themselves, or two different rows with one name, are quarantined. Companions are not resolved, and mass and radius stay unknown.
 
 The use of all observed data is marked `unreviewed`: private development only. SIMBAD and VizieR are not used.
+
+### Import of planets and of the Solar System
+
+[#1548](https://github.com/mr-exception/salimon/issues/1548). The same command takes two more sources:
+
+```sh
+npm run import:universe -- run nearby-planets-v1 --source nasa-exoplanets-ps-v1 --parameters '{"maximumDistancePc":20}'
+npm run import:universe -- run solar-system-2027 --source jpl-horizons-vectors-v1 --parameters '{"start":"2027-01-01","stop":"2028-01-01"}'
+```
+
+**Additions only.** An import remembers the release that was active when it was asked for, and its layer holds only what that release does not have. If a source now says something else about a published body, the import lists a `proposal` with the names of the changed values, and the body stays as it is. Publishing also refuses a release that changes or drops a solid body of the active one. So a correction of a published world always needs a decision and work of its own.
+
+**Exoplanets.** The source is the table `ps` of the NASA Exoplanet Archive, and only the one solution for each planet that the archive recommends (`default_flag=1`) within at most 200 pc.
+
+- All values of a planet come from one paper, which they name. The mass and size of the star in that paper are kept with the planet and never merged with those of another paper.
+- The host is matched only by its exact Gaia DR3 name, and has to be a star of the active release. So import the stars first. Two names for one host, two hosts with one name, or two solutions for one planet are quarantined. Planets without a Gaia name, without a known distance or without their star in the catalog get no place.
+- Period, shape and angles of an orbit are observed. Masses, sizes and distances from the star follow from a model of the star and are inferred. A minimum mass is no mass. Limits stay limits, and what the paper does not say stays unknown.
+
+**Solar System.** The source is Horizons of JPL: geometric states from the barycentre of the Solar System in the ICRF, for the Sun, the eight planets, Pluto, eight larger moons, Ceres, Pallas and Vesta. SBDB is not used.
+
+- The samples of a body are an ephemeris document with its model, such as DE441, its step and its first and last day. They belong to the layer and not to the record of the body, so a later stretch of time is one more import and changes no body. Nothing is known outside of the samples.
+- Barycentric dynamical time is used as terrestrial time. They differ by less than 2 ms.
+- The place of the whole system is the origin of the frame, and its motion is `solar-motion-v1`. Both are authored.
+- Mass (from GM) and mean radius are read from the text of Horizons where they are clear, and stay unknown otherwise.
+- A body without an ephemeris for that time is left out with its moons.

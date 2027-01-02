@@ -6,6 +6,7 @@ import { openWorldRegistry } from '../world/registry'
 import { AWAKENING, awakeningRecords } from './awakening'
 import { applyImportIndexes } from './imports/jobs'
 import { applyNeighborhoodIndexes } from './neighborhoods'
+import { applyPoolIndexes } from './pool'
 import { activeRelease, applyUniverseIndexes, universePublisher, type LayerInput } from './store'
 
 /** The systems and worlds that Core already ships. Later releases keep this layer as it is. */
@@ -33,6 +34,7 @@ export async function migrateUniverse({ mongodbUri, mongodbDatabase }: Pick<Core
     await applyUniverseIndexes(db, signal)
     await applyImportIndexes(db, signal)
     await applyNeighborhoodIndexes(db, signal)
+    await applyPoolIndexes(db, signal)
     await publishBaseline(db)
   } finally {
     signal?.removeEventListener('abort', close)

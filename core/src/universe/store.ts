@@ -150,13 +150,15 @@ export function universePublisher(db: Db, now = () => new Date()) {
     }
   }
 
-  /** A solid body that players can already know never changes and never goes away. Newer science about it is a proposal. */
-  async function keepPublished(next: readonly string[]) {
+  /** A solid body that players can already know never changes and never goes away. The recipe decides over bodies that are in no layer, so it stays too. Newer science about it is a proposal. */
+  async function keepPublished(next: ReleaseManifest, ids: readonly string[]) {
     const active = await heads.findOne({ _id: 'active' }), before = active && await releases.findOne({ _id: active.release })
-    const replaced = before?.manifest.layers.map(({ id }) => id).filter(id => !next.includes(id)) ?? []
+    const recipe = before?.manifest.recipe
+    if (recipe && next.recipe?.digest !== recipe.digest) throw Error('A release must keep the published recipe')
+    const replaced = before?.manifest.layers.map(({ id }) => id).filter(id => !ids.includes(id)) ?? []
     if (!replaced.length) return
     const [changed] = await records.aggregate([{ $match: { layer: { $in: replaced }, kind: { $in: ['planet', 'moon', 'minor', 'station'] } } }, { $project: { id: 1, digest: 1 } },
-      { $lookup: { from: 'universe_records', localField: 'id', foreignField: 'id', as: 'next', pipeline: [{ $match: { layer: { $in: next } } }, { $project: { digest: 1 } }] } },
+      { $lookup: { from: 'universe_records', localField: 'id', foreignField: 'id', as: 'next', pipeline: [{ $match: { layer: { $in: ids } } }, { $project: { digest: 1 } }] } },
       { $match: { $expr: { $not: { $in: ['$digest', '$next.digest'] } } } }, { $limit: 1 }], { allowDiskUse: true }).toArray()
     if (changed) throw Error('A release must keep the published body ' + String(changed.id))
   }
@@ -198,7 +200,7 @@ export function universePublisher(db: Db, now = () => new Date()) {
         { $lookup: { from: 'universe_records', localField: '_id.parentId', foreignField: 'id', as: 'parents', pipeline: [{ $match: { layer: { $in: ids } } }, { $project: { systemId: 1 } }] } },
         { $match: { $expr: { $not: { $in: ['$_id.systemId', '$parents.systemId'] } } } }, { $limit: 1 }], { allowDiskUse: true }).toArray()
       if (orphan) throw Error('A release has no parent ' + String(orphan._id.parentId))
-      await keepPublished(ids)
+      await keepPublished(manifest, ids)
       await releases.updateOne({ _id: manifest.id }, { $setOnInsert: { digest, manifest, publishedAt: now() } }, { upsert: true, ...majority })
       if ((await releases.findOne({ _id: manifest.id }))?.digest !== digest) throw Error('Catalog release already exists with other content: ' + manifest.id)
       return digest
@@ -273,7 +275,7 @@ export async function openRelease(db: Db, { release, digest }: Pick<ActiveReleas
   const byId = (a: CatalogRecord, b: CatalogRecord) => order(a.id, b.id)
 
   return {
-    reference: { release, digest }, recipe: stored.manifest.recipe, layers: manifests as readonly LayerManifest[],
+    reference: { release, digest }, recipe: stored.manifest.recipe, references: stored.manifest.layers, layers: manifests as readonly LayerManifest[],
     async byId(id: string): Promise<CatalogRecord | null> {
       const [found] = await verified(await records.find({ id, ...inRelease }).limit(1).toArray())
       return found ?? null
@@ -309,13 +311,13 @@ export async function openRelease(db: Db, { release, digest }: Pick<ActiveReleas
     async children(parentId: string, { after = '', limit = 100 } = {}): Promise<CatalogRecord[]> {
       return verified(await records.find({ parentId, ...inRelease, id: { $gt: after } }).sort({ id: 1 }).limit(Math.min(limit, catalogLimits.page)).toArray())
     },
-    /** Everything in one sector, complete or not at all. */
-    async sector(sector: string): Promise<CatalogRecord[]> {
-      const wanted = manifests.flatMap(({ id, partitions }) => partitions.filter(reference => reference.sector === sector).map(({ part }) => partitionId(id, sector, part)))
+    /** Everything in one sector, complete or not at all, and if wanted only of some layers. */
+    async sector(sector: string, only?: readonly string[]): Promise<CatalogRecord[]> {
+      const wanted = manifests.filter(({ id }) => only?.includes(id) ?? true).flatMap(({ id, partitions }) => partitions.filter(reference => reference.sector === sector).map(({ part }) => partitionId(id, sector, part)))
       if (!wanted.length) return []
       const named = new Map((await partitions.find({ _id: { $in: wanted } }).toArray()).map(partition => [partition._id, partition]))
       const entries = new Map(wanted.flatMap(key => verifiedPartition(key, named.get(key)).entries.map(([id, digest]) => [id, digest] as const)))
-      const found = await records.find({ ...inRelease, sector }).toArray()
+      const found = await records.find({ layer: { $in: only?.filter(id => ids.includes(id)) ?? ids }, sector }).toArray()
       if (found.length !== entries.size) throw Error('Catalog sector is incomplete: ' + sector)
       return found.map(({ record }) => {
         if (recordDigest(record) !== entries.get(record.id)) throw Error('Catalog record is changed: ' + record.id)

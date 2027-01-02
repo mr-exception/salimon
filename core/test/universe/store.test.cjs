@@ -5,6 +5,9 @@ const { MongoClient } = require('mongodb')
 const { localAuthMongoUri, requireLocalReplicaPrimary } = require('../local-auth-mongo.cjs')
 const { baselineLayer, migrateUniverse, publishBaseline } = require('../../dist/universe/baseline')
 const { activeRelease, applyUniverseIndexes, openRelease, universePublisher } = require('../../dist/universe/store')
+const { distanceBetween, sectorsAround } = require('../../dist/universe/coordinates')
+const { fictionDefinition, fictionRecipe } = require('../../dist/universe/fiction')
+const { openUniverse } = require('../../dist/universe/universe')
 const { canonicalDigest } = require('../../dist/universe/canonical')
 
 async function database(t) {
@@ -156,4 +159,30 @@ test('anything that changed in the database afterwards is refused instead of use
   await db.collection('universe_layers').updateOne({ _id: 'awakening-v1' }, { $set: { 'manifest.records': 1 } })
   await assert.rejects(openRelease(db, head), /layer is missing or changed/)
   await assert.rejects(openRelease(db, { ...head, digest: 'd'.repeat(64) }), /release is missing or changed/)
+})
+
+test('a release with a recipe resolves every body, and writing one down changes nothing', async t => {
+  const { db, publisher } = await database(t), { manifest } = await (async () => { await publishBaseline(db); return db.collection('universe_releases').findOne({ _id: 'universe-v1' }) })()
+  const recipe = fictionRecipe(fictionDefinition(manifest.layers)), v2 = { ...manifest, id: 'universe-v2', recipe }
+  await publisher.publish(v2)
+  const universe = await openUniverse(db, await publisher.activate('universe-v2', 'universe-v1')), home = 'salimon-fiction:awakening.s000007'
+  const { state } = await universe.byId(home), sectors = sectorsAround(state.position, 12 * 9.4607e15), found = (await Promise.all(sectors.map(universe.systems))).flat()
+  // The published cohort is there once, and no fictional system lies on top of it.
+  assert.equal(found.filter(({ id }) => id === home).length, 1)
+  const made = found.filter(({ id }) => id.startsWith('salimon-fiction:mw1.')), cohort = found.filter(({ id }) => id.includes('awakening'))
+  assert.ok(made.length > 5 && made.every(({ position }) => cohort.every(other => distanceBetween(position, other.position) > 0.1 * 9.4607e15)))
+  const { id: systemId } = made[0], system = await universe.system(systemId), last = system.at(-1)
+  assert.deepEqual(await universe.byId(last.id), last)
+  assert.equal(await universe.byId(systemId + '.p99'), null)
+  assert.equal(await universe.byId('salimon-fiction:mw1.3513_0_0.s0999'), null)
+
+  const layer = await publisher.stageLayer(await universe.materialized('made-v1', [systemId]))
+  await publisher.publish({ ...v2, id: 'universe-v3', layers: [...v2.layers, layer] })
+  const next = await openUniverse(db, await publisher.activate('universe-v3', 'universe-v2'))
+  assert.deepEqual(await next.release.system(systemId), system)
+  assert.deepEqual([await next.system(systemId), await next.unchanged(last.id), await next.unchanged(home)], [system, true, null])
+  assert.deepEqual((await Promise.all(sectors.map(next.systems))).flat(), found)
+  // Neither another recipe nor none can take its place.
+  for (const other of [null, fictionRecipe({ ...recipe.definition, seed: '2' })]) await assert.rejects(publisher.publish({ ...v2, id: 'universe-v4', recipe: other }), /must keep the published recipe/)
+  await assert.rejects(publisher.publish({ ...v2, id: 'universe-v4' }), /must keep the published body/)
 })

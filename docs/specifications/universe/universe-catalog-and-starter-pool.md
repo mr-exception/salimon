@@ -141,3 +141,23 @@ npm run import:universe -- run solar-system-2027 --source jpl-horizons-vectors-v
 - The place of the whole system is the origin of the frame, and its motion is `solar-motion-v1`. Both are authored.
 - Mass (from GM) and mean radius are read from the text of Horizons where they are clear, and stay unknown otherwise.
 - A body without an ephemeris for that time is left out with its moons.
+
+### Fictional systems
+
+[#1549](https://github.com/mr-exception/salimon/issues/1549), in [`fiction.ts`](../../../core/src/universe/fiction.ts) and [`universe.ts`](../../../core/src/universe/universe.ts). A release can name one recipe. The recipe describes every system that no layer has, and a body is computed only when somebody asks for it. No release with a recipe is active, and the game does not use it yet.
+
+**Names and seeds.** A sector has numbered places for systems, and a system has numbered bodies, as in `salimon-fiction:mw1.3509_0_-1.s0002.p01`. The name says where the system was born and never changes. Each value of each body comes from a SHA-256 hash of the seed, the name and the field. So the answer does not depend on who asks, in what order, in which process, or on any other value. Values are rounded to twelve digits. Tests pin the digest of the recipe and of a sample of bodies.
+
+**How many.** The density of stars is the thin disc, the thick disc and the bulge of [McMillan (2017)](https://arxiv.org/abs/1608.00971), divided by an authored mean of half a solar mass for a system. That gives about 0.12 systems in a cubic parsec near the Sun. The halo of stars, clusters and spiral arms are left out.
+
+**What.** All of this is a plausible fiction and no prediction. The numbers in the source are authored from published ranges.
+
+- Age, metallicity and velocity depend on the disc or bulge that a system belongs to. Masses follow Kroupa (2001) up to the heaviest star that is still alive at that age. Dead and giant stars are not modelled.
+- Three of ten systems have a second star, 40 to 1,500 AU away. Closer pairs are not modelled.
+- Planets are rocky, icy or giants, by the snow line of their star and its metallicity. Neighbours stay at least six Hill radii apart. Moons stay well inside the Hill sphere of their planet. Close planets and all moons always show the same side.
+- The 6 to 24 largest small bodies of a belt are bodies of their own, with radii from 80 km. They lie where no planet crosses. Smaller ones are no bodies of this catalog.
+- Near Earth a region 20 light-years around has about 110 systems and 5,000 to 6,000 bodies, of which most are small.
+
+**Together with observations.** The recipe pins the layers that were there when it was published. Each known system in them replaces the nearest fictional place of its sector, and no fictional system is within 0.1 light-years of one. Nothing is made up within 30 light-years of Earth, where the real stars are almost completely known. What an observation does not say stays unknown. A star that is imported later is added and removes no fictional system, so import the stars before the first release with a recipe.
+
+**Nothing changes later.** Publishing refuses a release that drops or changes the recipe of the active one. A fictional system can be written into a layer. It is then the same record with the same digest as the computed one.

@@ -94,6 +94,7 @@ export async function openConfiguredGameplay(config: CoreConfig, env: NodeJS.Pro
       start: online.simulation.start,
       metrics: online.simulation.metrics,
       observe: online.simulation.observe,
+      starts: online.simulation.starts,
       startingRegions: startingRegions ?? [registry.bundles[0]!.regionId],
       async close() {
         try { await Promise.all([online.simulation.close(), preparer?.close()]) } finally { await client.close() }

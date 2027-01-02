@@ -7,12 +7,14 @@ const { registryReference } = require('../../dist/world/registry')
 const { permissionsOf } = require('../../dist/admin/permissions')
 const { adminCore } = require('./fixture.cjs')
 
-const day = 86_400_000, today = Math.floor(Date.now() / day) * day
+// The tests move the clock by up to a minute, so close to midnight they start in the next day.
+const day = 86_400_000, late = day - Date.now() % day < 120_000, skip = late ? 120_000 : 0, today = Math.floor((Date.now() + skip) / day) * day
 const account = (number, createdAt, values = {}) => ({ _id: 'account-' + number, username: 'secret-' + number, usernameKey: 'secret-' + number, emailKey: `secret-${number}@example.test`, status: 'active', createdAt: new Date(createdAt),
   emailVerifiedAt: new Date(createdAt), ...values })
 
 test('the figures are those of the records, by whole days in UTC', { timeout: 40_000 }, async t => {
   const core = await adminCore(t), { db } = core, { page } = await core.member('ada', 'viewer')
+  core.pass(skip)
   const empty = (await page.get('dashboard')).body
   assert.deepEqual([empty.accounts.value.active, empty.registrations.value.total, empty.registrations.value.days.length, empty.ships.value.lost], [{ count: 0, more: false }, 0, 30, { count: 0, more: false }])
   // Nobody plays here because no world runs, which is not the same as nobody playing.

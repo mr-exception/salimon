@@ -354,6 +354,7 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
 
   /** New runs that are being decided. A repeated request waits for the same answer. */
   const beginning = new Map<string, Promise<Reply>>()
+  const starts = { begun: 0, withoutPlace: 0, recentMs: [] as number[] }
   /** How long a player waits before asking again when no start is ready. */
   const noStart: Reply = { status: 'unavailable', result: { kind: 'no-start', retryAfterS: 30 } }
   /** Give an account a ready start. One request creates one run at most: its first region and the receipt of the run keep its name, and both are asked first.
@@ -480,8 +481,16 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
           const key = JSON.stringify([accountId, identity])
           let run = beginning.get(key)
           if (!run) {
+            const asked = performance.now()
             run = beginRun(accountId, identity, admission === 'replay', connection.current, async (home, attempt) => ({ answer: await ask(home, undefined, attempt), refusal }))
-              .finally(() => { beginning.delete(key) })
+              .then(answer => {
+                if (answer === noStart) starts.withoutPlace++
+                else if (answer.status === 'accepted') {
+                  starts.begun++
+                  if (starts.recentMs.push(performance.now() - asked) > 200) starts.recentMs.shift()
+                }
+                return answer
+              }).finally(() => { beginning.delete(key) })
             beginning.set(key, run)
           }
           answer = await run
@@ -577,6 +586,11 @@ export async function openOnlineGameplay(db: Db, options: OnlineGameplayOptions,
   }
   // Nobody can join before the first publication, so the server is not ready until then either.
   return { simulation: { ...simulation,
+    starts() {
+      const { begun, withoutPlace, recentMs } = starts, sorted = [...recentMs].sort((a, b) => a - b)
+      const at = (part: number) => sorted.length ? Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))]!) : null
+      return { begun, withoutPlace, recent: sorted.length, p50Ms: at(0.5), p95Ms: at(0.95), p99Ms: at(0.99) }
+    },
     async close() {
       clearInterval(refilling)
       await pool.settled()

@@ -286,3 +286,9 @@ Measured on 4 shared cores of an Intel Xeon at 2.3 GHz with a local MongoDB, fou
 | Create the account and sign in, without mail | 17.6 / 29.8 / 39.3 | 16.5 / 26.2 / 40.2 |
 | Create a run | 71.5 / 101.7 / 177 | 71.4 / 100.3 / 123 |
 | Ask again for the same run | 32 / 61.4 / 73.8 | 10.1 / 10.9 / 11.9 |
+
+### Staff read routes
+
+[#1555](https://github.com/mr-exception/salimon/issues/1555), in [`universe.ts`](../../../core/src/admin/universe.ts). The [Backoffice contract](../../architecture/backend/backoffice.md#the-universe) has the routes, their permissions and what they never return. They read the active release, the jobs, the quarantine, the prepared planets and the pool, with a limit of time for each read and an index for each list. Nothing of the game waits for them.
+
+Numbers are only those of written records. How many bodies the recipe describes is not known and is not shown. The preparer also writes the counts of its caches into its state, whenever it finishes a round.

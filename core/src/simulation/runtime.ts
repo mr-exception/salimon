@@ -58,6 +58,8 @@ export interface CoreSimulation {
   observe?(): LiveWorld | null
   /** The regions in which new runs can begin. */
   readonly startingRegions?: readonly string[]
+  /** How long new runs took lately, and how many found no place, since this Core started. */
+  starts?(): { readonly begun: number; readonly withoutPlace: number; readonly recent: number; readonly p50Ms: number | null; readonly p95Ms: number | null; readonly p99Ms: number | null }
 }
 
 const nanosecondsPerMs = 1_000_000n

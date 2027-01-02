@@ -44,8 +44,11 @@ export interface PreparerRecord {
   readonly search: { readonly recipe: string; readonly sector: number } | null
   readonly lastReadyAt: Date | null
   readonly lastFailure: { readonly category: string; readonly at: Date } | null
+  /** What its caches did since it opened the release. */
+  readonly cache?: { readonly sectors: CacheCounts; readonly systems: CacheCounts } | null
   readonly updatedAt: Date
 }
+type CacheCounts = ReturnType<UniverseResolver['counts']>['sectors']
 export const preparerRecords = (db: Db) => db.collection<PreparerRecord>('universe_starter_preparer')
 export const preparations = (db: Db) => db.collection<Preparation>('universe_starter_preparations')
 export class LostPreparer extends Error { constructor() { super('Another preparer has taken over') } }
@@ -234,7 +237,7 @@ export function starterPreparer(db: Db, { prepared: target, concurrent, region =
           while (!signal.aborted) {
             const release = (await activeRelease(db))?.digest ?? 'none'
             if (checked !== release) { await reconcile(); checked = release }
-            await renew({ status: await fill(signal) })
+            await renew({ status: await fill(signal), cache: opened?.resolver.counts() ?? null })
             await wait(limits.pollMs)
           }
           // A successor does not have to wait for the lease.
@@ -251,13 +254,13 @@ export function starterPreparer(db: Db, { prepared: target, concurrent, region =
 }
 
 /** What the pool holds right now. Numbers of the preparer are old as soon as nobody holds it. */
-export async function poolCounts(db: Db) {
+export async function poolCounts(db: Db, options: { readonly maxTimeMS?: number } = {}) {
   const count = async (place: 'open' | 'prepared') => {
-    const rows = await places(db).aggregate<{ _id: 'ready' | 'claimed' | 'invalid'; count: number }>([{ $match: { place } }, { $group: { _id: '$state', count: { $sum: 1 } } }]).toArray()
+    const rows = await places(db).aggregate<{ _id: 'ready' | 'claimed' | 'invalid'; count: number }>([{ $match: { place } }, { $group: { _id: '$state', count: { $sum: 1 } } }], { ...options, hint: 'v1_pool_state' }).toArray()
     return { ready: 0, claimed: 0, invalid: 0, ...Object.fromEntries(rows.map(({ _id, count }) => [_id, count])) }
   }
-  const [open, prepared, states, [record]] = await Promise.all([count('open'), count('prepared'),
-    preparations(db).aggregate<{ _id: Preparation['state']; count: number }>([{ $group: { _id: '$state', count: { $sum: 1 } } }]).toArray(),
-    preparerRecords(db).aggregate<PreparerRecord & { held: boolean }>([{ $match: { _id: 'preparer' } }, { $set: { held: { $and: [{ $ne: ['$owner', null] }, { $gt: ['$expiresAt', '$$NOW'] }] } } }]).toArray()])
+  const open = await count('open'), prepared = await count('prepared'), [states, [record]] = await Promise.all([
+    preparations(db).aggregate<{ _id: Preparation['state']; count: number }>([{ $group: { _id: '$state', count: { $sum: 1 } } }], { ...options, hint: 'v1_preparation_due' }).toArray(),
+    preparerRecords(db).aggregate<PreparerRecord & { held: boolean }>([{ $match: { _id: 'preparer' } }, { $set: { held: { $and: [{ $ne: ['$owner', null] }, { $gt: ['$expiresAt', '$$NOW'] }] } } }], options).toArray()])
   return { open, prepared, preparations: { preparing: 0, waiting: 0, ready: 0, failed: 0, ...Object.fromEntries(states.map(({ _id, count }) => [_id, count])) } as Record<Preparation['state'], number>, preparer: record ?? null }
 }

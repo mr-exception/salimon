@@ -8,7 +8,7 @@ type Status = 'healthy' | 'degraded' | 'unavailable' | 'unknown' | 'off'
 
 /** Core saves every 5 seconds and catches up at once, so more than this is not normal. Only for this page: the game has its own limits. */
 export const calm = { checkpointAgeMs: 15_000, lagTicks: 60 }
-const maxRegions = 8
+const maxRegions = 64
 const finite = (value: unknown) => {
   const number = value === undefined || value === null ? NaN : Number(value)
   return Number.isFinite(number) ? Math.round(number) : null
